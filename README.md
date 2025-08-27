@@ -54,7 +54,10 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions       
 
-### 0.5.0 
+### 0.5.01 
+- Update README and fix npm issue. 
+
+### 0.5.00
 - Addinig initial working app which includes all basic features including:
     - Plot all 4 channels from Xenium OME-TIFF with individual channel controls. 
     - Plot cell segmentations as polygons with tooltip and additional info on click. 

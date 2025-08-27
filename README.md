@@ -2,16 +2,32 @@
 This is a temp repo for playing around with react + deckgl to see if it can replace Dash to gain a bit more customizability and scalability for a Xenium spatial transcriptomics app. 
 
 ## Get things set up
+
+Install node from: https://nodejs.org/
+
+Optional: Update `npm` with: `npm install -g npm`      
+
+## Clone the repo
+
 ```
-cd deckgl-react-app
+git clone https://github.com/aifimmunology/data-apps-vis.git
 ```
+
+```
+cd apps/spatial/react
+```
+
+## Install app dependencies   
 
 ```
 npm install
 ```
 
+## Convert data
+Use `data/prep_xenium_data_for_viz.ipynb` to get Xenium data from HISE by Batch ID and convert everything so that it works with the app. When finished, download the entire Xenium directory locally to run with the app.   
+
 ## Set the data path
-Update `server/server.js` to point to the test data directory. 
+Update `server/server.js` to point to the data directory that was generated in the previous step. 
 
 Run the data server with:
 ``` 

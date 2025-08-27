@@ -1,5 +1,9 @@
-# React + DeckGL demo app for Xenium data
-This is a temp repo for playing around with react + deckgl to see if it can replace Dash to gain a bit more customizability and scalability for a Xenium spatial transcriptomics app. 
+# React + DeckGL visualization app for Xenium data
+Visualize Xenium data in an interactive app using React, DeckGL, and Viv. 
+
+![App screenshot](./public/xenium-viz-app-screenshot.png)
+
+
 
 ## Get things set up
 

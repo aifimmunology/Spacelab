@@ -1,0 +1,40 @@
+import { COLOR_OPTIONS } from "./constants";
+
+export type transcriptsDropdownSelectionType = {
+  label: string;
+  value: number;
+}[];
+
+
+export type ColorOption = keyof typeof COLOR_OPTIONS;
+
+export interface TilelayerDimensions {
+  width: number;
+  height: number;
+  tileSize: number;
+}
+
+
+export interface DataSetInfo {
+  major_version?: number;
+  minor_version?: number;
+  name?: string;
+  number_cells?: number;
+  polygon_set_descriptions?: string[];
+  polygon_set_display_names?: string[];
+  polygon_set_names?: string[];
+  segmentation_methods?: string[];
+  spatial_units?: string;
+}
+
+
+export interface ImageChannelSelections {
+  selections: Array<{
+    z: number;
+    t: number;
+    c: number;
+  }>;
+  colors: [number, number, number][]; 
+  contrastLimits: [number, number][]; 
+  channelsVisible: boolean[];
+}

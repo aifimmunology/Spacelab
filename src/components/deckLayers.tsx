@@ -1,0 +1,1354 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { createRoot } from 'react-dom/client';
+import { 
+  FormControl, 
+  InputLabel, 
+  Box, 
+  Typography, 
+  Slider, 
+  CircularProgress,
+  Alert ,
+  Autocomplete,
+  TextField,
+  Checkbox,
+  Button,
+  IconButton,
+  Tooltip,
+  Badge,
+  FormControlLabel
+} from '@mui/material';
+import CloseIcon from "@mui/icons-material/Close";
+import { Icon } from '@iconify/react';
+
+import { ThemeProvider, createTheme } from '@mui/material/styles';
+import CssBaseline from '@mui/material/CssBaseline';
+
+// many of the following are used for rendering DZI in deck.gl. Keep them around for now incase needed later. 
+import { OrthographicView } from '@deck.gl/core';
+import { TileLayer } from '@deck.gl/geo-layers';
+import { BitmapLayer, PolygonLayer, ScatterplotLayer, SolidPolygonLayer,  } from '@deck.gl/layers';
+import { GridLayer } from '@deck.gl/aggregation-layers';
+import { load } from '@loaders.gl/core';
+import { clamp } from '@math.gl/core';
+
+import PictureInPictureViewer from './customViv'
+import {getPolygonTooltip, getPolygonInfoOnClick} from '../utils/functions'
+
+import { openArray, openGroup} from 'zarr';
+
+
+// types
+import type { ImageChannelSelections, transcriptsDropdownSelectionType } from '../config/types';
+
+// local imports
+import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage} from './dataLoaders';
+import { ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, INITIAL_VIEW_STATE, TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax} from '../config/constants';
+import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr} from '../utils/functions';
+import HeaderBar from '../ui/header';
+import CustomLoadingCircle from '../ui/loading'
+import DatasetInfoDisplay from './info'
+import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
+
+import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
+
+
+import { Pool } from 'geotiff';
+import { set } from '@math.gl/core/dist/gl-matrix/mat3';
+
+// create a pool with default workers (size = number of CPUs)
+// const splash = new Pool(1);
+
+const url = 'http://localhost:8000/morphology_focus_bioformats_uncompressed.ome.tif'; // OME-TIFF
+// const url = 'http://localhost:8000/output_pyramid.ome.tif ';
+
+
+
+// specify some object types
+interface AppProps {
+  polygonData?: number[][];
+  autoHighlight?: boolean;
+  onTilesLoad?: () => void;
+}
+
+
+// hooks
+const useTranscriptNames = () => {
+  const [transcriptNames, setTranscriptNames] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchTranscriptNames = async () => {
+      try {
+        const response = await fetch(`${ROOT_URL}/transformed_transcripts.zarr/positions/.zattrs`);
+        
+        if (!response.ok) {
+          throw new Error(`Failed to fetch attributes: ${response.statusText}`);
+        }
+
+        const attrs = await response.json();
+        const geneNames = attrs['gene_names'] || ['No transcripts'];
+
+        if (isMounted) {
+          setTranscriptNames(geneNames);
+        }
+      } catch (err) {
+        if (isMounted) {
+          setError('Failed to read transcript names');
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchTranscriptNames();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  return { transcriptNames, loading, error };
+};
+
+// memoized tooltip function
+const getTooltip = (info: any) => {
+  if (info.tile && info.bitmap) {
+    const { x, y, z } = info.tile.index;
+    return `tile: x: ${x}, y: ${y}, z: ${z}\n(${info.bitmap.pixel[0]},${info.bitmap.pixel[1]}) in ${info.bitmap.size.width}x${info.bitmap.size.height}`;
+  }
+  
+  if (info.object && info.layer && info.layer.id === 'polygon') {
+    return `${info.object.annotationKey}: ${info.object.annotation}`;
+  }
+  
+  if (info.object && info.layer && info.layer.id === 'scatterplot') {
+    const point = info.object;
+    return `Point at [${point.position[0]}, ${point.position[1]}]\nSize: ${point.size}`;
+  }
+  
+  return null;
+};
+
+
+
+
+// app component
+const App: React.FC<AppProps> = ({
+  autoHighlight = true,
+  onTilesLoad
+}) => {
+
+
+
+
+  const [loader, setLoader]= useState(null);
+  const [autoProps, setAutoProps] = useState(null);
+  useEffect(() => {//@ts-ignore
+    // loadOmeTiff(url, { pool: splash, images: 'all' }).then(setLoader);
+    loadOmeTiff(url).then(setLoader);
+  }, []);
+
+  // Viv exposes the getChannelStats to produce nice initial settings
+  // so that users can have an "in focus" image immediately.
+//@ts-ignore
+  async function computeProps(loader){
+    if (!loader) return null;
+    // Use lowest level of the image pyramid for calculating stats.
+    const source = loader.data[loader.data.length - 1];
+    const stats = await Promise.all(imageChannelProps.selections.map(async selection => {
+      const raster = await source.getRaster({ selection });
+      console.log('raster:', raster);
+      return getChannelStats(raster.data);
+    }));
+          console.log('stats:', stats);
+    // These are calculated bounds for the contrastLimits
+    // that could be used for display purposes.
+    // domains = stats.map(stat => stat.domain);
+
+    // These are precalculated settings for the contrastLimits that
+    // should render a good, "in focus" image initially.
+    return imageChannelProps
+  }
+  
+  useEffect(() => {
+//@ts-ignore
+    computeProps(loader).then(setAutoProps)
+    
+  }, [loader])
+
+
+
+  // states: ui
+  const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
+  const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [activeSection, setActiveSection] = useState(null); // 'tissue', 'cells', 'transcripts', or null
+  const {datasetInfo} = useDatssetInfo();
+
+  // states: image
+  // const [channelSelections, setChannelSelections] = useState(imageChannelProps.selections);
+  const [dapiChannelVisible, setDapiChannelVisible] = useState(true);
+  const [boundaryChannelVisible, setBoundaryChannelVisible] = useState(true);
+  const [interiorRnaChannelVisible, setInteriorRnaChannelVisible] = useState(true);
+  const [interiorProteinChannelVisible, setInteriorProteinChannelVisible] = useState(true);
+
+  const [dapiChannelContrastRange, setDapiChannelContrastRange] = useState([1000,5000]);
+  const [boundaryChannelContrastRange, setBoundaryChannelContrastRange] = useState([100,7000]);
+  const [interiorRnaChannelContrastRange, setInteriorRnaChannelContrastRange] = useState([1000,5000]);
+  const [interiorProteinChannelContrastRange, setInteriorProteinChannelContrastRange] = useState([100,6000]);
+
+  // states: polygons
+  const [cellAnnotations, setCellAnnotations] = useState<string>(); // Selected annotation key
+  const [cellAnnotationsSelection, setCellAnnotationsSelection] = useState<string>(); // Actual annotation data
+  const [cellAnnotationsCodes, setCellAnnotationsCodes] = useState<Uint8Array>(new Uint8Array); // Actual annotation data
+  const [cellAnnotationsCats, setCellAnnotationsCats] = useState<string[]>([]); // Actual annotation data
+  const [polygonOpacity, setPolygonOpacity] = useState(0.3);
+  const [layerVisibility, setLayerVisibility] = useState<Record<number, boolean>>({});
+  const [selectedPolygonIndex, setSelectedPolygonIndex] = useState<number | null>(null);
+
+  // states: transcripts
+  const [transcriptSelection, setTranscriptSelection] = useState<transcriptsDropdownSelectionType>([]);
+  const [transcriptPointSize, setTranscriptPointSize] = useState(1);
+  const [transcriptsViewType, setTranscriptsViewType] = useState<string>('points');
+  const [heatmapOpacity, setHeatmapOpacity] = useState<number>(0.8);
+  const [heatmapGridSize, setHeatmapGridSize] = useState<number>(30);
+
+  const [zoomInfo, setZoomInfo] = useState({});
+  const [tooltipContent, setTooltipContent] = useState<React.ReactNode>(null);
+  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
+
+  // hooks
+  const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
+  const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
+  const { transcriptNames, loading: transcriptNamesLoading, error: transcriptNamesError } = useTranscriptNames();
+  const { transcriptPositions, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection);
+
+
+  // Hardcoded rendering properties.
+const imageChannelProps = {
+  selections: [
+    { z: 0, t: 0, c: 0 },
+    { z: 0, t: 0, c: 1 },
+    { z: 0, t: 0, c: 2 },
+    { z: 0, t: 0, c: 3 },
+  ],
+  colors: [
+    [0, 0, 255],
+    [0, 255, 0],
+    [255, 0, 0],
+    [255, 255, 0],
+  ],
+  contrastLimits: [
+    dapiChannelContrastRange,
+    boundaryChannelContrastRange,
+    interiorRnaChannelContrastRange,
+    interiorProteinChannelContrastRange,
+  ],
+  channelsVisible: [dapiChannelVisible, boundaryChannelVisible, interiorRnaChannelVisible, interiorProteinChannelVisible],
+}
+
+const handlePolygonClick = async (info: any, ROOT_URL: string) => {
+  if (!info.object) {
+    setTooltipContent(null);
+    setSelectedPolygonIndex(null);
+    return;
+  }
+
+  setTooltipContent(<CustomLoadingCircle  size={14} text="Loading cell info " />);
+  setTooltipPos({ x: info.x, y: info.y });
+  setSelectedPolygonIndex(info.object);
+  console.log('info.index:', info);
+
+  const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
+
+  setTooltipContent(
+    <div>
+      <div dangerouslySetInnerHTML={{ __html: polyInfo }} />
+      <div style={{ marginTop: "6px", opacity: 0.7 }}>
+        Layer: {info.layer.id}
+      </div>
+    </div>
+  );
+};
+
+
+  // ui theme based on system preference and/or darkmode toggle
+  const getSystemTheme = () =>
+    window.matchMedia &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light';
+
+  const [mode, setMode] = useState<'light' | 'dark'>(getSystemTheme());
+
+  // update if system changes while app is running
+  useEffect(() => {
+    const listener = (e: MediaQueryListEvent) => {
+      setMode(e.matches ? 'dark' : 'light');
+    };
+
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    media.addEventListener('change', listener);
+
+    return () => {
+      media.removeEventListener('change', listener);
+    };
+  }, []);
+
+  // generate theme with memo
+  const theme = useMemo(() => createTheme({ palette: { mode } }), [mode]);
+  const deckBgColor = mode === 'dark' ? '#000000' : '#f0f0f0';
+  const iconColor = mode === 'light' ? '#000000' : '#f0f0f0';
+
+
+
+  // initialize layer visibility when cell annotations change
+  useEffect(() => {
+    if (cellAnnotationsCats.length > 0) {
+      const initialVisibility: Record<number, boolean> = {};
+      cellAnnotationsCats.forEach((_, idx) => {
+        initialVisibility[idx] = true; // all layers visible by default
+      });
+      setLayerVisibility(initialVisibility);
+    }
+  }, [cellAnnotationsCats]);
+
+
+  // event handlers
+  const handleCellAnnotationsDropdownChange = useCallback((event: any) => {
+    setCellAnnotationsSelection(event.target.value);
+  }, []);
+
+  const handleOpacityChange = useCallback((event: any, value: number | number[]) => {
+    setPolygonOpacity(value as number);
+  }, []);
+
+  const handleTranscriptDropdownChange = useCallback((event: any) => {
+    setTranscriptSelection(event.target.value);
+  }, []);
+
+  // const handleTissueImageChannelChange = useCallback((channel: string, visible: boolean) => {
+  //   setChannelSelections({channel, visible});
+
+  // }, []);
+
+
+  const handleCellLayerVisibilityChange = useCallback((layerIndex: number, visible: boolean) => {
+    setLayerVisibility(prev => ({
+      ...prev,
+      [layerIndex]: visible
+    }));
+  }, []);
+
+  const handleToggleAllCellLayers = useCallback(() => {
+    const allVisible = Object.values(layerVisibility).every(visible => visible);
+    const newVisibility: Record<number, boolean> = {};
+    cellAnnotationsCats.forEach((_, idx) => {
+      newVisibility[idx] = !allVisible;
+    });
+    setLayerVisibility(newVisibility);
+  }, [layerVisibility, cellAnnotationsCats]);
+
+
+  const handleCellAnnotationsChange = async (_: any, selectedKey: string) => {
+
+    try {
+      let cats: string[] = [];
+      let codeData: Uint8Array = new Uint8Array;
+
+      if (selectedKey !== 'None') {
+        // get data from zarr based on cell type selection
+        setIsLoadingPolygonAnnotations(true);
+        const obsAttrs = await openGroup(`${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/`);
+        const attrs = await obsAttrs.attrs.asObject();
+        cats = attrs['categories'];   
+
+        const codeArr = await openArray({store: `${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/codes/`});
+        const codes = await codeArr.get(null) as unknown as {data: Uint8Array};
+        codeData = codes.data
+
+      } else {
+        const obsAttrs = await openGroup(`${ROOT_URL}/cells.zarr/`);
+        const attrs = await obsAttrs.attrs.asObject();
+        cats = ['All cells']
+        codeData = new Uint8Array(attrs['number_cells'])
+      }
+
+      setCellAnnotations(selectedKey);
+      setCellAnnotationsCats(cats);
+      setCellAnnotationsCodes(codeData);
+    } catch (error) {
+      console.error('Failed to fetch cell annotation data:', error);
+    } finally {
+      setIsLoadingPolygonAnnotations(false);
+    }
+  };
+
+
+
+  // DECLGL LAYERS //
+
+
+
+  // // memoized tile layer
+  // const tileLayer = useMemo(() => {
+  //   if (!dimensions) return null;
+
+  //   return new TileLayer({
+  //     id: 'tile-layer',
+  //     pickable: false,
+  //     tileSize: dimensions.tileSize,
+  //     autoHighlight: true,
+  //     highlightColor: [60, 60, 60, 100],
+  //     minZoom: -7,
+  //     maxZoom: 0,
+  //     extent: [0, 0, dimensions.width, dimensions.height],
+  //     getTileData: ({ index }) => {
+  //       setZoomInfo(index);
+  //       const { x, y, z } = index;
+  //       const url = `${ROOT_URL}/morphology_focus_0000_files/${7 + z}/${x}_${y}.jpg`;
+  //       return load(url);
+  //     },
+  //     onViewportLoad: onTilesLoad || (() => console.log('tiles loaded')),
+  //     renderSubLayers: (props) => {
+  //       const [[left, bottom], [right, top]] = props.tile.boundingBox;
+  //       const { width, height } = dimensions;
+  //       const { data, ...otherProps } = props;
+
+  //       return new BitmapLayer({
+  //         ...otherProps,
+  //         image: data,
+  //         bounds: [
+  //           clamp(left, 0, width),
+  //           clamp(top, 0, height),
+  //           clamp(right, 0, width),
+  //           clamp(bottom, 0, height)
+  //         ]
+  //       });
+  //     }
+  //   });
+  // }, [dimensions, onTilesLoad]);
+
+// polygon prep
+const numColors = ANNOTATION_COLORS.length;
+
+// for colors
+const cellAnnotationsColorMap = {} as any;
+for (let i = 0, len = cellAnnotationsCats.length; i < len; i++) {
+  cellAnnotationsColorMap[cellAnnotationsCats[i]] = ANNOTATION_COLORS[i % numColors];
+}
+
+// precalculate polygon geometry constants
+let half = Math.floor(polygonOffset / 2);
+if (half % 2 !== 0) {
+  half += 1;
+}
+const polygonVertexCount = half;
+const separatedCellAnnotationsCodes = separateGroups(cellAnnotationsCodes); // split out data by annotation code
+const annotationCache = {} as any; // cache annotations to avoid repeated lookups
+
+const polygonLayers = useMemo(() => {
+
+  if (!polygonCoords) return null;
+  const polyLayers = [];
+
+  for (const key in separatedCellAnnotationsCodes) {
+    const indices = separatedCellAnnotationsCodes[key];
+    const keyInt = parseInt(key);
+    
+    // skip this layer if hidden
+    if (layerVisibility[keyInt] === false) {
+      continue;
+    }
+    
+    // cache annotation value
+    if (!(keyInt in annotationCache)) {
+      annotationCache[keyInt] = cellAnnotationsCats[keyInt];
+    }
+    const annotationValue = annotationCache[keyInt];
+    const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
+    
+    polyLayers.push(new SolidPolygonLayer({
+      id: annotationValue,
+      data: indices, 
+
+      getPolygon: (index) => {
+        const subArr = new Float32Array(polygonVertexCount);
+        const start = index * polygonOffset;
+
+        // first point
+        subArr[0] = polygonCoords[start];
+        subArr[1] = polygonCoords[start + 1];
+
+        // middle points
+        let j = 2;
+        for (let i = 4; j < polygonVertexCount - 1; i += 4, j += 2) {
+          const coordIndex = start + i;
+          subArr[j] = polygonCoords[coordIndex];
+          subArr[j + 1] = polygonCoords[coordIndex + 1];
+        }
+
+        // close polygon (reuse first point)
+        subArr[polygonVertexCount - 2] = subArr[0];
+        subArr[polygonVertexCount - 1] = subArr[1];
+
+        return subArr;
+      },
+      getFillColor: fillColor,
+      getLineColor: fillColor,
+      opacity: polygonOpacity,
+      filled: true,
+      stroked: true,
+      lineWidthMinPixels: 1,
+      positionFormat: 'XY',
+      pickable: true,
+      onHover: (info) => getPolygonTooltip(info),
+      onClick: (info) => handlePolygonClick(info, ROOT_URL) as any,
+      // highlightedObjectIndex: selectedPolygonIndex ?? -1,
+      // highlightColor: [255, 215, 0, 200], 
+      autoHighlight: true,
+      useDevicePixels: false,
+      updateTriggers: {
+        getFillColor: [cellAnnotations],
+        getLineColor: [cellAnnotations],
+        data: [cellAnnotations],
+        opacity: [polygonOpacity],
+      }
+    }));
+  }
+  
+
+  // NOTE: This is still not working. getPolygon is being called when clicked, and seems like the
+  // correct polygon coords are being used, but nothing is showing up. Not sure why. 
+  const highlightLayer = new PolygonLayer({
+    id: "polygons-highlight",
+    data: selectedPolygonIndex ? [selectedPolygonIndex] : [],
+    getPolygon: (index) => {
+      console.log('Highlighting polygon at index:', index);
+      const subArr = new Float32Array(polygonVertexCount);
+      const start = index * polygonOffset;
+
+      // first point
+      subArr[0] = polygonCoords[start];
+      subArr[1] = polygonCoords[start + 1];
+
+      // middle points
+      let j = 2;
+      for (let i = 4; j < polygonVertexCount - 1; i += 4, j += 2) {
+        const coordIndex = start + i;
+        subArr[j] = polygonCoords[coordIndex];
+        subArr[j + 1] = polygonCoords[coordIndex + 1];
+      }
+
+      // close polygon (reuse first point)
+      subArr[polygonVertexCount - 2] = subArr[0];
+      subArr[polygonVertexCount - 1] = subArr[1];
+      
+      console.log('polygonCoords:', subArr);
+
+      return subArr;
+
+    },
+    getFillColor: [255, 215, 0, 200], // gold fill
+    getLineColor: [255, 255, 0, 255], // yellow border
+    lineWidthMinPixels: 3,
+    pickable: false, // don't intercept clicks
+    updateTriggers: {
+      getPolygon: [selectedPolygonIndex], 
+    },
+  });
+  polyLayers.push(highlightLayer);
+
+
+  return polyLayers;
+}, [selectedPolygonIndex, polygonCoords, polygonOffset, polygonOpacity, 
+    cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility]); 
+
+
+  // for polygon highlighting
+
+  // memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
+  const transcriptLayers = useMemo(() => {
+    if (!transcriptPositions || transcriptPositions.length === 0) return [];
+
+if (transcriptsViewType === 'heatmap') {
+  // default to first selected transcript for heat map for now
+  const firstTranscriptPositions = transcriptPositions[0];
+  if (!firstTranscriptPositions || firstTranscriptPositions.length === 0) return [];
+
+  const pointCount = firstTranscriptPositions.length / 2;
+  
+  return [
+    new GridLayer({
+      id: 'transcript-grid-layer',
+      data: { length: pointCount },
+      getPosition: (d, { index }) => [
+        firstTranscriptPositions[index * 2],
+        firstTranscriptPositions[index * 2 + 1]
+      ],
+      cellSize: heatmapGridSize, 
+      elevationScale: 0,
+      extruded: false,
+      colorRange: [
+        [68, 1, 84, Math.round(255 * heatmapOpacity)],   
+        [72, 40, 120, Math.round(255 * heatmapOpacity)],
+        [62, 74, 137, Math.round(255 * heatmapOpacity)],
+        [49, 104, 142, Math.round(255 * heatmapOpacity)],
+        [38, 130, 142, Math.round(255 * heatmapOpacity)]
+      ],
+      pickable: true,
+      upperPercentile: 100,
+      coverage: 1,
+      updateTriggers: {
+        getFillColor: heatmapOpacity,  
+        cellSize: heatmapGridSize     
+      }
+    })
+  ];
+    } else {
+      
+      return transcriptPositions.map((positions, transcriptIndex) => {
+        if (positions.length === 0) return null;
+
+        const pointCount = positions.length / 2;
+
+        return new ScatterplotLayer({
+          id: `scatterplot-transcript-${transcriptIndex}`,
+          data: { length: pointCount },
+          getPosition: (d, { index }) => [
+            positions[index * 2],
+            positions[index * 2 + 1]
+          ],
+          getFillColor: TRANSCRIPT_COLORS[transcriptIndex % TRANSCRIPT_COLORS.length] as any,
+          filled: true,
+          radiusScale: transcriptPointSize,
+          radiusMinPixels: 1,
+          getRadius: 0.25,
+          lineWidthMinPixels: 1,
+          pickable: false,
+          updateTriggers: {
+            radiusScale: transcriptPointSize,
+          }
+        });
+      }).filter(Boolean); // remove null layers
+    }
+  }, [transcriptPositions, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize]);
+
+  // memoized array of all layers
+  const layers = useMemo(() => {
+    const layerArray = [];
+    
+    // if (tileLayer) layerArray.push(tileLayer);
+
+    if (polygonLayers) {
+      if (Array.isArray(polygonLayers)) {
+        layerArray.push(...polygonLayers);
+      } else {
+        layerArray.push(polygonLayers);
+      }
+    }
+
+    if (transcriptLayers) {
+      if (Array.isArray(transcriptLayers)) {
+        layerArray.push(...transcriptLayers);
+      } else {
+        layerArray.push(transcriptLayers);
+      }
+    }
+    
+    return layerArray;
+  // }, [tileLayer, polygonLayers, transcriptLayers]);
+  }, [ polygonLayers, transcriptLayers]);
+
+  // some error handling
+  if (metadataError || polygonError || transcriptNamesError || transcriptPositionsError) {
+    return (
+      <Box sx={{ p: 2 }}>
+        <Alert severity="error">
+          {metadataError || polygonError || transcriptNamesError || transcriptPositionsError}
+        </Alert>
+      </Box>
+    );
+  }
+
+  // loading state
+  // if (metadataLoading || polygonLoading || transcriptNamesLoading) {
+  if ( polygonLoading || transcriptNamesLoading) {
+    return (
+      <Box sx={{ 
+        display: 'flex', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        height: '100vh' 
+      }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (!loader || !autoProps) return null;
+return (
+<ThemeProvider theme={theme}>
+    <CssBaseline />
+    <HeaderBar theme={theme} mode={mode} setMode={setMode} />
+    <Box sx={{ position: 'relative', width: '100vw', height: '100vh' }}>
+      {/* Slim vertical bar with buttons - always visible */}
+      <Box sx={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        zIndex: 1000,
+        width: HEADER_HEIGHT,
+        height: 'calc(100vh - 32px)',
+        backgroundColor: theme.palette.background.paper,
+        borderRight: `1px solid ${theme.palette.divider}`,
+        boxShadow: 3,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',    
+        py: 0,
+        gap: 0,
+      }}>
+
+        {/* Dataset info Button */}
+        <Tooltip title="Data info" placement="right" arrow>
+          <IconButton
+            onClick={() => setActiveSection(activeSection === 'dataset-info' ? null : 'dataset-info' as any)}
+            sx={{
+              width: HEADER_HEIGHT,
+              height: 48,
+              borderRadius: 0,
+              backgroundColor: activeSection === 'dataset-info' ? theme.palette.primary.main : 'transparent',
+              color: activeSection === 'dataset-info' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+              '&:hover': {
+                backgroundColor: activeSection === 'dataset-info' ? theme.palette.primary.dark : theme.palette.action.hover,
+              },
+            }}
+          >
+            <Icon icon="material-symbols-light:info-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
+          </IconButton>
+        </Tooltip>
+
+        <Box sx={{width: HEADER_HEIGHT, borderBottom:`1px solid ${theme.palette.divider}`} }> </Box>
+
+        {/* Tissue Image Button */}
+        <Tooltip title="Tissue image layer" placement="right" arrow>
+          <IconButton
+            onClick={() => setActiveSection(activeSection === 'tissue' ? null : 'tissue' as any)}
+            sx={{
+              width: HEADER_HEIGHT ,
+              height: 48 ,
+              borderRadius: 0,
+              backgroundColor: activeSection === 'tissue' ? theme.palette.primary.main : 'transparent',
+              color: activeSection === 'tissue' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+              '&:hover': {
+                backgroundColor: activeSection === 'tissue' ? theme.palette.primary.dark : theme.palette.action.hover,
+              },
+            }}
+          >
+            <Icon icon="material-symbols-light:image-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
+          </IconButton>
+        </Tooltip>
+        {/* Cells Button */}
+        <Tooltip title="Cells layer" placement="right" arrow>
+          <IconButton
+            onClick={() => setActiveSection(activeSection === 'cells' ? null : 'cells' as any)}
+            sx={{
+              width: HEADER_HEIGHT,
+              height: 48,
+              borderRadius: 0,
+              backgroundColor: activeSection === 'cells' ? theme.palette.primary.main : 'transparent',
+              color: activeSection === 'cells' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+              '&:hover': {
+                backgroundColor: activeSection === 'cells' ? theme.palette.primary.dark : theme.palette.action.hover,
+              },
+            }}
+          >
+            <Badge badgeContent={cellAnnotationsSelection? 1:0} color="primary">
+              <Icon icon="material-symbols-light:scatter-plot-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
+            </Badge>
+          </IconButton>
+        </Tooltip>
+        {/* Transcripts Button */}
+        <Tooltip title="Transcripts layer" placement="right" arrow>
+          <IconButton
+            onClick={() => setActiveSection(activeSection === 'transcripts' ? null : 'transcripts' as any)}
+            sx={{
+              width: HEADER_HEIGHT,
+              height: 48,
+              borderRadius: 0,
+              backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.main : 'transparent',
+              color: activeSection === 'transcripts' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+              '&:hover': {
+                backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.dark : theme.palette.action.hover,
+              },
+            }}
+          >
+            <Badge badgeContent={transcriptSelection.length} color="primary">
+              <Icon icon="ph:dna-light" width={ICON_WIDTH} height={ICON_HEIGHT} />
+            </Badge>
+          </IconButton>
+        </Tooltip>
+
+        {/* Spacer if needed */}
+        <Box sx={{ flexGrow: 1 }} />
+
+    
+      </Box>
+
+      {/* sidebar main content area */}
+      {sidebarVisible && activeSection && (
+        <Box sx={{
+          position: 'absolute',
+          top: 0,
+          left: HEADER_HEIGHT, 
+          zIndex: 999,
+          backgroundColor: theme.palette.background.paper,
+          borderRadius: 0,
+          boxShadow: 3,
+          width: '22vw',
+          minWidth: '300px',
+          maxWidth: '400px',
+          height: '100vh',
+          maxHeight: 'calc(100vh - 32px)',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+        }}>
+          {/* content header */}
+          <Box sx={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            p: 2,
+            // borderBottom: `1px solid ${theme.palette.divider}`,
+          }}>
+            <Typography variant="h6">
+              {activeSection === 'dataset-info' && 'Data info'}
+              {activeSection === 'tissue' && 'Tissue Image'}
+              {activeSection === 'cells' && 'Cells'}
+              {activeSection === 'transcripts' && 'Transcripts'}
+            </Typography>
+            <IconButton
+              onClick={() => setActiveSection(null)}
+              size="small"
+            >
+              <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} />
+            </IconButton>
+          </Box>
+
+          {/* Scrollable content area */}
+          <Box sx={{
+            flex: 1,
+            overflow: 'auto',
+            p: 1,
+          }}>
+
+            {/* Dataset info Content */}
+            {activeSection === 'dataset-info' && (
+              <Box>
+                  {DatasetInfoDisplay({datasetInfo}) as any}
+              </Box>
+            )}
+
+            {/* Tissue Image Content */}
+            {activeSection === 'tissue' && (
+              <Box sx={{ p: 2 }}>
+                <Box sx={{ mb: 1 }}>
+                  <Box>
+
+                    {/* Nuclear (DAPI) - Blue */}
+                    <Box>
+                      <Box key='dapi' sx={{ display: 'flex', alignItems: 'center', mb: 0}}>
+                        <Box
+                          sx={{
+                            width: 16,
+                            height: 16,
+                            borderRadius: '50%',
+                            backgroundColor: 'rgb(0,0,255)',
+                            mr: 1,
+                            opacity: 1
+                          }}
+                        />
+                        <Typography 
+                          variant="body1"
+                          sx={{ opacity: 1}}
+                        >Nuclear (DAPI)
+                        </Typography>
+                      </Box>
+                      <Box sx={{ml:2, mb:1}}>
+                        <FormControlLabel control={
+                          <Checkbox
+                            checked={dapiChannelVisible}
+                            onChange={(e) => setDapiChannelVisible(e.target.checked)}
+                            size="small"
+                            sx={{ p: 0.5, mr: 0.5 }}
+                          />
+                        } label="Channel visible" />
+                        <Box key='dapi' sx={{ display: 'flex', alignItems: 'center', mb: 0.5}}>
+                          <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap'}}>Contrast limits:</Typography>
+                          <Slider
+                            value={dapiChannelContrastRange}
+                            //@ts-ignore
+                            onChange={(e) => setDapiChannelContrastRange(e.target.value)}
+                            valueLabelDisplay="auto"
+                            // getAriaValueText={valuetext}
+                            min={contrastSliderMin}
+                            max={contrastSliderMax}
+                            sx={{ flexGrow: 1 }}
+                          />
+                          </Box>
+                      </Box>
+                    </Box>
+
+                    {/* Boundary - Green */}
+                    <Box>
+                      <Box key='boundary' sx={{ display: 'flex', alignItems: 'center', mb: 0}}>
+                        <Box
+                          sx={{
+                            width: 16,
+                            height: 16,
+                            borderRadius: '50%',
+                            backgroundColor: 'rgb(0,255,0)',
+                            mr: 1,
+                            opacity: 1
+                          }}
+                        />
+                        <Typography 
+                          variant="body1"
+                          sx={{ opacity: 1}}
+                        >Boundary (ATP1A1/E-Cadherin/CD45)
+                        </Typography>
+                      </Box>
+                      <Box sx={{ml:2, mb:1}}>
+                        <FormControlLabel control={
+                          <Checkbox
+                            checked={boundaryChannelVisible}
+                            onChange={(e) => setBoundaryChannelVisible(e.target.checked)}
+                            size="small"
+                            sx={{ p: 0.5, mr: 0.5 }}
+                          />
+                        } label="Channel visible" />
+                        <Box key='dapi' sx={{ display: 'flex', alignItems: 'center', mb: 0.5}}>
+                          <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap'}}>Contrast limits:</Typography>
+                          <Slider
+                            value={boundaryChannelContrastRange}
+                            //@ts-ignore
+                            onChange={(e) => setBoundaryChannelContrastRange(e.target.value)}
+                            valueLabelDisplay="auto"
+                            // getAriaValueText={valuetext}
+                            min={contrastSliderMin}
+                            max={contrastSliderMax}
+                            sx={{ flexGrow: 1 }}
+                          />
+                          </Box>
+                      </Box>
+                    </Box>
+
+
+                    {/* Interior - RNA - Red */}
+                    <Box>
+                      <Box key='interior-rna' sx={{ display: 'flex', alignItems: 'center', mb: 0}}>
+                        <Box
+                          sx={{
+                            width: 16,
+                            height: 16,
+                            borderRadius: '50%',
+                            backgroundColor: 'rgb(255,0,0)',
+                            mr: 1,
+                            opacity: 1
+                          }}
+                        />
+                        <Typography 
+                          variant="body1"
+                          sx={{ opacity: 1}}
+                        >Interior - RNA (18S)
+                        </Typography>
+                      </Box>
+                      <Box sx={{ml:2, mb:1}}>
+                        <FormControlLabel control={
+                          <Checkbox
+                            checked={interiorRnaChannelVisible}
+                            onChange={(e) => setInteriorRnaChannelVisible(e.target.checked)}
+                            size="small"
+                            sx={{ p: 0.5, mr: 0.5 }}
+                          />
+                        } label="Channel visible" />
+                        <Box key='dapi' sx={{ display: 'flex', alignItems: 'center', mb: 0.5}}>
+                          <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap'}}>Contrast limits:</Typography>
+                          <Slider
+                            value={interiorRnaChannelContrastRange}
+                            //@ts-ignore
+                            onChange={(e) => setInteriorRnaChannelContrastRange(e.target.value)}
+                            valueLabelDisplay="auto"
+                            // getAriaValueText={valuetext}
+                            min={contrastSliderMin}
+                            max={contrastSliderMax}
+                            sx={{ flexGrow: 1 }}
+                          />
+                          </Box>
+                      </Box>
+                    </Box>
+
+                    {/* Interior - Protein - Yellow */}
+                    <Box>
+                      <Box key='interior-protein' sx={{ display: 'flex', alignItems: 'center', mb: 0}}>
+                        <Box
+                          sx={{
+                            width: 16,
+                            height: 16,
+                            borderRadius: '50%',
+                            backgroundColor: 'rgb(255,255,0)',
+                            mr: 1,
+                            opacity: 1
+                          }}
+                        />
+                        <Typography 
+                          variant="body1"
+                          sx={{ opacity: 1}}
+                        >Interior - Protein (alphaSMA/Vimentin)
+                        </Typography>
+                      </Box>
+                      <Box sx={{ml:2, mb:1}}>
+                        <FormControlLabel control={
+                          <Checkbox
+                            checked={interiorProteinChannelVisible}
+                            onChange={(e) => setInteriorProteinChannelVisible(e.target.checked)}
+                            size="small"
+                            sx={{ p: 0.5, mr: 0.5 }}
+                          />
+                        } label="Channel visible" />
+                        <Box key='dapi' sx={{ display: 'flex', alignItems: 'center', mb: 0.5}}>
+                          <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap'}}>Contrast limits:</Typography>
+                          <Slider
+                            value={interiorProteinChannelContrastRange}
+                            //@ts-ignore
+                            onChange={(e) => setInteriorProteinChannelContrastRange(e.target.value)}
+                            valueLabelDisplay="auto"
+                            // getAriaValueText={valuetext}
+                            min={contrastSliderMin}
+                            max={contrastSliderMax}
+                            sx={{ flexGrow: 1 }}
+                          />
+                          </Box>
+                      </Box>
+                    </Box>
+
+                  </Box>
+                </Box>
+              </Box>
+            )}
+
+            {/* Cells Content */}
+            {activeSection === 'cells' && (
+              <Box sx={{p:1}}>
+                <Box sx={{ mb: 2 }}>
+                  <Autocomplete
+                    options={obsKeysForPlottingAnnotations.map((name: any, idx: number) => ({ label: name, value: name}))}
+                    onChange={(_: any, newValue: any) => {
+                      if (!newValue) {
+                        newValue = {label: 'None', value: 'None'}
+                      }
+                      setCellAnnotationsSelection(newValue)
+                      handleCellAnnotationsChange(_, newValue.value);
+                    }} 
+                    value={cellAnnotationsSelection as unknown as {label: string, value: string}}
+                    renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="Cell annotations"
+                      variant="outlined"
+                      placeholder="Select annotations"
+                    />
+                    )}
+                    fullWidth
+                    size="small"
+                  />
+                  {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells'}></CustomLoadingCircle>)}
+                </Box>
+
+                {/* Cell annotations controls */}
+                {cellAnnotationsCats.length > 0 && (
+                  <Box sx={{ mb: 2 }}>
+                    <Button
+                      variant="outlined" size="small"
+                      sx={{ cursor: 'pointer', mb: 2 }}
+                      onClick={handleToggleAllCellLayers}
+                    >
+                      {Object.values(layerVisibility).every(v => v) ? 'Hide All' : 'Show All'}
+                    </Button>
+                    
+                    <Box sx={{
+                      maxHeight: '70vh', 
+                      overflowY: 'auto',
+                      paddingRight: '8px',
+                    }}>
+                      {cellAnnotationsCats.map((celltype, idx) => {
+                        const color = cellAnnotationsColorMap[celltype] || [128, 128, 128, 200];
+                        const name = celltype;
+                        const positions = separatedCellAnnotationsCodes[idx] || [];
+                        const count = positions.length;
+                        const isVisible = layerVisibility[idx] !== false;
+
+                        return (
+                          <Box key={name} sx={{ display: 'flex', alignItems: 'center', mb: 0.5}}>
+                            <Checkbox
+                              checked={isVisible}
+                              onChange={(e) => handleCellLayerVisibilityChange(idx, e.target.checked)}
+                              size="small"
+                              sx={{ p: 0.5, mr: 0.5 }}
+                            />
+                            <Box
+                              sx={{
+                                width: 16,
+                                height: 16,
+                                borderRadius: '50%',
+                                backgroundColor: `rgba(${color.join(',')})`,
+                                border: '1px solid #333',
+                                mr: 1,
+                                opacity: isVisible ? 1 : 0.5,
+                              }}
+                            />
+                            <Typography 
+                              variant="body2"
+                              sx={{ opacity: isVisible ? 1 : 0.5 }}
+                            >{name} ({count.toLocaleString()})
+                            </Typography>
+                          </Box>
+                        );
+                      })}
+                    </Box>
+                    
+                    <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                        Total cell polygons:{' '}
+                        {sumCellCountsOfVisibleGroups(separatedCellAnnotationsCodes, layerVisibility).toLocaleString()}
+                      </Typography>
+                    </Box>
+                  </Box>
+                )}
+
+                {/* Polygon opacity slider */}
+                <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+                  <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                    Polygon Opacity
+                  </Typography>
+                  <Slider
+                    value={polygonOpacity}
+                    onChange={handleOpacityChange}
+                    aria-label="Polygon opacity"
+                    valueLabelDisplay="auto"
+                    step={0.01}
+                    min={0}
+                    max={1}
+                    sx={{ flexGrow: 1 }}
+                  />
+                </Box>
+              </Box>
+            )}
+
+            {/* Transcripts Content */}
+            {activeSection === 'transcripts' && (
+              <Box sx={{p:1}}>
+                <Box sx={{ mb: 2 }}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel id="transcripts-dropdown-label"></InputLabel>
+                    <Autocomplete
+                      multiple
+                      options={transcriptNames.map((name, idx) => ({ label: name, value: idx }))}
+                      value={transcriptSelection || []}
+                      onChange={(_, newValue) => {
+                        setTranscriptSelection(newValue as any);
+                      }} 
+                      getOptionLabel={(option) => option.label}
+                      isOptionEqualToValue={(option, value) => option.value === value.value}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          label="Genes"
+                          variant="outlined"
+                          disabled={transcriptNamesLoading}
+                          placeholder="Select Genes"
+                        />
+                      )}
+                      disabled={transcriptNamesLoading}
+                      fullWidth
+                      size="small"
+                    />
+                  </FormControl>
+                </Box>
+
+                {/* Transcripts legend */}
+                <Box sx={{ mb: 2 }}>
+                  <Box sx={{ mb: 2 }}>
+                    {transcriptSelection.map((selected, idx) => {
+                      const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
+                      const name = selected.label;
+                      const positions = transcriptPositions[idx] || [];
+                      const count = positions.length ? positions.length / 2 : 0;
+                      const isLoading = transcriptPositions[idx] === undefined;
+                      
+                      // check if this transcript is displayed in heatmap 
+                      const isHeatmapMode = transcriptsViewType === 'heatmap';
+                      const isFirstTranscript = idx === 0;
+                      const isDisplayedInHeatmap = isHeatmapMode && isFirstTranscript;
+                      const isGreyedOut = isHeatmapMode && !isFirstTranscript;
+
+                      return (
+                        <Box key={name} sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+                          <Box
+                            sx={{
+                              width: 16,
+                              height: 16,
+                              borderRadius: '50%',
+                              backgroundColor: isGreyedOut 
+                                ? 'rgba(128, 128, 128, 0.3)' 
+                                : `rgba(${color.join(',')})`,
+                              border: '1px solid #333',
+                              mr: 1,
+                              opacity: isGreyedOut ? 0.5 : 1,
+                            }}
+                          />
+                          <Typography 
+                            variant="body2"
+                            sx={{
+                              color: isGreyedOut ? 'text.disabled' : 'text.primary',
+                              opacity: isGreyedOut ? 0.6 : 1,
+                            }}
+                          >
+                            {isLoading ? (
+                              <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                                {name} (<CustomLoadingCircle size={12} text='Loading transcripts'></CustomLoadingCircle>)
+                              </Box>
+                            ) : (
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <span>{`${name} (${count.toLocaleString()})`}</span>
+                                {isDisplayedInHeatmap && (
+                                  <Typography 
+                                    sx={{ 
+                                      fontStyle: 'italic', 
+                                      color: 'text.secondary',
+                                      fontSize: '0.75rem'
+                                    }}
+                                  >
+                                    - Currently displayed in heatmap
+                                  </Typography>
+                                )}
+                              </Box>
+                            )}
+                          </Typography>
+                        </Box>
+                      );
+                    })}
+                  </Box>
+
+                  <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                      Total transcripts:{' '}
+                      {transcriptSelection.reduce((sum, _, idx) => {
+                        const positions = transcriptPositions[idx] || [];
+                        const count = positions.length ? positions.length / 2 : 0;
+                        return sum + count;
+                      }, 0).toLocaleString()}
+                    </Typography>
+                  </Box>
+                </Box>
+
+                {/* Transcripts layer menus */}
+                <ViewTranscriptsAsToggle 
+                  setTranscriptsViewType={setTranscriptsViewType}
+                  heatmapOpacity={heatmapOpacity}
+                  setHeatmapOpacity={setHeatmapOpacity}
+                  heatmapGridSize={heatmapGridSize}
+                  setHeatmapGridSize={setHeatmapGridSize}
+                  transcriptPointSize={transcriptPointSize}
+                  setTranscriptPointSize={setTranscriptPointSize}
+                />
+              </Box>
+            )}
+          </Box>
+        </Box>
+      )}
+    {/* <DeckGL
+      views={[new OrthographicView({ id: 'ortho'})]}  
+      layers={layers}
+      initialViewState={{
+        ortho: INITIAL_VIEW_STATE  
+      }}
+      controller={true}
+      getTooltip={getTooltip}
+      style={{
+        backgroundColor: deckBgColor
+      }}
+    /> */}
+     <PictureInPictureViewer
+     //@ts-ignore
+       loader={loader.data}//@ts-ignore
+       contrastLimits={imageChannelProps.contrastLimits}
+       // Default extension is ColorPaletteExtension so no need to specify it if
+      // that is the desired rendering, using the `colors` prop.
+       //@ts-ignore
+       colors={imageChannelProps.colors}//@ts-ignore
+       channelsVisible={imageChannelProps.channelsVisible}//@ts-ignore
+       selections={imageChannelProps.selections}
+       height={1080}
+       width={1920}
+       //@ts-ignore
+       otherLayers = {layers}
+       deckBackgroundColor={deckBgColor}
+     />
+      {tooltipContent && (
+        <div
+          style={{
+            position: "absolute",
+            left: tooltipPos.x + 10,
+            top: tooltipPos.y,
+            pointerEvents: "auto", // allow button click
+            background: "rgba(0,0,0,0.8)",
+            color: "white",
+            padding: "8px 12px",
+            borderRadius: "4px",
+            fontSize: "12px",
+            fontFamily: "monospace",
+            zIndex: 1000,
+            minWidth: "200px",
+          }}
+        >
+          {/* Close Button */}
+          <IconButton
+            size="small"
+            style={{
+              position: "absolute",
+              top: "4px",
+              right: "4px",
+              color: "white",
+            }}
+            onClick={() => {
+              setTooltipContent(null);
+              setSelectedPolygonIndex(null);
+            }}
+          >
+            <CloseIcon fontSize="small" />
+          </IconButton>
+
+          {/* Content */}
+          <div style={{ paddingTop: "20px" }}>{tooltipContent}</div>
+        </div>
+      )}
+
+    </Box>
+    </ThemeProvider>
+  );
+}
+
+export default App;
+
+export const renderToDOM = (container: HTMLDivElement) => {
+  const root = createRoot(container);
+  root.render(<App />);
+  return root;
+};

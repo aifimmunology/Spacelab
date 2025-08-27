@@ -1,0 +1,386 @@
+import { useEffect, useState, useMemo } from 'react';
+import { openArray, openGroup} from 'zarr';
+import { encodeCellIdToStr } from '../utils/functions';
+import { ROOT_URL } from '../config/constants';
+
+import { loadOmeTiff } from '@hms-dbmi/viv';
+import { MultiscaleImageLayer } from '@vivjs/layers';
+
+import { DataSetInfo, TilelayerDimensions, transcriptsDropdownSelectionType } from '../config/types';
+import { omeTiffScaleFactor, nObsCutoff, IMAGE_URL } from '../config/constants';
+
+// @ts-ignore
+import { File as H5File } from 'jsfive';
+
+export const useDatssetInfo = () => {
+
+  const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({});
+
+  useEffect(() => {
+    // get cells.zarr attrs 
+    const fetchCellAttrs = async() => {
+        const attrsGroup = await openGroup(`${ROOT_URL}/cells.zarr/`);
+        const attrs = await attrsGroup.attrs.asObject();
+
+        setDatasetInfo(attrs)
+    }
+    fetchCellAttrs();
+
+    return () => {
+    };
+  }, []);
+  return {datasetInfo}
+}
+
+export const useDZIMetadata = () => {
+  const [dimensions, setDimensions] = useState<TilelayerDimensions>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchMetadata = async () => {
+      try {
+        const dziSource = `${ROOT_URL}/morphology_focus_0000.dzi`;
+        const response = await fetch(dziSource);
+        
+        if (!response.ok) {
+          throw new Error(`Failed to fetch metadata: ${response.statusText}`);
+        }
+
+        const xmlText = await response.text();
+        const dziXML = new DOMParser().parseFromString(xmlText, 'text/xml');
+
+        const imageNode = dziXML.getElementsByTagName('Image')[0];
+        const sizeNode = dziXML.getElementsByTagName('Size')[0];
+
+        if (!imageNode || !sizeNode) {
+          throw new Error('Invalid DZI format');
+        }
+
+        const overlap = Number(imageNode.getAttribute('Overlap'));
+        if (overlap !== 0) {
+          console.warn('Overlap parameter is nonzero and should be 0');
+        }
+
+        // const scaler = 1.1765 // this is for 1.5 mil ln
+        const scaler = 2.3529; // 300k ln
+        //const size = 4.706; // this is for colon // <<<< adjusting tiles in this way may have a performance impact? 
+
+        // neet to get number of cells to calcultate scale of image
+        // const group = await openGroup(`${ROOT_URL}/cells.zarr/` as any);
+        // const attrs = await group.attrs.asObject();
+        // let numCells: number;
+        // if ('number_cells' in attrs) {
+        //   numCells = attrs.number_cells;
+        // } else { numCells = 300000; }
+        // const scaler = Math.sqrt(1854100/numCells);
+        // console.log('numCells', numCells);
+        // console.log('scaler', scaler);
+        // let scaler = 0.2125; // default to 1, can be adjusted later if needed
+        
+        if (isMounted) {
+          setDimensions({
+            height: Number(sizeNode.getAttribute('Height')) / scaler,
+            width: Number(sizeNode.getAttribute('Width')) / scaler,
+            tileSize: Number(imageNode.getAttribute('TileSize')) / scaler
+          });
+        }
+      } catch (err) {
+        if (isMounted) {
+          setError(err instanceof Error ? err.message : 'Failed to load metadata');
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    // fetchMetadata();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  return { dimensions, loading, error };
+};
+
+export const usePolygonData = (ROOT_URL: string) => {
+  const [obsKeysForPlottingAnnotations, setObsKeysForPlottingAnnotations] = useState<string[]>([]);
+  const [polygonOffset, setPolygonOffset] = useState<number>(0);
+  const [polygonCoords, setPolygonCoords] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadZarr = async () => {
+      try {
+        // read ploygon coordinates from Zarr store
+        const z = await openArray({
+          store: `${ROOT_URL}/cell_info.zarr/uns/polygon_vertices/`
+        });
+
+        let arr = await z.get(null) as {data:Float32Array};
+
+        // scale vertex coords to match ome-tiff
+        for (let i = 0; i < arr.data.length; i++) {
+          arr.data[i] *= omeTiffScaleFactor;
+        }
+
+        // get polygon offset attrs -- length of each polygon in the flat vertex coordinate array
+        const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
+        const attrs = await attrsGroup.attrs.asObject();
+        const polygonOffset = attrs['polygon_offset'];   
+
+        // get obs keys to be plotted as polygon annotaitons, limiting them when too many unique values
+        const obsGroups: string[] = attrs['obs_groups'] || [];
+        const nUniqueObs: number[] = attrs['n_unique_obs'] || [];
+        const obsKeysForPlottingAnnotations = obsGroups.filter(
+          (_group, idx) => nUniqueObs[idx] <= nObsCutoff
+        );
+
+        
+        if (isMounted) {
+          // setPolygonCoords(polys);
+          setPolygonCoords(arr.data);
+          setPolygonOffset(polygonOffset);
+          setObsKeysForPlottingAnnotations(obsKeysForPlottingAnnotations);
+        }
+      } catch (err) {
+        if (isMounted) {
+            console.error(err);
+            setError('CORS error - use http-server --cors or python CORS server');
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadZarr();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [ROOT_URL]);
+
+  return {obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading, error };
+};
+
+
+export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: transcriptsDropdownSelectionType) => {
+  const [transcriptPositions, setTranscriptPositions] = useState<Float32Array[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let isMounted = true;
+    setLoading(true);
+    setError(undefined);
+
+    const loadPositions = async () => {
+      try {
+        // ff no transcripts selected, return empty array
+        if (transcriptSelection.length === 0) {
+          if (isMounted) {
+            setTranscriptPositions([]);
+            setLoading(false);
+          }
+          return;
+        }
+
+        // load all selected transcripts in parallel
+        const loadPromises = transcriptSelection.map(async (index) => {
+          const z = await openArray({
+            store: `${ROOT_URL}/transformed_transcripts.zarr/positions/${index.value}/`,
+          });
+          return await z.get(null);
+        });
+
+        const allArrays = await Promise.all(loadPromises);
+        
+        // flatten each array separately
+        const flattenArray = (data: any): Float32Array => {
+          const result: number[] = [];
+          
+          const flatten = (item: any) => {
+            if (typeof item === 'number') {
+              result.push(item);
+            } else if (item && typeof item[Symbol.iterator] === 'function') {
+              for (const subItem of item) {
+                flatten(subItem);
+              }
+            }
+          };
+          
+          flatten(data.data);
+          return new Float32Array(result);
+        };
+
+        // create separate float32 arrays for each transcript
+        const separateArrays: Float32Array[] = [];
+        for (const arr of allArrays) {
+          if (typeof arr === 'number') {
+            console.error('Unexpected number result from zarr');
+            separateArrays.push(new Float32Array(0));
+            continue;
+          }
+          let flatArr = flattenArray(arr)
+          for (let i = 0; i < flatArr.length; i++) {
+            flatArr[i] *= omeTiffScaleFactor;
+          }
+          separateArrays.push(flatArr);
+        }
+        
+        if (isMounted) {
+          setTranscriptPositions(separateArrays);
+        }
+      } catch (err) {
+        console.error('Error loading transcript positions:', err);
+        if (isMounted) {
+          setError('Failed to load transcript positions');
+          setTranscriptPositions([]);
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadPositions();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [ROOT_URL, transcriptSelection]);
+
+  return { transcriptPositions, loading, error };
+};
+
+
+export const useH5adData = (ROOT_URL: string) => {
+  const [h5adData, setH5adData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadH5ad = async () => {
+      try {
+        const response = await fetch(`${ROOT_URL}/xenium_TIS02790-001_adata_scvi_cellcharter.h5ad`);
+        const buffer = await response.arrayBuffer();
+
+        const f = new H5File(buffer);
+
+        const cellIdDataset = f.get('obs/cell_id');
+
+        const cellIdsRaw = cellIdDataset?.value;
+        const cellIds = Array.from(cellIdsRaw, x => String(x));
+
+        if (isMounted) {
+          setH5adData(cellIds);
+        }
+      } catch (err) {
+        console.error('Failed to load H5AD:', err);
+        if (isMounted) {
+          setError('Failed to load .h5ad — check CORS, path, and file format');
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadH5ad();
+    return () => {
+      isMounted = false;
+    };
+  }, [ROOT_URL]);
+
+  return { h5adData, loading, error };
+};
+
+// New hook for Viv MultiscaleImageLayer
+export const useVivImage = () => {
+  const [pixelSource, setPixelSource] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let mounted = true;
+    
+    const loadImage = async () => {
+      try {
+        const result = await loadOmeTiff(IMAGE_URL);
+        if (mounted) {
+          console.log("OME-TIFF loader result:", result);
+          
+          // Extract the data array from the result
+          if (result?.data && Array.isArray(result.data) && result.data.length > 0) {
+            setPixelSource(result.data);
+          } else {
+            throw new Error("Invalid loader structure: expected result.data to be a non-empty array");
+          }
+        }
+      } catch (err) {
+        console.error("Failed to load OME-TIFF:", err);
+        if (mounted) {
+          const errorMessage = err instanceof Error ? err.message : 'Unknown error';
+          if (errorMessage.includes('compression method identifier')) {
+            setError(`Unsupported TIFF compression. Please convert your TIFF file using: gdal_translate -co COMPRESS=NONE input.tif output.tif`);
+          } else {
+            setError(`Failed to load OME-TIFF image: ${errorMessage}`);
+          }
+        }
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadImage();
+    
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const vivLayer = useMemo(() => {
+    
+    if (!pixelSource || !Array.isArray(pixelSource) || pixelSource.length === 0) {
+      return null;
+    }
+
+    try {
+      return new MultiscaleImageLayer({
+        id: "ome-tiff-layer",
+        loader: pixelSource,
+        opacity: 1.0,
+        // viewportId: VIEW_ID,
+        contrastLimits: [[0, 65535]],
+        dtype: "Uint16",
+        channelsVisible: [true, false, false],
+        selections: [{ t: 0, z: 0, c: 0 }],
+        onTileError: (error: any) => {
+          console.warn("Tile loading error (likely compression issue):", error);
+          // You could set a state here to show a user-friendly message
+        }
+      });
+    } catch (err) {
+      console.error("Failed to create MultiscaleImageLayer:", err);
+      return null;
+    }
+  }, [pixelSource]);
+
+  return { pixelSource, vivLayer, loading, error };
+};

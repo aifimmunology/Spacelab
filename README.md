@@ -1,17 +1,37 @@
-# React + DeckGL demo app for Xenium data
-This is a temp repo for playing around with react + deckgl to see if it can replace Dash to gain a bit more customizability and scalability for a Xenium spatial transcriptomics app. 
+# React + DeckGL visualization app for Xenium data
+Visualize Xenium data in an interactive app using React, DeckGL, and Viv. 
+
+![App screenshot](./public/xenium-viz-app-screenshot.png)
+
+
 
 ## Get things set up
+
+Install node from: https://nodejs.org/
+
+Optional: Update `npm` with: `npm install -g npm`      
+
+## Clone the repo
+
 ```
-cd deckgl-react-app
+git clone https://github.com/aifimmunology/data-apps-vis.git
 ```
+
+```
+cd apps/spatial/react
+```
+
+## Install app dependencies   
 
 ```
 npm install
 ```
 
+## Convert data
+Use `data/prep_xenium_data_for_viz.ipynb` to get Xenium data from HISE by Batch ID and convert everything so that it works with the app. When finished, download the entire Xenium directory locally to run with the app.   
+
 ## Set the data path
-Update `server/server.js` to point to the test data directory. 
+Update `server/server.js` to point to the data directory that was generated in the previous step. 
 
 Run the data server with:
 ``` 
@@ -38,7 +58,10 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions       
 
-### 0.5.0 
+### 0.5.01 
+- Update README and fix npm issue. 
+
+### 0.5.00
 - Addinig initial working app which includes all basic features including:
     - Plot all 4 channels from Xenium OME-TIFF with individual channel controls. 
     - Plot cell segmentations as polygons with tooltip and additional info on click. 

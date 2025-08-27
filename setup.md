@@ -1,5 +1,6 @@
 # Deck.gl app POC
 
+### Just some notes on how the app was initially set up to remind me
 
 Create project       
 `npx create-react-app deck-app --template typescript`      

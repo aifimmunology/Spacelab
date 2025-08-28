@@ -58,6 +58,9 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions       
 
+### 0.5.02
+- Add microns size legend that updates with zoom level. 
+
 ### 0.5.01 
 - Update README and fix npm issue. 
 

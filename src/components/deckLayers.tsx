@@ -1334,13 +1334,44 @@ return (
           >
             <CloseIcon fontSize="small" />
           </IconButton>
-
           {/* Content */}
           <div style={{ paddingTop: "20px" }}>{tooltipContent}</div>
         </div>
       )}
-
     </Box>
+
+    {/* Size legend */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px", 
+          position: "absolute",
+          bottom: "10px",
+          right: "10px",
+          zIndex: "100000",
+          color: "white",
+          backgroundColor: "rgba(38, 38, 38, 0.9)",
+          padding: "5px 10px",
+          borderRadius: "5px",
+          fontSize: "14px",
+        }}
+      >
+        <div id="size-legend-text">
+        </div>
+        <div
+          style={{
+            width: '300px', 
+            height: "10px",
+            borderRight: "1px solid white",
+            borderLeft: "1px solid white",
+            borderBottom: "1px solid white",
+          }}
+        />
+      </div>
+
+
+
     </ThemeProvider>
   );
 }

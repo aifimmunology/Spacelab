@@ -121,6 +121,15 @@ class VivViewerWrapper extends React.PureComponent {
           currentViewState
         });
       });
+
+      // update the size legend since we're getting the view state anyways...
+      const legend = document.getElementById('size-legend-text');
+      if (legend) {
+        const zoom = viewStates[viewId]?.zoom ?? 0;
+        const convertedDistance = 300 / Math.pow(2, zoom);
+        legend.innerHTML = `${convertedDistance.toFixed(2)} μm`;
+      } 
+
       return { viewStates };
     });
     return viewState;

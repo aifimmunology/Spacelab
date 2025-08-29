@@ -55,107 +55,107 @@ export const sumCellCountsOfVisibleGroups = (
 
 
 
-    export const getPolygonTooltip = (info: any) => {
-        if (info.object !== undefined) {
-          // create or update tooltip
-          const tooltip = document.getElementById('deckgl-tooltip') || (() => {
-            const div = document.createElement('div');
-            div.id = 'deckgl-tooltip';
-            div.style.position = 'absolute';
-            div.style.pointerEvents = 'none';
-            div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-            div.style.color = 'white';
-            div.style.padding = '8px 12px';
-            div.style.borderRadius = '5px';
-            div.style.fontSize = '12px';
-            div.style.fontFamily = 'monospace';
-            div.style.zIndex = '1000';
-            div.style.transition = 'opacity 0.2s';
-            document.body.appendChild(div);
-            return div;
-          })();
+export const getPolygonTooltip = (info: any) => {
+    if (info.object !== undefined) {
+      // create or update tooltip
+      const tooltip = document.getElementById('deckgl-tooltip') || (() => {
+        const div = document.createElement('div');
+        div.id = 'deckgl-tooltip';
+        div.style.position = 'absolute';
+        div.style.pointerEvents = 'none';
+        div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
+        div.style.color = 'white';
+        div.style.padding = '8px 12px';
+        div.style.borderRadius = '5px';
+        div.style.fontSize = '12px';
+        div.style.fontFamily = 'monospace';
+        div.style.zIndex = '1000';
+        div.style.transition = 'opacity 0.2s';
+        document.body.appendChild(div);
+        return div;
+      })();
 
-          tooltip.innerHTML = `Annotation: ${info.layer.id}<br/> <small>Click for more info</small>`;
-          tooltip.style.left = `${info.x + 10}px`;
-          tooltip.style.top = `${info.y - 0}px`;
-          tooltip.style.opacity = '1';
-          tooltip.style.display = 'block';
-        } else {
-          // hide tooltip when not hovering
-          const tooltip = document.getElementById('deckgl-tooltip');
-          if (tooltip) {
-            tooltip.style.opacity = '0';
-            setTimeout(() => {
-              tooltip.style.display = 'none';
-            }, 200);
-          }
-        }
-      };
-
-
-    export const getPolygonInfoFromZarr = async (index: number, ROOT_URL: string) => {
-        const arr = await openArray({
-          store: `${ROOT_URL}/cells.zarr/cell_summary`
-        });
-        const attrs = await arr.attrs.asObject();
-        const colDescriptors = attrs['column_descriptions']; 
-        const values = await arr.get([index])
-
-        const parentAttrs = await openGroup(`${ROOT_URL}/cells.zarr`)
-        const parentAttrsObj = await parentAttrs.attrs.asObject();
-        const methodsArr = await openArray({
-          store: `${ROOT_URL}/cells.zarr//polygon_sets/0/method`
-        });
-        const methodVal = await methodsArr.get([index]);
-        const textSegMethod = parentAttrsObj['segmentation_methods'][methodVal as any]
-
-        //@ts-ignore
-        const zipped = colDescriptors.map((desc, i) => `${desc}: ${values.data[i]}`);
-        zipped.push(`Segmentation method: ${textSegMethod}`)
-
-        //@ts-ignore
-        const htmlString = zipped.map(line => `<div>${line}</div>`).join("");
-
-        return htmlString;
-
-    };
+      tooltip.innerHTML = `Annotation: ${info.layer.id}<br/> <small>Click for more info</small>`;
+      tooltip.style.left = `${info.x + 10}px`;
+      tooltip.style.top = `${info.y - 0}px`;
+      tooltip.style.opacity = '1';
+      tooltip.style.display = 'block';
+    } else {
+      // hide tooltip when not hovering
+      const tooltip = document.getElementById('deckgl-tooltip');
+      if (tooltip) {
+        tooltip.style.opacity = '0';
+        setTimeout(() => {
+          tooltip.style.display = 'none';
+        }, 200);
+      }
+    }
+  };
 
 
-    export const getPolygonInfoOnClick = async (info: any, ROOT_URL: string) => {
-        if (info.object !== undefined) {
-          // Create or update tooltip
-          const tooltip = document.getElementById('deckgl-tooltip') || (() => {
-            const div = document.createElement('div');
-            div.id = 'deckgl-tooltip';
-            div.style.position = 'absolute';
-            div.style.pointerEvents = 'none';
-            div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-            div.style.color = 'white';
-            div.style.padding = '8px 12px';
-            div.style.borderRadius = '4px';
-            div.style.fontSize = '12px';
-            div.style.fontFamily = 'monospace';
-            div.style.zIndex = '1000';
-            div.style.transition = 'opacity 0.2s';
-            document.body.appendChild(div);
-            return div;
-          })();
-          tooltip.innerHTML = 'test';
-          const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
-          tooltip.innerHTML = `${polyInfo} ${info.layer.id}`;
-          tooltip.style.left = `${info.x + 10}px`;
-          tooltip.style.top = `${info.y - 0}px`;
-          tooltip.style.opacity = '1';
-          tooltip.style.display = 'block';
-        } else {
-          // Hide tooltip when not hovering
-          const tooltip = document.getElementById('deckgl-tooltip');
-          if (tooltip) {
-            tooltip.style.opacity = '0';
-            setTimeout(() => {
-              tooltip.style.display = 'none';
-            }, 200);
-          }
-        }
-      };
+export const getPolygonInfoFromZarr = async (index: number, ROOT_URL: string) => {
+    const arr = await openArray({
+      store: `${ROOT_URL}/cells.zarr/cell_summary`
+    });
+    const attrs = await arr.attrs.asObject();
+    const colDescriptors = attrs['column_descriptions']; 
+    const values = await arr.get([index])
+
+    const parentAttrs = await openGroup(`${ROOT_URL}/cells.zarr`)
+    const parentAttrsObj = await parentAttrs.attrs.asObject();
+    const methodsArr = await openArray({
+      store: `${ROOT_URL}/cells.zarr//polygon_sets/0/method`
+    });
+    const methodVal = await methodsArr.get([index]);
+    const textSegMethod = parentAttrsObj['segmentation_methods'][methodVal as any]
+
+    //@ts-ignore
+    const zipped = colDescriptors.map((desc, i) => `${desc}: ${values.data[i]}`);
+    zipped.push(`Segmentation method: ${textSegMethod}`)
+
+    //@ts-ignore
+    const htmlString = zipped.map(line => `<div>${line}</div>`).join("");
+
+    return htmlString;
+
+};
+
+
+export const getPolygonInfoOnClick = async (info: any, ROOT_URL: string) => {
+    if (info.object !== undefined) {
+      // Create or update tooltip
+      const tooltip = document.getElementById('deckgl-tooltip') || (() => {
+        const div = document.createElement('div');
+        div.id = 'deckgl-tooltip';
+        div.style.position = 'absolute';
+        div.style.pointerEvents = 'none';
+        div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
+        div.style.color = 'white';
+        div.style.padding = '8px 12px';
+        div.style.borderRadius = '4px';
+        div.style.fontSize = '12px';
+        div.style.fontFamily = 'monospace';
+        div.style.zIndex = '1000';
+        div.style.transition = 'opacity 0.2s';
+        document.body.appendChild(div);
+        return div;
+      })();
+      tooltip.innerHTML = 'test';
+      const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
+      tooltip.innerHTML = `${polyInfo} ${info.layer.id}`;
+      tooltip.style.left = `${info.x + 10}px`;
+      tooltip.style.top = `${info.y - 0}px`;
+      tooltip.style.opacity = '1';
+      tooltip.style.display = 'block';
+    } else {
+      // Hide tooltip when not hovering
+      const tooltip = document.getElementById('deckgl-tooltip');
+      if (tooltip) {
+        tooltip.style.opacity = '0';
+        setTimeout(() => {
+          tooltip.style.display = 'none';
+        }, 200);
+      }
+    }
+  };
 

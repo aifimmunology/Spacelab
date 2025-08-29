@@ -3,7 +3,7 @@ import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import { Box, Typography } from '@mui/material';
 import { Icon } from '@iconify/react';
-import { ICON_HEIGHT } from '../config/constants';
+import { ICON_HEIGHT, ICON_WIDTH} from '../config/constants';
 
 
 
@@ -15,15 +15,57 @@ export default function InfoDrawer() {
   };
 
   const DrawerContent = (
-    <Box sx={{ width: '20vw', p:2}} role="presentation" onClick={toggleDrawer(false)}>
-      <Typography component="span" variant="h5" sx={{ fontWeight: 'bold', mb: 1}}>
-        Help section
-      </Typography>
-      <hr></hr>
-      <Typography component="span" variant="body1">
-        Some helpful text.
+<Box sx={{ width: '20vw', p:2}} role="presentation" onClick={toggleDrawer(false)}>
+  <Typography component="span" variant="h5" sx={{ fontWeight: 'bold', mb: 1}}>
+    App Info
+  </Typography>
+  <hr></hr>
+  <Typography component="span" variant="body1">
+    Use the left sidebar to manipulate the data layers. The plot shows:
+  </Typography>
+  
+  {/* Tissue Section */}
+  <Box sx={{ mt: 2, mb: 2 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
+      <Icon icon="material-symbols-light:image-outline" width={24} height={24} />
+      <Typography component="span" variant="h6" sx={{ ml: 0, fontWeight: 'bold' }}>
+        Tissue Image Layer
       </Typography>
     </Box>
+    <Typography component="span" variant="body1" sx={{ ml: 0 }}>
+      The base layer consists of a multi-channel tissue image. Use the Tissue Image Layer controls to toggle 
+      channel visibility and set contrast limits.
+    </Typography>
+  </Box>
+  
+  {/* Cell Polygons Section */}
+  <Box sx={{ mb: 2 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
+      <Icon icon="material-symbols-light:scatter-plot-outline" width={24} height={24} />
+      <Typography component="span" variant="h6" sx={{ ml: 1, fontWeight: 'bold' }}>
+        Cells Layer
+      </Typography>
+    </Box>
+    <Typography component="span" variant="body1" sx={{ ml: 0 }}>
+      Algorithmically-determined polygons representing cell boundaries are overlaid on top of the tissue image layer. 
+      Use the cells layer controls to make changes to the polygons.
+    </Typography>
+  </Box>
+  
+  {/* Transcripts Section */}
+  <Box sx={{ mb: 2 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
+      <Icon icon="ph:dna-light" width={24} height={24} />
+      <Typography component="span" variant="h6" sx={{ ml: 1, fontWeight: 'bold' }}>
+        Transcripts Layer
+      </Typography>
+    </Box>
+    <Typography component="span" variant="body1" sx={{ ml: 0 }}>
+      Transcripts are plotted on the top layer as either individual points or as a density map. 
+      Use the transcript layer controls to make changes to the transcripts.
+    </Typography>
+  </Box>
+</Box>
   );
 
   return (

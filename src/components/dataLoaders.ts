@@ -6,30 +6,64 @@ import { ROOT_URL } from '../config/constants';
 import { loadOmeTiff } from '@hms-dbmi/viv';
 import { MultiscaleImageLayer } from '@vivjs/layers';
 
-import { DataSetInfo, TilelayerDimensions, transcriptsDropdownSelectionType } from '../config/types';
+import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, transcriptsDropdownSelectionType } from '../config/types';
 import { omeTiffScaleFactor, nObsCutoff, IMAGE_URL } from '../config/constants';
+import { TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION, 
+        CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION } from '../config/supportedXeniumVersions';
 
 // @ts-ignore
 import { File as H5File } from 'jsfive';
 
+// get data set info from zarr attrs to display in (!) info tab
 export const useDatssetInfo = () => {
-
-  const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({});
+  const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({major_version: 0, minor_version: 0, number_cells: 0, spatial_units: 'N/A'});
+  const [datasetTranscriptsInfo, setDatasetTranscriptsInfo] = useState<DataSetTranscriptsInfo>({major_version: 0, minor_version: 0, name: '', number_genes: 0, number_rnas: 0, spatial_units: 'N/A'});
+  const [datasetGenePanelInfo, setDatasetGenePanelInfo] = useState<any>(null);
 
   useEffect(() => {
     // get cells.zarr attrs 
     const fetchCellAttrs = async() => {
         const attrsGroup = await openGroup(`${ROOT_URL}/cells.zarr/`);
         const attrs = await attrsGroup.attrs.asObject();
-
-        setDatasetInfo(attrs)
+        setDatasetInfo(attrs as DataSetInfo);
     }
+    const fetchTranscriptAttrs = async() => {
+      const attrsGroup = await openGroup(`${ROOT_URL}/transcripts.zarr/`);
+      const attrs =  await attrsGroup.attrs.asObject();
+      setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
+
+    }
+
+    const fetchGenePanelInfo = async() => {
+      const response = await fetch(`${ROOT_URL}/gene_panel.json`);
+      const data = await response.json();
+      console.log('gene panel info', data);
+      const panelInfo = {
+        'Species': data.payload.panel.species,
+        'Tissue': data.payload.panel.tissue,
+        'Chemistry': `Xenium ${data.payload.chemistry.version}`,
+        'Panel size': data.payload.panel.num_gene_targets,
+      }
+      setDatasetGenePanelInfo(panelInfo);
+
+    }
+
+    // validate data versions (should minor version be validated too??? 10x says only major version changes will break things...)
+    if (!CELLS_ZARR_MAJOR_VERSION.includes(datasetInfo.major_version) && datasetInfo.major_version !== 0) {
+      throw new Error(`Unsupported cells.zarr major version ${datasetInfo.major_version}. Supported major versions: ${CELLS_ZARR_MAJOR_VERSION.join(', ')}`);
+    }
+    if (!TRANSCRIPTS_ZARR_MAJOR_VERSION.includes(datasetTranscriptsInfo.major_version) && datasetTranscriptsInfo.major_version !== 0) {
+      throw new Error(`Unsupported transcripts.zarr major version ${datasetTranscriptsInfo.major_version}. Supported major versions: ${TRANSCRIPTS_ZARR_MAJOR_VERSION.join(', ')}`);
+    }
+
     fetchCellAttrs();
+    fetchTranscriptAttrs();
+    fetchGenePanelInfo();
 
     return () => {
     };
   }, []);
-  return {datasetInfo}
+  return {datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo};
 }
 
 export const useDZIMetadata = () => {

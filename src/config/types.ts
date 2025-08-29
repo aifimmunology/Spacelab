@@ -16,15 +16,24 @@ export interface TilelayerDimensions {
 
 
 export interface DataSetInfo {
-  major_version?: number;
-  minor_version?: number;
+  major_version: number;
+  minor_version: number;
   name?: string;
-  number_cells?: number;
+  number_cells: number;
   polygon_set_descriptions?: string[];
   polygon_set_display_names?: string[];
   polygon_set_names?: string[];
   segmentation_methods?: string[];
-  spatial_units?: string;
+  spatial_units: string;
+}
+
+export interface DataSetTranscriptsInfo {
+ major_version: number;
+ minor_version: number;
+ name: String;
+ number_genes: number;
+ number_rnas: number;
+ spatial_units: string;
 }
 
 

@@ -58,6 +58,14 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions       
 
+### 0.5.03
+- Include info from gene_panel.json in data set info tab. 
+- Update data conversion nb to also grab gene_panel.json from HISE.
+- Also pull some data set info from transcripts.zarr and display in data tab. 
+- Display app version in app sidebar. 
+- Add supported Xenium data versions and major version checks in app. 
+- Improved help popup text. 
+
 ### 0.5.02
 - Add microns size legend that updates with zoom level. 
 

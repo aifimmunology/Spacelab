@@ -185,7 +185,7 @@ const App: React.FC<AppProps> = ({
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [activeSection, setActiveSection] = useState(null); // 'tissue', 'cells', 'transcripts', or null
-  const {datasetInfo, datasetTranscriptsInfo} = useDatssetInfo();
+  const {datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo} = useDatssetInfo();
 
   // states: image
   // const [channelSelections, setChannelSelections] = useState(imageChannelProps.selections);
@@ -730,8 +730,8 @@ return (
             <Icon icon="material-symbols-light:info-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
           </IconButton>
         </Tooltip>
-
-        <Box sx={{width: HEADER_HEIGHT, borderBottom:`1px solid ${theme.palette.divider}`} }> </Box>
+        
+        <Box sx={{width: HEADER_HEIGHT, borderBottom:`1px solid ${theme.palette.divider}`}}> </Box>
 
         {/* Tissue Image Button */}
         <Tooltip title="Tissue image layer" placement="right" arrow>
@@ -796,6 +796,7 @@ return (
 
         {/* Spacer if needed */}
         <Box sx={{ flexGrow: 1 }} />
+
         <Typography
           variant="caption"
           sx={{
@@ -840,9 +841,9 @@ return (
           }}>
             <Typography variant="h6">
               {activeSection === 'dataset-info' && 'Data info'}
-              {activeSection === 'tissue' && 'Tissue Image'}
-              {activeSection === 'cells' && 'Cells'}
-              {activeSection === 'transcripts' && 'Transcripts'}
+              {activeSection === 'tissue' && 'Tissue Image Layer'}
+              {activeSection === 'cells' && 'Cells Layer'}
+              {activeSection === 'transcripts' && 'Transcripts Layer'}
             </Typography>
             <IconButton
               onClick={() => setActiveSection(null)}
@@ -862,7 +863,7 @@ return (
             {/* Dataset info Content */}
             {activeSection === 'dataset-info' && (
               <Box>
-                  {DatasetInfoDisplay({datasetInfo, datasetTranscriptsInfo}) as any}
+                  {DatasetInfoDisplay({datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo}) as any}
               </Box>
             )}
 

@@ -1,13 +1,21 @@
 import React from 'react';
 import { Box, Typography } from '@mui/material';
-import { DataSetInfo } from '../config/types';
+import { DataSetInfo, DataSetTranscriptsInfo} from '../config/types';
 
 
 interface DatasetInfoDisplayProps {
   datasetInfo: DataSetInfo;
+  datasetTranscriptsInfo: DataSetTranscriptsInfo;
+  datasetGenePanelInfo: any; // TODO: make proper type. 
 }
 
-export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({ datasetInfo }) => {
+export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo}) => {
+
+  const valsToIgnore = ['Metrics Density X Count', 'Metrics Density Y Count', 'Metrics Density X Origin', 'Metrics Density Y Origin', 
+  'Codeword Count', 'Codeword Gene Mapping', 'Codeword Gene Names', 'Coordinate Space', 'Data Format', 'Dataset Uuid', 'Fov Names', 
+  'Gene Index Map', 'Gene Names', 'Metrics Density X Spacing', 'Metrics Density Y Spacing'
+    ];
+
   const formatKey = (key: string): string => {
     return key
       .split('_')
@@ -43,7 +51,20 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({ datasetI
       displayKey = 'Version';
       displayValue = `${value}.${datasetInfo.minor_version}`;
     }
-    
+
+    // gene info
+    if (valsToIgnore.includes(displayKey)) {
+      return null;
+    }
+    if (key === 'number_rnas' && typeof value === 'number') {
+      displayKey = 'Number of Transcripts';
+      displayValue = value.toLocaleString();
+    }
+    if (key === 'number_genes' && typeof value === 'number') {
+      displayKey = 'Number of Genes';
+      displayValue = value.toLocaleString();
+    }
+
     return (
       <Box key={key} sx={{ mb: 1 }}>
         <Typography component="span" variant="body1" sx={{ fontWeight: 'bold', mr: 1 }}>
@@ -57,10 +78,36 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({ datasetI
   };
 
   return (
-    <Box sx={{ p: 2, maxWidth: '600px' }}>
-      {Object.entries(datasetInfo).map(([key, value]) => 
-        renderSection(key, value)
-      )}
+    <Box>
+      {/* gene panel info */}
+      <Typography component="span" variant="body1" sx={{ fontWeight: 'bold', mr: 1 }}>
+        Gene panel info
+      </Typography>
+      <Box sx={{ p: 2, maxWidth: '600px' }}>
+        {Object.entries(datasetGenePanelInfo).map(([key, value]) => 
+          renderSection(key, value)
+        )}
+      </Box>
+
+      {/* cell info */}
+      <Typography component="span" variant="body1" sx={{ fontWeight: 'bold', mr: 1 }}>
+        Cell info
+      </Typography>
+      <Box sx={{ p: 2, maxWidth: '600px' }}>
+        {Object.entries(datasetInfo).map(([key, value]) => 
+          renderSection(key, value)
+        )}
+      </Box>
+
+      {/* transcript info */}
+      <Typography component="span" variant="body1" sx={{ fontWeight: 'bold', mr: 1 }}>
+        Gene info
+      </Typography>
+      <Box sx={{ p: 2, maxWidth: '600px' }}>
+        {Object.entries(datasetTranscriptsInfo).map(([key, value]) => 
+          renderSection(key, value)
+        )}
+      </Box>
     </Box>
   );
 };

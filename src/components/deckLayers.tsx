@@ -42,7 +42,8 @@ import type { ImageChannelSelections, transcriptsDropdownSelectionType } from '.
 
 // local imports
 import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage} from './dataLoaders';
-import { ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, INITIAL_VIEW_STATE, TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax} from '../config/constants';
+import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, INITIAL_VIEW_STATE, 
+  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax} from '../config/constants';
 import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr} from '../utils/functions';
 import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
@@ -51,16 +52,13 @@ import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
 
 import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
 
-
-import { Pool } from 'geotiff';
-import { set } from '@math.gl/core/dist/gl-matrix/mat3';
-
+// import { Pool } from 'geotiff';
+// import { set } from '@math.gl/core/dist/gl-matrix/mat3';
 // create a pool with default workers (size = number of CPUs)
 // const splash = new Pool(1);
 
 const url = 'http://localhost:8000/morphology_focus_bioformats_uncompressed.ome.tif'; // OME-TIFF
 // const url = 'http://localhost:8000/output_pyramid.ome.tif ';
-
 
 
 // specify some object types
@@ -187,7 +185,7 @@ const App: React.FC<AppProps> = ({
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [activeSection, setActiveSection] = useState(null); // 'tissue', 'cells', 'transcripts', or null
-  const {datasetInfo} = useDatssetInfo();
+  const {datasetInfo, datasetTranscriptsInfo} = useDatssetInfo();
 
   // states: image
   // const [channelSelections, setChannelSelections] = useState(imageChannelProps.selections);
@@ -698,20 +696,20 @@ return (
     <Box sx={{ position: 'relative', width: '100vw', height: '100vh' }}>
       {/* Slim vertical bar with buttons - always visible */}
       <Box sx={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        zIndex: 1000,
-        width: HEADER_HEIGHT,
-        height: 'calc(100vh - 32px)',
-        backgroundColor: theme.palette.background.paper,
-        borderRight: `1px solid ${theme.palette.divider}`,
-        boxShadow: 3,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',    
-        py: 0,
-        gap: 0,
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          zIndex: 1000,
+          width: HEADER_HEIGHT,
+          height: 'calc(100vh - 32px)',
+          backgroundColor: theme.palette.background.paper,
+          borderRight: `1px solid ${theme.palette.divider}`,
+          boxShadow: 3,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          py: 0,
+          gap: 0,
       }}>
 
         {/* Dataset info Button */}
@@ -753,6 +751,7 @@ return (
             <Icon icon="material-symbols-light:image-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
           </IconButton>
         </Tooltip>
+
         {/* Cells Button */}
         <Tooltip title="Cells layer" placement="right" arrow>
           <IconButton
@@ -773,6 +772,7 @@ return (
             </Badge>
           </IconButton>
         </Tooltip>
+
         {/* Transcripts Button */}
         <Tooltip title="Transcripts layer" placement="right" arrow>
           <IconButton
@@ -796,9 +796,20 @@ return (
 
         {/* Spacer if needed */}
         <Box sx={{ flexGrow: 1 }} />
-
-    
+        <Typography
+          variant="caption"
+          sx={{
+            p: 1,
+            opacity: 0.5,
+            borderTop: `1px solid ${theme.palette.divider}`,
+            textAlign: 'center',
+            mb: 3
+          }}
+        >
+          v{APP_VERSION}
+        </Typography>
       </Box>
+
 
       {/* sidebar main content area */}
       {sidebarVisible && activeSection && (
@@ -851,7 +862,7 @@ return (
             {/* Dataset info Content */}
             {activeSection === 'dataset-info' && (
               <Box>
-                  {DatasetInfoDisplay({datasetInfo}) as any}
+                  {DatasetInfoDisplay({datasetInfo, datasetTranscriptsInfo}) as any}
               </Box>
             )}
 

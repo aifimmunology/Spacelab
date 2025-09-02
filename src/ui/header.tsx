@@ -53,7 +53,7 @@ export default function HeaderBar({ theme, mode, setMode }: HeaderBarProps) {
         <Box display="flex" alignItems="center" gap={0}>
           {/* Study Link */}
           <Link
-            href="#"
+            href="https://explore.allenimmunology.org/"
             target="_blank"
             underline="none"
             color="inherit"
@@ -61,6 +61,7 @@ export default function HeaderBar({ theme, mode, setMode }: HeaderBarProps) {
           >
             <Icon icon="fluent:document-one-page-beaker-16-regular" height={ICON_HEIGHT} style={{ marginRight: 4 }} />
             Study Overview
+            <Icon icon="akar-icons:link-out" height={15} style={{marginLeft:3}} />
           </Link>
 
           {/* Help Button */}

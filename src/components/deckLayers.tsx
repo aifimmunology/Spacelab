@@ -57,7 +57,7 @@ import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
 // create a pool with default workers (size = number of CPUs)
 // const splash = new Pool(1);
 
-const url = 'http://localhost:8000/morphology_focus_bioformats_uncompressed.ome.tif'; // OME-TIFF
+const url = 'http://localhost:8000/morphology_focus_bioformats.ome.tif'; // OME-TIFF
 // const url = 'http://localhost:8000/output_pyramid.ome.tif ';
 
 
@@ -1361,7 +1361,7 @@ return (
           position: "absolute",
           bottom: "10px",
           right: "10px",
-          zIndex: "100000",
+          zIndex: "1",
           color: "white",
           backgroundColor: "rgba(38, 38, 38, 0.9)",
           padding: "5px 10px",

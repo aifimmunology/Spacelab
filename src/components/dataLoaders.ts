@@ -163,8 +163,10 @@ export const usePolygonData = (ROOT_URL: string) => {
 
         // scale vertex coords to match ome-tiff
         for (let i = 0; i < arr.data.length; i++) {
-          arr.data[i] *= omeTiffScaleFactor;
+            arr.data[i] = Math.round(arr.data[i] * omeTiffScaleFactor);
         }
+        console.log('polygon coords', arr.data);
+
 
         // get polygon offset attrs -- length of each polygon in the flat vertex coordinate array
         const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);

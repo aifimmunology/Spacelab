@@ -194,9 +194,9 @@ const App: React.FC<AppProps> = ({
   const [interiorRnaChannelVisible, setInteriorRnaChannelVisible] = useState(true);
   const [interiorProteinChannelVisible, setInteriorProteinChannelVisible] = useState(true);
 
-  const [dapiChannelContrastRange, setDapiChannelContrastRange] = useState([1000,5000]);
+  const [dapiChannelContrastRange, setDapiChannelContrastRange] = useState([1000,3100]);
   const [boundaryChannelContrastRange, setBoundaryChannelContrastRange] = useState([100,7000]);
-  const [interiorRnaChannelContrastRange, setInteriorRnaChannelContrastRange] = useState([1000,5000]);
+  const [interiorRnaChannelContrastRange, setInteriorRnaChannelContrastRange] = useState([1000,4800]);
   const [interiorProteinChannelContrastRange, setInteriorProteinChannelContrastRange] = useState([100,6000]);
 
   // states: polygons
@@ -1060,7 +1060,7 @@ return (
               <Box sx={{p:1}}>
                 <Box sx={{ mb: 2 }}>
                   <Autocomplete
-                    options={obsKeysForPlottingAnnotations.map((name: any, idx: number) => ({ label: name, value: name}))}
+                    options={['CellTypist_predicted_labels', 'cluster_cellcharter', 'segmentation_method', 'sample'].map((name: any, idx: number) => ({ label: name, value: name}))}
                     onChange={(_: any, newValue: any) => {
                       if (!newValue) {
                         newValue = {label: 'None', value: 'None'}
@@ -1312,6 +1312,10 @@ return (
        //@ts-ignore
        otherLayers = {layers}
        deckBackgroundColor={deckBgColor}
+       deckProps={{ 
+        tileCacheSize: 25, // Default is often 100+
+        useDevicePixels: 0.5, // Reduces texture memory by 75%
+       }}
      />
       {tooltipContent && (
         <div

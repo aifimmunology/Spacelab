@@ -1,7 +1,7 @@
 import * as React from 'react';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
-import { Box, Typography } from '@mui/material';
+import { Box, Typography, Link} from '@mui/material';
 import { Icon } from '@iconify/react';
 import { ICON_HEIGHT, ICON_WIDTH} from '../config/constants';
 
@@ -64,6 +64,20 @@ export default function InfoDrawer() {
       Transcripts are plotted on the top layer as either individual points or as a density map. 
       Use the transcript layer controls to make changes to the transcripts.
     </Typography>
+  </Box>
+
+  {/*add support button at bottom*/}
+  <Box sx={{ position: 'absolute', bottom: 16, left: 16 }}>
+      <Link
+        href="https://explore.allenimmunology.org/contact"
+        target="_blank"
+        underline="none"
+        color="inherit"
+        sx={{ display: 'flex', alignItems: 'center' }}
+      >
+        Support
+        <Icon icon="akar-icons:link-out" height={15} style={{marginLeft:3}} />
+      </Link>
   </Box>
 </Box>
   );

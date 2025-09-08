@@ -1,6 +1,6 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 
-export const APP_VERSION = '0.5.03';
+export const APP_VERSION = '0.5.04';
 
 // ui
 export const ICON_HEIGHT: number = 25;

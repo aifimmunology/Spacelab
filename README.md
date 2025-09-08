@@ -58,6 +58,9 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions       
 
+### 0.5.04
+- Style improvements 
+
 ### 0.5.03
 - Include info from gene_panel.json in data set info tab. 
 - Update data conversion nb to also grab gene_panel.json from HISE.

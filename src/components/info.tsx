@@ -13,7 +13,8 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({ datasetI
 
   const valsToIgnore = ['Metrics Density X Count', 'Metrics Density Y Count', 'Metrics Density X Origin', 'Metrics Density Y Origin', 
   'Codeword Count', 'Codeword Gene Mapping', 'Codeword Gene Names', 'Coordinate Space', 'Data Format', 'Dataset Uuid', 'Fov Names', 
-  'Gene Index Map', 'Gene Names', 'Metrics Density X Spacing', 'Metrics Density Y Spacing'
+  'Gene Index Map', 'Gene Names', 'Metrics Density X Spacing', 'Metrics Density Y Spacing', 'Polygon Set Display Names', 'Polygon Set Names', 
+  'Segmentation Methods'
     ];
 
   const formatKey = (key: string): string => {
@@ -61,7 +62,7 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({ datasetI
       displayValue = value.toLocaleString();
     }
     if (key === 'number_genes' && typeof value === 'number') {
-      displayKey = 'Number of Genes';
+      displayKey = 'Number of unique transcripts';
       displayValue = value.toLocaleString();
     }
 
@@ -101,7 +102,7 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({ datasetI
 
       {/* transcript info */}
       <Typography component="span" variant="body1" sx={{ fontWeight: 'bold', mr: 1 }}>
-        Gene info
+        Transcripts info
       </Typography>
       <Box sx={{ p: 2, maxWidth: '600px' }}>
         {Object.entries(datasetTranscriptsInfo).map(([key, value]) => 

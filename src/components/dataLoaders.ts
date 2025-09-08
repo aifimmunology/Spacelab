@@ -163,7 +163,7 @@ export const usePolygonData = (ROOT_URL: string) => {
 
         // scale vertex coords to match ome-tiff
         for (let i = 0; i < arr.data.length; i++) {
-            arr.data[i] = Math.round(arr.data[i] * omeTiffScaleFactor);
+            arr.data[i] = arr.data[i] * omeTiffScaleFactor;
         }
         console.log('polygon coords', arr.data);
 

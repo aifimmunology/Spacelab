@@ -58,6 +58,10 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions       
 
+### 0.5.05
+- Add colorbar legend for transcript density heatmap. 
+- Update heatmap colors so they pop more. 
+
 ### 0.5.04
 - Style improvements 
 

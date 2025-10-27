@@ -32,7 +32,7 @@ import { load } from '@loaders.gl/core';
 import { clamp } from '@math.gl/core';
 
 import PictureInPictureViewer from './customViv'
-import {getPolygonTooltip, getPolygonInfoOnClick} from '../utils/functions'
+import {getPolygonTooltip, getPolygonInfoOnClick, getCountHeatmapTooltip} from '../utils/functions'
 
 import { openArray, openGroup} from 'zarr';
 
@@ -604,7 +604,9 @@ if (transcriptsViewType === 'heatmap') {
       updateTriggers: {
         getFillColor: heatmapOpacity,  
         cellSize: heatmapGridSize     
-      }
+      },
+      //@ts-ignore
+      onHover: (info: any) => getCountHeatmapTooltip(info, transcriptNames[0]),
     })
   ];
     } else {

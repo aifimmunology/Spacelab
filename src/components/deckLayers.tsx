@@ -51,6 +51,7 @@ import DatasetInfoDisplay from './info'
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
 
 import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
+import { max } from '@math.gl/core/dist/gl-matrix/vec4';
 
 // import { Pool } from 'geotiff';
 // import { set } from '@math.gl/core/dist/gl-matrix/mat3';
@@ -607,6 +608,9 @@ if (transcriptsViewType === 'heatmap') {
       },
       //@ts-ignore
       onHover: (info: any) => getCountHeatmapTooltip(info, transcriptNames[0]),
+
+      // callback which retrieves the min/max counts after aggregations are calculated. Used in color scale legend. 
+      onSetColorDomain: ([min, max]) => {console.log('New color domain:', min, max);}
     })
   ];
     } else {

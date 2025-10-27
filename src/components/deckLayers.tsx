@@ -220,6 +220,8 @@ const App: React.FC<AppProps> = ({
   const [tooltipContent, setTooltipContent] = useState<React.ReactNode>(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
 
+  const [transcriptHeatmapCountRange, setTranscriptHeatmapCountRange] = useState<[number, number]>([0, 1]);
+
   // hooks
   const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
@@ -610,7 +612,7 @@ if (transcriptsViewType === 'heatmap') {
       onHover: (info: any) => getCountHeatmapTooltip(info, transcriptNames[0]),
 
       // callback which retrieves the min/max counts after aggregations are calculated. Used in color scale legend. 
-      onSetColorDomain: ([min, max]) => {console.log('New color domain:', min, max);}
+      onSetColorDomain: ([min, max]) => {setTranscriptHeatmapCountRange([min, max])}
     })
   ];
     } else {
@@ -1285,6 +1287,7 @@ return (
                   setHeatmapGridSize={setHeatmapGridSize}
                   transcriptPointSize={transcriptPointSize}
                   setTranscriptPointSize={setTranscriptPointSize}
+                  transcriptHeatmapCountRange={transcriptHeatmapCountRange}
                 />
               </Box>
             )}

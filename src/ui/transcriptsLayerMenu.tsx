@@ -16,7 +16,91 @@ interface ViewTranscriptsAsToggleProps {
   setHeatmapGridSize?: React.Dispatch<React.SetStateAction<number>>;
   transcriptPointSize?: number;
   setTranscriptPointSize?: React.Dispatch<React.SetStateAction<number>>;
+  transcriptHeatmapCountRange: [number, number];
 }
+
+
+interface TranscriptHeatmapColorBarProps {
+  transcriptHeatmapCountRange: [number, number];
+  height?: number;
+  width?: number;
+}
+
+const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
+  transcriptHeatmapCountRange,
+  height = 125,
+  width = 30,
+}) => {
+
+  const colorRange = [
+    [68, 1, 84],
+    [72, 40, 120],
+    [62, 74, 137],
+    [49, 104, 142],
+    [38, 130, 142],
+  ];
+
+  // convert to CSS rgba() strings with smooth gradient
+  const rgbaColors = colorRange.map(
+    ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, 255)`
+  );
+  const gradient = `linear-gradient(to top, ${rgbaColors.join(', ')})`;
+
+  return (
+    <Box>
+      <Alert severity="info">Note: heat map tiles only appear where at least one transcript exists.</Alert>  
+      <Typography variant="body2" sx={{ mb: 1 }}>
+        Counts per tile
+      </Typography>
+      <Box
+        display="flex"
+        flexDirection="column"
+        // alignItems="center"
+        sx={{ position: 'relative', width: width + 10 }} // leave room for labels
+      >
+
+        {/* Color bar container */}
+        <Box
+          sx={{
+            height,
+            width,
+            borderRadius: 1,
+            background: gradient,
+            boxShadow: 1,
+          }}
+        />
+
+        {/* Labels */}
+        <Box
+          sx={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            transform: 'translate(110%, -30%)',
+          }}
+        >
+          <Typography variant="caption" color="text.secondary">
+            {transcriptHeatmapCountRange[1]}
+          </Typography>
+        </Box>
+
+        <Box
+          sx={{
+            position: 'absolute',
+            bottom: 0,
+            right: 0,
+            transform: 'translate(110%, 30%)',
+          }}
+        >
+          <Typography variant="caption" color="text.secondary">
+            {transcriptHeatmapCountRange[0]}
+          </Typography>
+        </Box>
+      </Box>
+    </Box>
+  );
+};
+
 
 export default function ViewTranscriptsAsToggle({
   setTranscriptsViewType,
@@ -25,7 +109,8 @@ export default function ViewTranscriptsAsToggle({
   heatmapGridSize = 30,
   setHeatmapGridSize = () => {},
   transcriptPointSize = 1,
-  setTranscriptPointSize = () => {}
+  setTranscriptPointSize = () => {},
+  transcriptHeatmapCountRange,
 }: ViewTranscriptsAsToggleProps) {
   const [alignment, setAlignment] = React.useState('points');
 
@@ -93,9 +178,7 @@ export default function ViewTranscriptsAsToggle({
       )}
       
       {alignment === "heatmap" && (
-        <Box sx={{ mt: 2, width: 300, mb:1 }}>
-          <Alert severity="info">Note: heat map tiles only appear where at least one transcript exists.</Alert>       
-
+        <Box sx={{ mt: 2, width: 300, mb:1 }}>     
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb:1}}>
             <Typography sx={{ mr: 1,  whiteSpace: 'nowrap' }} variant="body2">
               Heat map Opacity
@@ -111,7 +194,7 @@ export default function ViewTranscriptsAsToggle({
               sx={{ width: '100%',}}
             />
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb:1}}>
             <Typography sx={{ mr: 1,  whiteSpace: 'nowrap' }} variant="body2">
               Grid Size (microns)
             </Typography>
@@ -125,7 +208,13 @@ export default function ViewTranscriptsAsToggle({
               sx={{ width: '100%' }}
             />
             </Box>
+
+        <TranscriptHeatmapColorBar
+          transcriptHeatmapCountRange={transcriptHeatmapCountRange}
+        />
         </Box>
+
+
       )}
 
     </Box>

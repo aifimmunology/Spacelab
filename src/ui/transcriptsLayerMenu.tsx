@@ -28,8 +28,8 @@ interface TranscriptHeatmapColorBarProps {
 
 const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
   transcriptHeatmapCountRange,
-  height = 125,
-  width = 30,
+  height = 30,
+  width = 175,
 }) => {
 
   const colorRange = [
@@ -45,58 +45,51 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
   const rgbaColors = colorRange.map(
     ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, 255)`
   );
-  const gradient = `linear-gradient(to top, ${rgbaColors.join(', ')})`;
+  const gradient = `linear-gradient(to right, ${rgbaColors.join(', ')})`;
 
   return (
     <Box>
       <Alert severity="info">Note: heatmap tiles only appear where at least one transcript exists.</Alert>  
-      <Typography variant="body2" sx={{ mb: 1 }}>
-        Counts per tile
-      </Typography>
-      <Box
-        display="flex"
-        flexDirection="column"
-        // alignItems="center"
-        sx={{ position: 'relative', width: width + 10 }} // leave room for labels
-      >
 
-        {/* Color bar container */}
-        <Box
-          sx={{
-            height,
-            width,
-            borderRadius: 1,
-            background: gradient,
-            boxShadow: 1,
-          }}
-        />
+      <Box sx={{ display: 'flex', alignItems: 'center', mt: 2, gap: 1 }}>
+        <Typography variant="body2" sx={{ whiteSpace: 'nowrap', mb:3 }}>
+          Counts per tile
+        </Typography>
 
-        {/* Labels */}
+        {/* colorbar and labs container */}
         <Box
-          sx={{
-            position: 'absolute',
-            top: 0,
-            right: 0,
-            transform: 'translate(110%, -30%)',
-          }}
+          display="flex"
+          flexDirection="column"
+          alignItems="center"
+          sx={{ width: width + 10 }} // leave room for labels
         >
-          <Typography variant="caption" color="text.secondary">
-            {transcriptHeatmapCountRange[1]}
-          </Typography>
+          <Box
+            sx={{
+              width,
+              height,
+              borderRadius: 1,
+              background: gradient,
+              boxShadow: 1,
+            }}
+          />
+          <Box
+            sx={{
+              width,
+              display: 'flex',
+              justifyContent: 'space-between',
+              mt: 0.5,
+            }}
+          >
+            <Typography variant="caption" color="text.secondary">
+              {transcriptHeatmapCountRange[0]}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {transcriptHeatmapCountRange[1]}
+            </Typography>
+          </Box>
         </Box>
 
-        <Box
-          sx={{
-            position: 'absolute',
-            bottom: 0,
-            right: 0,
-            transform: 'translate(110%, 30%)',
-          }}
-        >
-          <Typography variant="caption" color="text.secondary">
-            {transcriptHeatmapCountRange[0]}
-          </Typography>
-        </Box>
+
       </Box>
     </Box>
   );

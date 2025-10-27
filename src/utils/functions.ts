@@ -117,7 +117,7 @@ export const getCountHeatmapTooltip = (info: any, transcript: string) => {
       const count = info?.object?.count ?? 0;
       tooltip.innerHTML = `${transcript} count: ${count}`;
       tooltip.style.left = `${info.x + 10}px`;
-      tooltip.style.top = `${info.y - 0}px`;
+      tooltip.style.top = `${info.y + 10}px`;
       tooltip.style.opacity = '1';
       tooltip.style.display = 'block';
     } else {

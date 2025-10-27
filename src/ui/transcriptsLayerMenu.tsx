@@ -34,10 +34,11 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
 
   const colorRange = [
     [68, 1, 84],
-    [72, 40, 120],
     [62, 74, 137],
-    [49, 104, 142],
     [38, 130, 142],
+    [39, 176, 105],
+    [224, 227, 30]
+
   ];
 
   // convert to CSS rgba() strings with smooth gradient

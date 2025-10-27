@@ -596,10 +596,10 @@ if (transcriptsViewType === 'heatmap') {
       extruded: false,
       colorRange: [
         [68, 1, 84, Math.round(255 * heatmapOpacity)],   
-        [72, 40, 120, Math.round(255 * heatmapOpacity)],
         [62, 74, 137, Math.round(255 * heatmapOpacity)],
-        [49, 104, 142, Math.round(255 * heatmapOpacity)],
-        [38, 130, 142, Math.round(255 * heatmapOpacity)]
+        [38, 130, 142, Math.round(255 * heatmapOpacity)],
+        [39, 176, 105, Math.round(255 * heatmapOpacity)],
+        [224, 227, 30, Math.round(255 * heatmapOpacity)]
       ],
       pickable: true,
       upperPercentile: 100,

@@ -6,6 +6,7 @@ import {
   ToggleButtonGroup,
   Slider
 } from '@mui/material';
+import Alert from '@mui/material/Alert';
 
 interface ViewTranscriptsAsToggleProps {
   setTranscriptsViewType: React.Dispatch<React.SetStateAction<string>>;
@@ -93,6 +94,8 @@ export default function ViewTranscriptsAsToggle({
       
       {alignment === "heatmap" && (
         <Box sx={{ mt: 2, width: 300, mb:1 }}>
+          <Alert severity="info">Note: heat map tiles only appear where at least one transcript exists.</Alert>       
+
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb:1}}>
             <Typography sx={{ mr: 1,  whiteSpace: 'nowrap' }} variant="body2">
               Heat map Opacity

@@ -48,7 +48,7 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
 
   return (
     <Box>
-      <Alert severity="info">Note: heat map tiles only appear where at least one transcript exists.</Alert>  
+      <Alert severity="info">Note: heatmap tiles only appear where at least one transcript exists.</Alert>  
       <Typography variant="body2" sx={{ mb: 1 }}>
         Counts per tile
       </Typography>
@@ -153,7 +153,7 @@ export default function ViewTranscriptsAsToggle({
           aria-label="Platform"
         >
           <ToggleButton value="points">Points</ToggleButton>
-          <ToggleButton value="heatmap">Heat map</ToggleButton>
+          <ToggleButton value="heatmap">Heatmap</ToggleButton>
         </ToggleButtonGroup>
       </Box>
 
@@ -181,7 +181,7 @@ export default function ViewTranscriptsAsToggle({
         <Box sx={{ mt: 2, width: 300, mb:1 }}>     
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb:1}}>
             <Typography sx={{ mr: 1,  whiteSpace: 'nowrap' }} variant="body2">
-              Heat map Opacity
+              Heatmap Opacity
             </Typography>
             <Slider
               value={heatmapOpacity}

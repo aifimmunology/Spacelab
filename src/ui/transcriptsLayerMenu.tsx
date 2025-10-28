@@ -17,6 +17,8 @@ interface ViewTranscriptsAsToggleProps {
   transcriptPointSize?: number;
   setTranscriptPointSize?: React.Dispatch<React.SetStateAction<number>>;
   transcriptHeatmapCountRange: [number, number];
+  transcriptsMenuAlignment: string
+  handleTranscriptsMenuTypeChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
 }
 
 
@@ -105,18 +107,10 @@ export default function ViewTranscriptsAsToggle({
   transcriptPointSize = 1,
   setTranscriptPointSize = () => {},
   transcriptHeatmapCountRange,
+  transcriptsMenuAlignment = 'points',
+  handleTranscriptsMenuTypeChange
 }: ViewTranscriptsAsToggleProps) {
-  const [alignment, setAlignment] = React.useState('points');
 
-  const handleChange = (
-    event: React.MouseEvent<HTMLElement>,
-    newAlignment: string,
-  ) => {
-    if (newAlignment !== null) {
-      setAlignment(newAlignment);
-      setTranscriptsViewType(newAlignment);
-    }
-  };
 
   const handleOpacityChange = (event: Event, newValue: number | number[]) => {
     const value = Array.isArray(newValue) ? newValue[0] : newValue;
@@ -141,9 +135,9 @@ export default function ViewTranscriptsAsToggle({
         </Typography>
         <ToggleButtonGroup
           color="primary"
-          value={alignment}
+          value={transcriptsMenuAlignment}
           exclusive
-          onChange={handleChange}
+          onChange={handleTranscriptsMenuTypeChange}
           aria-label="Platform"
         >
           <ToggleButton value="points">Points</ToggleButton>
@@ -151,7 +145,7 @@ export default function ViewTranscriptsAsToggle({
         </ToggleButtonGroup>
       </Box>
 
-      {alignment === 'points' && (
+      {transcriptsMenuAlignment === 'points' ? (
         <Box sx={{ mt: 2, width: 300}}>
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
             <Typography sx={{ mr: 1,  whiteSpace: 'nowrap'}} variant="body2">
@@ -169,9 +163,7 @@ export default function ViewTranscriptsAsToggle({
             />
             </Box>
         </Box>
-      )}
-      
-      {alignment === "heatmap" && (
+      ) : (
         <Box sx={{ mt: 2, width: 300, mb:1 }}>     
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb:1}}>
             <Typography sx={{ mr: 1,  whiteSpace: 'nowrap' }} variant="body2">

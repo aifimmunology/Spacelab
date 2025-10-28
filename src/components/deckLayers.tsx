@@ -222,6 +222,19 @@ const App: React.FC<AppProps> = ({
 
   const [transcriptHeatmapCountRange, setTranscriptHeatmapCountRange] = useState<[number, number]>([0, 1]);
 
+  // transcript menu toggle (points vs heatmap)
+  const [transcriptsMenuAlignment, setTranscriptsMenuAlignment] = React.useState('points');
+
+  const handleTranscriptsMenuTypeChange = (
+    event: React.MouseEvent<HTMLElement>,
+    newAlignment: string,
+  ) => {
+    if (newAlignment !== null) {
+      setTranscriptsMenuAlignment(newAlignment);
+      setTranscriptsViewType(newAlignment);
+    }
+  };
+
   // hooks
   const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
@@ -1288,6 +1301,8 @@ return (
                   transcriptPointSize={transcriptPointSize}
                   setTranscriptPointSize={setTranscriptPointSize}
                   transcriptHeatmapCountRange={transcriptHeatmapCountRange}
+                  transcriptsMenuAlignment={transcriptsMenuAlignment}
+                  handleTranscriptsMenuTypeChange={handleTranscriptsMenuTypeChange}
                 />
               </Box>
             )}

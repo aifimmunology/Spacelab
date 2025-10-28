@@ -47,12 +47,20 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
   const rgbaColors = colorRange.map(
     ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, 255)`
   );
-  const gradient = `linear-gradient(to right, ${rgbaColors.join(', ')})`;
+  const gradient = React.useMemo(() => {
+    const rgbaColors = colorRange.map(([r, g, b]) => `rgba(${r}, ${g}, ${b}, 1)`);
+    return `linear-gradient(to right, ${rgbaColors.join(', ')})`;
+  }, []);
+
+  const heatmapAlert = React.useMemo(() => (
+    <Alert severity="info">
+      Note: heatmap tiles only appear where at least one transcript exists.
+    </Alert>
+  ), []);
 
   return (
     <Box>
-      <Alert severity="info">Note: heatmap tiles only appear where at least one transcript exists.</Alert>  
-
+      {heatmapAlert}
       <Box sx={{ display: 'flex', alignItems: 'center', mt: 2, gap: 1 }}>
         <Typography variant="body2" sx={{ whiteSpace: 'nowrap', mb:3 }}>
           Counts per tile
@@ -112,20 +120,34 @@ export default function ViewTranscriptsAsToggle({
 }: ViewTranscriptsAsToggleProps) {
 
 
-  const handleOpacityChange = (event: Event, newValue: number | number[]) => {
-    const value = Array.isArray(newValue) ? newValue[0] : newValue;
-    setHeatmapOpacity(value);
-  };
+  const handleOpacityChange = React.useCallback(
+    (event: Event, newValue: number | number[]) => {
+      setHeatmapOpacity(Array.isArray(newValue) ? newValue[0] : newValue);
+    },
+    [setHeatmapOpacity]
+  );
 
-  const handlePointSizeChange = (event: Event, newValue: number | number[]) => {
-    const value = Array.isArray(newValue) ? newValue[0] : newValue;
-    setTranscriptPointSize(value);
-  };
+  const handlePointSizeChange = React.useCallback(
+    (event: Event, newValue: number | number[]) => {
+      setTranscriptPointSize(Array.isArray(newValue) ? newValue[0] : newValue);
+    },
+    [setTranscriptPointSize]
+  );
 
-  const handleGridSizeChange = (event: Event, newValue: number | number[]) => {
-    const value = Array.isArray(newValue) ? newValue[0] : newValue;
-    setHeatmapGridSize(value);
-  };
+  const handleGridSizeChange = React.useCallback(
+    (event: Event, newValue: number | number[]) => {
+      setHeatmapGridSize(Array.isArray(newValue) ? newValue[0] : newValue);
+    },
+    [setHeatmapGridSize]
+  );
+
+  const formatOpacityValue = React.useCallback(
+    (value: number) => `${Math.round(value * 100)}%`,
+    []
+  );
+
+
+
 
   return (
     <Box>
@@ -136,7 +158,7 @@ export default function ViewTranscriptsAsToggle({
         <ToggleButtonGroup
           color="primary"
           value={transcriptsMenuAlignment}
-          exclusive
+          exclusive 
           onChange={handleTranscriptsMenuTypeChange}
           aria-label="Platform"
         >
@@ -152,7 +174,7 @@ export default function ViewTranscriptsAsToggle({
               Transcript Point Size
             </Typography>
             <Slider
-              value={transcriptPointSize}
+              value={transcriptPointSize} 
               onChange={handlePointSizeChange}
               aria-label="Transcript point size"
               valueLabelDisplay="auto"
@@ -170,13 +192,13 @@ export default function ViewTranscriptsAsToggle({
               Heatmap Opacity
             </Typography>
             <Slider
-              value={heatmapOpacity}
+              value={heatmapOpacity} 
               onChange={handleOpacityChange}
               min={0.1}
               max={1}
               step={0.1}
               valueLabelDisplay="auto"
-              valueLabelFormat={(value) => `${Math.round(value * 100)}%`}
+              valueLabelFormat={formatOpacityValue}
               sx={{ width: '100%',}}
             />
           </Box>
@@ -185,7 +207,7 @@ export default function ViewTranscriptsAsToggle({
               Grid Size (microns)
             </Typography>
             <Slider
-              value={heatmapGridSize}
+              value={heatmapGridSize} 
               onChange={handleGridSizeChange}
               min={10}
               max={100}

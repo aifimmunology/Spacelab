@@ -6,6 +6,7 @@ import {
   ToggleButtonGroup,
   Slider
 } from '@mui/material';
+import Alert from '@mui/material/Alert';
 
 interface ViewTranscriptsAsToggleProps {
   setTranscriptsViewType: React.Dispatch<React.SetStateAction<string>>;
@@ -15,7 +16,95 @@ interface ViewTranscriptsAsToggleProps {
   setHeatmapGridSize?: React.Dispatch<React.SetStateAction<number>>;
   transcriptPointSize?: number;
   setTranscriptPointSize?: React.Dispatch<React.SetStateAction<number>>;
+  transcriptHeatmapCountRange: [number, number];
+  transcriptsMenuAlignment: string
+  handleTranscriptsMenuTypeChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
 }
+
+
+interface TranscriptHeatmapColorBarProps {
+  transcriptHeatmapCountRange: [number, number];
+  height?: number;
+  width?: number;
+}
+
+const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
+  transcriptHeatmapCountRange,
+  height = 30,
+  width = 175,
+}) => {
+
+  const colorRange = [
+    [68, 1, 84],
+    [62, 74, 137],
+    [38, 130, 142],
+    [39, 176, 105],
+    [224, 227, 30]
+
+  ];
+
+  // convert to CSS rgba() strings with smooth gradient
+  const rgbaColors = colorRange.map(
+    ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, 255)`
+  );
+  const gradient = React.useMemo(() => {
+    const rgbaColors = colorRange.map(([r, g, b]) => `rgba(${r}, ${g}, ${b}, 1)`);
+    return `linear-gradient(to right, ${rgbaColors.join(', ')})`;
+  }, []);
+
+  const heatmapAlert = React.useMemo(() => (
+    <Alert severity="info">
+      Note: heatmap tiles only appear where at least one transcript exists.
+    </Alert>
+  ), []);
+
+  return (
+    <Box>
+      {heatmapAlert}
+      <Box sx={{ display: 'flex', alignItems: 'center', mt: 2, gap: 1 }}>
+        <Typography variant="body2" sx={{ whiteSpace: 'nowrap', mb:3 }}>
+          Counts per tile
+        </Typography>
+
+        {/* colorbar and labs container */}
+        <Box
+          display="flex"
+          flexDirection="column"
+          alignItems="center"
+          sx={{ width: width + 10 }} // leave room for labels
+        >
+          <Box
+            sx={{
+              width,
+              height,
+              borderRadius: 1,
+              background: gradient,
+              boxShadow: 1,
+            }}
+          />
+          <Box
+            sx={{
+              width,
+              display: 'flex',
+              justifyContent: 'space-between',
+              mt: 0.5,
+            }}
+          >
+            <Typography variant="caption" color="text.secondary">
+              {transcriptHeatmapCountRange[0]}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {transcriptHeatmapCountRange[1]}
+            </Typography>
+          </Box>
+        </Box>
+
+
+      </Box>
+    </Box>
+  );
+};
+
 
 export default function ViewTranscriptsAsToggle({
   setTranscriptsViewType,
@@ -24,34 +113,41 @@ export default function ViewTranscriptsAsToggle({
   heatmapGridSize = 30,
   setHeatmapGridSize = () => {},
   transcriptPointSize = 1,
-  setTranscriptPointSize = () => {}
+  setTranscriptPointSize = () => {},
+  transcriptHeatmapCountRange,
+  transcriptsMenuAlignment = 'points',
+  handleTranscriptsMenuTypeChange
 }: ViewTranscriptsAsToggleProps) {
-  const [alignment, setAlignment] = React.useState('points');
 
-  const handleChange = (
-    event: React.MouseEvent<HTMLElement>,
-    newAlignment: string,
-  ) => {
-    if (newAlignment !== null) {
-      setAlignment(newAlignment);
-      setTranscriptsViewType(newAlignment);
-    }
-  };
 
-  const handleOpacityChange = (event: Event, newValue: number | number[]) => {
-    const value = Array.isArray(newValue) ? newValue[0] : newValue;
-    setHeatmapOpacity(value);
-  };
+  const handleOpacityChange = React.useCallback(
+    (event: Event, newValue: number | number[]) => {
+      setHeatmapOpacity(Array.isArray(newValue) ? newValue[0] : newValue);
+    },
+    [setHeatmapOpacity]
+  );
 
-  const handlePointSizeChange = (event: Event, newValue: number | number[]) => {
-    const value = Array.isArray(newValue) ? newValue[0] : newValue;
-    setTranscriptPointSize(value);
-  };
+  const handlePointSizeChange = React.useCallback(
+    (event: Event, newValue: number | number[]) => {
+      setTranscriptPointSize(Array.isArray(newValue) ? newValue[0] : newValue);
+    },
+    [setTranscriptPointSize]
+  );
 
-  const handleGridSizeChange = (event: Event, newValue: number | number[]) => {
-    const value = Array.isArray(newValue) ? newValue[0] : newValue;
-    setHeatmapGridSize(value);
-  };
+  const handleGridSizeChange = React.useCallback(
+    (event: Event, newValue: number | number[]) => {
+      setHeatmapGridSize(Array.isArray(newValue) ? newValue[0] : newValue);
+    },
+    [setHeatmapGridSize]
+  );
+
+  const formatOpacityValue = React.useCallback(
+    (value: number) => `${Math.round(value * 100)}%`,
+    []
+  );
+
+
+
 
   return (
     <Box>
@@ -61,24 +157,24 @@ export default function ViewTranscriptsAsToggle({
         </Typography>
         <ToggleButtonGroup
           color="primary"
-          value={alignment}
-          exclusive
-          onChange={handleChange}
+          value={transcriptsMenuAlignment}
+          exclusive 
+          onChange={handleTranscriptsMenuTypeChange}
           aria-label="Platform"
         >
           <ToggleButton value="points">Points</ToggleButton>
-          <ToggleButton value="heatmap">Heat map</ToggleButton>
+          <ToggleButton value="heatmap">Heatmap</ToggleButton>
         </ToggleButtonGroup>
       </Box>
 
-      {alignment === 'points' && (
+      {transcriptsMenuAlignment === 'points' ? (
         <Box sx={{ mt: 2, width: 300}}>
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
             <Typography sx={{ mr: 1,  whiteSpace: 'nowrap'}} variant="body2">
               Transcript Point Size
             </Typography>
             <Slider
-              value={transcriptPointSize}
+              value={transcriptPointSize} 
               onChange={handlePointSizeChange}
               aria-label="Transcript point size"
               valueLabelDisplay="auto"
@@ -89,31 +185,29 @@ export default function ViewTranscriptsAsToggle({
             />
             </Box>
         </Box>
-      )}
-      
-      {alignment === "heatmap" && (
-        <Box sx={{ mt: 2, width: 300, mb:1 }}>
+      ) : (
+        <Box sx={{ mt: 2, width: 300, mb:1 }}>     
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb:1}}>
             <Typography sx={{ mr: 1,  whiteSpace: 'nowrap' }} variant="body2">
-              Heat map Opacity
+              Heatmap Opacity
             </Typography>
             <Slider
-              value={heatmapOpacity}
+              value={heatmapOpacity} 
               onChange={handleOpacityChange}
               min={0.1}
               max={1}
               step={0.1}
               valueLabelDisplay="auto"
-              valueLabelFormat={(value) => `${Math.round(value * 100)}%`}
+              valueLabelFormat={formatOpacityValue}
               sx={{ width: '100%',}}
             />
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb:1}}>
             <Typography sx={{ mr: 1,  whiteSpace: 'nowrap' }} variant="body2">
               Grid Size (microns)
             </Typography>
             <Slider
-              value={heatmapGridSize}
+              value={heatmapGridSize} 
               onChange={handleGridSizeChange}
               min={10}
               max={100}
@@ -122,7 +216,13 @@ export default function ViewTranscriptsAsToggle({
               sx={{ width: '100%' }}
             />
             </Box>
+
+        <TranscriptHeatmapColorBar
+          transcriptHeatmapCountRange={transcriptHeatmapCountRange}
+        />
         </Box>
+
+
       )}
 
     </Box>

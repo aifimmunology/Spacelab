@@ -32,7 +32,7 @@ import { load } from '@loaders.gl/core';
 import { clamp } from '@math.gl/core';
 
 import PictureInPictureViewer from './customViv'
-import {getPolygonTooltip, getPolygonInfoOnClick} from '../utils/functions'
+import {getPolygonTooltip, getPolygonInfoOnClick, getCountHeatmapTooltip} from '../utils/functions'
 
 import { openArray, openGroup} from 'zarr';
 
@@ -51,6 +51,7 @@ import DatasetInfoDisplay from './info'
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
 
 import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
+import { max } from '@math.gl/core/dist/gl-matrix/vec4';
 
 // import { Pool } from 'geotiff';
 // import { set } from '@math.gl/core/dist/gl-matrix/mat3';
@@ -218,6 +219,21 @@ const App: React.FC<AppProps> = ({
   const [zoomInfo, setZoomInfo] = useState({});
   const [tooltipContent, setTooltipContent] = useState<React.ReactNode>(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
+
+  const [transcriptHeatmapCountRange, setTranscriptHeatmapCountRange] = useState<[number, number]>([0, 1]);
+
+  // transcript menu toggle (points vs heatmap)
+  const [transcriptsMenuAlignment, setTranscriptsMenuAlignment] = React.useState('points');
+
+  const handleTranscriptsMenuTypeChange = (
+    event: React.MouseEvent<HTMLElement>,
+    newAlignment: string,
+  ) => {
+    if (newAlignment !== null) {
+      setTranscriptsMenuAlignment(newAlignment);
+      setTranscriptsViewType(newAlignment);
+    }
+  };
 
   // hooks
   const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
@@ -593,10 +609,10 @@ if (transcriptsViewType === 'heatmap') {
       extruded: false,
       colorRange: [
         [68, 1, 84, Math.round(255 * heatmapOpacity)],   
-        [72, 40, 120, Math.round(255 * heatmapOpacity)],
         [62, 74, 137, Math.round(255 * heatmapOpacity)],
-        [49, 104, 142, Math.round(255 * heatmapOpacity)],
-        [38, 130, 142, Math.round(255 * heatmapOpacity)]
+        [38, 130, 142, Math.round(255 * heatmapOpacity)],
+        [39, 176, 105, Math.round(255 * heatmapOpacity)],
+        [224, 227, 30, Math.round(255 * heatmapOpacity)]
       ],
       pickable: true,
       upperPercentile: 100,
@@ -604,7 +620,12 @@ if (transcriptsViewType === 'heatmap') {
       updateTriggers: {
         getFillColor: heatmapOpacity,  
         cellSize: heatmapGridSize     
-      }
+      },
+      //@ts-ignore
+      onHover: (info: any) => getCountHeatmapTooltip(info, transcriptNames[0]),
+
+      // callback which retrieves the min/max counts after aggregations are calculated. Used in color scale legend. 
+      onSetColorDomain: ([min, max]) => {setTranscriptHeatmapCountRange([min, max])}
     })
   ];
     } else {
@@ -1279,6 +1300,9 @@ return (
                   setHeatmapGridSize={setHeatmapGridSize}
                   transcriptPointSize={transcriptPointSize}
                   setTranscriptPointSize={setTranscriptPointSize}
+                  transcriptHeatmapCountRange={transcriptHeatmapCountRange}
+                  transcriptsMenuAlignment={transcriptsMenuAlignment}
+                  handleTranscriptsMenuTypeChange={handleTranscriptsMenuTypeChange}
                 />
               </Box>
             )}

@@ -18,7 +18,7 @@ git clone https://github.com/aifimmunology/data-apps-vis.git
 ```
 
 ```
-cd apps/spatial/react
+cd apps/spatial-react
 ```
 
 ## Install app dependencies   

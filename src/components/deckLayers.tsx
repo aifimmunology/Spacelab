@@ -567,79 +567,79 @@ const polygonLayers = useMemo(() => {
     cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, cellsMenuAlignment]); 
 
 
-  // for polygon highlighting
+// for polygon highlighting
 
-  // memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
-  const transcriptLayers = useMemo(() => {
-    if (!transcriptPositions || transcriptPositions.length === 0) return [];
+// memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
+const transcriptLayers = useMemo(() => {
+  if (!transcriptPositions || transcriptPositions.length === 0) return [];
 
-if (transcriptsViewType === 'heatmap') {
-  // default to first selected transcript for heat map for now
-  const firstTranscriptPositions = transcriptPositions[0];
-  if (!firstTranscriptPositions || firstTranscriptPositions.length === 0) return [];
+  if (transcriptsViewType === 'heatmap') {
+    // default to first selected transcript for heat map for now
+    const firstTranscriptPositions = transcriptPositions[0];
+    if (!firstTranscriptPositions || firstTranscriptPositions.length === 0) return [];
 
-  const pointCount = firstTranscriptPositions.length / 2;
-  
-  return [
-    new GridLayer({
-      id: 'transcript-grid-layer',
-      data: { length: pointCount },
-      getPosition: (d, { index }) => [
-        firstTranscriptPositions[index * 2],
-        firstTranscriptPositions[index * 2 + 1]
-      ],
-      cellSize: heatmapGridSize, 
-      elevationScale: 0,
-      extruded: false,
-      colorRange: [
-        [68, 1, 84, Math.round(255 * heatmapOpacity)],   
-        [62, 74, 137, Math.round(255 * heatmapOpacity)],
-        [38, 130, 142, Math.round(255 * heatmapOpacity)],
-        [39, 176, 105, Math.round(255 * heatmapOpacity)],
-        [224, 227, 30, Math.round(255 * heatmapOpacity)]
-      ],
-      pickable: true,
-      upperPercentile: 100,
-      coverage: 1,
-      updateTriggers: {
-        getFillColor: heatmapOpacity,  
-        cellSize: heatmapGridSize     
-      },
-      //@ts-ignore
-      onHover: (info: any) => getCountHeatmapTooltip(info, transcriptNames[0]),
+    const pointCount = firstTranscriptPositions.length / 2;
+    
+    return [
+      new GridLayer({
+        id: 'transcript-grid-layer',
+        data: { length: pointCount },
+        getPosition: (d, { index }) => [
+          firstTranscriptPositions[index * 2],
+          firstTranscriptPositions[index * 2 + 1]
+        ],
+        cellSize: heatmapGridSize, 
+        elevationScale: 0,
+        extruded: false,
+        colorRange: [
+          [68, 1, 84, Math.round(255 * heatmapOpacity)],   
+          [62, 74, 137, Math.round(255 * heatmapOpacity)],
+          [38, 130, 142, Math.round(255 * heatmapOpacity)],
+          [39, 176, 105, Math.round(255 * heatmapOpacity)],
+          [224, 227, 30, Math.round(255 * heatmapOpacity)]
+        ],
+        pickable: true,
+        upperPercentile: 100,
+        coverage: 1,
+        updateTriggers: {
+          getFillColor: heatmapOpacity,  
+          cellSize: heatmapGridSize     
+        },
+        //@ts-ignore
+        onHover: (info: any) => getCountHeatmapTooltip(info, transcriptNames[0]),
 
-      // callback which retrieves the min/max counts after aggregations are calculated. Used in color scale legend. 
-      onSetColorDomain: ([min, max]) => {setTranscriptHeatmapCountRange([min, max])}
-    })
-  ];
-    } else {
-      
-      return transcriptPositions.map((positions, transcriptIndex) => {
-        if (positions.length === 0) return null;
+        // callback which retrieves the min/max counts after aggregations are calculated. Used in color scale legend. 
+        onSetColorDomain: ([min, max]) => {setTranscriptHeatmapCountRange([min, max])}
+      })
+    ];
+      } else {
+        
+        return transcriptPositions.map((positions, transcriptIndex) => {
+          if (positions.length === 0) return null;
 
-        const pointCount = positions.length / 2;
+          const pointCount = positions.length / 2;
 
-        return new ScatterplotLayer({
-          id: `scatterplot-transcript-${transcriptIndex}`,
-          data: { length: pointCount },
-          getPosition: (d, { index }) => [
-            positions[index * 2],
-            positions[index * 2 + 1]
-          ],
-          getFillColor: TRANSCRIPT_COLORS[transcriptIndex % TRANSCRIPT_COLORS.length] as any,
-          filled: true,
-          radiusScale: transcriptPointSize,
-          radiusMinPixels: 1,
-          getRadius: 0.25,
-          lineWidthMinPixels: 1,
-          pickable: false,
-          updateTriggers: {
+          return new ScatterplotLayer({
+            id: `scatterplot-transcript-${transcriptIndex}`,
+            data: { length: pointCount },
+            getPosition: (d, { index }) => [
+              positions[index * 2],
+              positions[index * 2 + 1]
+            ],
+            getFillColor: TRANSCRIPT_COLORS[transcriptIndex % TRANSCRIPT_COLORS.length] as any,
+            filled: true,
             radiusScale: transcriptPointSize,
-          }
-        });
-      }).filter(Boolean); // remove null layers
-    }
-  }, [transcriptPositions, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize]);
+            radiusMinPixels: 1,
+            getRadius: 0.25,
+            lineWidthMinPixels: 1,
+            pickable: false,
+            updateTriggers: {
+              radiusScale: transcriptPointSize,
+            }
+          });
+        }).filter(Boolean); // remove null layers
+      }
+    }, [transcriptPositions, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize]);
 
   // memoized array of all layers
   const layers = useMemo(() => {

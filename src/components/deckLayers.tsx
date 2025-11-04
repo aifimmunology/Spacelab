@@ -49,6 +49,7 @@ import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
+import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 
 import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
 import { max } from '@math.gl/core/dist/gl-matrix/vec4';
@@ -208,6 +209,16 @@ const App: React.FC<AppProps> = ({
   const [polygonOpacity, setPolygonOpacity] = useState(0.3);
   const [layerVisibility, setLayerVisibility] = useState<Record<number, boolean>>({});
   const [selectedPolygonIndex, setSelectedPolygonIndex] = useState<number | null>(null);
+  const [cellsMenuAlignment, setCellsMenuAlignment] = useState<string>('solid');
+
+  const handleCellsMenuTypeChange = (
+    event: React.MouseEvent<HTMLElement>,
+    newAlignment: string,
+  ) => {
+    if (newAlignment !== null) {
+      setCellsMenuAlignment(newAlignment);
+    }
+  };
 
   // states: transcripts
   const [transcriptSelection, setTranscriptSelection] = useState<transcriptsDropdownSelectionType>([]);
@@ -485,54 +496,102 @@ const polygonLayers = useMemo(() => {
     }
     const annotationValue = annotationCache[keyInt];
     const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
-    
-    polyLayers.push(new SolidPolygonLayer({
-      id: annotationValue,
-      data: indices, 
 
-      getPolygon: (index) => {
-        const subArr = new Float32Array(polygonVertexCount);
-        const start = index * polygonOffset;
 
-        // first point
-        subArr[0] = polygonCoords[start];
-        subArr[1] = polygonCoords[start + 1];
+    if (cellsMenuAlignment === 'solid') {
+      polyLayers.push(new SolidPolygonLayer({
+        id: annotationValue,
+        data: indices, 
 
-        // middle points
-        let j = 2;
-        for (let i = 4; j < polygonVertexCount - 1; i += 4, j += 2) {
-          const coordIndex = start + i;
-          subArr[j] = polygonCoords[coordIndex];
-          subArr[j + 1] = polygonCoords[coordIndex + 1];
+        getPolygon: (index) => {
+          const subArr = new Float32Array(polygonVertexCount);
+          const start = index * polygonOffset;
+
+          // first point
+          subArr[0] = polygonCoords[start];
+          subArr[1] = polygonCoords[start + 1];
+
+          // middle points
+          let j = 2;
+          for (let i = 4; j < polygonVertexCount - 1; i += 4, j += 2) {
+            const coordIndex = start + i;
+            subArr[j] = polygonCoords[coordIndex];
+            subArr[j + 1] = polygonCoords[coordIndex + 1];
+          }
+
+          // close polygon (reuse first point)
+          subArr[polygonVertexCount - 2] = subArr[0];
+          subArr[polygonVertexCount - 1] = subArr[1];
+
+          return subArr;
+        },
+        getFillColor: fillColor,
+        getLineColor: fillColor,
+        opacity: polygonOpacity,
+        filled: true,
+        stroked: false,
+        lineWidthMinPixels: 1,
+        positionFormat: 'XY',
+        pickable: true,
+        onHover: (info) => getPolygonTooltip(info),
+        onClick: (info) => handlePolygonClick(info, ROOT_URL) as any,
+        // highlightedObjectIndex: selectedPolygonIndex ?? -1,
+        // highlightColor: [255, 215, 0, 200], 
+        autoHighlight: true,
+        useDevicePixels: false,
+        updateTriggers: {
+          getFillColor: [cellAnnotations],
+          getLineColor: [cellAnnotations],
+          data: [cellAnnotations],
+          opacity: [polygonOpacity],
         }
+      }));
+    } else {
+      polyLayers.push(new PolygonLayer({
+        id: annotationValue,
+        data: indices, 
 
-        // close polygon (reuse first point)
-        subArr[polygonVertexCount - 2] = subArr[0];
-        subArr[polygonVertexCount - 1] = subArr[1];
+        getPolygon: (index) => {
+          const subArr = new Float32Array(polygonVertexCount);
+          const start = index * polygonOffset;
 
-        return subArr;
-      },
-      getFillColor: fillColor,
-      getLineColor: fillColor,
-      opacity: polygonOpacity,
-      filled: true,
-      stroked: true,
-      lineWidthMinPixels: 1,
-      positionFormat: 'XY',
-      pickable: true,
-      onHover: (info) => getPolygonTooltip(info),
-      onClick: (info) => handlePolygonClick(info, ROOT_URL) as any,
-      // highlightedObjectIndex: selectedPolygonIndex ?? -1,
-      // highlightColor: [255, 215, 0, 200], 
-      autoHighlight: true,
-      useDevicePixels: false,
-      updateTriggers: {
-        getFillColor: [cellAnnotations],
-        getLineColor: [cellAnnotations],
-        data: [cellAnnotations],
-        opacity: [polygonOpacity],
-      }
-    }));
+          // first point
+          subArr[0] = polygonCoords[start];
+          subArr[1] = polygonCoords[start + 1];
+
+          // middle points
+          let j = 2;
+          for (let i = 4; j < polygonVertexCount - 1; i += 4, j += 2) {
+            const coordIndex = start + i;
+            subArr[j] = polygonCoords[coordIndex];
+            subArr[j + 1] = polygonCoords[coordIndex + 1];
+          }
+
+          // close polygon (reuse first point)
+          subArr[polygonVertexCount - 2] = subArr[0];
+          subArr[polygonVertexCount - 1] = subArr[1];
+
+          return subArr;
+        },
+        getLineColor: fillColor,
+        opacity: polygonOpacity,
+        filled: false,
+        lineWidthMinPixels: 2,
+        positionFormat: 'XY',
+        pickable: true,
+        onHover: (info) => getPolygonTooltip(info),
+        onClick: (info) => handlePolygonClick(info, ROOT_URL) as any,
+        // highlightedObjectIndex: selectedPolygonIndex ?? -1,
+        // highlightColor: [255, 215, 0, 200], 
+        autoHighlight: true,
+        useDevicePixels: false,
+        updateTriggers: {
+          getLineColor: [cellAnnotations],
+          data: [cellAnnotations],
+          opacity: [polygonOpacity],
+        }
+      }));
+    }
   }
   
 
@@ -580,7 +639,7 @@ const polygonLayers = useMemo(() => {
 
   return polyLayers;
 }, [selectedPolygonIndex, polygonCoords, polygonOffset, polygonOpacity, 
-    cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility]); 
+    cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, cellsMenuAlignment]); 
 
 
   // for polygon highlighting
@@ -1102,7 +1161,15 @@ return (
                     size="small"
                   />
                   {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells'}></CustomLoadingCircle>)}
-                </Box>
+              
+                {/* cells layer menus */}
+                <ViewCellPolygonsAsToggle 
+                  cellsMenuAlignment={cellsMenuAlignment}
+                  setCellsMenuAlignment={setCellsMenuAlignment}
+                  handleCellsMenuTypeChange={handleCellsMenuTypeChange}
+                />
+              
+              </Box>
 
                 {/* Cell annotations controls */}
                 {cellAnnotationsCats.length > 0 && (

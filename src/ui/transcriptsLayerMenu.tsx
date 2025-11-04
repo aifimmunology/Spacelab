@@ -153,7 +153,7 @@ export default function ViewTranscriptsAsToggle({
     <Box>
       <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
         <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-          View transcripts as 
+          View transcripts as:
         </Typography>
         <ToggleButtonGroup
           color="primary"
@@ -161,6 +161,7 @@ export default function ViewTranscriptsAsToggle({
           exclusive 
           onChange={handleTranscriptsMenuTypeChange}
           aria-label="Platform"
+          size="small"
         >
           <ToggleButton value="points">Points</ToggleButton>
           <ToggleButton value="heatmap">Heatmap</ToggleButton>

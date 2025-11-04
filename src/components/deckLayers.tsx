@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, use } from 'react';
 import { createRoot } from 'react-dom/client';
 import { 
   FormControl, 
@@ -254,27 +254,29 @@ const App: React.FC<AppProps> = ({
 
 
   // Hardcoded rendering properties.
-const imageChannelProps = {
-  selections: [
-    { z: 0, t: 0, c: 0 },
-    { z: 0, t: 0, c: 1 },
-    { z: 0, t: 0, c: 2 },
-    { z: 0, t: 0, c: 3 },
-  ],
-  colors: [
-    [0, 0, 255],
-    [0, 255, 0],
-    [255, 0, 0],
-    [255, 255, 0],
-  ],
-  contrastLimits: [
-    dapiChannelContrastRange,
-    boundaryChannelContrastRange,
-    interiorRnaChannelContrastRange,
-    interiorProteinChannelContrastRange,
-  ],
-  channelsVisible: [dapiChannelVisible, boundaryChannelVisible, interiorRnaChannelVisible, interiorProteinChannelVisible],
-}
+  const imageChannelProps = useMemo(() => ({
+    selections: [
+      { z: 0, t: 0, c: 0 },
+      { z: 0, t: 0, c: 1 },
+      { z: 0, t: 0, c: 2 },
+      { z: 0, t: 0, c: 3 },
+    ],
+    colors: [
+      [0, 0, 255],
+      [0, 255, 0],
+      [255, 0, 0],
+      [255, 255, 0],
+    ],
+    contrastLimits: [
+      dapiChannelContrastRange,
+      boundaryChannelContrastRange,
+      interiorRnaChannelContrastRange,
+      interiorProteinChannelContrastRange,
+    ],
+    channelsVisible: [dapiChannelVisible, boundaryChannelVisible, interiorRnaChannelVisible, interiorProteinChannelVisible],
+  }), [dapiChannelContrastRange, boundaryChannelContrastRange, interiorRnaChannelContrastRange, 
+      interiorProteinChannelContrastRange, dapiChannelVisible, boundaryChannelVisible, 
+      interiorRnaChannelVisible, interiorProteinChannelVisible]);
 
 const handlePolygonClick = async (info: any, ROOT_URL: string) => {
   if (!info.object) {

@@ -433,10 +433,17 @@ let half = Math.floor(polygonOffset / 2);
 if (half % 2 !== 0) {
   half += 1;
 }
-const polygonVertexCount = half;
-const separatedCellAnnotationsCodes = separateGroups(cellAnnotationsCodes); // split out data by annotation code
-const annotationCache = {} as any; // cache annotations to avoid repeated lookups
 
+// split out data by annotation code
+const separatedCellAnnotationsCodes = useMemo(
+  () => separateGroups(cellAnnotationsCodes),
+  [cellAnnotationsCodes]  
+);
+
+// cache annotations to avoid repeated lookups
+const annotationCache = {} as any; 
+
+// actual polygon deck layer
 const polygonLayers = useMemo(() => {
 
   if (!polygonCoords) return null;

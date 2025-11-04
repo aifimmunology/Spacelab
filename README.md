@@ -58,10 +58,13 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions   
    
-### 0.5.06     
+### 0.5.06
+- Image
+    - Memoize `imageChannelProps` for better performance of image layer.     
 - Polygons
     - Allow solid or outline polygons. 
     - Replaced `.slice()` with `.subarray()` to return typed array view. Reduces memory usage for polygons slightly. 
+    - Other performance improvements.
 
 ### 0.5.05
 - Transcripts  

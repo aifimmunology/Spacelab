@@ -419,47 +419,6 @@ const handlePolygonClick = async (info: any, ROOT_URL: string) => {
 
   // DECLGL LAYERS //
 
-
-
-  // // memoized tile layer
-  // const tileLayer = useMemo(() => {
-  //   if (!dimensions) return null;
-
-  //   return new TileLayer({
-  //     id: 'tile-layer',
-  //     pickable: false,
-  //     tileSize: dimensions.tileSize,
-  //     autoHighlight: true,
-  //     highlightColor: [60, 60, 60, 100],
-  //     minZoom: -7,
-  //     maxZoom: 0,
-  //     extent: [0, 0, dimensions.width, dimensions.height],
-  //     getTileData: ({ index }) => {
-  //       setZoomInfo(index);
-  //       const { x, y, z } = index;
-  //       const url = `${ROOT_URL}/morphology_focus_0000_files/${7 + z}/${x}_${y}.jpg`;
-  //       return load(url);
-  //     },
-  //     onViewportLoad: onTilesLoad || (() => console.log('tiles loaded')),
-  //     renderSubLayers: (props) => {
-  //       const [[left, bottom], [right, top]] = props.tile.boundingBox;
-  //       const { width, height } = dimensions;
-  //       const { data, ...otherProps } = props;
-
-  //       return new BitmapLayer({
-  //         ...otherProps,
-  //         image: data,
-  //         bounds: [
-  //           clamp(left, 0, width),
-  //           clamp(top, 0, height),
-  //           clamp(right, 0, width),
-  //           clamp(bottom, 0, height)
-  //         ]
-  //       });
-  //     }
-  //   });
-  // }, [dimensions, onTilesLoad]);
-
 // polygon prep
 const numColors = ANNOTATION_COLORS.length;
 
@@ -1331,6 +1290,10 @@ return (
        deckProps={{ 
         tileCacheSize: 25, // Default is often 100+
         useDevicePixels: 0.5, // Reduces texture memory by 75%
+        _typedArrayManagerProps: {
+          // overAlloc: 1, // Reduce over-allocation - this makes drawing polygons really slow
+          poolSize: 0   // Disable pooling for large arrays
+        }
        }}
      />
       {tooltipContent && (

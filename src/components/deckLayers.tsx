@@ -561,49 +561,6 @@ const polygonLayers = useMemo(() => {
       }));
     }
   }
-  
-
-  // NOTE: This is still not working. getPolygon is being called when clicked, and seems like the
-  // correct polygon coords are being used, but nothing is showing up. Not sure why. 
-  const highlightLayer = new PolygonLayer({
-    id: "polygons-highlight",
-    data: selectedPolygonIndex ? [selectedPolygonIndex] : [],
-    getPolygon: (index) => {
-      console.log('Highlighting polygon at index:', index);
-      const subArr = new Float32Array(polygonVertexCount);
-      const start = index * polygonOffset;
-
-      // first point
-      subArr[0] = polygonCoords[start];
-      subArr[1] = polygonCoords[start + 1];
-
-      // middle points
-      let j = 2;
-      for (let i = 4; j < polygonVertexCount - 1; i += 4, j += 2) {
-        const coordIndex = start + i;
-        subArr[j] = polygonCoords[coordIndex];
-        subArr[j + 1] = polygonCoords[coordIndex + 1];
-      }
-
-      // close polygon (reuse first point)
-      subArr[polygonVertexCount - 2] = subArr[0];
-      subArr[polygonVertexCount - 1] = subArr[1];
-      
-      console.log('polygonCoords:', subArr);
-
-      return subArr;
-
-    },
-    getFillColor: [255, 215, 0, 200], // gold fill
-    getLineColor: [255, 255, 0, 255], // yellow border
-    lineWidthMinPixels: 3,
-    pickable: false, // don't intercept clicks
-    updateTriggers: {
-      getPolygon: [selectedPolygonIndex], 
-    },
-  });
-  polyLayers.push(highlightLayer);
-
 
   return polyLayers;
 }, [selectedPolygonIndex, polygonCoords, polygonOffset, polygonOpacity, 

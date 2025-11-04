@@ -56,7 +56,12 @@ npm start
 The app will be running on `http://localhost:3000/`.
 
 
-## Versions       
+## Versions   
+   
+### 0.5.06     
+- Polygons
+    - Allow solid or outline polygons. 
+    - Replaced `.slice()` with `.subarray()` to return typed array view. Reduces memory usage for polygons slightly. 
 
 ### 0.5.05
 - Transcripts  

@@ -504,26 +504,9 @@ const polygonLayers = useMemo(() => {
         data: indices, 
 
         getPolygon: (index) => {
-          const subArr = new Float32Array(polygonVertexCount);
           const start = index * polygonOffset;
-
-          // first point
-          subArr[0] = polygonCoords[start];
-          subArr[1] = polygonCoords[start + 1];
-
-          // middle points
-          let j = 2;
-          for (let i = 4; j < polygonVertexCount - 1; i += 4, j += 2) {
-            const coordIndex = start + i;
-            subArr[j] = polygonCoords[coordIndex];
-            subArr[j + 1] = polygonCoords[coordIndex + 1];
-          }
-
-          // close polygon (reuse first point)
-          subArr[polygonVertexCount - 2] = subArr[0];
-          subArr[polygonVertexCount - 1] = subArr[1];
-
-          return subArr;
+          const end = start + polygonOffset;
+          return polygonCoords.subarray(start, end);
         },
         getFillColor: fillColor,
         getLineColor: fillColor,
@@ -552,26 +535,9 @@ const polygonLayers = useMemo(() => {
         data: indices, 
 
         getPolygon: (index) => {
-          const subArr = new Float32Array(polygonVertexCount);
           const start = index * polygonOffset;
-
-          // first point
-          subArr[0] = polygonCoords[start];
-          subArr[1] = polygonCoords[start + 1];
-
-          // middle points
-          let j = 2;
-          for (let i = 4; j < polygonVertexCount - 1; i += 4, j += 2) {
-            const coordIndex = start + i;
-            subArr[j] = polygonCoords[coordIndex];
-            subArr[j + 1] = polygonCoords[coordIndex + 1];
-          }
-
-          // close polygon (reuse first point)
-          subArr[polygonVertexCount - 2] = subArr[0];
-          subArr[polygonVertexCount - 1] = subArr[1];
-
-          return subArr;
+          const end = start + polygonOffset;
+          return polygonCoords.subarray(start, end);
         },
         getLineColor: fillColor,
         opacity: polygonOpacity,

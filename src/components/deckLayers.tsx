@@ -464,7 +464,7 @@ const polygonLayers = useMemo(() => {
     }
     const annotationValue = annotationCache[keyInt];
     const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
-
+    console.log('annotationCache:', annotationCache);
 
     if (cellsMenuAlignment === 'solid') {
       polyLayers.push(new SolidPolygonLayer({
@@ -495,6 +495,7 @@ const polygonLayers = useMemo(() => {
           getLineColor: [cellAnnotations],
           data: [cellAnnotations],
           opacity: [polygonOpacity],
+          getPolygon: [cellsMenuAlignment],
         }
       }));
     } else {
@@ -523,6 +524,7 @@ const polygonLayers = useMemo(() => {
           getLineColor: [cellAnnotations],
           data: [cellAnnotations],
           opacity: [polygonOpacity],
+          getPolygon: [cellsMenuAlignment],
         }
       }));
     }
@@ -1295,7 +1297,8 @@ return (
        otherLayers = {layers}
        deckBackgroundColor={deckBgColor}
        deckProps={{ 
-        tileCacheSize: 25, // Default is often 100+
+        tileCacheSize: 10,
+        maxCacheByteSize: 64 * 1024 * 1024, // 64MB limit
         useDevicePixels: 0.5, // Reduces texture memory by 75%
         _typedArrayManagerProps: {
           // overAlloc: 1, // Reduce over-allocation - this makes drawing polygons really slow

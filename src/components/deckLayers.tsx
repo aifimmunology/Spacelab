@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, use } from 'react';
 import { createRoot } from 'react-dom/client';
 import { 
   FormControl, 
@@ -49,6 +49,7 @@ import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
+import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 
 import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
 import { max } from '@math.gl/core/dist/gl-matrix/vec4';
@@ -208,6 +209,16 @@ const App: React.FC<AppProps> = ({
   const [polygonOpacity, setPolygonOpacity] = useState(0.3);
   const [layerVisibility, setLayerVisibility] = useState<Record<number, boolean>>({});
   const [selectedPolygonIndex, setSelectedPolygonIndex] = useState<number | null>(null);
+  const [cellsMenuAlignment, setCellsMenuAlignment] = useState<string>('solid');
+
+  const handleCellsMenuTypeChange = (
+    event: React.MouseEvent<HTMLElement>,
+    newAlignment: string,
+  ) => {
+    if (newAlignment !== null) {
+      setCellsMenuAlignment(newAlignment);
+    }
+  };
 
   // states: transcripts
   const [transcriptSelection, setTranscriptSelection] = useState<transcriptsDropdownSelectionType>([]);
@@ -243,27 +254,29 @@ const App: React.FC<AppProps> = ({
 
 
   // Hardcoded rendering properties.
-const imageChannelProps = {
-  selections: [
-    { z: 0, t: 0, c: 0 },
-    { z: 0, t: 0, c: 1 },
-    { z: 0, t: 0, c: 2 },
-    { z: 0, t: 0, c: 3 },
-  ],
-  colors: [
-    [0, 0, 255],
-    [0, 255, 0],
-    [255, 0, 0],
-    [255, 255, 0],
-  ],
-  contrastLimits: [
-    dapiChannelContrastRange,
-    boundaryChannelContrastRange,
-    interiorRnaChannelContrastRange,
-    interiorProteinChannelContrastRange,
-  ],
-  channelsVisible: [dapiChannelVisible, boundaryChannelVisible, interiorRnaChannelVisible, interiorProteinChannelVisible],
-}
+  const imageChannelProps = useMemo(() => ({
+    selections: [
+      { z: 0, t: 0, c: 0 },
+      { z: 0, t: 0, c: 1 },
+      { z: 0, t: 0, c: 2 },
+      { z: 0, t: 0, c: 3 },
+    ],
+    colors: [
+      [0, 0, 255],
+      [0, 255, 0],
+      [255, 0, 0],
+      [255, 255, 0],
+    ],
+    contrastLimits: [
+      dapiChannelContrastRange,
+      boundaryChannelContrastRange,
+      interiorRnaChannelContrastRange,
+      interiorProteinChannelContrastRange,
+    ],
+    channelsVisible: [dapiChannelVisible, boundaryChannelVisible, interiorRnaChannelVisible, interiorProteinChannelVisible],
+  }), [dapiChannelContrastRange, boundaryChannelContrastRange, interiorRnaChannelContrastRange, 
+      interiorProteinChannelContrastRange, dapiChannelVisible, boundaryChannelVisible, 
+      interiorRnaChannelVisible, interiorProteinChannelVisible]);
 
 const handlePolygonClick = async (info: any, ROOT_URL: string) => {
   if (!info.object) {
@@ -406,47 +419,6 @@ const handlePolygonClick = async (info: any, ROOT_URL: string) => {
 
   // DECLGL LAYERS //
 
-
-
-  // // memoized tile layer
-  // const tileLayer = useMemo(() => {
-  //   if (!dimensions) return null;
-
-  //   return new TileLayer({
-  //     id: 'tile-layer',
-  //     pickable: false,
-  //     tileSize: dimensions.tileSize,
-  //     autoHighlight: true,
-  //     highlightColor: [60, 60, 60, 100],
-  //     minZoom: -7,
-  //     maxZoom: 0,
-  //     extent: [0, 0, dimensions.width, dimensions.height],
-  //     getTileData: ({ index }) => {
-  //       setZoomInfo(index);
-  //       const { x, y, z } = index;
-  //       const url = `${ROOT_URL}/morphology_focus_0000_files/${7 + z}/${x}_${y}.jpg`;
-  //       return load(url);
-  //     },
-  //     onViewportLoad: onTilesLoad || (() => console.log('tiles loaded')),
-  //     renderSubLayers: (props) => {
-  //       const [[left, bottom], [right, top]] = props.tile.boundingBox;
-  //       const { width, height } = dimensions;
-  //       const { data, ...otherProps } = props;
-
-  //       return new BitmapLayer({
-  //         ...otherProps,
-  //         image: data,
-  //         bounds: [
-  //           clamp(left, 0, width),
-  //           clamp(top, 0, height),
-  //           clamp(right, 0, width),
-  //           clamp(bottom, 0, height)
-  //         ]
-  //       });
-  //     }
-  //   });
-  // }, [dimensions, onTilesLoad]);
-
 // polygon prep
 const numColors = ANNOTATION_COLORS.length;
 
@@ -461,10 +433,17 @@ let half = Math.floor(polygonOffset / 2);
 if (half % 2 !== 0) {
   half += 1;
 }
-const polygonVertexCount = half;
-const separatedCellAnnotationsCodes = separateGroups(cellAnnotationsCodes); // split out data by annotation code
-const annotationCache = {} as any; // cache annotations to avoid repeated lookups
 
+// split out data by annotation code
+const separatedCellAnnotationsCodes = useMemo(
+  () => separateGroups(cellAnnotationsCodes),
+  [cellAnnotationsCodes]  
+);
+
+// cache annotations to avoid repeated lookups
+const annotationCache = {} as any; 
+
+// actual polygon deck layer
 const polygonLayers = useMemo(() => {
 
   if (!polygonCoords) return null;
@@ -485,177 +464,150 @@ const polygonLayers = useMemo(() => {
     }
     const annotationValue = annotationCache[keyInt];
     const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
-    
-    polyLayers.push(new SolidPolygonLayer({
-      id: annotationValue,
-      data: indices, 
+    console.log('annotationCache:', annotationCache);
 
-      getPolygon: (index) => {
-        const subArr = new Float32Array(polygonVertexCount);
-        const start = index * polygonOffset;
+    if (cellsMenuAlignment === 'solid') {
+      polyLayers.push(new SolidPolygonLayer({
+        id: annotationValue,
+        data: indices, 
 
-        // first point
-        subArr[0] = polygonCoords[start];
-        subArr[1] = polygonCoords[start + 1];
-
-        // middle points
-        let j = 2;
-        for (let i = 4; j < polygonVertexCount - 1; i += 4, j += 2) {
-          const coordIndex = start + i;
-          subArr[j] = polygonCoords[coordIndex];
-          subArr[j + 1] = polygonCoords[coordIndex + 1];
+        getPolygon: (index) => {
+          const start = index * polygonOffset;
+          const end = start + polygonOffset;
+          return polygonCoords.subarray(start, end);
+        },
+        getFillColor: fillColor,
+        getLineColor: fillColor,
+        opacity: polygonOpacity,
+        filled: true,
+        stroked: false,
+        lineWidthMinPixels: 1,
+        positionFormat: 'XY',
+        pickable: true,
+        onHover: (info) => getPolygonTooltip(info),
+        onClick: (info) => handlePolygonClick(info, ROOT_URL) as any,
+        // highlightedObjectIndex: selectedPolygonIndex ?? -1,
+        // highlightColor: [255, 215, 0, 200], 
+        autoHighlight: true,
+        useDevicePixels: false,
+        updateTriggers: {
+          getFillColor: [cellAnnotations],
+          getLineColor: [cellAnnotations],
+          data: [cellAnnotations],
+          opacity: [polygonOpacity],
+          getPolygon: [cellsMenuAlignment],
         }
+      }));
+    } else {
+      polyLayers.push(new PolygonLayer({
+        id: annotationValue,
+        data: indices, 
 
-        // close polygon (reuse first point)
-        subArr[polygonVertexCount - 2] = subArr[0];
-        subArr[polygonVertexCount - 1] = subArr[1];
-
-        return subArr;
-      },
-      getFillColor: fillColor,
-      getLineColor: fillColor,
-      opacity: polygonOpacity,
-      filled: true,
-      stroked: true,
-      lineWidthMinPixels: 1,
-      positionFormat: 'XY',
-      pickable: true,
-      onHover: (info) => getPolygonTooltip(info),
-      onClick: (info) => handlePolygonClick(info, ROOT_URL) as any,
-      // highlightedObjectIndex: selectedPolygonIndex ?? -1,
-      // highlightColor: [255, 215, 0, 200], 
-      autoHighlight: true,
-      useDevicePixels: false,
-      updateTriggers: {
-        getFillColor: [cellAnnotations],
-        getLineColor: [cellAnnotations],
-        data: [cellAnnotations],
-        opacity: [polygonOpacity],
-      }
-    }));
+        getPolygon: (index) => {
+          const start = index * polygonOffset;
+          const end = start + polygonOffset;
+          return polygonCoords.subarray(start, end);
+        },
+        getLineColor: fillColor,
+        opacity: polygonOpacity,
+        filled: false,
+        lineWidthMinPixels: 2,
+        positionFormat: 'XY',
+        pickable: true,
+        onHover: (info) => getPolygonTooltip(info),
+        onClick: (info) => handlePolygonClick(info, ROOT_URL) as any,
+        // highlightedObjectIndex: selectedPolygonIndex ?? -1,
+        // highlightColor: [255, 215, 0, 200], 
+        autoHighlight: true,
+        useDevicePixels: false,
+        updateTriggers: {
+          getLineColor: [cellAnnotations],
+          data: [cellAnnotations],
+          opacity: [polygonOpacity],
+          getPolygon: [cellsMenuAlignment],
+        }
+      }));
+    }
   }
-  
-
-  // NOTE: This is still not working. getPolygon is being called when clicked, and seems like the
-  // correct polygon coords are being used, but nothing is showing up. Not sure why. 
-  const highlightLayer = new PolygonLayer({
-    id: "polygons-highlight",
-    data: selectedPolygonIndex ? [selectedPolygonIndex] : [],
-    getPolygon: (index) => {
-      console.log('Highlighting polygon at index:', index);
-      const subArr = new Float32Array(polygonVertexCount);
-      const start = index * polygonOffset;
-
-      // first point
-      subArr[0] = polygonCoords[start];
-      subArr[1] = polygonCoords[start + 1];
-
-      // middle points
-      let j = 2;
-      for (let i = 4; j < polygonVertexCount - 1; i += 4, j += 2) {
-        const coordIndex = start + i;
-        subArr[j] = polygonCoords[coordIndex];
-        subArr[j + 1] = polygonCoords[coordIndex + 1];
-      }
-
-      // close polygon (reuse first point)
-      subArr[polygonVertexCount - 2] = subArr[0];
-      subArr[polygonVertexCount - 1] = subArr[1];
-      
-      console.log('polygonCoords:', subArr);
-
-      return subArr;
-
-    },
-    getFillColor: [255, 215, 0, 200], // gold fill
-    getLineColor: [255, 255, 0, 255], // yellow border
-    lineWidthMinPixels: 3,
-    pickable: false, // don't intercept clicks
-    updateTriggers: {
-      getPolygon: [selectedPolygonIndex], 
-    },
-  });
-  polyLayers.push(highlightLayer);
-
 
   return polyLayers;
 }, [selectedPolygonIndex, polygonCoords, polygonOffset, polygonOpacity, 
-    cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility]); 
+    cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, cellsMenuAlignment]); 
 
 
-  // for polygon highlighting
+// for polygon highlighting
 
-  // memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
-  const transcriptLayers = useMemo(() => {
-    if (!transcriptPositions || transcriptPositions.length === 0) return [];
+// memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
+const transcriptLayers = useMemo(() => {
+  if (!transcriptPositions || transcriptPositions.length === 0) return [];
 
-if (transcriptsViewType === 'heatmap') {
-  // default to first selected transcript for heat map for now
-  const firstTranscriptPositions = transcriptPositions[0];
-  if (!firstTranscriptPositions || firstTranscriptPositions.length === 0) return [];
+  if (transcriptsViewType === 'heatmap') {
+    // default to first selected transcript for heat map for now
+    const firstTranscriptPositions = transcriptPositions[0];
+    if (!firstTranscriptPositions || firstTranscriptPositions.length === 0) return [];
 
-  const pointCount = firstTranscriptPositions.length / 2;
-  
-  return [
-    new GridLayer({
-      id: 'transcript-grid-layer',
-      data: { length: pointCount },
-      getPosition: (d, { index }) => [
-        firstTranscriptPositions[index * 2],
-        firstTranscriptPositions[index * 2 + 1]
-      ],
-      cellSize: heatmapGridSize, 
-      elevationScale: 0,
-      extruded: false,
-      colorRange: [
-        [68, 1, 84, Math.round(255 * heatmapOpacity)],   
-        [62, 74, 137, Math.round(255 * heatmapOpacity)],
-        [38, 130, 142, Math.round(255 * heatmapOpacity)],
-        [39, 176, 105, Math.round(255 * heatmapOpacity)],
-        [224, 227, 30, Math.round(255 * heatmapOpacity)]
-      ],
-      pickable: true,
-      upperPercentile: 100,
-      coverage: 1,
-      updateTriggers: {
-        getFillColor: heatmapOpacity,  
-        cellSize: heatmapGridSize     
-      },
-      //@ts-ignore
-      onHover: (info: any) => getCountHeatmapTooltip(info, transcriptNames[0]),
+    const pointCount = firstTranscriptPositions.length / 2;
+    
+    return [
+      new GridLayer({
+        id: 'transcript-grid-layer',
+        data: { length: pointCount },
+        getPosition: (d, { index }) => [
+          firstTranscriptPositions[index * 2],
+          firstTranscriptPositions[index * 2 + 1]
+        ],
+        cellSize: heatmapGridSize, 
+        elevationScale: 0,
+        extruded: false,
+        colorRange: [
+          [68, 1, 84, Math.round(255 * heatmapOpacity)],   
+          [62, 74, 137, Math.round(255 * heatmapOpacity)],
+          [38, 130, 142, Math.round(255 * heatmapOpacity)],
+          [39, 176, 105, Math.round(255 * heatmapOpacity)],
+          [224, 227, 30, Math.round(255 * heatmapOpacity)]
+        ],
+        pickable: true,
+        upperPercentile: 100,
+        coverage: 1,
+        updateTriggers: {
+          getFillColor: heatmapOpacity,  
+          cellSize: heatmapGridSize     
+        },
+        //@ts-ignore
+        onHover: (info: any) => getCountHeatmapTooltip(info, transcriptNames[0]),
 
-      // callback which retrieves the min/max counts after aggregations are calculated. Used in color scale legend. 
-      onSetColorDomain: ([min, max]) => {setTranscriptHeatmapCountRange([min, max])}
-    })
-  ];
-    } else {
-      
-      return transcriptPositions.map((positions, transcriptIndex) => {
-        if (positions.length === 0) return null;
+        // callback which retrieves the min/max counts after aggregations are calculated. Used in color scale legend. 
+        onSetColorDomain: ([min, max]) => {setTranscriptHeatmapCountRange([min, max])}
+      })
+    ];
+      } else {
+        
+        return transcriptPositions.map((positions, transcriptIndex) => {
+          if (positions.length === 0) return null;
 
-        const pointCount = positions.length / 2;
+          const pointCount = positions.length / 2;
 
-        return new ScatterplotLayer({
-          id: `scatterplot-transcript-${transcriptIndex}`,
-          data: { length: pointCount },
-          getPosition: (d, { index }) => [
-            positions[index * 2],
-            positions[index * 2 + 1]
-          ],
-          getFillColor: TRANSCRIPT_COLORS[transcriptIndex % TRANSCRIPT_COLORS.length] as any,
-          filled: true,
-          radiusScale: transcriptPointSize,
-          radiusMinPixels: 1,
-          getRadius: 0.25,
-          lineWidthMinPixels: 1,
-          pickable: false,
-          updateTriggers: {
+          return new ScatterplotLayer({
+            id: `scatterplot-transcript-${transcriptIndex}`,
+            data: { length: pointCount },
+            getPosition: (d, { index }) => [
+              positions[index * 2],
+              positions[index * 2 + 1]
+            ],
+            getFillColor: TRANSCRIPT_COLORS[transcriptIndex % TRANSCRIPT_COLORS.length] as any,
+            filled: true,
             radiusScale: transcriptPointSize,
-          }
-        });
-      }).filter(Boolean); // remove null layers
-    }
-  }, [transcriptPositions, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize]);
+            radiusMinPixels: 1,
+            getRadius: 0.25,
+            lineWidthMinPixels: 1,
+            pickable: false,
+            updateTriggers: {
+              radiusScale: transcriptPointSize,
+            }
+          });
+        }).filter(Boolean); // remove null layers
+      }
+    }, [transcriptPositions, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize]);
 
   // memoized array of all layers
   const layers = useMemo(() => {
@@ -1102,7 +1054,15 @@ return (
                     size="small"
                   />
                   {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells'}></CustomLoadingCircle>)}
-                </Box>
+              
+                {/* cells layer menus */}
+                <ViewCellPolygonsAsToggle 
+                  cellsMenuAlignment={cellsMenuAlignment}
+                  setCellsMenuAlignment={setCellsMenuAlignment}
+                  handleCellsMenuTypeChange={handleCellsMenuTypeChange}
+                />
+              
+              </Box>
 
                 {/* Cell annotations controls */}
                 {cellAnnotationsCats.length > 0 && (
@@ -1337,8 +1297,13 @@ return (
        otherLayers = {layers}
        deckBackgroundColor={deckBgColor}
        deckProps={{ 
-        tileCacheSize: 25, // Default is often 100+
+        tileCacheSize: 10,
+        maxCacheByteSize: 64 * 1024 * 1024, // 64MB limit
         useDevicePixels: 0.5, // Reduces texture memory by 75%
+        _typedArrayManagerProps: {
+          // overAlloc: 1, // Reduce over-allocation - this makes drawing polygons really slow
+          poolSize: 0   // Disable pooling for large arrays
+        }
        }}
      />
       {tooltipContent && (

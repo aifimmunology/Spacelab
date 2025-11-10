@@ -50,9 +50,9 @@ import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
+import { UMAP } from './umapScatter';
 
 import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
-import { max } from '@math.gl/core/dist/gl-matrix/vec4';
 
 // import { Pool } from 'geotiff';
 // import { set } from '@math.gl/core/dist/gl-matrix/mat3';
@@ -1281,6 +1281,20 @@ return (
         backgroundColor: deckBgColor
       }}
     /> */}
+    <Box
+      sx={{
+        position: 'absolute',
+        top: 20,
+        right: 16,
+        width: 256,
+        height: 160,
+        zIndex: 1500,
+        border: `2px solid ${theme.palette.divider}`,
+      }}
+    >
+      <UMAP />
+    </Box>
+
      <PictureInPictureViewer
      //@ts-ignore
        loader={loader.data}//@ts-ignore

@@ -425,6 +425,7 @@ export const useVivImage = () => {
 // get umap coordinates
 export const useUmapCoords = (ROOT_URL: string,) => {
   const [umapCoords, setUmapCoords] = useState<Float32Array>();
+  const [umapStats, setUmapStats] = useState<{xMin: number,xMax: number,xAvg: number,yMin: number,yMax: number,yAvg: number}>();;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -433,24 +434,55 @@ export const useUmapCoords = (ROOT_URL: string,) => {
 
     const loadZarr = async () => {
       try {
-        // read ploygon coordinates from Zarr store
-        const z = await openArray({
-          store: `${ROOT_URL}/cell_info.zarr/obsm/X_umap/`
-        });
+        // read umap coords, flatten, compute stats for view state. Use avg to avoid sort. 
+          const z = await openArray({
+            store: `${ROOT_URL}/cell_info.zarr/obsm/X_umap/`
+          });
 
-        let arr = await z.get(null) as {data:Float32Array[][]};
-        const flat = new Float32Array(arr.data.length * 2);
+          const arr = (await z.get(null)) as { data: Float32Array[][] };
+          const n = arr.data.length;
 
-        let idx = 0;
-        for (let i = 0; i < arr.data.length; i++) {
-            let data = arr.data[i] as Float32Array[];
-            flat[idx++] = data[0] as any; 
-            flat[idx++] = data[1] as any;
-        }
+          let xSum = 0, ySum = 0;
+          let xMin = Infinity, xMax = -Infinity;
+          let yMin = Infinity, yMax = -Infinity;
+
+          const flat = new Float32Array(n * 2);
+          let idx = 0;
+
+          for (let i = 0; i < n; i++) {
+            const data = arr.data[i] as Float32Array[];
+            const x = data[0] as unknown as number;
+            const y = data[1] as unknown as number;
+
+            xSum += x;
+            ySum += y;
+
+            if (x < xMin) xMin = x;
+            if (x > xMax) xMax = x;
+            if (y < yMin) yMin = y;
+            if (y > yMax) yMax = y;
+
+            // flatten
+            flat[idx++] = x;
+            flat[idx++] = y;
+          }
+
+          const xAvg = xSum / n;
+          const yAvg = ySum / n;
+
+          console.log({ xMin, xMax, xAvg, yMin, yMax, yAvg });
         
         if (isMounted) {
           // setPolygonCoords(polys);
           setUmapCoords(flat);
+          setUmapStats({
+              xMin: xMin,
+              xMax: xMax,
+              xAvg: xAvg,
+              yMin: yMin,
+              yMax: yMax,
+              yAvg: yAvg
+          })
         }
       } catch (err) {
         if (isMounted) {
@@ -471,5 +503,5 @@ export const useUmapCoords = (ROOT_URL: string,) => {
     };
   }, [ROOT_URL]);
 
-  return {umapCoords, loading, error};
+  return {umapCoords, umapStats, loading, error};
 }

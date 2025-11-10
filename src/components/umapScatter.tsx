@@ -1,10 +1,12 @@
 import React from "react";
 import { DeckGL } from "@deck.gl/react";
 import { ScatterplotLayer } from "@deck.gl/layers";
+import { OrthographicView, OrthographicViewState} from '@deck.gl/core';
 
 type MiniDeckProps = {
   deckBgColor?: string;
   umapCoords? : Float32Array
+umapStats? : {xMin: number,xMax: number,xAvg: number,yMin: number,yMax: number,yAvg: number}
 };
 
 const INITIAL_VIEW_STATE = {
@@ -20,8 +22,23 @@ const data = [
   { position: [-122.4, 37.76], size: 200 },
 ];
 
-export const UMAP: React.FC<MiniDeckProps> = ({ deckBgColor, umapCoords}) => {
-    console.log('umapCoords in UMAP component', umapCoords);
+export const UMAP: React.FC<MiniDeckProps> = ({ deckBgColor, umapCoords, umapStats}) => {
+
+// find dim with largest range
+  const xRange = umapStats ? umapStats.xMax - umapStats.xMin : 1;
+  const yRange = umapStats ? umapStats.yMax - umapStats.yMin : 1;
+  const convertedDistance = xRange > yRange ? xRange : yRange;
+  const zoom = Math.log2(300 / convertedDistance);
+
+  const initialViewState: OrthographicViewState = umapStats
+    ? {
+        target: [umapStats.xAvg, umapStats.yAvg] as [number, number], 
+        zoom: zoom,
+        minZoom: zoom-1,
+        maxZoom: zoom+4,
+        }
+    : INITIAL_VIEW_STATE;
+
   const layers = [
     new ScatterplotLayer({
         id: `umap-scatter-layer`,
@@ -32,8 +49,8 @@ export const UMAP: React.FC<MiniDeckProps> = ({ deckBgColor, umapCoords}) => {
         ],
         getFillColor: [0, 128, 255],
         filled: true,
-        radiusScale: 10,
-        radiusMinPixels: 1,
+        radiusScale: 0.05,
+        radiusMinPixels: 0.25,
         getRadius: 0.25,
         lineWidthMinPixels: 1,
         pickable: false,
@@ -44,7 +61,8 @@ export const UMAP: React.FC<MiniDeckProps> = ({ deckBgColor, umapCoords}) => {
     <div
     >
       <DeckGL
-        initialViewState={INITIAL_VIEW_STATE}
+        views={new OrthographicView({ flipY: false,})}
+        initialViewState={initialViewState}
         controller={true}
         layers={layers}
       >

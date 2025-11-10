@@ -15,7 +15,8 @@ import {
   IconButton,
   Tooltip,
   Badge,
-  FormControlLabel
+  FormControlLabel,
+  Chip
 } from '@mui/material';
 import CloseIcon from "@mui/icons-material/Close";
 import { Icon } from '@iconify/react';
@@ -254,7 +255,7 @@ const App: React.FC<AppProps> = ({
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
   const { transcriptNames, loading: transcriptNamesLoading, error: transcriptNamesError } = useTranscriptNames();
   const { transcriptPositions, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection);
-  const { umapCoords, loading: umapCoordsLoading, error: umapCoordsError } = useUmapCoords(ROOT_URL);
+  const { umapCoords, umapStats, loading: umapCoordsLoading, error: umapCoordsError } = useUmapCoords(ROOT_URL);
 
   // Hardcoded rendering properties.
   const imageChannelProps = useMemo(() => ({
@@ -1289,14 +1290,20 @@ return (
 
    <Box sx={{ width: "100vw", height: "100vh", position: "relative", bgcolor: "#111" }}>
       {/* Toggle button */}
-
-      <IconButton
-        // variant="contained"
-        sx={{ position: "absolute", top: 20, right: 20, zIndex: 2000 }}
-        onClick={() => setShowUMAP(!showUMAP)}
-      >
-        {showUMAP ? <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} /> : "Show UMAP"}
-      </IconButton>
+    <Chip
+      label={showUMAP ? "UMAP" : "Show UMAP"}
+      onClick={() => setShowUMAP(!showUMAP)}
+      onDelete={showUMAP ? () => setShowUMAP(false) : undefined}
+      deleteIcon={showUMAP ? <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} /> : undefined}
+      // variant="outlined"
+      sx={{
+        position: "absolute",
+        top: 27,
+        right: 27,
+        zIndex: 2000,
+        cursor: "pointer",
+      }}
+    />
 
       {/* Floating UMAP window */}
       {showUMAP && (
@@ -1314,7 +1321,7 @@ return (
             backgroundColor: deckBgColor,
           }}
         >
-          <UMAP deckBgColor={deckBgColor} umapCoords={umapCoords}/>
+          <UMAP deckBgColor={deckBgColor} umapCoords={umapCoords} umapStats={umapStats}/>
         </Box>
       )}
     </Box>

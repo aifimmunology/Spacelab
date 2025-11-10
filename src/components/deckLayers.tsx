@@ -41,7 +41,7 @@ import { openArray, openGroup} from 'zarr';
 import type { ImageChannelSelections, transcriptsDropdownSelectionType } from '../config/types';
 
 // local imports
-import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage} from './dataLoaders';
+import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage, useUmapCoords} from './dataLoaders';
 import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, INITIAL_VIEW_STATE, 
   TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax} from '../config/constants';
 import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr} from '../utils/functions';
@@ -162,10 +162,9 @@ const App: React.FC<AppProps> = ({
     const source = loader.data[loader.data.length - 1];
     const stats = await Promise.all(imageChannelProps.selections.map(async selection => {
       const raster = await source.getRaster({ selection });
-      console.log('raster:', raster);
+
       return getChannelStats(raster.data);
     }));
-          console.log('stats:', stats);
     // These are calculated bounds for the contrastLimits
     // that could be used for display purposes.
     // domains = stats.map(stat => stat.domain);
@@ -236,6 +235,10 @@ const App: React.FC<AppProps> = ({
   // transcript menu toggle (points vs heatmap)
   const [transcriptsMenuAlignment, setTranscriptsMenuAlignment] = React.useState('points');
 
+  // umap scatterplot window
+  const [showUMAP, setShowUMAP] = useState(true);
+
+
   const handleTranscriptsMenuTypeChange = (
     event: React.MouseEvent<HTMLElement>,
     newAlignment: string,
@@ -251,7 +254,7 @@ const App: React.FC<AppProps> = ({
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
   const { transcriptNames, loading: transcriptNamesLoading, error: transcriptNamesError } = useTranscriptNames();
   const { transcriptPositions, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection);
-
+  const { umapCoords, loading: umapCoordsLoading, error: umapCoordsError } = useUmapCoords(ROOT_URL);
 
   // Hardcoded rendering properties.
   const imageChannelProps = useMemo(() => ({
@@ -288,7 +291,6 @@ const handlePolygonClick = async (info: any, ROOT_URL: string) => {
   setTooltipContent(<CustomLoadingCircle  size={14} text="Loading cell info " />);
   setTooltipPos({ x: info.x, y: info.y });
   setSelectedPolygonIndex(info.object);
-  console.log('info.index:', info);
 
   const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
 
@@ -464,7 +466,6 @@ const polygonLayers = useMemo(() => {
     }
     const annotationValue = annotationCache[keyInt];
     const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
-    console.log('annotationCache:', annotationCache);
 
     if (cellsMenuAlignment === 'solid') {
       polyLayers.push(new SolidPolygonLayer({
@@ -662,6 +663,7 @@ const transcriptLayers = useMemo(() => {
   }
 
   if (!loader || !autoProps) return null;
+
 return (
 <ThemeProvider theme={theme}>
     <CssBaseline />
@@ -1281,19 +1283,45 @@ return (
         backgroundColor: deckBgColor
       }}
     /> */}
-    <Box
-      sx={{
-        position: 'absolute',
-        top: 20,
-        right: 16,
-        width: 256,
-        height: 160,
-        zIndex: 1500,
-        border: `2px solid ${theme.palette.divider}`,
-      }}
-    >
-      <UMAP />
+
+    {/* UMAP inset */}
+
+
+   <Box sx={{ width: "100vw", height: "100vh", position: "relative", bgcolor: "#111" }}>
+      {/* Toggle button */}
+
+      <IconButton
+        // variant="contained"
+        sx={{ position: "absolute", top: 20, right: 20, zIndex: 2000 }}
+        onClick={() => setShowUMAP(!showUMAP)}
+      >
+        {showUMAP ? <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} /> : "Show UMAP"}
+      </IconButton>
+
+      {/* Floating UMAP window */}
+      {showUMAP && (
+        <Box
+          sx={{
+            position: "absolute",
+            top: 16,
+            right: 16,
+            width: 400,
+            height: 400,
+            border: "1px solid gray",
+            borderRadius: 1,
+            overflow: "hidden",
+            zIndex: 1500,
+            backgroundColor: deckBgColor,
+          }}
+        >
+          <UMAP deckBgColor={deckBgColor} umapCoords={umapCoords}/>
+        </Box>
+      )}
     </Box>
+
+
+
+
 
      <PictureInPictureViewer
      //@ts-ignore

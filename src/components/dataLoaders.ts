@@ -165,7 +165,6 @@ export const usePolygonData = (ROOT_URL: string) => {
         for (let i = 0; i < arr.data.length; i++) {
             arr.data[i] = arr.data[i] * omeTiffScaleFactor;
         }
-        console.log('polygon coords', arr.data);
 
 
         // get polygon offset attrs -- length of each polygon in the flat vertex coordinate array
@@ -420,3 +419,57 @@ export const useVivImage = () => {
 
   return { pixelSource, vivLayer, loading, error };
 };
+
+
+
+// get umap coordinates
+export const useUmapCoords = (ROOT_URL: string,) => {
+  const [umapCoords, setUmapCoords] = useState<Float32Array>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadZarr = async () => {
+      try {
+        // read ploygon coordinates from Zarr store
+        const z = await openArray({
+          store: `${ROOT_URL}/cell_info.zarr/obsm/X_umap/`
+        });
+
+        let arr = await z.get(null) as {data:Float32Array[][]};
+        const flat = new Float32Array(arr.data.length * 2);
+
+        let idx = 0;
+        for (let i = 0; i < arr.data.length; i++) {
+            let data = arr.data[i] as Float32Array[];
+            flat[idx++] = data[0] as any; 
+            flat[idx++] = data[1] as any;
+        }
+        
+        if (isMounted) {
+          // setPolygonCoords(polys);
+          setUmapCoords(flat);
+        }
+      } catch (err) {
+        if (isMounted) {
+            console.error(err);
+            setError('CORS error - use http-server --cors or python CORS server');
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadZarr();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [ROOT_URL]);
+
+  return {umapCoords, loading, error};
+}

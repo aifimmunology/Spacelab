@@ -26,7 +26,7 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
   umapCoords,
   umapStats,
 }) => {
-  const [showUMAP, setShowUMAP] = useState(false);
+  const [showUMAP, setShowUMAP] = useState(true);
   const [isExpanded, setIsExpanded] = useState(false);
 
   const toggleExpand = () => setIsExpanded((prev) => !prev);

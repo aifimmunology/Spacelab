@@ -51,7 +51,7 @@ import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
-import { UMAP } from './umapScatter';
+import { UMAPInset } from './umapScatter';
 
 import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
 
@@ -1287,46 +1287,11 @@ return (
 
     {/* UMAP inset */}
 
-
-   <Box sx={{ width: "100vw", height: "100vh", position: "relative", bgcolor: "#111" }}>
-      {/* Toggle button */}
-    <Chip
-      label={showUMAP ? "UMAP" : "Show UMAP"}
-      onClick={() => setShowUMAP(!showUMAP)}
-      onDelete={showUMAP ? () => setShowUMAP(false) : undefined}
-      deleteIcon={showUMAP ? <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} /> : undefined}
-      // variant="outlined"
-      sx={{
-        position: "absolute",
-        top: 27,
-        right: 27,
-        zIndex: 2000,
-        cursor: "pointer",
-      }}
-    />
-
-      {/* Floating UMAP window */}
-      {showUMAP && (
-        <Box
-          sx={{
-            position: "absolute",
-            top: 16,
-            right: 16,
-            width: 400,
-            height: 400,
-            border: "1px solid gray",
-            borderRadius: 1,
-            overflow: "hidden",
-            zIndex: 1500,
-            backgroundColor: deckBgColor,
-          }}
-        >
-          <UMAP deckBgColor={deckBgColor} umapCoords={umapCoords} umapStats={umapStats}/>
-        </Box>
-      )}
-    </Box>
-
-
+      <UMAPInset
+      deckBgColor={deckBgColor}
+      umapCoords={umapCoords}
+      umapStats={umapStats}
+  />
 
 
 

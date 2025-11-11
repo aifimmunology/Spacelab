@@ -447,10 +447,11 @@ const separatedCellAnnotationsCodes = useMemo(
 const annotationCache = {} as any; 
 
 // actual polygon deck layer
-const polygonLayers = useMemo(() => {
+const cellsLayers = useMemo(() => {
 
   if (!polygonCoords) return null;
-  const polyLayers = [];
+  const polyLayers = [] // spatial cell polygons
+  const umapScatterLayers = [] // umap mini 
 
   for (const key in separatedCellAnnotationsCodes) {
     const indices = separatedCellAnnotationsCodes[key];
@@ -467,6 +468,29 @@ const polygonLayers = useMemo(() => {
     }
     const annotationValue = annotationCache[keyInt];
     const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
+
+    // also generate umap scatter here and pass layers to umap component so data are parsed once
+    umapScatterLayers.push(new ScatterplotLayer({
+            id: `${annotationValue}-umap`,
+            data: indices,
+            getPosition: ( index ) => [
+              umapCoords? umapCoords[index * 2] : 0,
+              umapCoords? umapCoords[index * 2 + 1]: 0,
+            ],
+            getFillColor: fillColor,
+            filled: true,
+            radiusScale: 0.05,
+            radiusMinPixels: 0.25,
+            getRadius: 0.25,
+            lineWidthMinPixels: 1,
+            pickable: false,
+            updateTriggers: {
+              getFillColor: [cellAnnotations],
+              data: [cellAnnotations],
+              getPosition: [cellsMenuAlignment],
+            }
+          })
+        )
 
     if (cellsMenuAlignment === 'solid') {
       polyLayers.push(new SolidPolygonLayer({
@@ -532,7 +556,8 @@ const polygonLayers = useMemo(() => {
     }
   }
 
-  return polyLayers;
+  const layers = {'polygons': polyLayers, 'umap': umapScatterLayers}
+  return layers;
 }, [selectedPolygonIndex, polygonCoords, polygonOffset, polygonOpacity, 
     cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, cellsMenuAlignment]); 
 
@@ -616,12 +641,12 @@ const transcriptLayers = useMemo(() => {
     const layerArray = [];
     
     // if (tileLayer) layerArray.push(tileLayer);
-
-    if (polygonLayers) {
-      if (Array.isArray(polygonLayers)) {
-        layerArray.push(...polygonLayers);
+    const polygons = cellsLayers? cellsLayers['polygons'] : null;
+    if (polygons) {
+      if (Array.isArray(polygons)) {
+        layerArray.push(polygons);
       } else {
-        layerArray.push(polygonLayers);
+        layerArray.push(polygons);
       }
     }
 
@@ -634,8 +659,8 @@ const transcriptLayers = useMemo(() => {
     }
     
     return layerArray;
-  // }, [tileLayer, polygonLayers, transcriptLayers]);
-  }, [ polygonLayers, transcriptLayers]);
+  // }, [tileLayer, cellsLayers, transcriptLayers]);
+  }, [ cellsLayers, transcriptLayers]);
 
   // some error handling
   if (metadataError || polygonError || transcriptNamesError || transcriptPositionsError) {
@@ -664,6 +689,8 @@ const transcriptLayers = useMemo(() => {
   }
 
   if (!loader || !autoProps) return null;
+
+  console.log('cellzzzzz', cellsLayers)
 
 return (
 <ThemeProvider theme={theme}>
@@ -1288,8 +1315,8 @@ return (
     {/* UMAP inset */}
 
       <UMAPInset
-      deckBgColor={deckBgColor}
-      umapCoords={umapCoords}
+      deckBgColor={deckBgColor} //@ts-ignore
+      umapScatterLayers={cellsLayers? cellsLayers['umap']:[]}
       umapStats={umapStats}
   />
 

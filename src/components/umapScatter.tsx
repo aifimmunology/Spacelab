@@ -7,7 +7,7 @@ import { OrthographicView, OrthographicViewState } from "@deck.gl/core";
 
 type MiniDeckProps = {
   deckBgColor?: string;
-  umapCoords?: Float32Array;
+  umapScatterLayers: ScatterplotLayer[];
   umapStats?: {
     xMin: number;
     xMax: number;
@@ -23,7 +23,7 @@ const ICON_HEIGHT = 24;
 
 export const UMAPInset: React.FC<MiniDeckProps> = ({
   deckBgColor,
-  umapCoords,
+  umapScatterLayers,
   umapStats,
 }) => {
   const [showUMAP, setShowUMAP] = useState(true);
@@ -47,29 +47,8 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
     };
   }, [umapStats]);
 
-  // Scatterplot layer
-  const layers = useMemo(() => {
-    if (!umapCoords) return [];
-    const length = umapCoords.length / 2;
+  console.log(umapScatterLayers)
 
-    return [
-      new ScatterplotLayer({
-        id: "umap-scatter-layer",
-        data: { length },
-        getPosition: (d, { index }) => [
-          umapCoords[index * 2],
-          umapCoords[index * 2 + 1],
-        ],
-        getFillColor: [0, 128, 255],
-        filled: true,
-        radiusScale: 0.05,
-        radiusMinPixels: 0.25,
-        getRadius: 0.25,
-        lineWidthMinPixels: 1,
-        pickable: false,
-      }),
-    ];
-  }, [umapCoords]);
 
   return (
     <Box sx={{ width: "100vw", height: "100vh", position: "relative", bgcolor: "#111" }}>
@@ -114,7 +93,7 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
             views={new OrthographicView({ flipY: false })}
             initialViewState={initialViewState}
             controller={true}
-            layers={layers}
+            layers={umapScatterLayers}
           />
 
           {/* expand/collapse button inside the floating window */}

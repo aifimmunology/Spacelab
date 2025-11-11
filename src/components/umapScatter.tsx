@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Box, Chip } from "@mui/material";
+import { Box, Chip, IconButton} from "@mui/material";
 import { Icon } from "@iconify/react";
 import { DeckGL } from "@deck.gl/react";
 import { ScatterplotLayer } from "@deck.gl/layers";
@@ -96,20 +96,24 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
             layers={umapScatterLayers}
           />
 
-          {/* expand/collapse button inside the floating window */}
-          <Icon
+        {/* expand/collapse button inside the floating window */}
+        <IconButton
+        onClick={toggleExpand}
+        sx={{
+            position: "absolute",
+            bottom: 8,
+            left: 8,
+            zIndex: 3000,
+            padding: 0.5,
+            color: "inherit",
+        }}
+        >
+        <Icon
             icon={isExpanded ? "eva:collapse-fill" : "eva:expand-fill"}
             width={ICON_WIDTH}
             height={ICON_HEIGHT}
-            onClick={toggleExpand}
-            style={{
-              position: "absolute",
-              bottom: 8,
-              left: 8,
-              zIndex: 3000,
-              cursor: "pointer",
-            }}
-          />
+        />
+        </IconButton>
         </Box>
       )}
     </Box>

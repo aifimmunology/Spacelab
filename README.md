@@ -57,7 +57,13 @@ The app will be running on `http://localhost:3000/`.
 
 
 ## Versions   
-   
+
+### 0.6.00
+
+- UMAP
+    - Add UMAP plot window to plot expression and cell annotaitons. 
+
+
 ### 0.5.06
 - Image
     - Memoize `imageChannelProps` for better performance of image layer.     

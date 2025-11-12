@@ -37,7 +37,7 @@ export const useDatssetInfo = () => {
     const fetchGenePanelInfo = async() => {
       const response = await fetch(`${ROOT_URL}/gene_panel.json`);
       const data = await response.json();
-      console.log('gene panel info', data);
+
       const panelInfo = {
         'Species': data.payload.panel.species,
         'Tissue': data.payload.panel.tissue,
@@ -211,6 +211,7 @@ export const usePolygonData = (ROOT_URL: string) => {
 
 export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: transcriptsDropdownSelectionType) => {
   const [transcriptPositions, setTranscriptPositions] = useState<Float32Array[]>([]);
+  const [transcriptCountsUmap, setTranscriptCountsUmap] = useState<Int16Array>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -272,15 +273,24 @@ export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: tr
           }
           separateArrays.push(flatArr);
         }
-        
+
+        // counts for umap
+        const vz = await openArray({
+          store: `${ROOT_URL}/cell_info.zarr/X/`
+        });
+        const gene_index = transcriptSelection[0].value;
+        const counts = await vz.get([null, gene_index]);
+
         if (isMounted) {
-          setTranscriptPositions(separateArrays);
+          setTranscriptPositions(separateArrays); //@ts-ignore
+          setTranscriptCountsUmap(counts.data);
         }
       } catch (err) {
         console.error('Error loading transcript positions:', err);
         if (isMounted) {
           setError('Failed to load transcript positions');
           setTranscriptPositions([]);
+          setTranscriptCountsUmap(new Int16Array);
         }
       } finally {
         if (isMounted) {
@@ -296,7 +306,7 @@ export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: tr
     };
   }, [ROOT_URL, transcriptSelection]);
 
-  return { transcriptPositions, loading, error };
+  return { transcriptPositions, transcriptCountsUmap, loading, error };
 };
 
 
@@ -357,7 +367,6 @@ export const useVivImage = () => {
       try {
         const result = await loadOmeTiff(IMAGE_URL);
         if (mounted) {
-          console.log("OME-TIFF loader result:", result);
           
           // Extract the data array from the result
           if (result?.data && Array.isArray(result.data) && result.data.length > 0) {
@@ -470,7 +479,6 @@ export const useUmapCoords = (ROOT_URL: string,) => {
           const xAvg = xSum / n;
           const yAvg = ySum / n;
 
-          console.log({ xMin, xMax, xAvg, yMin, yMax, yAvg });
         
         if (isMounted) {
           // setPolygonCoords(polys);

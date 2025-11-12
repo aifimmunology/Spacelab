@@ -44,8 +44,8 @@ import type { ImageChannelSelections, transcriptsDropdownSelectionType } from '.
 // local imports
 import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage, useUmapCoords} from './dataLoaders';
 import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, INITIAL_VIEW_STATE, 
-  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax} from '../config/constants';
-import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr} from '../utils/functions';
+  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, UMAP_EXPRESSION_COLORS} from '../config/constants';
+import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr, minMaxBin} from '../utils/functions';
 import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
@@ -254,7 +254,7 @@ const App: React.FC<AppProps> = ({
   const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
   const { transcriptNames, loading: transcriptNamesLoading, error: transcriptNamesError } = useTranscriptNames();
-  const { transcriptPositions, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection);
+  const { transcriptPositions, transcriptCountsUmap, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection);
   const { umapCoords, umapStats, loading: umapCoordsLoading, error: umapCoordsError } = useUmapCoords(ROOT_URL);
 
   // Hardcoded rendering properties.
@@ -638,6 +638,39 @@ const transcriptLayers = useMemo(() => {
       }
     }, [transcriptPositions, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize]);
 
+
+    // umap color by transcript counts 
+    //transcriptCountsUmap
+    const umapTranscriptCountsLayer = useMemo(() => {
+      console.log('transcriptCountsUmap', transcriptCountsUmap);
+      if (!transcriptCountsUmap || transcriptCountsUmap.length === 0) return [];
+
+      const binnedVals = minMaxBin(transcriptCountsUmap as any);
+      console.log('binnedVals', binnedVals);
+      console.log('colors', UMAP_EXPRESSION_COLORS)
+
+      const layer = new ScatterplotLayer({
+        id: 'counts-umap',
+        data: binnedVals.map((_, i) => i),
+        getPosition: (d, { index }) => [
+          umapCoords ? umapCoords[index * 2] : 0,
+          umapCoords ? umapCoords[index * 2 + 1] : 0,
+        ],
+        positionFormat: 'XY', //@ts-ignore
+        getFillColor: (d, { index }) => UMAP_EXPRESSION_COLORS[binnedVals[index]],
+        filled: true,
+        radiusScale: 0.05,
+        radiusMinPixels: 0.25,
+        getRadius: 0.25,
+        pickable: true,
+        updateTriggers: { getFillColor: [transcriptCountsUmap] },
+      });
+
+      return [layer];
+    }, [transcriptCountsUmap, umapCoords]);
+
+
+
   // memoized array of all layers
   const layers = useMemo(() => {
     const layerArray = [];
@@ -692,7 +725,6 @@ const transcriptLayers = useMemo(() => {
 
   if (!loader || !autoProps) return null;
 
-  console.log('cellzzzzz', cellsLayers)
 
 return (
 <ThemeProvider theme={theme}>
@@ -1318,11 +1350,9 @@ return (
 
       <UMAPInset
       deckBgColor={deckBgColor} //@ts-ignore
-      umapScatterLayers={cellsLayers? cellsLayers['umap']:[]}
+      umapScatterLayers= {activeSection === 'cells' ? cellsLayers['umap'] : umapTranscriptCountsLayer} //{cellsLayers? cellsLayers['umap']:[]}
       umapStats={umapStats}
   />
-
-
 
      <PictureInPictureViewer
      //@ts-ignore

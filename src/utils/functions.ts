@@ -199,3 +199,28 @@ export const getPolygonInfoOnClick = async (info: any, ROOT_URL: string) => {
     }
   };
 
+
+export const minMaxBin = (expression: Float32Array | number[]): Int8Array => {
+  // min max feature scale an array
+  const n = expression.length;
+  const out = new Int8Array(n);
+
+  let min = Infinity;
+  let max = -Infinity;
+
+  // find min and max
+  for (let i = 0; i < n; i++) {
+    if (expression[i] < min) min = expression[i];
+    if (expression[i] > max) max = expression[i];
+  }
+
+  const range = max - min || 1; // avoid division by zero
+
+  // s to 0–10 and round
+  for (let i = 0; i < n; i++) {
+    const scaled = ((expression[i] - min) / range) * 10;
+    out[i] = Math.round(scaled);
+  }
+
+  return out;
+}

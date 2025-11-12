@@ -33,6 +33,12 @@ export const useDatssetInfo = () => {
       setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
 
     }
+    setDatasetTranscriptsInfo({ major_version: 4,
+          minor_version: 5,
+          name: 'test',
+          number_genes: 100,
+          number_rnas: 100,
+          spatial_units: 'microns'})
 
     const fetchGenePanelInfo = async() => {
       const response = await fetch(`${ROOT_URL}/gene_panel.json`);

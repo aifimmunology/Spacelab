@@ -90,7 +90,7 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
         >
           {/* DeckGL */}
           <DeckGL
-            views={new OrthographicView({ flipY: false })}
+            views={new OrthographicView({ flipY: true })}
             initialViewState={initialViewState}
             controller={true}
             layers={umapScatterLayers}

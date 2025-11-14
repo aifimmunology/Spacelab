@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { openArray, openGroup} from 'zarr';
-import { encodeCellIdToStr } from '../utils/functions';
+import { encodeCellIdToStr, downsamplePolygons } from '../utils/functions';
 import { ROOT_URL } from '../config/constants';
 
 import { loadOmeTiff } from '@hms-dbmi/viv';
@@ -27,12 +27,13 @@ export const useDatssetInfo = () => {
         const attrs = await attrsGroup.attrs.asObject();
         setDatasetInfo(attrs as DataSetInfo);
     }
-    const fetchTranscriptAttrs = async() => {
-      const attrsGroup = await openGroup(`${ROOT_URL}/transcripts.zarr/`);
-      const attrs =  await attrsGroup.attrs.asObject();
-      setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
+    // const fetchTranscriptAttrs = async() => {
+    //   const attrsGroup = await openGroup(`${ROOT_URL}/transcripts.zarr/`);
+    //   const attrs =  await attrsGroup.attrs.asObject();
+    //   setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
 
-    }
+    // }
+
     setDatasetTranscriptsInfo({ major_version: 4,
           minor_version: 5,
           name: 'test',
@@ -63,7 +64,7 @@ export const useDatssetInfo = () => {
     }
 
     fetchCellAttrs();
-    fetchTranscriptAttrs();
+    // fetchTranscriptAttrs();
     fetchGenePanelInfo();
 
     return () => {
@@ -167,16 +168,17 @@ export const usePolygonData = (ROOT_URL: string) => {
 
         let arr = await z.get(null) as {data:Float32Array};
 
-        // scale vertex coords to match ome-tiff
-        for (let i = 0; i < arr.data.length; i++) {
-            arr.data[i] = arr.data[i] * omeTiffScaleFactor;
-        }
-
 
         // get polygon offset attrs -- length of each polygon in the flat vertex coordinate array
         const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
         const attrs = await attrsGroup.attrs.asObject();
         const polygonOffset = attrs['polygon_offset'];   
+
+        
+        // scale vertex coords to match ome-tiff and take only every other polygon
+        const newArr = downsamplePolygons(arr.data, polygonOffset, omeTiffScaleFactor)
+
+
 
         // get obs keys to be plotted as polygon annotaitons, limiting them when too many unique values
         const obsGroups: string[] = attrs['obs_groups'] || [];
@@ -188,7 +190,7 @@ export const usePolygonData = (ROOT_URL: string) => {
         
         if (isMounted) {
           // setPolygonCoords(polys);
-          setPolygonCoords(arr.data);
+          setPolygonCoords(newArr);
           setPolygonOffset(polygonOffset);
           setObsKeysForPlottingAnnotations(obsKeysForPlottingAnnotations);
         }

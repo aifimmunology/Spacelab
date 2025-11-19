@@ -379,7 +379,7 @@ class VivViewerWrapper extends React.PureComponent {
   }
 
   render() {
-    const { useDevicePixels = true, deckProps } = this.props;
+    const { deckProps } = this.props;
     const { viewStates } = this.state;
     
     // Use memoized computations
@@ -395,7 +395,7 @@ class VivViewerWrapper extends React.PureComponent {
         onViewStateChange={this._onViewStateChange}
         views={deckGLViews}
         viewState={viewStates}
-        useDevicePixels={useDevicePixels}
+        useDevicePixels={false}
         getCursor={this._getCursor}
         style={styleObject}
       />

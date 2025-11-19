@@ -189,6 +189,33 @@ const App: React.FC<AppProps> = ({
   const [activeSection, setActiveSection] = useState(null); // 'tissue', 'cells', 'transcripts', or null
   const {datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo} = useDatssetInfo();
 
+  // initial state (no top-level mutable let)
+  const initialDataVisibility = {
+    tissue: true,
+    cells: true,
+    transcripts: true,
+  };
+
+  const [dataVisibility, setDataVisibility] = useState<Record<string, boolean>>(initialDataVisibility);
+  const [tissueLayerVisible, setTissueLayerVisible] = useState(true);
+  const [cellsLayerVisible, setCellsLayerVisible] = useState(true);
+  const [transcriptsLayerVisible, setTranscriptsLayerVisible] = useState(true);
+
+
+  const handleDataVisibility = useCallback((key: string, checked: boolean) => {
+    // ugly but hey, it's simple and works
+    if (key === 'tissue') {
+      setTissueLayerVisible(checked);
+    } else if (key === 'cells') {
+      setCellsLayerVisible(checked);
+    } else if (key === 'transcripts') {
+      setTranscriptsLayerVisible(checked);
+    }
+
+    setDataVisibility(prev => ({ ...prev, [key]: checked }));
+  }, []);
+
+
   // states: image
   // const [channelSelections, setChannelSelections] = useState(imageChannelProps.selections);
   const [dapiChannelVisible, setDapiChannelVisible] = useState(true);
@@ -470,7 +497,7 @@ const polygonLayers = useMemo(() => {
       polyLayers.push(new SolidPolygonLayer({
         id: annotationValue,
         data: indices, 
-
+        visible: cellsLayerVisible,
         getPolygon: (index) => {
           const start = index * polygonOffset;
           const end = start + polygonOffset;
@@ -484,6 +511,7 @@ const polygonLayers = useMemo(() => {
         lineWidthMinPixels: 1,
         positionFormat: 'XY',
         pickable: true,
+        _normalize: false,
         onHover: (info) => getPolygonTooltip(info),
         onClick: (info) => handlePolygonClick(info, ROOT_URL) as any,
         // highlightedObjectIndex: selectedPolygonIndex ?? -1,
@@ -502,7 +530,7 @@ const polygonLayers = useMemo(() => {
       polyLayers.push(new PolygonLayer({
         id: annotationValue,
         data: indices, 
-
+        visible: cellsLayerVisible,   
         getPolygon: (index) => {
           const start = index * polygonOffset;
           const end = start + polygonOffset;
@@ -514,6 +542,7 @@ const polygonLayers = useMemo(() => {
         lineWidthMinPixels: 2,
         positionFormat: 'XY',
         pickable: true,
+        _normalize: false,
         onHover: (info) => getPolygonTooltip(info),
         onClick: (info) => handlePolygonClick(info, ROOT_URL) as any,
         // highlightedObjectIndex: selectedPolygonIndex ?? -1,
@@ -532,7 +561,7 @@ const polygonLayers = useMemo(() => {
 
   return polyLayers;
 }, [selectedPolygonIndex, polygonCoords, polygonOffset, polygonOpacity, 
-    cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, cellsMenuAlignment]); 
+    cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, cellsMenuAlignment, cellsLayerVisible]); 
 
 
 // for polygon highlighting
@@ -552,6 +581,7 @@ const transcriptLayers = useMemo(() => {
       new GridLayer({
         id: 'transcript-grid-layer',
         data: { length: pointCount },
+        visible: transcriptsLayerVisible,
         getPosition: (d, { index }) => [
           firstTranscriptPositions[index * 2],
           firstTranscriptPositions[index * 2 + 1]
@@ -590,6 +620,7 @@ const transcriptLayers = useMemo(() => {
           return new ScatterplotLayer({
             id: `scatterplot-transcript-${transcriptIndex}`,
             data: { length: pointCount },
+            visible: transcriptsLayerVisible,
             getPosition: (d, { index }) => [
               positions[index * 2],
               positions[index * 2 + 1]
@@ -607,7 +638,7 @@ const transcriptLayers = useMemo(() => {
           });
         }).filter(Boolean); // remove null layers
       }
-    }, [transcriptPositions, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize]);
+    }, [transcriptPositions, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize, transcriptsLayerVisible]);
 
   // memoized array of all layers
   const layers = useMemo(() => {
@@ -662,6 +693,10 @@ const transcriptLayers = useMemo(() => {
   }
 
   if (!loader || !autoProps) return null;
+
+
+
+// app layout
 return (
 <ThemeProvider theme={theme}>
     <CssBaseline />
@@ -804,27 +839,45 @@ return (
           display: 'flex',
           flexDirection: 'column',
         }}>
-          {/* content header */}
-          <Box sx={{
+
+        {/* sidebar headers */}
+        <Box
+          sx={{
             display: 'flex',
-            justifyContent: 'space-between',
             alignItems: 'center',
+            justifyContent: 'space-between',
             p: 2,
-            // borderBottom: `1px solid ${theme.palette.divider}`,
-          }}>
+          }}
+        >
+          {/* LEFT SIDE: checkbox + label */}
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            <Tooltip title="Hide entire layer" placement="bottom" arrow>
+              <Checkbox
+                checked={!!dataVisibility[activeSection]}
+                onChange={(_e, checked) => handleDataVisibility(activeSection, checked)}
+                size="small"
+                sx={{ p: 0.5, mr: 0.5 }}
+              />
+            </Tooltip>
             <Typography variant="h6">
               {activeSection === 'dataset-info' && 'Data info'}
               {activeSection === 'tissue' && 'Tissue Image Layer'}
               {activeSection === 'cells' && 'Cells Layer'}
               {activeSection === 'transcripts' && 'Transcripts Layer'}
             </Typography>
+          </Box>
+
+          {/* RIGHT SIDE: close button */}
+          <Tooltip title="Hide sidebar" placement="bottom" arrow>
             <IconButton
               onClick={() => setActiveSection(null)}
               size="small"
             >
               <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} />
             </IconButton>
-          </Box>
+          </Tooltip>
+        </Box>
+
 
           {/* Scrollable content area */}
           <Box sx={{
@@ -1296,6 +1349,7 @@ return (
        //@ts-ignore
        otherLayers = {layers}
        deckBackgroundColor={deckBgColor}
+       tissueLayerVisible={tissueLayerVisible}
        deckProps={{ 
         tileCacheSize: 10,
         maxCacheByteSize: 64 * 1024 * 1024, // 64MB limit

@@ -1,7 +1,7 @@
 import {
   ColorPaletteExtension,
   DETAIL_VIEW_ID,
-  DetailView,
+  DetailView, // component that uses MultiScaleImageLayer
   OVERVIEW_VIEW_ID,
   OverviewView,
   getDefaultInitialViewState
@@ -23,6 +23,7 @@ const areViewStatesEqual = (viewState, otherViewState) => {
 };
 
 class VivViewerWrapper extends React.PureComponent {
+
   constructor(props) {
     super(props);
     this.state = {
@@ -41,6 +42,8 @@ class VivViewerWrapper extends React.PureComponent {
     // Stable style object to prevent recreation
     this._styleObject = null;
     this._lastBackgroundColor = null;
+
+    this.tissueLayerVisible = props.tissueLayerVisible;
 
     // Initialize view states
     const { viewStates } = this.state;
@@ -429,7 +432,8 @@ const PictureInPictureViewer = React.memo((props) => {
     extensions = [new ColorPaletteExtension()],
     deckProps,
     otherLayers,
-    deckBackgroundColor
+    deckBackgroundColor,
+    tissueLayerVisible,
   } = props;
 
   // Memoize detail view state
@@ -445,18 +449,18 @@ const PictureInPictureViewer = React.memo((props) => {
     );
   }, [loader, detailViewState, height, width]);
 
-  // Memoize views array
+  // Memoize views array -- this is where the ome-tiff layer is avtually created
   const views = React.useMemo(() => {
     const detailView = new DetailView({
       id: DETAIL_VIEW_ID,
       height,
       width,
-      snapScaleBar
+      snapScaleBar,
     });
     
     const viewsArray = [detailView];
     
-    if (overviewOn && loader) {
+    if (overviewOn && loader && tissueLayerVisible) {
       const overviewView = new OverviewView({
         id: OVERVIEW_VIEW_ID,
         loader,
@@ -469,7 +473,7 @@ const PictureInPictureViewer = React.memo((props) => {
     }
     
     return viewsArray;
-  }, [height, width, snapScaleBar, overviewOn, loader, clickCenter, overview]);
+  }, [height, width, snapScaleBar, overviewOn, loader, clickCenter, overview, tissueLayerVisible]);
 
   // Memoize layer configuration
   const layerConfig = React.useMemo(() => ({
@@ -487,7 +491,8 @@ const PictureInPictureViewer = React.memo((props) => {
     lensBorderRadius,
     extensions,
     transparentColor,
-    deckBackgroundColor
+    deckBackgroundColor,
+    tissueLayerVisible,
   }), [
     loader,
     contrastLimits,
@@ -503,17 +508,33 @@ const PictureInPictureViewer = React.memo((props) => {
     lensBorderRadius,
     extensions,
     transparentColor,
-    deckBackgroundColor
+    deckBackgroundColor,
+    tissueLayerVisible,
   ]);
+
 
   // Memoize layer props
   const layerProps = React.useMemo(() => {
-    const props = [layerConfig];
+    // If tissue layer is hidden, force it invisible instead of deleting the view
+    const cfg = tissueLayerVisible
+      ? layerConfig
+      : { 
+          ...layerConfig, 
+          channelsVisible: [false, false, false], 
+          opacity: 0 
+        };
+
+    const props = [cfg];
     if (overviewOn && loader) {
-      props.push({ ...layerConfig, lensEnabled: false });
+      props.push({ 
+        ...cfg, 
+        lensEnabled: false 
+      });
     }
-    return props;
-  }, [layerConfig, overviewOn, loader]);
+
+  return props;
+}, [layerConfig, overviewOn, loader, tissueLayerVisible]);
+
 
   // Memoize view states
   const viewStates = React.useMemo(() => {
@@ -540,6 +561,7 @@ const PictureInPictureViewer = React.memo((props) => {
       deckProps={deckProps}
       otherLayers={otherLayers}
       deckBackgroundColor={deckBackgroundColor}
+      tissueLayerVisible={tissueLayerVisible}
     />
   );
 });

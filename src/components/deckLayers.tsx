@@ -15,7 +15,9 @@ import {
   IconButton,
   Tooltip,
   Badge,
-  FormControlLabel
+  FormControlLabel,
+  ToggleButtonGroup,
+  ToggleButton
 } from '@mui/material';
 import CloseIcon from "@mui/icons-material/Close";
 import { Icon } from '@iconify/react';
@@ -43,7 +45,7 @@ import type { ImageChannelSelections, transcriptsDropdownSelectionType } from '.
 // local imports
 import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage} from './dataLoaders';
 import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, INITIAL_VIEW_STATE, 
-  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax} from '../config/constants';
+  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions} from '../config/constants';
 import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr} from '../utils/functions';
 import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
@@ -237,6 +239,7 @@ const App: React.FC<AppProps> = ({
   const [layerVisibility, setLayerVisibility] = useState<Record<number, boolean>>({});
   const [selectedPolygonIndex, setSelectedPolygonIndex] = useState<number | null>(null);
   const [cellsMenuAlignment, setCellsMenuAlignment] = useState<string>('solid');
+const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("medium");
 
   const handleCellsMenuTypeChange = (
     event: React.MouseEvent<HTMLElement>,
@@ -381,6 +384,17 @@ const handlePolygonClick = async (info: any, ROOT_URL: string) => {
     setPolygonOpacity(value as number);
   }, []);
 
+
+const handlePolygonResolutionChange = useCallback(
+  (_event: React.MouseEvent<HTMLElement>, value: string| null) => {
+    if (value !== null) {
+      setPolygonResolutionLevel(value);
+    }
+  },
+  []
+);
+
+
   const handleTranscriptDropdownChange = useCallback((event: any) => {
     setTranscriptSelection(event.target.value);
   }, []);
@@ -470,9 +484,56 @@ const separatedCellAnnotationsCodes = useMemo(
 // cache annotations to avoid repeated lookups
 const annotationCache = {} as any; 
 
+
+// // downsample polygon vertices based on polygonResolutionLevel
+// const downsampledPolygonCoords = useMemo(() => {
+//   if (!polygonCoords) return null;
+
+//   if (polygonResolutionLevel === 1) {
+//     // nothing to do
+//     return polygonCoords;
+//   }
+
+//   const downsampled = new Float32Array(Math.floor(polygonCoords.length / polygonResolutionLevel));
+//   let d = 0; // index in downsampled array
+//   const step = Math.floor(polygonOffset / polygonResolutionLevel); // 2 for mid, 4 for low
+//   // iterate over each polygon in full dataset
+//   for (let i = 0; i < polygonCoords.length; i += polygonOffset) {
+
+//     // start at 2 or 4, go until 25 or 12, increment by 2 or 4
+//     let f = 0; // forward index
+//     let r = polygonResolutionLevel // reverse index
+//     let start = i;
+//     let end = i + polygonOffset -2 
+//     for (let j = 0; r>f; j += step) {
+
+//       downsampled[d] = polygonCoords[start+j];
+//       downsampled[d+1] = polygonCoords[start+j +1];
+
+//       downsampled[d+step-1] = polygonCoords[end - j - 1];
+//       downsampled[d+step] = polygonCoords[end - j];
+      
+//       f += 2
+//       r -= 2
+//       d += 4
+//     }
+
+
+//     // console.log('downsampled', downsampled);
+//     // console.log('fulldata', polygonCoords.slice(i, i+polygonOffset));
+
+
+//   }
+//   return downsampled;
+// }, [polygonCoords, polygonOffset, polygonResolutionLevel]);
+
+// console.log('downsampledPolygonCoords:', downsampledPolygonCoords);
+// console.log('original polygonCoords:', polygonCoords);
+
+
+
 // actual polygon deck layer
 const polygonLayers = useMemo(() => {
-
   if (!polygonCoords) return null;
   const polyLayers = [];
 
@@ -491,17 +552,46 @@ const polygonLayers = useMemo(() => {
     }
     const annotationValue = annotationCache[keyInt];
     const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
-    console.log('annotationCache:', annotationCache);
+
+    // from the ui selection 
+    //@ts-ignore
+    const nVerts = polygonResolutionOptions[polygonResolutionLevel][0]; //@ts-ignore
+    const step = polygonResolutionOptions[polygonResolutionLevel][1];
 
     if (cellsMenuAlignment === 'solid') {
+
       polyLayers.push(new SolidPolygonLayer({
         id: annotationValue,
         data: indices, 
         visible: cellsLayerVisible,
         getPolygon: (index) => {
-          const start = index * polygonOffset;
-          const end = start + polygonOffset;
+
+          if (nVerts === polygonOffset) {
+            const start = index * polygonOffset;
+            const end = start + polygonOffset;
           return polygonCoords.subarray(start, end);
+          } else {
+            const subArr = new Float32Array(nVerts);
+            const start = index * polygonOffset;
+
+            // first point
+            subArr[0] = polygonCoords[start];
+            subArr[1] = polygonCoords[start + 1];
+
+            // middle points
+            let j = 2;
+            for (let i = step; j < nVerts - 1; i += step, j += 2) {
+              const coordIndex = start + i;
+              subArr[j] = polygonCoords[coordIndex];
+              subArr[j + 1] = polygonCoords[coordIndex + 1];
+            }
+
+            // close polygon (reuse first point)
+            subArr[nVerts - 2] = subArr[0];
+            subArr[nVerts - 1] = subArr[1];
+
+            return subArr;
+          }
         },
         getFillColor: fillColor,
         getLineColor: fillColor,
@@ -523,7 +613,7 @@ const polygonLayers = useMemo(() => {
           getLineColor: [cellAnnotations],
           data: [cellAnnotations],
           opacity: [polygonOpacity],
-          getPolygon: [cellsMenuAlignment],
+          getPolygon: [cellsMenuAlignment, cellsLayerVisible, polygonResolutionLevel, layerVisibility],
         }
       }));
     } else {
@@ -532,9 +622,33 @@ const polygonLayers = useMemo(() => {
         data: indices, 
         visible: cellsLayerVisible,   
         getPolygon: (index) => {
-          const start = index * polygonOffset;
-          const end = start + polygonOffset;
+
+          if (nVerts === polygonOffset) {
+            const start = index * polygonOffset;
+            const end = start + polygonOffset;
           return polygonCoords.subarray(start, end);
+          } else {
+            const subArr = new Float32Array(nVerts);
+            const start = index * polygonOffset;
+
+            // first point
+            subArr[0] = polygonCoords[start];
+            subArr[1] = polygonCoords[start + 1];
+
+            // middle points
+            let j = 2;
+            for (let i = step; j < nVerts - 1; i += step, j += 2) {
+              const coordIndex = start + i;
+              subArr[j] = polygonCoords[coordIndex];
+              subArr[j + 1] = polygonCoords[coordIndex + 1];
+            }
+
+            // close polygon (reuse first point)
+            subArr[nVerts - 2] = subArr[0];
+            subArr[nVerts - 1] = subArr[1];
+
+            return subArr;
+          }
         },
         getLineColor: fillColor,
         opacity: polygonOpacity,
@@ -553,15 +667,15 @@ const polygonLayers = useMemo(() => {
           getLineColor: [cellAnnotations],
           data: [cellAnnotations],
           opacity: [polygonOpacity],
-          getPolygon: [cellsMenuAlignment],
+          getPolygon: [cellsMenuAlignment, cellsLayerVisible, polygonResolutionLevel, layerVisibility],
         }
       }));
     }
   }
 
   return polyLayers;
-}, [selectedPolygonIndex, polygonCoords, polygonOffset, polygonOpacity, 
-    cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, cellsMenuAlignment, cellsLayerVisible]); 
+}, [polygonCoords, polygonOffset, polygonOpacity, 
+    cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, cellsMenuAlignment, cellsLayerVisible, polygonResolutionLevel]); 
 
 
 // for polygon highlighting
@@ -1178,10 +1292,15 @@ return (
                   </Box>
                 )}
 
+
+                <Typography sx={{ mt: 3, whiteSpace: 'nowrap' }}>
+                  Cell polygon settings
+                </Typography>
+
                 {/* Polygon opacity slider */}
                 <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
                   <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-                    Polygon Opacity
+                    Opacity
                   </Typography>
                   <Slider
                     value={polygonOpacity}
@@ -1193,6 +1312,34 @@ return (
                     max={1}
                     sx={{ flexGrow: 1 }}
                   />
+                </Box>
+
+                {/* Polygon resolution slider */}
+                <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+                  <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                    Resolution
+                  </Typography>
+                  <ToggleButtonGroup
+                    value={polygonResolutionLevel}
+                    exclusive
+                    onChange={handlePolygonResolutionChange}
+                    size="small"
+                  >
+                    <ToggleButton value="low">Low</ToggleButton>
+                    <ToggleButton value="medium">Medium</ToggleButton>
+                    <ToggleButton value="high">High</ToggleButton>
+                  </ToggleButtonGroup>
+
+                  {/* <Slider
+                    value={polygonResolutionLevel}
+                    onChange={handlePolygonResolutionChange}
+                    aria-label="Polygon resolution"
+                    valueLabelDisplay="auto"
+                    step={2}
+                    min={6}
+                    max={48}
+                    sx={{ flexGrow: 1 }}
+                  /> */}
                 </Box>
               </Box>
             )}

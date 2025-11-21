@@ -16,6 +16,7 @@ import {
   Tooltip,
   Badge,
   FormControlLabel,
+  Chip
   ToggleButtonGroup,
   ToggleButton,
   Divider
@@ -44,18 +45,20 @@ import { openArray, openGroup} from 'zarr';
 import type { ImageChannelSelections, transcriptsDropdownSelectionType } from '../config/types';
 
 // local imports
-import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage} from './dataLoaders';
+import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage, useUmapCoords} from './dataLoaders';
 import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, INITIAL_VIEW_STATE, 
-  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions} from '../config/constants';
+  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, UMAP_EXPRESSION_COLORS} from '../config/constants';
+import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr, minMaxBin} from '../utils/functions';
+import TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions} from '../config/constants';
 import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr} from '../utils/functions';
 import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
+import { UMAPInset } from './umapScatter';
 
 import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
-import { max } from '@math.gl/core/dist/gl-matrix/vec4';
 
 //@ts-ignore
 async function preloadTiles(loader, concurrency = 4) {
@@ -197,7 +200,7 @@ const App: React.FC<AppProps> = ({
     const source = loader.data[loader.data.length - 1];
     const stats = await Promise.all(imageChannelProps.selections.map(async selection => {
       const raster = await source.getRaster({ selection });
-      console.log('raster:', raster);
+
       return getChannelStats(raster.data);
     }));
     // These are calculated bounds for the contrastLimits
@@ -293,6 +296,14 @@ const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("me
   // transcript menu toggle (points vs heatmap)
   const [transcriptsMenuAlignment, setTranscriptsMenuAlignment] = React.useState('points');
 
+  // umap scatterplot window
+  const [showUMAP, setShowUMAP] = useState(true);
+  const [isInsetExpanded, setIsInsetExpanded] = useState(false);
+  const [frozenLayers, setFrozenLayers] = useState<ScatterplotLayer[] | null>(null);
+  const [umapDisplayTextInfo, setUmapDisplayTextInfo] = useState<string>('Use the sidebar to update UMAP');
+
+
+
   const handleTranscriptsMenuTypeChange = (
     event: React.MouseEvent<HTMLElement>,
     newAlignment: string,
@@ -307,8 +318,8 @@ const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("me
   const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
   const { transcriptNames, loading: transcriptNamesLoading, error: transcriptNamesError } = useTranscriptNames();
-  const { transcriptPositions, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection);
-
+  const { transcriptPositions, transcriptCountsUmap, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection);
+  const { umapCoords, umapStats, loading: umapCoordsLoading, error: umapCoordsError } = useUmapCoords(ROOT_URL);
 
   // Hardcoded rendering properties for now
   const imageChannelProps = useMemo(() => ({
@@ -345,7 +356,6 @@ const handlePolygonClick = async (info: any, ROOT_URL: string) => {
   setTooltipContent(<CustomLoadingCircle  size={14} text="Loading cell info " />);
   setTooltipPos({ x: info.x, y: info.y });
   setSelectedPolygonIndex(info.object);
-  console.log('info.index:', info);
 
   const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
 
@@ -572,6 +582,33 @@ const polygonLayers = useMemo(() => {
     const annotationValue = annotationCache[keyInt];
     const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
 
+    // also generate umap scatter here and pass layers to umap component so data are parsed once 
+    //@ts-ignore
+    setUmapDisplayTextInfo(cellAnnotationsSelection? cellAnnotationsSelection.label: 'Select annotations from sidebar');
+    umapScatterLayers.push(new ScatterplotLayer({
+            id: `${annotationValue}-umap`,
+            data: indices,
+            getPosition: ( index ) => [
+              umapCoords? umapCoords[index * 2] : 0,
+              umapCoords? umapCoords[index * 2 + 1]: 0,
+            ],
+            positionFormat: 'XY',
+            getFillColor: fillColor,
+            filled: true,
+            radiusScale: 0.05,
+            radiusMinPixels: 0.25,
+            getRadius: 0.25,
+            lineWidthMinPixels: 1,
+            pickable: true,
+            //onHover: (info) => getPolygonTooltip(info),
+            updateTriggers: {
+              getFillColor: [cellAnnotations],
+              data: [cellAnnotations],
+              getPosition: [cellsMenuAlignment],
+            }
+          })
+        )
+
     if (cellsMenuAlignment === 'solid') {
       polyLayers.push(new SolidPolygonLayer({
         id: `solid-${annotationValue}`,
@@ -628,10 +665,10 @@ const polygonLayers = useMemo(() => {
     }
   }
 
-  return polyLayers;
-}, [downsampledPolygonData, polygonOpacity, cellAnnotations, 
-    cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, 
-    cellsMenuAlignment, cellsLayerVisible]);
+  const layers = {'polygons': polyLayers, 'umap': umapScatterLayers}
+  return layers;
+}, [selectedPolygonIndex, polygonCoords, polygonOffset, polygonOpacity, 
+    cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, cellsMenuAlignment]); 
 
 
 
@@ -711,17 +748,52 @@ const transcriptLayers = useMemo(() => {
       }
     }, [transcriptPositions, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize, transcriptsLayerVisible]);
 
+
+    // umap color by transcript counts 
+    //transcriptCountsUmap
+    console.log('transcriptSelection', transcriptSelection);
+    //setUmapDisplayTextInfo(transcriptSelection.length >0? transcriptSelection[0].label : 'Select a transcript from sidebar');
+    const umapTranscriptCountsLayer = useMemo(() => {
+      console.log('transcriptCountsUmap', transcriptCountsUmap);
+      if (!transcriptCountsUmap || transcriptCountsUmap.length === 0) return [];
+
+      const binnedVals = minMaxBin(transcriptCountsUmap as any);
+      console.log('binnedVals', binnedVals);
+      console.log('colors', UMAP_EXPRESSION_COLORS)
+
+      const layer = new ScatterplotLayer({
+        id: 'counts-umap',
+        data: binnedVals.map((_, i) => i),
+        getPosition: (d, { index }) => [
+          umapCoords ? umapCoords[index * 2] : 0,
+          umapCoords ? umapCoords[index * 2 + 1] : 0,
+        ],
+        positionFormat: 'XY', //@ts-ignore
+        getFillColor: (d, { index }) => UMAP_EXPRESSION_COLORS[binnedVals[index]],
+        filled: true,
+        radiusScale: 0.05,
+        radiusMinPixels: 0.25,
+        getRadius: 0.25,
+        pickable: true,
+        updateTriggers: { getFillColor: [transcriptCountsUmap] },
+      });
+
+      return [layer];
+    }, [transcriptCountsUmap, umapCoords]);
+
+
+
   // memoized array of all layers
   const layers = useMemo(() => {
     const layerArray = [];
     
     // if (tileLayer) layerArray.push(tileLayer);
-
-    if (polygonLayers) {
-      if (Array.isArray(polygonLayers)) {
-        layerArray.push(...polygonLayers);
+    const polygons = cellsLayers? cellsLayers['polygons'] : null;
+    if (polygons) {
+      if (Array.isArray(polygons)) {
+        layerArray.push(polygons);
       } else {
-        layerArray.push(polygonLayers);
+        layerArray.push(polygons);
       }
     }
 
@@ -734,8 +806,29 @@ const transcriptLayers = useMemo(() => {
     }
     
     return layerArray;
-  // }, [tileLayer, polygonLayers, transcriptLayers]);
-  }, [ polygonLayers, transcriptLayers]);
+  // }, [tileLayer, cellsLayers, transcriptLayers]);
+  }, [ cellsLayers, transcriptLayers]);
+
+
+
+  const umapScatterLayers = useMemo(() => {
+  // if not allowed to update, return the previous frozen value
+  if (activeSection === null || activeSection === "dataset" || activeSection === "tissue") {
+    return frozenLayers;
+  }
+
+  const layers =
+    activeSection === "cells" //@ts-ignore
+      ? cellsLayers["umap"]
+      : umapTranscriptCountsLayer;
+
+  // save new value so future disallowed states keep it
+  setFrozenLayers(layers);
+
+  return layers; //@ts-ignore
+}, [activeSection, cellsLayers, umapTranscriptCountsLayer, frozenLayers]);
+
+
 
   // some error handling
   if (metadataError || polygonError || transcriptNamesError || transcriptPositionsError) {
@@ -765,8 +858,7 @@ const transcriptLayers = useMemo(() => {
 
   if (!loader || !autoProps) return null;
 
-
-
+  
 // app layout
 return (
 <ThemeProvider theme={theme}>
@@ -794,15 +886,15 @@ return (
         {/* Dataset info Button */}
         <Tooltip title="Data info" placement="right" arrow>
           <IconButton
-            onClick={() => setActiveSection(activeSection === 'dataset-info' ? null : 'dataset-info' as any)}
+            onClick={() => setActiveSection(activeSection === 'dataset' ? null : 'dataset' as any)}
             sx={{
               width: HEADER_HEIGHT,
               height: 48,
               borderRadius: 0,
-              backgroundColor: activeSection === 'dataset-info' ? theme.palette.primary.main : 'transparent',
-              color: activeSection === 'dataset-info' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+              backgroundColor: activeSection === 'dataset' ? theme.palette.primary.main : 'transparent',
+              color: activeSection === 'dataset' ? theme.palette.primary.contrastText : theme.palette.text.primary,
               '&:hover': {
-                backgroundColor: activeSection === 'dataset-info' ? theme.palette.primary.dark : theme.palette.action.hover,
+                backgroundColor: activeSection === 'dataset' ? theme.palette.primary.dark : theme.palette.action.hover,
               },
             }}
           >
@@ -931,7 +1023,7 @@ return (
               />
             </Tooltip>
             <Typography variant="h6">
-              {activeSection === 'dataset-info' && 'Data info'}
+              {activeSection === 'dataset' && 'Data info'}
               {activeSection === 'tissue' && 'Tissue Image Layer'}
               {activeSection === 'cells' && 'Cells Layer'}
               {activeSection === 'transcripts' && 'Transcripts Layer'}
@@ -958,7 +1050,7 @@ return (
           }}>
 
             {/* Dataset info Content */}
-            {activeSection === 'dataset-info' && (
+            {activeSection === 'dataset' && (
               <Box>
                   {DatasetInfoDisplay({datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo}) as any}
               </Box>
@@ -1437,6 +1529,19 @@ return (
         backgroundColor: deckBgColor
       }}
     /> */}
+
+    {/* UMAP inset */}
+
+    <UMAPInset
+      deckBgColor={deckBgColor} //@ts-ignore
+      umapScatterLayers={umapScatterLayers}  //{cellsLayers? cellsLayers['umap']:[]}
+      umapStats={umapStats}
+      isExpanded={isInsetExpanded}
+      onToggleExpand={() => setIsInsetExpanded(v => !v)}
+      displayTextInfo={umapDisplayTextInfo}
+      activeSidebarSection={activeSection}
+    />
+
      <PictureInPictureViewer
      //@ts-ignore
        loader={loader.data}//@ts-ignore
@@ -1504,11 +1609,12 @@ return (
         style={{
           display: "flex",
           alignItems: "center",
-          gap: "10px", 
+          gap: "10px",
           position: "absolute",
-          bottom: "10px",
-          right: "10px",
-          zIndex: "1",
+          bottom: "15px",
+          right: isInsetExpanded ? "51vw" : "15px", 
+          transition: "all 0.3s ease-in-out",
+          zIndex: 1,
           color: "white",
           backgroundColor: "rgba(38, 38, 38, 0.9)",
           padding: "5px 10px",

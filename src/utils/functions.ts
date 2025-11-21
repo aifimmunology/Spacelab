@@ -199,3 +199,85 @@ export const getPolygonInfoOnClick = async (info: any, ROOT_URL: string) => {
     }
   };
 
+
+export const minMaxBin = (expression: Float32Array | number[]): Int8Array => {
+  // min max feature scale an array
+  const n = expression.length;
+  const out = new Int8Array(n);
+
+  let min = Infinity;
+  let max = -Infinity;
+
+  // find min and max
+  for (let i = 0; i < n; i++) {
+    if (expression[i] < min) min = expression[i];
+    if (expression[i] > max) max = expression[i];
+  }
+
+  const range = max - min || 1; // avoid division by zero
+
+  // s to 0–10 and round
+  for (let i = 0; i < n; i++) {
+    const scaled = ((expression[i] - min) / range) * 10;
+    out[i] = Math.round(scaled);
+  }
+
+  return out;
+}
+
+
+export function downsamplePolygons(
+  data: Float32Array,
+  polygonOffset: number, // number of (x,y) pairs per polygon INCLUDING the closing pair
+  scale: number
+): Float32Array {
+
+  const vertsPerPoly = polygonOffset;   // includes closing pair
+  const interiorVerts = vertsPerPoly - 1;  // ignore last closing pair
+
+  const keptVerts = Math.ceil(interiorVerts / 2); // every other vertex
+  const outVertsPerPoly = keptVerts + 1;          // + closing vertex
+
+  const numPolys = data.length / (vertsPerPoly * 2);
+
+  const out = new Float32Array(numPolys * outVertsPerPoly * 2);
+
+  let inIndex = 0;
+  let outIndex = 0;
+
+  for (let p = 0; p < numPolys; p++) {
+
+    let firstX = NaN;
+    let firstY = NaN;
+
+    // iterate over polygon vertices excluding the closing one
+    for (let i = 0; i < interiorVerts; i++) {
+      const x = data[inIndex];
+      const y = data[inIndex + 1];
+
+      if (i % 2 === 0) {
+        const sx = x * scale;
+        const sy = y * scale;
+
+        if (isNaN(firstX)) {
+          firstX = sx;
+          firstY = sy;
+        }
+
+        out[outIndex++] = sx;
+        out[outIndex++] = sy;
+      }
+
+      inIndex += 2;
+    }
+
+    // skip original closing point
+    inIndex += 2;
+
+    // write new closing pair = repeat first retained vertex
+    out[outIndex++] = firstX;
+    out[outIndex++] = firstY;
+  }
+
+  return out;
+}

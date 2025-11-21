@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { openArray, openGroup} from 'zarr';
-import { encodeCellIdToStr } from '../utils/functions';
+import { encodeCellIdToStr, downsamplePolygons } from '../utils/functions';
 import { ROOT_URL } from '../config/constants';
 
 import { loadOmeTiff } from '@hms-dbmi/viv';
@@ -27,17 +27,24 @@ export const useDatssetInfo = () => {
         const attrs = await attrsGroup.attrs.asObject();
         setDatasetInfo(attrs as DataSetInfo);
     }
-    const fetchTranscriptAttrs = async() => {
-      const attrsGroup = await openGroup(`${ROOT_URL}/transcripts.zarr/`);
-      const attrs =  await attrsGroup.attrs.asObject();
-      setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
+    // const fetchTranscriptAttrs = async() => {
+    //   const attrsGroup = await openGroup(`${ROOT_URL}/transcripts.zarr/`);
+    //   const attrs =  await attrsGroup.attrs.asObject();
+    //   setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
 
-    }
+    // }
+
+    setDatasetTranscriptsInfo({ major_version: 4,
+          minor_version: 5,
+          name: 'test',
+          number_genes: 100,
+          number_rnas: 100,
+          spatial_units: 'microns'})
 
     const fetchGenePanelInfo = async() => {
       const response = await fetch(`${ROOT_URL}/gene_panel.json`);
       const data = await response.json();
-      console.log('gene panel info', data);
+
       const panelInfo = {
         'Species': data.payload.panel.species,
         'Tissue': data.payload.panel.tissue,
@@ -57,7 +64,7 @@ export const useDatssetInfo = () => {
     }
 
     fetchCellAttrs();
-    fetchTranscriptAttrs();
+    // fetchTranscriptAttrs();
     fetchGenePanelInfo();
 
     return () => {
@@ -161,17 +168,17 @@ export const usePolygonData = (ROOT_URL: string) => {
 
         let arr = await z.get(null) as {data:Float32Array};
 
-        // scale vertex coords to match ome-tiff
-        for (let i = 0; i < arr.data.length; i++) {
-            arr.data[i] = arr.data[i] * omeTiffScaleFactor;
-        }
-        console.log('polygon coords', arr.data);
-
 
         // get polygon offset attrs -- length of each polygon in the flat vertex coordinate array
         const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
         const attrs = await attrsGroup.attrs.asObject();
         const polygonOffset = attrs['polygon_offset'];   
+
+        
+        // scale vertex coords to match ome-tiff and take only every other polygon
+        const newArr = downsamplePolygons(arr.data, polygonOffset, omeTiffScaleFactor)
+
+
 
         // get obs keys to be plotted as polygon annotaitons, limiting them when too many unique values
         const obsGroups: string[] = attrs['obs_groups'] || [];
@@ -183,7 +190,7 @@ export const usePolygonData = (ROOT_URL: string) => {
         
         if (isMounted) {
           // setPolygonCoords(polys);
-          setPolygonCoords(arr.data);
+          setPolygonCoords(newArr);
           setPolygonOffset(polygonOffset);
           setObsKeysForPlottingAnnotations(obsKeysForPlottingAnnotations);
         }
@@ -212,6 +219,7 @@ export const usePolygonData = (ROOT_URL: string) => {
 
 export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: transcriptsDropdownSelectionType) => {
   const [transcriptPositions, setTranscriptPositions] = useState<Float32Array[]>([]);
+  const [transcriptCountsUmap, setTranscriptCountsUmap] = useState<Int16Array>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -273,15 +281,24 @@ export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: tr
           }
           separateArrays.push(flatArr);
         }
-        
+
+        // counts for umap
+        const vz = await openArray({
+          store: `${ROOT_URL}/cell_info.zarr/X/`
+        });
+        const gene_index = transcriptSelection[0].value;
+        const counts = await vz.get([null, gene_index]);
+
         if (isMounted) {
-          setTranscriptPositions(separateArrays);
+          setTranscriptPositions(separateArrays); //@ts-ignore
+          setTranscriptCountsUmap(counts.data);
         }
       } catch (err) {
         console.error('Error loading transcript positions:', err);
         if (isMounted) {
           setError('Failed to load transcript positions');
           setTranscriptPositions([]);
+          setTranscriptCountsUmap(new Int16Array);
         }
       } finally {
         if (isMounted) {
@@ -297,7 +314,7 @@ export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: tr
     };
   }, [ROOT_URL, transcriptSelection]);
 
-  return { transcriptPositions, loading, error };
+  return { transcriptPositions, transcriptCountsUmap, loading, error };
 };
 
 
@@ -358,7 +375,6 @@ export const useVivImage = () => {
       try {
         const result = await loadOmeTiff(IMAGE_URL);
         if (mounted) {
-          console.log("OME-TIFF loader result:", result);
           
           // Extract the data array from the result
           if (result?.data && Array.isArray(result.data) && result.data.length > 0) {
@@ -420,3 +436,88 @@ export const useVivImage = () => {
 
   return { pixelSource, vivLayer, loading, error };
 };
+
+
+
+// get umap coordinates
+export const useUmapCoords = (ROOT_URL: string,) => {
+  const [umapCoords, setUmapCoords] = useState<Float32Array>();
+  const [umapStats, setUmapStats] = useState<{xMin: number,xMax: number,xAvg: number,yMin: number,yMax: number,yAvg: number}>();;
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadZarr = async () => {
+      try {
+        // read umap coords, flatten, compute stats for view state. Use avg to avoid sort. 
+          const z = await openArray({
+            store: `${ROOT_URL}/cell_info.zarr/obsm/X_umap/`
+          });
+
+          const arr = (await z.get(null)) as { data: Float32Array[][] };
+          const n = arr.data.length;
+
+          let xSum = 0, ySum = 0;
+          let xMin = Infinity, xMax = -Infinity;
+          let yMin = Infinity, yMax = -Infinity;
+
+          const flat = new Float32Array(n * 2);
+          let idx = 0;
+
+          for (let i = 0; i < n; i++) {
+            const data = arr.data[i] as Float32Array[];
+            const x = data[0] as unknown as number;
+            const y = data[1] as unknown as number;
+
+            xSum += x;
+            ySum += y;
+
+            if (x < xMin) xMin = x;
+            if (x > xMax) xMax = x;
+            if (y < yMin) yMin = y;
+            if (y > yMax) yMax = y;
+
+            // flatten
+            flat[idx++] = x;
+            flat[idx++] = y;
+          }
+
+          const xAvg = xSum / n;
+          const yAvg = ySum / n;
+
+        
+        if (isMounted) {
+          // setPolygonCoords(polys);
+          setUmapCoords(flat);
+          setUmapStats({
+              xMin: xMin,
+              xMax: xMax,
+              xAvg: xAvg,
+              yMin: yMin,
+              yMax: yMax,
+              yAvg: yAvg
+          })
+        }
+      } catch (err) {
+        if (isMounted) {
+            console.error(err);
+            setError('CORS error - use http-server --cors or python CORS server');
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadZarr();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [ROOT_URL]);
+
+  return {umapCoords, umapStats, loading, error};
+}

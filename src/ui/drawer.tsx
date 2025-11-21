@@ -4,6 +4,7 @@ import IconButton from '@mui/material/IconButton';
 import { Box, Typography, Link} from '@mui/material';
 import { Icon } from '@iconify/react';
 import { ICON_HEIGHT, ICON_WIDTH} from '../config/constants';
+import zIndex from '@mui/material/styles/zIndex';
 
 
 
@@ -91,7 +92,7 @@ export default function InfoDrawer() {
         <Icon icon="material-symbols-light:help-outline" height={ICON_HEIGHT} />
       </IconButton>
       
-      <Drawer open={open} onClose={toggleDrawer(false)} anchor='right'>
+      <Drawer open={open} onClose={toggleDrawer(false)} anchor='right' style={{zIndex:9999}}>
         {DrawerContent}
       </Drawer>
     </>

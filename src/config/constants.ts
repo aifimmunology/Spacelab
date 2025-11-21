@@ -1,6 +1,6 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 
-export const APP_VERSION = '0.5.1';
+export const APP_VERSION = '0.6.00';
 
 // ui
 export const ICON_HEIGHT: number = 25;
@@ -191,3 +191,63 @@ export const ANNOTATION_COLORS = [
     [138, 78, 28],
     [61, 31, 21],
     [96, 84, 90]]
+
+
+
+    export const UMAP_EXPRESSION_COLORS = {
+    0: [
+      68,
+      1,
+      84
+    ],
+    1: [
+      72,
+      36,
+      117
+    ],
+    2: [
+      65,
+      68,
+      135
+    ],
+    3: [
+      53,
+      95,
+      141
+    ],
+    4: [
+      42,
+      120,
+      142
+    ],
+    5: [
+      33,
+      145,
+      140
+    ],
+    6: [
+      34,
+      168,
+      132
+    ],
+    7: [
+      68,
+      191,
+      112
+    ],
+    8: [
+      122,
+      209,
+      81
+    ],
+    9: [
+      189,
+      223,
+      38
+    ],
+    10: [
+      253,
+      231,
+      37
+    ]
+  }

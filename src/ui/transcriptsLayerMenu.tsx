@@ -4,7 +4,8 @@ import {
   Typography, 
   ToggleButton,
   ToggleButtonGroup,
-  Slider
+  Slider,
+  Divider
 } from '@mui/material';
 import Alert from '@mui/material/Alert';
 
@@ -151,9 +152,11 @@ export default function ViewTranscriptsAsToggle({
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+      <Divider>Transcript settings</Divider>
+
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
         <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-          View transcripts as:
+          View transcripts as
         </Typography>
         <ToggleButtonGroup
           color="primary"
@@ -170,7 +173,7 @@ export default function ViewTranscriptsAsToggle({
 
       {transcriptsMenuAlignment === 'points' ? (
         <Box sx={{ mt: 2, width: 300}}>
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>
             <Typography sx={{ mr: 1,  whiteSpace: 'nowrap'}} variant="body2">
               Transcript Point Size
             </Typography>

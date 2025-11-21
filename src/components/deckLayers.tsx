@@ -17,7 +17,8 @@ import {
   Badge,
   FormControlLabel,
   ToggleButtonGroup,
-  ToggleButton
+  ToggleButton,
+  Divider
 } from '@mui/material';
 import CloseIcon from "@mui/icons-material/Close";
 import { Icon } from '@iconify/react';
@@ -1176,15 +1177,7 @@ return (
                     fullWidth
                     size="small"
                   />
-                  {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells'}></CustomLoadingCircle>)}
-              
-                {/* cells layer menus */}
-                <ViewCellPolygonsAsToggle 
-                  cellsMenuAlignment={cellsMenuAlignment}
-                  setCellsMenuAlignment={setCellsMenuAlignment}
-                  handleCellsMenuTypeChange={handleCellsMenuTypeChange}
-                />
-              
+                  {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells'}></CustomLoadingCircle>)}              
               </Box>
 
                 {/* Cell annotations controls */}
@@ -1249,9 +1242,8 @@ return (
                 )}
 
 
-                <Typography sx={{ mt: 3, whiteSpace: 'nowrap' }}>
-                  Cell polygon settings
-                </Typography>
+
+                <Divider >Cell polygon settings</Divider>
 
                 {/* Polygon opacity slider */}
                 <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
@@ -1270,8 +1262,15 @@ return (
                   />
                 </Box>
 
+                {/* cells layer menus */}
+                <ViewCellPolygonsAsToggle 
+                  cellsMenuAlignment={cellsMenuAlignment}
+                  setCellsMenuAlignment={setCellsMenuAlignment}
+                  handleCellsMenuTypeChange={handleCellsMenuTypeChange}
+                />
+                
                 {/* Polygon resolution slider */}
-                <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
                   <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
                     Resolution
                   </Typography>

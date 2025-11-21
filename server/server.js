@@ -1,4 +1,4 @@
-const DATA_DIR = '/Users/christian.lafrance/testing-grounds/spatial-data/TIS02805-001';
+const DATA_DIR = '/Users/christian.lafrance/testing-grounds/spatial-data/TIS08799-001';
 
 const express = require('express');
 

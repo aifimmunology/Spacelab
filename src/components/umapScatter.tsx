@@ -16,7 +16,12 @@ type MiniDeckProps = {
     yMax: number;
     yAvg: number;
   };
+
+  //controlled state
+  isExpanded: boolean;
+  onToggleExpand: () => void;
 };
+
 
 const ICON_WIDTH = 24;
 const ICON_HEIGHT = 24;
@@ -25,13 +30,13 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
   deckBgColor,
   umapScatterLayers,
   umapStats,
+  isExpanded,
+  onToggleExpand,
 }) => {
   const [showUMAP, setShowUMAP] = useState(true);
-  const [isExpanded, setIsExpanded] = useState(false);
+  // const [isExpanded, setIsExpanded] = useState(false);
 
-  const toggleExpand = () => setIsExpanded((prev) => !prev);
-
-  // Compute initial view state
+  // compute initial view state
   const initialViewState: OrthographicViewState = useMemo(() => {
     if (!umapStats) return { zoom: 0, target: [0, 0] };
     const xRange = umapStats.xMax - umapStats.xMin;
@@ -64,8 +69,8 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
         }
         sx={{
           position: "absolute",
-          top: 27,
-          right: 27,
+          top: 25,
+          right: 25,
           zIndex: 2000,
           cursor: "pointer",
         }}
@@ -76,8 +81,8 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
         <Box
           sx={{
             position: "absolute",
-            top: isExpanded ? 0 : 20,
-            right: isExpanded ? 0 : 20,
+            top: isExpanded ? 0 : 15,
+            right: isExpanded ? 0 : 15,
             width: isExpanded ? "50vw" : 400,
             height: isExpanded ? "93vh" : 400,
             border: "1px solid gray",
@@ -96,24 +101,17 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
             layers={umapScatterLayers}
           />
 
-        {/* expand/collapse button inside the floating window */}
-        <IconButton
-        onClick={toggleExpand}
-        sx={{
-            position: "absolute",
-            bottom: 8,
-            left: 8,
-            zIndex: 3000,
-            padding: 0.5,
-            color: "inherit",
-        }}
-        >
-        <Icon
-            icon={isExpanded ? "eva:collapse-fill" : "eva:expand-fill"}
-            width={ICON_WIDTH}
-            height={ICON_HEIGHT}
-        />
-        </IconButton>
+          {/* expand/collapse button inside the floating window */}
+          <IconButton
+            onClick={onToggleExpand}
+            sx={{ position: "absolute", bottom: 8, left: 8 }}
+          >
+            <Icon
+              icon={isExpanded ? "eva:collapse-fill" : "eva:expand-fill"}
+              width={ICON_WIDTH}
+              height={ICON_HEIGHT}
+            />
+          </IconButton>
         </Box>
       )}
     </Box>

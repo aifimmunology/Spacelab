@@ -238,6 +238,8 @@ const App: React.FC<AppProps> = ({
 
   // umap scatterplot window
   const [showUMAP, setShowUMAP] = useState(true);
+  const [isInsetExpanded, setIsInsetExpanded] = useState(false);
+
 
 
   const handleTranscriptsMenuTypeChange = (
@@ -1348,11 +1350,13 @@ return (
 
     {/* UMAP inset */}
 
-      <UMAPInset
+    <UMAPInset
       deckBgColor={deckBgColor} //@ts-ignore
       umapScatterLayers= {activeSection === 'cells' ? cellsLayers['umap'] : umapTranscriptCountsLayer} //{cellsLayers? cellsLayers['umap']:[]}
       umapStats={umapStats}
-  />
+      isExpanded={isInsetExpanded}
+      onToggleExpand={() => setIsInsetExpanded(v => !v)}
+    />
 
      <PictureInPictureViewer
      //@ts-ignore
@@ -1423,11 +1427,12 @@ return (
         style={{
           display: "flex",
           alignItems: "center",
-          gap: "10px", 
+          gap: "10px",
           position: "absolute",
-          bottom: "10px",
-          right: "10px",
-          zIndex: "1",
+          bottom: "15px",
+          right: isInsetExpanded ? "51vw" : "15px", 
+          transition: "all 0.3s ease-in-out",
+          zIndex: 1,
           color: "white",
           backgroundColor: "rgba(38, 38, 38, 0.9)",
           padding: "5px 10px",

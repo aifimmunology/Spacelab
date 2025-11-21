@@ -239,6 +239,8 @@ const App: React.FC<AppProps> = ({
   // umap scatterplot window
   const [showUMAP, setShowUMAP] = useState(true);
   const [isInsetExpanded, setIsInsetExpanded] = useState(false);
+  const [frozenLayers, setFrozenLayers] = useState<ScatterplotLayer[] | null>(null);
+  const [umapDisplayTextInfo, setUmapDisplayTextInfo] = useState<{label: string, value:string}>({label:'', value:''});
 
 
 
@@ -471,7 +473,9 @@ const cellsLayers = useMemo(() => {
     const annotationValue = annotationCache[keyInt];
     const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
 
-    // also generate umap scatter here and pass layers to umap component so data are parsed once
+    // also generate umap scatter here and pass layers to umap component so data are parsed once 
+    //@ts-ignore
+    setUmapDisplayTextInfo(cellAnnotationsSelection? cellAnnotationsSelection.label:{label:'', value:''});
     umapScatterLayers.push(new ScatterplotLayer({
             id: `${annotationValue}-umap`,
             data: indices,
@@ -566,7 +570,6 @@ const cellsLayers = useMemo(() => {
     cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, cellsMenuAlignment]); 
 
 
-// for polygon highlighting
 
 // memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
 const transcriptLayers = useMemo(() => {
@@ -643,6 +646,8 @@ const transcriptLayers = useMemo(() => {
 
     // umap color by transcript counts 
     //transcriptCountsUmap
+    console.log('transcriptSelection', transcriptSelection);
+    //setUmapDisplayTextInfo(transcriptSelection.length >0? transcriptSelection[0]['label'] : '');
     const umapTranscriptCountsLayer = useMemo(() => {
       console.log('transcriptCountsUmap', transcriptCountsUmap);
       if (!transcriptCountsUmap || transcriptCountsUmap.length === 0) return [];
@@ -698,6 +703,28 @@ const transcriptLayers = useMemo(() => {
     return layerArray;
   // }, [tileLayer, cellsLayers, transcriptLayers]);
   }, [ cellsLayers, transcriptLayers]);
+
+
+
+  const umapScatterLayers = useMemo(() => {
+  // If not allowed to update, return the previous frozen value
+  if (activeSection === null || activeSection === "dataset" || activeSection === "tissue") {
+    return frozenLayers;
+  }
+
+  // Valid section → compute new layers
+  const layers =
+    activeSection === "cells" //@ts-ignore
+      ? cellsLayers["umap"]
+      : umapTranscriptCountsLayer;
+
+  // Save new value so future disallowed states keep it
+  setFrozenLayers(layers);
+
+  return layers; //@ts-ignore
+}, [activeSection, cellsLayers, umapTranscriptCountsLayer, frozenLayers]);
+
+
 
   // some error handling
   if (metadataError || polygonError || transcriptNamesError || transcriptPositionsError) {
@@ -883,6 +910,7 @@ return (
               {activeSection === 'tissue' && 'Tissue Image Layer'}
               {activeSection === 'cells' && 'Cells Layer'}
               {activeSection === 'transcripts' && 'Transcripts Layer'}
+              {activeSection === 'dataset-info' && ''}
             </Typography>
             <IconButton
               onClick={() => setActiveSection(null)}
@@ -1352,10 +1380,11 @@ return (
 
     <UMAPInset
       deckBgColor={deckBgColor} //@ts-ignore
-      umapScatterLayers= {activeSection === 'cells' ? cellsLayers['umap'] : umapTranscriptCountsLayer} //{cellsLayers? cellsLayers['umap']:[]}
+      umapScatterLayers={umapScatterLayers}  //{cellsLayers? cellsLayers['umap']:[]}
       umapStats={umapStats}
       isExpanded={isInsetExpanded}
       onToggleExpand={() => setIsInsetExpanded(v => !v)}
+      displayTextInfo={umapDisplayTextInfo}
     />
 
      <PictureInPictureViewer

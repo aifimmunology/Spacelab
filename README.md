@@ -62,6 +62,7 @@ The app will be running on `http://localhost:3000/`.
 
 - UMAP
     - Add UMAP plot window to plot expression and cell annotaitons. 
+    - Make spatial size scale legend move with umap window expansion. 
 
 
 ### 0.5.06

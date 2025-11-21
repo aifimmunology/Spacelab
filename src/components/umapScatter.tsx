@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Box, Chip, IconButton} from "@mui/material";
+import { Box, Chip, IconButton, Typography} from "@mui/material";
 import { Icon } from "@iconify/react";
 import { DeckGL } from "@deck.gl/react";
 import { ScatterplotLayer } from "@deck.gl/layers";
@@ -20,6 +20,7 @@ type MiniDeckProps = {
   //controlled state
   isExpanded: boolean;
   onToggleExpand: () => void;
+  displayTextInfo: {label: string, value:string};
 };
 
 
@@ -32,6 +33,7 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
   umapStats,
   isExpanded,
   onToggleExpand,
+  displayTextInfo,
 }) => {
   const [showUMAP, setShowUMAP] = useState(true);
   // const [isExpanded, setIsExpanded] = useState(false);
@@ -42,7 +44,7 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
     const xRange = umapStats.xMax - umapStats.xMin;
     const yRange = umapStats.yMax - umapStats.yMin;
     const convertedDistance = Math.max(xRange, yRange);
-    const zoom = Math.log2(300 / convertedDistance);
+    const zoom = isExpanded? Math.log2(300 / convertedDistance)*1.2 : Math.log2(300 / convertedDistance);
 
     return {
       target: [umapStats.xAvg, umapStats.yAvg] as [number, number],
@@ -50,16 +52,16 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
       minZoom: zoom - 1,
       maxZoom: zoom + 4,
     };
-  }, [umapStats]);
+  }, [umapStats, isExpanded]);
 
-  console.log(umapScatterLayers)
+  console.log(displayTextInfo)
 
 
   return (
     <Box sx={{ width: "100vw", height: "100vh", position: "relative", bgcolor: "#111" }}>
       {/* Toggle button */}
       <Chip
-        label={showUMAP ? "UMAP" : "Show UMAP"}
+        label={showUMAP ? `UMAP: ${displayTextInfo.label}` : "Show UMAP"}
         onClick={() => setShowUMAP(!showUMAP)}
         onDelete={showUMAP ? () => setShowUMAP(false) : undefined}
         deleteIcon={

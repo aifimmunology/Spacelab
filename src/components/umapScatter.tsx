@@ -20,7 +20,8 @@ type MiniDeckProps = {
   //controlled state
   isExpanded: boolean;
   onToggleExpand: () => void;
-  displayTextInfo: {label: string, value:string};
+  displayTextInfo: string | null;
+  activeSidebarSection: string | null;
 };
 
 
@@ -34,6 +35,7 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
   isExpanded,
   onToggleExpand,
   displayTextInfo,
+  activeSidebarSection,
 }) => {
   const [showUMAP, setShowUMAP] = useState(true);
   // const [isExpanded, setIsExpanded] = useState(false);
@@ -55,13 +57,14 @@ export const UMAPInset: React.FC<MiniDeckProps> = ({
   }, [umapStats, isExpanded]);
 
   console.log(displayTextInfo)
+  console.log(activeSidebarSection)
 
 
   return (
     <Box sx={{ width: "100vw", height: "100vh", position: "relative", bgcolor: "#111" }}>
       {/* Toggle button */}
-      <Chip
-        label={showUMAP ? `UMAP: ${displayTextInfo.label}` : "Show UMAP"}
+      <Chip //@ts-ignore
+        label={showUMAP ? `UMAP: ${activeSidebarSection? displayTextInfo[activeSidebarSection] : ''}` : "Show UMAP"}
         onClick={() => setShowUMAP(!showUMAP)}
         onDelete={showUMAP ? () => setShowUMAP(false) : undefined}
         deleteIcon={

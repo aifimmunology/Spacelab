@@ -240,7 +240,7 @@ const App: React.FC<AppProps> = ({
   const [showUMAP, setShowUMAP] = useState(true);
   const [isInsetExpanded, setIsInsetExpanded] = useState(false);
   const [frozenLayers, setFrozenLayers] = useState<ScatterplotLayer[] | null>(null);
-  const [umapDisplayTextInfo, setUmapDisplayTextInfo] = useState<{label: string, value:string}>({label:'', value:''});
+  const [umapDisplayTextInfo, setUmapDisplayTextInfo] = useState<string>('Use the sidebar to update UMAP');
 
 
 
@@ -475,7 +475,7 @@ const cellsLayers = useMemo(() => {
 
     // also generate umap scatter here and pass layers to umap component so data are parsed once 
     //@ts-ignore
-    setUmapDisplayTextInfo(cellAnnotationsSelection? cellAnnotationsSelection.label:{label:'', value:''});
+    setUmapDisplayTextInfo(cellAnnotationsSelection? cellAnnotationsSelection.label: 'Select annotations from sidebar');
     umapScatterLayers.push(new ScatterplotLayer({
             id: `${annotationValue}-umap`,
             data: indices,
@@ -647,7 +647,7 @@ const transcriptLayers = useMemo(() => {
     // umap color by transcript counts 
     //transcriptCountsUmap
     console.log('transcriptSelection', transcriptSelection);
-    //setUmapDisplayTextInfo(transcriptSelection.length >0? transcriptSelection[0]['label'] : '');
+    //setUmapDisplayTextInfo(transcriptSelection.length >0? transcriptSelection[0].label : 'Select a transcript from sidebar');
     const umapTranscriptCountsLayer = useMemo(() => {
       console.log('transcriptCountsUmap', transcriptCountsUmap);
       if (!transcriptCountsUmap || transcriptCountsUmap.length === 0) return [];
@@ -707,18 +707,17 @@ const transcriptLayers = useMemo(() => {
 
 
   const umapScatterLayers = useMemo(() => {
-  // If not allowed to update, return the previous frozen value
+  // if not allowed to update, return the previous frozen value
   if (activeSection === null || activeSection === "dataset" || activeSection === "tissue") {
     return frozenLayers;
   }
 
-  // Valid section → compute new layers
   const layers =
     activeSection === "cells" //@ts-ignore
       ? cellsLayers["umap"]
       : umapTranscriptCountsLayer;
 
-  // Save new value so future disallowed states keep it
+  // save new value so future disallowed states keep it
   setFrozenLayers(layers);
 
   return layers; //@ts-ignore
@@ -781,15 +780,15 @@ return (
         {/* Dataset info Button */}
         <Tooltip title="Data info" placement="right" arrow>
           <IconButton
-            onClick={() => setActiveSection(activeSection === 'dataset-info' ? null : 'dataset-info' as any)}
+            onClick={() => setActiveSection(activeSection === 'dataset' ? null : 'dataset' as any)}
             sx={{
               width: HEADER_HEIGHT,
               height: 48,
               borderRadius: 0,
-              backgroundColor: activeSection === 'dataset-info' ? theme.palette.primary.main : 'transparent',
-              color: activeSection === 'dataset-info' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+              backgroundColor: activeSection === 'dataset' ? theme.palette.primary.main : 'transparent',
+              color: activeSection === 'dataset' ? theme.palette.primary.contrastText : theme.palette.text.primary,
               '&:hover': {
-                backgroundColor: activeSection === 'dataset-info' ? theme.palette.primary.dark : theme.palette.action.hover,
+                backgroundColor: activeSection === 'dataset' ? theme.palette.primary.dark : theme.palette.action.hover,
               },
             }}
           >
@@ -906,11 +905,10 @@ return (
             // borderBottom: `1px solid ${theme.palette.divider}`,
           }}>
             <Typography variant="h6">
-              {activeSection === 'dataset-info' && 'Data info'}
+              {activeSection === 'dataset' && 'Data info'}
               {activeSection === 'tissue' && 'Tissue Image Layer'}
               {activeSection === 'cells' && 'Cells Layer'}
               {activeSection === 'transcripts' && 'Transcripts Layer'}
-              {activeSection === 'dataset-info' && ''}
             </Typography>
             <IconButton
               onClick={() => setActiveSection(null)}
@@ -928,7 +926,7 @@ return (
           }}>
 
             {/* Dataset info Content */}
-            {activeSection === 'dataset-info' && (
+            {activeSection === 'dataset' && (
               <Box>
                   {DatasetInfoDisplay({datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo}) as any}
               </Box>
@@ -1385,6 +1383,7 @@ return (
       isExpanded={isInsetExpanded}
       onToggleExpand={() => setIsInsetExpanded(v => !v)}
       displayTextInfo={umapDisplayTextInfo}
+      activeSidebarSection={activeSection}
     />
 
      <PictureInPictureViewer

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, use } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { 
   FormControl, 
@@ -56,10 +56,33 @@ import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
 import { max } from '@math.gl/core/dist/gl-matrix/vec4';
 
-// import { Pool } from 'geotiff';
-// import { set } from '@math.gl/core/dist/gl-matrix/mat3';
-// create a pool with default workers (size = number of CPUs)
-// const splash = new Pool(1);
+//@ts-ignore
+async function preloadTiles(loader, concurrency = 4) {
+  if (!loader || !loader.series) return;
+
+  const series = loader.series[0]; // choose the first series
+  const tiles = series.tiles.flat(); // all tiles in pyramid
+  let active = 0;
+  let index = 0;
+
+  return new Promise((resolve) => {
+    function next() {
+      if (index >= tiles.length && active === 0) { //@ts-ignore
+        resolve();
+        return;
+      }
+      while (active < concurrency && index < tiles.length) {
+        active++;
+        const tile = tiles[index++];
+        tile.decode().finally(() => {
+          active--;
+          next();
+        });
+      }
+    }
+    next();
+  });
+}
 
 const url = 'http://localhost:8000/morphology_focus_bioformats.ome.tif'; // OME-TIFF
 // const url = 'http://localhost:8000/output_pyramid.ome.tif ';
@@ -138,49 +161,53 @@ const getTooltip = (info: any) => {
 
 
 
-
-// app component
+// main app component
 const App: React.FC<AppProps> = ({
   autoHighlight = true,
   onTilesLoad
 }) => {
 
-
-
-
   const [loader, setLoader]= useState(null);
   const [autoProps, setAutoProps] = useState(null);
-  useEffect(() => {//@ts-ignore
-    // loadOmeTiff(url, { pool: splash, images: 'all' }).then(setLoader);
-    loadOmeTiff(url).then(setLoader);
+
+  useEffect(() => {
+    let mounted = true;
+    loadOmeTiff(url)
+      .then(loader => {
+        if (!mounted) return;
+        //@ts-ignore
+        setLoader(loader);
+
+        // preload a few tiles in parallel
+        preloadTiles(loader, 4).then(() => {
+          console.log('initial tiles preloaded');
+        });
+      })
+      .catch(err => console.error('OME-TIFF load error:', err));
+
+    return () => { mounted = false; };
   }, []);
 
-  // Viv exposes the getChannelStats to produce nice initial settings
-  // so that users can have an "in focus" image immediately.
-//@ts-ignore
+
+  //@ts-ignore
   async function computeProps(loader){
     if (!loader) return null;
-    // Use lowest level of the image pyramid for calculating stats.
+    // use lowest level of image pyramid to calculate stats.
     const source = loader.data[loader.data.length - 1];
     const stats = await Promise.all(imageChannelProps.selections.map(async selection => {
       const raster = await source.getRaster({ selection });
       console.log('raster:', raster);
       return getChannelStats(raster.data);
     }));
-          console.log('stats:', stats);
     // These are calculated bounds for the contrastLimits
     // that could be used for display purposes.
     // domains = stats.map(stat => stat.domain);
-
-    // These are precalculated settings for the contrastLimits that
-    // should render a good, "in focus" image initially.
     return imageChannelProps
   }
   
   useEffect(() => {
-//@ts-ignore
+    //@ts-ignore
     computeProps(loader).then(setAutoProps)
-    
   }, [loader])
 
 
@@ -213,7 +240,6 @@ const App: React.FC<AppProps> = ({
     } else if (key === 'transcripts') {
       setTranscriptsLayerVisible(checked);
     }
-
     setDataVisibility(prev => ({ ...prev, [key]: checked }));
   }, []);
 
@@ -235,7 +261,7 @@ const App: React.FC<AppProps> = ({
   const [cellAnnotationsSelection, setCellAnnotationsSelection] = useState<string>(); // Actual annotation data
   const [cellAnnotationsCodes, setCellAnnotationsCodes] = useState<Uint8Array>(new Uint8Array); // Actual annotation data
   const [cellAnnotationsCats, setCellAnnotationsCats] = useState<string[]>([]); // Actual annotation data
-  const [polygonOpacity, setPolygonOpacity] = useState(0.3);
+  const [polygonOpacity, setPolygonOpacity] = useState(0.7);
   const [layerVisibility, setLayerVisibility] = useState<Record<number, boolean>>({});
   const [selectedPolygonIndex, setSelectedPolygonIndex] = useState<number | null>(null);
   const [cellsMenuAlignment, setCellsMenuAlignment] = useState<string>('solid');
@@ -283,7 +309,7 @@ const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("me
   const { transcriptPositions, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection);
 
 
-  // Hardcoded rendering properties.
+  // Hardcoded rendering properties for now
   const imageChannelProps = useMemo(() => ({
     selections: [
       { z: 0, t: 0, c: 0 },
@@ -292,9 +318,9 @@ const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("me
       { z: 0, t: 0, c: 3 },
     ],
     colors: [
-      [0, 0, 255],
-      [0, 255, 0],
-      [255, 0, 0],
+      [0, 26, 255],
+      [7, 245, 59],
+      [252, 3, 198],
       [255, 255, 0],
     ],
     contrastLimits: [
@@ -458,7 +484,7 @@ const handlePolygonResolutionChange = useCallback(
 
 
 
-  // DECLGL LAYERS //
+// DECLGL LAYERS //
 
 // polygon prep
 const numColors = ANNOTATION_COLORS.length;
@@ -485,113 +511,74 @@ const separatedCellAnnotationsCodes = useMemo(
 const annotationCache = {} as any; 
 
 
-// // downsample polygon vertices based on polygonResolutionLevel
-// const downsampledPolygonCoords = useMemo(() => {
-//   if (!polygonCoords) return null;
-
-//   if (polygonResolutionLevel === 1) {
-//     // nothing to do
-//     return polygonCoords;
-//   }
-
-//   const downsampled = new Float32Array(Math.floor(polygonCoords.length / polygonResolutionLevel));
-//   let d = 0; // index in downsampled array
-//   const step = Math.floor(polygonOffset / polygonResolutionLevel); // 2 for mid, 4 for low
-//   // iterate over each polygon in full dataset
-//   for (let i = 0; i < polygonCoords.length; i += polygonOffset) {
-
-//     // start at 2 or 4, go until 25 or 12, increment by 2 or 4
-//     let f = 0; // forward index
-//     let r = polygonResolutionLevel // reverse index
-//     let start = i;
-//     let end = i + polygonOffset -2 
-//     for (let j = 0; r>f; j += step) {
-
-//       downsampled[d] = polygonCoords[start+j];
-//       downsampled[d+1] = polygonCoords[start+j +1];
-
-//       downsampled[d+step-1] = polygonCoords[end - j - 1];
-//       downsampled[d+step] = polygonCoords[end - j];
-      
-//       f += 2
-//       r -= 2
-//       d += 4
-//     }
-
-
-//     // console.log('downsampled', downsampled);
-//     // console.log('fulldata', polygonCoords.slice(i, i+polygonOffset));
-
-
-//   }
-//   return downsampled;
-// }, [polygonCoords, polygonOffset, polygonResolutionLevel]);
-
-// console.log('downsampledPolygonCoords:', downsampledPolygonCoords);
-// console.log('original polygonCoords:', polygonCoords);
-
-
-
 // actual polygon deck layer
+// precalc downsampled polygons once outside of the layer
+const downsampledPolygonData = useMemo(() => {
+  if (!polygonCoords || !polygonOffset) return null;
+  //@ts-ignore
+  const nVerts = polygonResolutionOptions[polygonResolutionLevel][0]; //@ts-ignore
+  const step = polygonResolutionOptions[polygonResolutionLevel][1];
+  console.log('nVerts:', nVerts, 'step:', step);
+  
+  // if high res, nthing to do
+  if (nVerts === polygonOffset) {
+    return { data: polygonCoords, vertCount: polygonOffset }
+  }
+  
+  const numPolygons = polygonCoords.length / polygonOffset;
+  const downsampled = new Float32Array(numPolygons * nVerts);
+  
+  for (let polyIdx = 0; polyIdx < numPolygons; polyIdx++) {
+    const srcStart = polyIdx * polygonOffset;
+    const dstStart = polyIdx * nVerts;
+    
+    // first point
+    downsampled[dstStart] = polygonCoords[srcStart];
+    downsampled[dstStart + 1] = polygonCoords[srcStart + 1];
+    
+    // middle points
+    let j = 2;
+    for (let i = step; j < nVerts - 1; i += step, j += 2) {
+      downsampled[dstStart + j] = polygonCoords[srcStart + i];
+      downsampled[dstStart + j + 1] = polygonCoords[srcStart + i + 1];
+    }
+    
+    // close polygon
+    downsampled[dstStart + nVerts - 2] = downsampled[dstStart];
+    downsampled[dstStart + nVerts - 1] = downsampled[dstStart + 1];
+  }
+  
+  return { data: downsampled, vertCount: nVerts };
+}, [polygonCoords, polygonOffset, polygonResolutionLevel]);
+
+
+// create the polygon layer
 const polygonLayers = useMemo(() => {
-  if (!polygonCoords) return null;
+  if (!polygonCoords || !downsampledPolygonData) return null;
   const polyLayers = [];
+  
+  const { data: polyData, vertCount } = downsampledPolygonData;
 
   for (const key in separatedCellAnnotationsCodes) {
     const indices = separatedCellAnnotationsCodes[key];
     const keyInt = parseInt(key);
     
-    // skip this layer if hidden
-    if (layerVisibility[keyInt] === false) {
-      continue;
-    }
+    if (layerVisibility[keyInt] === false) continue;
     
-    // cache annotation value
     if (!(keyInt in annotationCache)) {
       annotationCache[keyInt] = cellAnnotationsCats[keyInt];
     }
     const annotationValue = annotationCache[keyInt];
     const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
 
-    // from the ui selection 
-    //@ts-ignore
-    const nVerts = polygonResolutionOptions[polygonResolutionLevel][0]; //@ts-ignore
-    const step = polygonResolutionOptions[polygonResolutionLevel][1];
-
     if (cellsMenuAlignment === 'solid') {
-
       polyLayers.push(new SolidPolygonLayer({
-        id: annotationValue,
-        data: indices, 
+        id: `solid-${annotationValue}`,
+        data: indices,
         visible: cellsLayerVisible,
         getPolygon: (index) => {
-
-          if (nVerts === polygonOffset) {
-            const start = index * polygonOffset;
-            const end = start + polygonOffset;
-          return polygonCoords.subarray(start, end);
-          } else {
-            const subArr = new Float32Array(nVerts);
-            const start = index * polygonOffset;
-
-            // first point
-            subArr[0] = polygonCoords[start];
-            subArr[1] = polygonCoords[start + 1];
-
-            // middle points
-            let j = 2;
-            for (let i = step; j < nVerts - 1; i += step, j += 2) {
-              const coordIndex = start + i;
-              subArr[j] = polygonCoords[coordIndex];
-              subArr[j + 1] = polygonCoords[coordIndex + 1];
-            }
-
-            // close polygon (reuse first point)
-            subArr[nVerts - 2] = subArr[0];
-            subArr[nVerts - 1] = subArr[1];
-
-            return subArr;
-          }
+          const start = index * vertCount;
+          return polyData.slice(start, start + vertCount);
         },
         getFillColor: fillColor,
         getLineColor: fillColor,
@@ -602,53 +589,24 @@ const polygonLayers = useMemo(() => {
         positionFormat: 'XY',
         pickable: true,
         _normalize: false,
-        onHover: (info) => getPolygonTooltip(info),
-        onClick: (info) => handlePolygonClick(info, ROOT_URL) as any,
-        // highlightedObjectIndex: selectedPolygonIndex ?? -1,
-        // highlightColor: [255, 215, 0, 200], 
         autoHighlight: true,
         useDevicePixels: false,
+        onHover: (info) => getPolygonTooltip(info), //@ts-ignore
+        onClick: (info) => handlePolygonClick(info, ROOT_URL),
         updateTriggers: {
+          getPolygon: [downsampledPolygonData],
           getFillColor: [cellAnnotations],
           getLineColor: [cellAnnotations],
-          data: [cellAnnotations],
-          opacity: [polygonOpacity],
-          getPolygon: [cellsMenuAlignment, cellsLayerVisible, polygonResolutionLevel, layerVisibility],
         }
       }));
     } else {
       polyLayers.push(new PolygonLayer({
-        id: annotationValue,
-        data: indices, 
-        visible: cellsLayerVisible,   
+        id: `outline-${annotationValue}`,
+        data: indices,
+        visible: cellsLayerVisible,
         getPolygon: (index) => {
-
-          if (nVerts === polygonOffset) {
-            const start = index * polygonOffset;
-            const end = start + polygonOffset;
-          return polygonCoords.subarray(start, end);
-          } else {
-            const subArr = new Float32Array(nVerts);
-            const start = index * polygonOffset;
-
-            // first point
-            subArr[0] = polygonCoords[start];
-            subArr[1] = polygonCoords[start + 1];
-
-            // middle points
-            let j = 2;
-            for (let i = step; j < nVerts - 1; i += step, j += 2) {
-              const coordIndex = start + i;
-              subArr[j] = polygonCoords[coordIndex];
-              subArr[j + 1] = polygonCoords[coordIndex + 1];
-            }
-
-            // close polygon (reuse first point)
-            subArr[nVerts - 2] = subArr[0];
-            subArr[nVerts - 1] = subArr[1];
-
-            return subArr;
-          }
+          const start = index * vertCount;
+          return polyData.slice(start, start + vertCount);
         },
         getLineColor: fillColor,
         opacity: polygonOpacity,
@@ -657,29 +615,26 @@ const polygonLayers = useMemo(() => {
         positionFormat: 'XY',
         pickable: true,
         _normalize: false,
-        onHover: (info) => getPolygonTooltip(info),
-        onClick: (info) => handlePolygonClick(info, ROOT_URL) as any,
-        // highlightedObjectIndex: selectedPolygonIndex ?? -1,
-        // highlightColor: [255, 215, 0, 200], 
         autoHighlight: true,
         useDevicePixels: false,
+        onHover: (info) => getPolygonTooltip(info), //@ts-ignore
+        onClick: (info) => handlePolygonClick(info, ROOT_URL),
         updateTriggers: {
+          getPolygon: [downsampledPolygonData],
           getLineColor: [cellAnnotations],
-          data: [cellAnnotations],
-          opacity: [polygonOpacity],
-          getPolygon: [cellsMenuAlignment, cellsLayerVisible, polygonResolutionLevel, layerVisibility],
         }
       }));
     }
   }
 
   return polyLayers;
-}, [polygonCoords, polygonOffset, polygonOpacity, 
-    cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, cellsMenuAlignment, cellsLayerVisible, polygonResolutionLevel]); 
+}, [downsampledPolygonData, polygonOpacity, cellAnnotations, 
+    cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, 
+    cellsMenuAlignment, cellsLayerVisible]);
 
 
-// for polygon highlighting
 
+// transcripts layer
 // memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
 const transcriptLayers = useMemo(() => {
   if (!transcriptPositions || transcriptPositions.length === 0) return [];
@@ -746,6 +701,7 @@ const transcriptLayers = useMemo(() => {
             getRadius: 0.25,
             lineWidthMinPixels: 1,
             pickable: false,
+            antialiasing: false,
             updateTriggers: {
               radiusScale: transcriptPointSize,
             }
@@ -1021,7 +977,7 @@ return (
                             width: 16,
                             height: 16,
                             borderRadius: '50%',
-                            backgroundColor: 'rgb(0,0,255)',
+                            backgroundColor: 'rgb(0, 26, 255)',
                             mr: 1,
                             opacity: 1
                           }}
@@ -1065,7 +1021,7 @@ return (
                             width: 16,
                             height: 16,
                             borderRadius: '50%',
-                            backgroundColor: 'rgb(0,255,0)',
+                            backgroundColor: 'rgb(7, 245, 59)',
                             mr: 1,
                             opacity: 1
                           }}
@@ -1110,7 +1066,7 @@ return (
                             width: 16,
                             height: 16,
                             borderRadius: '50%',
-                            backgroundColor: 'rgb(255,0,0)',
+                            backgroundColor: 'rgb(252, 3, 198)',
                             mr: 1,
                             opacity: 1
                           }}
@@ -1154,7 +1110,7 @@ return (
                             width: 16,
                             height: 16,
                             borderRadius: '50%',
-                            backgroundColor: 'rgb(255,255,0)',
+                            backgroundColor: 'rgb(255, 255, 0)',
                             mr: 1,
                             opacity: 1
                           }}
@@ -1320,6 +1276,7 @@ return (
                     Resolution
                   </Typography>
                   <ToggleButtonGroup
+                    color="primary"
                     value={polygonResolutionLevel}
                     exclusive
                     onChange={handlePolygonResolutionChange}
@@ -1497,15 +1454,12 @@ return (
        otherLayers = {layers}
        deckBackgroundColor={deckBgColor}
        tissueLayerVisible={tissueLayerVisible}
-       deckProps={{ 
-        tileCacheSize: 10,
-        maxCacheByteSize: 64 * 1024 * 1024, // 64MB limit
-        useDevicePixels: 0.5, // Reduces texture memory by 75%
-        _typedArrayManagerProps: {
-          // overAlloc: 1, // Reduce over-allocation - this makes drawing polygons really slow
-          poolSize: 0   // Disable pooling for large arrays
-        }
-       }}
+        deckProps={{
+          tileCacheSize: 32,                  // number of tiles to keep
+          maxCacheByteSize: 128 * 1024 * 1024, // 128MB
+          useDevicePixels: 0.1,               // downscale GPU textures
+          _typedArrayManagerProps: { poolSize: 4 }
+        }}
      />
       {tooltipContent && (
         <div

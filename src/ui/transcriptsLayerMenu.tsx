@@ -112,7 +112,7 @@ export default function ViewTranscriptsAsToggle({
   setHeatmapOpacity = () => {},
   heatmapGridSize = 30,
   setHeatmapGridSize = () => {},
-  transcriptPointSize = 1,
+  transcriptPointSize = 2,
   setTranscriptPointSize = () => {},
   transcriptHeatmapCountRange,
   transcriptsMenuAlignment = 'points',
@@ -179,8 +179,8 @@ export default function ViewTranscriptsAsToggle({
               onChange={handlePointSizeChange}
               aria-label="Transcript point size"
               valueLabelDisplay="auto"
-              step={0.01}
-              min={0.01}
+              step={0.1}
+              min={0.1}
               max={10}
               sx={{ width: '100%' }}
             />

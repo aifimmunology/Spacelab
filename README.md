@@ -57,7 +57,14 @@ The app will be running on `http://localhost:3000/`.
 
 
 ## Versions   
-   
+
+### 0.5.1
+- Image
+    - Performance updates to detecting viewState changes and memoization.     
+- Polygons
+    - Allow resolution toggle that downsamples polygon vertices. 
+    - Some better memoization strategies. 
+
 ### 0.5.06
 - Image
     - Memoize `imageChannelProps` for better performance of image layer.     

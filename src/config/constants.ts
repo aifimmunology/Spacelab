@@ -31,6 +31,14 @@ export const INITIAL_VIEW_STATE: OrthographicViewState = {
 };
 
 
+export const polygonResolutionOptions = {
+  low: [14, 8],
+  medium: [24, 4],
+  high: [50, 1],
+};
+
+
+
 // plotting colors
 export const TRANSCRIPT_COLORS = [
   [255, 99, 132],   // Red

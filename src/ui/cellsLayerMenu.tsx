@@ -25,9 +25,9 @@ export default function ViewCellsPolygonsAsToggle({
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 2 }}>
         <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-          View cells as:
+          View cells as
         </Typography>
         <ToggleButtonGroup
           color="primary"

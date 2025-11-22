@@ -58,12 +58,12 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions   
 
-### 0.6.00
-
-- UMAP
-    - Add UMAP plot window to plot expression and cell annotaitons. 
-    - Make spatial size scale legend move with umap window expansion. 
-
+### 0.5.1
+- Image
+    - Performance updates to detecting viewState changes and memoization.     
+- Polygons
+    - Allow resolution toggle that downsamples polygon vertices. 
+    - Some better memoization strategies. 
 
 ### 0.5.06
 - Image

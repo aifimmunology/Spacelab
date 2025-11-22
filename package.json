@@ -1,6 +1,6 @@
 {
   "name": "xenium-react-app",
-  "version": "0.6.0",
+  "version": "0.5.1",
   "private": true,
   "dependencies": {
     "@deck.gl/core": "^9.1.13",

@@ -41,7 +41,7 @@ import { openArray, openGroup} from 'zarr';
 
 
 // types
-import type { ImageChannelSelections, transcriptsDropdownSelectionType } from '../config/types';
+import type { ImageChannelSelections, TranscriptsDropdownSelectionType, CellAnnotationsColorMap} from '../config/types';
 
 // local imports
 import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage} from './dataLoaders';
@@ -225,7 +225,8 @@ const App: React.FC<AppProps> = ({
 
   const deckRef = useRef<{ deck: Deck }>(null);
 
-  const handleDownload = () => {
+  const handleDownload = (cellAnnotationsCats: string[], cellAnnotationsColorMap: CellAnnotationsColorMap, transcriptSelection: TranscriptsDropdownSelectionType, TRANSCRIPT_COLORS: number[][]) => {
+    console.log(transcriptSelection)
     if (!deckRef.current) {console.warn('No deck instance found');return;}
     const deck = deckRef.current;
     console.log('Deck instance:', deckRef);
@@ -296,10 +297,69 @@ const App: React.FC<AppProps> = ({
       ctx.stroke();
     }
 
+    // draw legends
+    ctx.fillStyle = "rgba(38, 38, 38, 0.9)";
+    ctx.fillRect(0, 0, canvas.width*0.15, canvas.height); // padding
+
+    ctx.fillStyle = "white";
+    ctx.font = "20px sans-serif";
+    ctx.textBaseline = "top";
+    ctx.fillText("Cell annotations", 20, 20);
+    
+    // ctx.beginPath();
+    // ctx.moveTo(legendX, legendY + legendHeight);
+    // ctx.lineTo(legendX + legendWidth, legendY + legendHeight);
+    // ctx.stroke();
+
+    // begin adding cells
+    cellAnnotationsCats.map((celltype, idx) => {
+
+      const color = cellAnnotationsColorMap[celltype] || [128, 128, 128, 200];
+      const name = celltype;
+      const boxSize = 15;
+      const x = 20;
+      const y = 60 + idx * 25;
+      // color box
+      ctx.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]})`;
+      ctx.fillRect(x, y, boxSize, boxSize);
+      // text
+      ctx.fillStyle = "white";
+      ctx.font = "14px sans-serif";
+      ctx.textBaseline = "top";
+      ctx.fillText(name, x + boxSize + 10, y+2);
+
+    });
+
+    ctx.fillStyle = "white";
+    ctx.font = "20px sans-serif";
+    ctx.textBaseline = "top";
+    ctx.fillText("Transcripts", 20, canvas.height*0.5);
+
+    // begin adding transcripts
+    transcriptSelection.map((selected, idx) => {
+      const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
+      const name = selected.label;
+      
+      const boxSize = 15;
+      const x = 20;
+      const y = canvas.height*0.5+40 + idx * 25;
+      // color box
+      ctx.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]})`;
+      ctx.fillRect(x, y, boxSize, boxSize);
+      // text
+      ctx.fillStyle = "white";
+      ctx.font = "14px sans-serif";
+      ctx.textBaseline = "top";
+      ctx.fillText(name, x + boxSize + 10, y+2);
+
+    });
+    
     merged.toBlob((blob) => {
       if (blob) saveAs(blob, "DeckGL.png");
     });
     console.log('Download initiated');
+
+    return;
   };
 
 
@@ -362,7 +422,7 @@ const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("me
   };
 
   // states: transcripts
-  const [transcriptSelection, setTranscriptSelection] = useState<transcriptsDropdownSelectionType>([]);
+  const [transcriptSelection, setTranscriptSelection] = useState<TranscriptsDropdownSelectionType>([]);
   const [transcriptPointSize, setTranscriptPointSize] = useState(1);
   const [transcriptsViewType, setTranscriptsViewType] = useState<string>('points');
   const [heatmapOpacity, setHeatmapOpacity] = useState<number>(0.8);
@@ -574,7 +634,7 @@ const handlePolygonResolutionChange = useCallback(
 const numColors = ANNOTATION_COLORS.length;
 
 // for colors
-const cellAnnotationsColorMap = {} as any;
+const cellAnnotationsColorMap = {} as CellAnnotationsColorMap;
 for (let i = 0, len = cellAnnotationsCats.length; i < len; i++) {
   cellAnnotationsColorMap[cellAnnotationsCats[i]] = ANNOTATION_COLORS[i % numColors];
 }
@@ -663,8 +723,8 @@ const polygonLayers = useMemo(() => {
           const start = index * vertCount;
           return polyData.slice(start, start + vertCount);
         },
-        getFillColor: fillColor,
-        getLineColor: fillColor,
+        getFillColor: fillColor as any,
+        getLineColor: fillColor as any,
         opacity: polygonOpacity,
         filled: true,
         stroked: false,
@@ -691,7 +751,7 @@ const polygonLayers = useMemo(() => {
           const start = index * vertCount;
           return polyData.slice(start, start + vertCount);
         },
-        getLineColor: fillColor,
+        getLineColor: fillColor as any,
         opacity: polygonOpacity,
         filled: false,
         lineWidthMinPixels: 2,
@@ -961,7 +1021,7 @@ return (
         {/* Download current view as image button */}
         <Tooltip title="Download current view as image " placement="right" arrow>
           <IconButton
-            onClick={handleDownload}
+            onClick={() => handleDownload(cellAnnotationsCats, cellAnnotationsColorMap, transcriptSelection, TRANSCRIPT_COLORS)}
             sx={{
               width: HEADER_HEIGHT,
               height: 48,

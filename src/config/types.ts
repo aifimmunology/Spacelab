@@ -1,9 +1,10 @@
 import { COLOR_OPTIONS } from "./constants";
 
-export type transcriptsDropdownSelectionType = {
+export type TranscriptsDropdownSelectionType = {
   label: string;
   value: number;
 }[];
+
 
 
 export type ColorOption = keyof typeof COLOR_OPTIONS;
@@ -46,4 +47,8 @@ export interface ImageChannelSelections {
   colors: [number, number, number][]; 
   contrastLimits: [number, number][]; 
   channelsVisible: boolean[];
+}
+
+export interface CellAnnotationsColorMap {
+  [key: string]: number[]; 
 }

@@ -966,11 +966,6 @@ return (
               width: HEADER_HEIGHT,
               height: 48,
               borderRadius: 0,
-              backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.main : 'transparent',
-              color: activeSection === 'transcripts' ? theme.palette.primary.contrastText : theme.palette.text.primary,
-              '&:hover': {
-                backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.dark : theme.palette.action.hover,
-              },
             }}
             >
             <Icon icon="hugeicons:image-download-02" width={ICON_WIDTH} height={ICON_HEIGHT} />   

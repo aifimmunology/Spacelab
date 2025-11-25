@@ -933,12 +933,16 @@ return (
           {/* LEFT SIDE: checkbox + label */}
           <Box sx={{ display: 'flex', alignItems: 'center' }}>
             <Tooltip title="Hide entire layer" placement="bottom" arrow>
-              <Checkbox
-                checked={!!dataVisibility[activeSection]}
-                onChange={(_e, checked) => handleDataVisibility(activeSection, checked)}
-                size="small"
-                sx={{ p: 0.5, mr: 0.5 }}
-              />
+              {activeSection && activeSection !== "dataset-info" && (
+                <Checkbox
+                  checked={!!dataVisibility[activeSection]}
+                  onChange={(_e, checked) =>
+                    handleDataVisibility(activeSection, checked)
+                  }
+                  size="small"
+                  sx={{ p: 0.5, mr: 0.5 }}
+                />
+              )}
             </Tooltip>
             <Typography variant="h6">
               {activeSection === 'dataset-info' && 'Data info'}

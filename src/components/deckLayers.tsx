@@ -26,22 +26,17 @@ import { Icon } from '@iconify/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 
-// many of the following are used for rendering DZI in deck.gl. Keep them around for now incase needed later. 
-import { OrthographicView } from '@deck.gl/core';
-import { TileLayer } from '@deck.gl/geo-layers';
-import { BitmapLayer, PolygonLayer, ScatterplotLayer, SolidPolygonLayer,  } from '@deck.gl/layers';
+import { PolygonLayer, ScatterplotLayer, SolidPolygonLayer,  } from '@deck.gl/layers';
 import { GridLayer } from '@deck.gl/aggregation-layers';
-import { load } from '@loaders.gl/core';
-import { clamp } from '@math.gl/core';
+import type { Deck } from "@deck.gl/core";
 
 import PictureInPictureViewer from './customViv'
-import {getPolygonTooltip, getPolygonInfoOnClick, getCountHeatmapTooltip} from '../utils/functions'
+import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
 
 import { openArray, openGroup} from 'zarr';
 
-
 // types
-import type { ImageChannelSelections, TranscriptsDropdownSelectionType, CellAnnotationsColorMap} from '../config/types';
+import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap} from '../config/types';
 
 // local imports
 import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage} from './dataLoaders';
@@ -53,13 +48,9 @@ import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
+import {getPolygonTooltip, getCountHeatmapTooltip} from '../utils/functions'
+import {handleImageDownload} from './imageSaver'
 
-import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
-import { max } from '@math.gl/core/dist/gl-matrix/vec4';
-
-import { saveAs } from "file-saver";
-import type { PickingInfo } from "@deck.gl/core";
-import type { Deck } from "@deck.gl/core";
 
 //@ts-ignore
 async function preloadTiles(loader, concurrency = 4) {
@@ -222,148 +213,8 @@ const App: React.FC<AppProps> = ({
   const [activeSection, setActiveSection] = useState(null); // 'tissue', 'cells', 'transcripts', or null
   const {datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo} = useDatssetInfo();
 
-
+  // deck reference which is needed to obtain canvas to download image
   const deckRef = useRef<{ deck: Deck }>(null);
-
-  const handleDownload = (cellAnnotationsCats: string[], cellAnnotationsColorMap: CellAnnotationsColorMap, transcriptSelection: TranscriptsDropdownSelectionType, TRANSCRIPT_COLORS: number[][]) => {
-    console.log(transcriptSelection)
-    if (!deckRef.current) {console.warn('No deck instance found');return;}
-    const deck = deckRef.current;
-    console.log('Deck instance:', deckRef);
-    //@ts-ignore
-    const canvas = deck.getCanvas() as HTMLCanvasElement;
-    console.log('Canvas element:', canvas);
-    if (!canvas) return;
-
-    // Ensure latest frame
-    //@ts-ignore
-    // deck.redraw(true);
-
-    const merged = document.createElement("canvas");
-    merged.width = canvas.width;
-    merged.height = canvas.height;
-
-    const ctx = merged.getContext("2d");
-    if (!ctx) return;
-
-    ctx.drawImage(canvas, 0, 0);
-
-
-    // Draw the size legend
-    const legend = document.getElementById("size-legend-text");
-    if (legend) {
-      const legendRect = legend.getBoundingClientRect();
-
-      // Adjust position to match the canvas coordinates
-      const parentRect = canvas.getBoundingClientRect();
-      const x = legendRect.left - parentRect.left;
-      const y = legendRect.top - parentRect.top;
-
-      const legendX = canvas.width - 320; // example: 10px from right
-      const legendY = canvas.height - 50; // example: 10px from bottom
-      const legendWidth = 300;
-      const legendHeight = 10;
-
-      // Draw background
-      ctx.fillStyle = "rgba(38, 38, 38, 0.9)";
-      ctx.fillRect(legendX - 85, legendY - 5, legendWidth + 90, legendHeight + 14); // padding
-
-      // Draw text
-      ctx.fillStyle = "white";
-      ctx.font = "14px sans-serif";
-      ctx.textBaseline = "top";
-      ctx.fillText(legend.textContent || "", legendX - 80, legendY);
-
-      // Draw the bar
-      ctx.strokeStyle = "white";
-      ctx.lineWidth = 1;
-
-      // Left side
-      ctx.beginPath();
-      ctx.moveTo(legendX, legendY);
-      ctx.lineTo(legendX, legendY + legendHeight);
-      ctx.stroke();
-
-      // Right side
-      ctx.beginPath();
-      ctx.moveTo(legendX + legendWidth, legendY);
-      ctx.lineTo(legendX + legendWidth, legendY + legendHeight);
-      ctx.stroke();
-
-      // Bottom
-      ctx.beginPath();
-      ctx.moveTo(legendX, legendY + legendHeight);
-      ctx.lineTo(legendX + legendWidth, legendY + legendHeight);
-      ctx.stroke();
-    }
-
-    // draw legends
-    ctx.fillStyle = "rgba(38, 38, 38, 0.9)";
-    ctx.fillRect(0, 0, canvas.width*0.15, canvas.height); // padding
-
-    ctx.fillStyle = "white";
-    ctx.font = "20px sans-serif";
-    ctx.textBaseline = "top";
-    ctx.fillText("Cell annotations", 20, 20);
-    
-    // ctx.beginPath();
-    // ctx.moveTo(legendX, legendY + legendHeight);
-    // ctx.lineTo(legendX + legendWidth, legendY + legendHeight);
-    // ctx.stroke();
-
-    // begin adding cells
-    cellAnnotationsCats.map((celltype, idx) => {
-
-      const color = cellAnnotationsColorMap[celltype] || [128, 128, 128, 200];
-      const name = celltype;
-      const boxSize = 15;
-      const x = 20;
-      const y = 60 + idx * 25;
-      // color box
-      ctx.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]})`;
-      ctx.fillRect(x, y, boxSize, boxSize);
-      // text
-      ctx.fillStyle = "white";
-      ctx.font = "14px sans-serif";
-      ctx.textBaseline = "top";
-      ctx.fillText(name, x + boxSize + 10, y+2);
-
-    });
-
-    ctx.fillStyle = "white";
-    ctx.font = "20px sans-serif";
-    ctx.textBaseline = "top";
-    ctx.fillText("Transcripts", 20, canvas.height*0.5);
-
-    // begin adding transcripts
-    transcriptSelection.map((selected, idx) => {
-      const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
-      const name = selected.label;
-      
-      const boxSize = 15;
-      const x = 20;
-      const y = canvas.height*0.5+40 + idx * 25;
-      // color box
-      ctx.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]})`;
-      ctx.beginPath();
-      ctx.roundRect(x, y, boxSize, boxSize, 50);
-      ctx.fill()
-      // text
-      ctx.fillStyle = "white";
-      ctx.font = "14px sans-serif";
-      ctx.textBaseline = "top";
-      ctx.fillText(name, x + boxSize + 10, y+2);
-
-    });
-    
-    merged.toBlob((blob) => {
-      if (blob) saveAs(blob, "DeckGL.png");
-    });
-    console.log('Download initiated');
-
-    return;
-  };
-
 
   // initial state (no top-level mutable let)
   const initialDataVisibility = {
@@ -1023,7 +874,7 @@ return (
         {/* Download current view as image button */}
         <Tooltip title="Download current view as image " placement="right" arrow>
           <IconButton
-            onClick={() => handleDownload(cellAnnotationsCats, cellAnnotationsColorMap, transcriptSelection, TRANSCRIPT_COLORS)}
+            onClick={() => handleImageDownload(deckRef, datasetGenePanelInfo, cellAnnotationsCats, cellAnnotationsColorMap, transcriptSelection, TRANSCRIPT_COLORS)}
             sx={{
               width: HEADER_HEIGHT,
               height: 48,

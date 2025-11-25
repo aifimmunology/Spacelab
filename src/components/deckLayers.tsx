@@ -247,6 +247,55 @@ const App: React.FC<AppProps> = ({
 
     ctx.drawImage(canvas, 0, 0);
 
+
+    // Draw the size legend
+    const legend = document.getElementById("size-legend-text");
+    if (legend) {
+      const legendRect = legend.getBoundingClientRect();
+
+      // Adjust position to match the canvas coordinates
+      const parentRect = canvas.getBoundingClientRect();
+      const x = legendRect.left - parentRect.left;
+      const y = legendRect.top - parentRect.top;
+
+      const legendX = canvas.width - 320; // example: 10px from right
+      const legendY = canvas.height - 50; // example: 10px from bottom
+      const legendWidth = 300;
+      const legendHeight = 10;
+
+      // Draw background
+      ctx.fillStyle = "rgba(38, 38, 38, 0.9)";
+      ctx.fillRect(legendX - 85, legendY - 5, legendWidth + 90, legendHeight + 14); // padding
+
+      // Draw text
+      ctx.fillStyle = "white";
+      ctx.font = "14px sans-serif";
+      ctx.textBaseline = "top";
+      ctx.fillText(legend.textContent || "", legendX - 80, legendY);
+
+      // Draw the bar
+      ctx.strokeStyle = "white";
+      ctx.lineWidth = 1;
+
+      // Left side
+      ctx.beginPath();
+      ctx.moveTo(legendX, legendY);
+      ctx.lineTo(legendX, legendY + legendHeight);
+      ctx.stroke();
+
+      // Right side
+      ctx.beginPath();
+      ctx.moveTo(legendX + legendWidth, legendY);
+      ctx.lineTo(legendX + legendWidth, legendY + legendHeight);
+      ctx.stroke();
+
+      // Bottom
+      ctx.beginPath();
+      ctx.moveTo(legendX, legendY + legendHeight);
+      ctx.lineTo(legendX + legendWidth, legendY + legendHeight);
+      ctx.stroke();
+    }
+
     merged.toBlob((blob) => {
       if (blob) saveAs(blob, "DeckGL.png");
     });

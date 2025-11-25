@@ -4,7 +4,7 @@ import type { Deck } from "@deck.gl/core";
 
 import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap} from '../config/types';
 
-export const handleImageDownload= (
+export const handleImageDownload = async (
   deckRef: RefObject<{ deck: Deck<null>; } | null>,
   datasetGenePanelInfo: any, 
   cellAnnotationsCats: string[],
@@ -40,7 +40,7 @@ export const handleImageDownload= (
   drawSizeLegend(ctx, canvas);
 
   // add cells and transcript legends
-  drawLegendsPanel(ctx, canvas, cellAnnotationsCats, cellAnnotationsColorMap, transcriptSelection, TRANSCRIPT_COLORS);
+  await drawLegendsPanel(ctx, canvas, cellAnnotationsCats, cellAnnotationsColorMap, transcriptSelection, TRANSCRIPT_COLORS);
 
   // generate filename
   const now = new Date();
@@ -63,7 +63,7 @@ const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement
   const legendWidth = 300;
   const legendHeight = 10;
 
-  // Background
+  // background for the entire legend
   ctx.fillStyle = "rgba(38, 38, 38, 0.9)";
   ctx.fillRect(legendX - 85, legendY - 5, legendWidth + 90, legendHeight + 14);
 
@@ -86,7 +86,7 @@ const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement
   ctx.stroke();
 };
 
-const drawLegendsPanel = (
+const drawLegendsPanel = async (
   ctx: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
   cellAnnotationsCats: string[],
@@ -94,20 +94,40 @@ const drawLegendsPanel = (
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][]
 ) => {
+  // only draw panel if there are legends to show
+  if (cellAnnotationsCats.length === 0 && transcriptSelection.length === 0) {
+    // Still draw logo even if no legends
+    await drawLogos(ctx, canvas);
+    return;
+  }
+
   const panelWidth = canvas.width * 0.15;
   
   // Background panel
   ctx.fillStyle = "rgba(38, 38, 38, 0.9)";
   ctx.fillRect(0, 0, panelWidth, canvas.height);
 
-  // Cell annotations section
-  drawSectionTitle(ctx, "Cell annotations", 20, 20);
-  drawLegendItems(ctx, cellAnnotationsCats, cellAnnotationsColorMap, 20, 60, false);
+  // Draw logo at the top
+  await drawLogos(ctx, canvas);
 
-  // Transcripts section
-  const transcriptsY = canvas.height * 0.5;
-  drawSectionTitle(ctx, "Transcripts", 20, transcriptsY);
-  drawTranscriptItems(ctx, transcriptSelection, TRANSCRIPT_COLORS, 20, transcriptsY + 40);
+  const logoHeight = 40; // Bigger logo height
+  const logoBottomMargin = 30;
+  let currentY = logoHeight + logoBottomMargin + 10;
+
+  // Cell annotations section (only if there are cell annotations)
+  if (cellAnnotationsCats.length > 0) {
+    drawSectionTitle(ctx, "Cell annotations", 20, currentY);
+    currentY += 30; // Space below title
+    drawLegendItems(ctx, cellAnnotationsCats, cellAnnotationsColorMap, 20, currentY, false);
+    currentY += cellAnnotationsCats.length * 30 + 40; // Space for items + gap to next section
+  }
+
+  // Transcripts section (only if there are transcripts)
+  if (transcriptSelection.length > 0) {
+    drawSectionTitle(ctx, "Transcripts", 20, currentY);
+    currentY += 30; // Space below title
+    drawTranscriptItems(ctx, transcriptSelection, TRANSCRIPT_COLORS, 20, currentY);
+  }
 };
 
 const drawSectionTitle = (ctx: CanvasRenderingContext2D, title: string, x: number, y: number) => {
@@ -126,7 +146,7 @@ const drawLegendItems = (
   rounded: boolean = false
 ) => {
   const boxSize = 15;
-  const itemSpacing = 25;
+  const itemSpacing = 30; // Increased from 25
 
   items.forEach((item, idx) => {
     const color = colorMap[item] || [128, 128, 128, 200];
@@ -158,7 +178,7 @@ const drawTranscriptItems = (
   startY: number
 ) => {
   const boxSize = 15;
-  const itemSpacing = 25;
+  const itemSpacing = 30; // Increased from 25
 
   transcriptSelection.forEach((selected, idx) => {
     const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
@@ -175,5 +195,39 @@ const drawTranscriptItems = (
     ctx.font = "14px sans-serif";
     ctx.textBaseline = "top";
     ctx.fillText(selected.label, startX + boxSize + 10, y + 2);
+  });
+};
+
+
+// add aifi logo - bigger and at the top
+const drawLogos = async (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement): Promise<void> => {
+  const logoGraphic = await loadImage('https://storage.googleapis.com/aifi-static-assets/logo_imm_graphic_desktop.png');
+  const logoType = await loadImage('https://storage.googleapis.com/aifi-static-assets/logo_imm_type_desktop_trimmed.png');
+
+  const logoHeight = 40; // Increased from 28
+  const padding = 20;
+  const spacing = 10; // Increased from 8
+
+  // Calculate positions (top-left corner)
+  const x = padding;
+  const y = padding;
+
+  // Draw graphic logo
+  const graphicWidth = (logoGraphic.width / logoGraphic.height) * logoHeight;
+  ctx.drawImage(logoGraphic, x, y, graphicWidth, logoHeight);
+
+  // Draw type logo
+  const typeWidth = (logoType.width / logoType.height) * logoHeight;
+  ctx.drawImage(logoType, x + graphicWidth + spacing, y, typeWidth, logoHeight);
+};
+
+// Helper function to load images
+const loadImage = (src: string): Promise<HTMLImageElement> => {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous'; // Important for CORS
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
   });
 };

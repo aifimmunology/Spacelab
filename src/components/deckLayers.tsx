@@ -345,7 +345,9 @@ const App: React.FC<AppProps> = ({
       const y = canvas.height*0.5+40 + idx * 25;
       // color box
       ctx.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]})`;
-      ctx.fillRect(x, y, boxSize, boxSize);
+      ctx.beginPath();
+      ctx.roundRect(x, y, boxSize, boxSize, 50);
+      ctx.fill()
       // text
       ctx.fillStyle = "white";
       ctx.font = "14px sans-serif";

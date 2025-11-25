@@ -26,6 +26,7 @@
     "cors": "^2.8.5",
     "deck.gl": "^9.1.14",
     "express": "^5.1.0",
+    "file-saver": "^2.0.5",
     "jsfive": "^0.4.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
@@ -57,5 +58,8 @@
       "last 1 firefox version",
       "last 1 safari version"
     ]
+  },
+  "devDependencies": {
+    "@types/file-saver": "^2.0.7"
   }
 }

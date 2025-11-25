@@ -84,6 +84,8 @@ npm start
 `npm install @iconify/react`
 `npm install @hms-dbmi/viv`
 `npm install deck.gl @luma.gl/core`
+`npm install file-saver`
+`npm install --save-dev @types/file-saver`
 
 #### For converting ome-tiff:
 

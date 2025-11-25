@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef} from 'react';
 import { createRoot } from 'react-dom/client';
 import { 
   FormControl, 
@@ -56,6 +56,10 @@ import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 
 import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
 import { max } from '@math.gl/core/dist/gl-matrix/vec4';
+
+import { saveAs } from "file-saver";
+import type { PickingInfo } from "@deck.gl/core";
+import type { Deck } from "@deck.gl/core";
 
 //@ts-ignore
 async function preloadTiles(loader, concurrency = 4) {
@@ -197,7 +201,6 @@ const App: React.FC<AppProps> = ({
     const source = loader.data[loader.data.length - 1];
     const stats = await Promise.all(imageChannelProps.selections.map(async selection => {
       const raster = await source.getRaster({ selection });
-      console.log('raster:', raster);
       return getChannelStats(raster.data);
     }));
     // These are calculated bounds for the contrastLimits
@@ -218,6 +221,38 @@ const App: React.FC<AppProps> = ({
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [activeSection, setActiveSection] = useState(null); // 'tissue', 'cells', 'transcripts', or null
   const {datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo} = useDatssetInfo();
+
+
+  const deckRef = useRef<{ deck: Deck }>(null);
+
+  const handleDownload = () => {
+    if (!deckRef.current) {console.warn('No deck instance found');return;}
+    const deck = deckRef.current;
+    console.log('Deck instance:', deckRef);
+    //@ts-ignore
+    const canvas = deck.getCanvas() as HTMLCanvasElement;
+    console.log('Canvas element:', canvas);
+    if (!canvas) return;
+
+    // Ensure latest frame
+    //@ts-ignore
+    // deck.redraw(true);
+
+    const merged = document.createElement("canvas");
+    merged.width = canvas.width;
+    merged.height = canvas.height;
+
+    const ctx = merged.getContext("2d");
+    if (!ctx) return;
+
+    ctx.drawImage(canvas, 0, 0);
+
+    merged.toBlob((blob) => {
+      if (blob) saveAs(blob, "DeckGL.png");
+    });
+    console.log('Download initiated');
+  };
+
 
   // initial state (no top-level mutable let)
   const initialDataVisibility = {
@@ -345,7 +380,6 @@ const handlePolygonClick = async (info: any, ROOT_URL: string) => {
   setTooltipContent(<CustomLoadingCircle  size={14} text="Loading cell info " />);
   setTooltipPos({ x: info.x, y: info.y });
   setSelectedPolygonIndex(info.object);
-  console.log('info.index:', info);
 
   const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
 
@@ -519,7 +553,6 @@ const downsampledPolygonData = useMemo(() => {
   //@ts-ignore
   const nVerts = polygonResolutionOptions[polygonResolutionLevel][0]; //@ts-ignore
   const step = polygonResolutionOptions[polygonResolutionLevel][1];
-  console.log('nVerts:', nVerts, 'step:', step);
   
   // if high res, nthing to do
   if (nVerts === polygonOffset) {
@@ -875,6 +908,13 @@ return (
 
         {/* Spacer if needed */}
         <Box sx={{ flexGrow: 1 }} />
+        <Tooltip title="Download current view as image " placement="right" arrow>
+          <IconButton
+            onClick={handleDownload}
+            >
+            <Icon icon="hugeicons:image-download-02" width={ICON_WIDTH} height={ICON_HEIGHT} />   
+          </IconButton>
+        </Tooltip>
 
         <Typography
           variant="caption"
@@ -1242,7 +1282,6 @@ return (
                 )}
 
 
-
                 <Divider >Cell polygon settings</Divider>
 
                 {/* Polygon opacity slider */}
@@ -1453,6 +1492,7 @@ return (
        otherLayers = {layers}
        deckBackgroundColor={deckBgColor}
        tissueLayerVisible={tissueLayerVisible}
+       ref={deckRef}
         deckProps={{
           tileCacheSize: 32,                  // number of tiles to keep
           maxCacheByteSize: 128 * 1024 * 1024, // 128MB

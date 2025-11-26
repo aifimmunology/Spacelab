@@ -65,13 +65,15 @@ const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement
 
   // background for the entire legend
   ctx.fillStyle = "rgba(38, 38, 38, 0.9)";
-  ctx.fillRect(legendX - 85, legendY - 5, legendWidth + 90, legendHeight + 14);
+  ctx.beginPath();
+  ctx.roundRect(legendX - 90, legendY - 10, legendWidth + 100, legendHeight + 20, 5);
+  ctx.fill();
 
   // Text
   ctx.fillStyle = "white";
   ctx.font = "14px sans-serif";
   ctx.textBaseline = "top";
-  ctx.fillText(legend.textContent || "", legendX - 80, legendY);
+  ctx.fillText(legend.textContent || "", legendX - 80, legendY-1);
 
   // Bar lines
   ctx.strokeStyle = "white";
@@ -101,7 +103,7 @@ const drawLegendsPanel = async (
     return;
   }
 
-  const panelWidth = canvas.width * 0.15;
+  const panelWidth = 280;
   
   // Background panel
   ctx.fillStyle = "rgba(38, 38, 38, 0.9)";

@@ -256,7 +256,7 @@ const App: React.FC<AppProps> = ({
 
   // states: polygons
   const [cellAnnotations, setCellAnnotations] = useState<string>(); // Selected annotation key
-  const [cellAnnotationsSelection, setCellAnnotationsSelection] = useState<string>(); // Actual annotation data
+  const [cellAnnotationsSelection, setCellAnnotationsSelection] = useState<{label: string, value: string} | null>(null); // Actual annotation data
   const [cellAnnotationsCodes, setCellAnnotationsCodes] = useState<Uint8Array>(new Uint8Array); // Actual annotation data
   const [cellAnnotationsCats, setCellAnnotationsCats] = useState<string[]>([]); // Actual annotation data
   const [polygonOpacity, setPolygonOpacity] = useState(0.7);
@@ -822,7 +822,7 @@ return (
               },
             }}
           >
-            <Icon icon="material-symbols-light:image-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
+            <Icon icon="hugeicons:image-02" width={ICON_WIDTH} height={ICON_HEIGHT} />
           </IconButton>
         </Tooltip>
 
@@ -874,7 +874,7 @@ return (
         {/* Download current view as image button */}
         <Tooltip title="Download current view as image " placement="right" arrow>
           <IconButton
-            onClick={() => handleImageDownload(deckRef, datasetGenePanelInfo, cellAnnotationsCats, cellAnnotationsColorMap, transcriptSelection, TRANSCRIPT_COLORS)}
+            onClick={() => handleImageDownload(deckRef, datasetGenePanelInfo, cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap, transcriptSelection, TRANSCRIPT_COLORS)}
             sx={{
               width: HEADER_HEIGHT,
               height: 48,
@@ -1179,7 +1179,7 @@ return (
                       setCellAnnotationsSelection(newValue)
                       handleCellAnnotationsChange(_, newValue.value);
                     }} 
-                    value={cellAnnotationsSelection as unknown as {label: string, value: string}}
+                    value={cellAnnotationsSelection}
                     renderInput={(params) => (
                     <TextField
                       {...params}
@@ -1466,6 +1466,7 @@ return (
        otherLayers = {layers}
        deckBackgroundColor={deckBgColor}
        tissueLayerVisible={tissueLayerVisible}
+       isOverviewOn={true}
        ref={deckRef}
         deckProps={{
           tileCacheSize: 32,                  // number of tiles to keep
@@ -1524,7 +1525,7 @@ return (
           right: "10px",
           zIndex: "1",
           color: "white",
-          backgroundColor: "rgba(38, 38, 38, 0.9)",
+          backgroundColor: "rgba(0, 0, 0, 0.7)",
           padding: "5px 10px",
           borderRadius: "5px",
           fontSize: "14px",

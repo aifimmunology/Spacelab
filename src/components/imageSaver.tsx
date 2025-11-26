@@ -7,6 +7,7 @@ import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap} from '.
 export const handleImageDownload = async (
   deckRef: RefObject<{ deck: Deck<null>; } | null>,
   datasetGenePanelInfo: any, 
+  cellAnnotationsSelection: {label: string, value: string} | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMap,
   transcriptSelection: TranscriptsDropdownSelectionType,
@@ -26,21 +27,31 @@ export const handleImageDownload = async (
     return;
   }
 
+  // Higher resolution scale factor
+  const scale = 2; // or 3 for even higher resolution
+
   // create merged canvas with deckgl to add other elements too
   const merged = document.createElement("canvas");
-  merged.width = canvas.width;
-  merged.height = canvas.height;
+  merged.width = canvas.width * scale;
+  merged.height = canvas.height * scale;
   const ctx = merged.getContext("2d");
   if (!ctx) return;
 
+  // Scale the context for higher resolution
+  ctx.scale(scale, scale);
+
+  // Fill background with black
+  ctx.fillStyle = "black";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
   // need to redraw deck so it isn't transparent
-  ctx.drawImage(canvas, 0, 0);
+  ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height);
 
   // add size legend
   drawSizeLegend(ctx, canvas);
 
   // add cells and transcript legends
-  await drawLegendsPanel(ctx, canvas, cellAnnotationsCats, cellAnnotationsColorMap, transcriptSelection, TRANSCRIPT_COLORS);
+  await drawLegendsPanel(ctx, canvas, cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap, transcriptSelection, TRANSCRIPT_COLORS);
 
   // generate filename
   const now = new Date();
@@ -64,7 +75,7 @@ const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement
   const legendHeight = 10;
 
   // background for the entire legend
-  ctx.fillStyle = "rgba(38, 38, 38, 0.9)";
+  ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
   ctx.beginPath();
   ctx.roundRect(legendX - 90, legendY - 10, legendWidth + 100, legendHeight + 20, 5);
   ctx.fill();
@@ -91,6 +102,7 @@ const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement
 const drawLegendsPanel = async (
   ctx: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
+  cellAnnotationsSelection: {label: string, value: string} | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMap,
   transcriptSelection: TranscriptsDropdownSelectionType,
@@ -106,7 +118,7 @@ const drawLegendsPanel = async (
   const panelWidth = 280;
   
   // Background panel
-  ctx.fillStyle = "rgba(38, 38, 38, 0.9)";
+  ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
   ctx.fillRect(0, 0, panelWidth, canvas.height);
 
   // Draw logo at the top
@@ -117,8 +129,8 @@ const drawLegendsPanel = async (
   let currentY = logoHeight + logoBottomMargin + 10;
 
   // Cell annotations section (only if there are cell annotations)
-  if (cellAnnotationsCats.length > 0) {
-    drawSectionTitle(ctx, "Cell annotations", 20, currentY);
+  if (cellAnnotationsSelection) {
+    drawSectionTitle(ctx, cellAnnotationsSelection.label, 15, currentY);
     currentY += 30; // Space below title
     drawLegendItems(ctx, cellAnnotationsCats, cellAnnotationsColorMap, 20, currentY, false);
     currentY += cellAnnotationsCats.length * 30 + 40; // Space for items + gap to next section
@@ -126,7 +138,7 @@ const drawLegendsPanel = async (
 
   // Transcripts section (only if there are transcripts)
   if (transcriptSelection.length > 0) {
-    drawSectionTitle(ctx, "Transcripts", 20, currentY);
+    drawSectionTitle(ctx, "Transcripts", 15, currentY);
     currentY += 30; // Space below title
     drawTranscriptItems(ctx, transcriptSelection, TRANSCRIPT_COLORS, 20, currentY);
   }
@@ -166,7 +178,7 @@ const drawLegendItems = (
 
     // Label text
     ctx.fillStyle = "white";
-    ctx.font = "14px sans-serif";
+    ctx.font = "12px sans-serif";
     ctx.textBaseline = "top";
     ctx.fillText(item, startX + boxSize + 10, y + 2);
   });
@@ -194,7 +206,7 @@ const drawTranscriptItems = (
 
     // Label text
     ctx.fillStyle = "white";
-    ctx.font = "14px sans-serif";
+    ctx.font = "12px sans-serif";
     ctx.textBaseline = "top";
     ctx.fillText(selected.label, startX + boxSize + 10, y + 2);
   });
@@ -206,9 +218,9 @@ const drawLogos = async (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElemen
   const logoGraphic = await loadImage('https://storage.googleapis.com/aifi-static-assets/logo_imm_graphic_desktop.png');
   const logoType = await loadImage('https://storage.googleapis.com/aifi-static-assets/logo_imm_type_desktop_trimmed.png');
 
-  const logoHeight = 40; // Increased from 28
+  const logoHeight = 40; 
   const padding = 20;
-  const spacing = 10; // Increased from 8
+  const spacing = 10; 
 
   // Calculate positions (top-left corner)
   const x = padding;

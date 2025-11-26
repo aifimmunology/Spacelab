@@ -207,7 +207,7 @@ class VivViewerWrapper extends React.PureComponent {
       const legend = document.getElementById('size-legend-text');
       if (legend) {
         const convertedDistance = 300 / Math.pow(2, zoom);
-        legend.textContent = `${convertedDistance.toFixed(2)} μm`;
+        legend.textContent = `${convertedDistance.toFixed(0)} μm`;
         this._lastLegendZoom = zoom;
       }
     });

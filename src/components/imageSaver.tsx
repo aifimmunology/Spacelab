@@ -10,6 +10,8 @@ export const handleImageDownload = async (
   cellAnnotationsSelection: {label: string, value: string} | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMap,
+  transcriptsViewType: string, 
+  transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][]
 ) => {
@@ -51,7 +53,9 @@ export const handleImageDownload = async (
   drawSizeLegend(ctx, canvas);
 
   // add cells and transcript legends
-  await drawLegendsPanel(ctx, canvas, cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap, transcriptSelection, TRANSCRIPT_COLORS);
+  await drawLegendsPanel(ctx, canvas, 
+    cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap, 
+    transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS);
 
   // generate filename
   const now = new Date();
@@ -105,6 +109,8 @@ const drawLegendsPanel = async (
   cellAnnotationsSelection: {label: string, value: string} | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMap,
+  transcriptsViewType: string, 
+  transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][]
 ) => {
@@ -140,7 +146,7 @@ const drawLegendsPanel = async (
   if (transcriptSelection.length > 0) {
     drawSectionTitle(ctx, "Transcripts", 15, currentY);
     currentY += 30; // Space below title
-    drawTranscriptItems(ctx, transcriptSelection, TRANSCRIPT_COLORS, 20, currentY);
+    drawTranscriptItems(ctx, transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, 20, currentY);
   }
 };
 
@@ -184,32 +190,82 @@ const drawLegendItems = (
   });
 };
 
+
 const drawTranscriptItems = (
   ctx: CanvasRenderingContext2D,
+  transcriptsViewType: string,
+  transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][],
   startX: number,
   startY: number
 ) => {
-  const boxSize = 15;
-  const itemSpacing = 30; // Increased from 25
+  if (transcriptsViewType === 'heatmap') {
+    // Draw heatmap color bar (vertical)
+    const colorRange = [
+      [224, 227, 30],   // Top (high values)
+      [39, 176, 105],
+      [38, 130, 142],
+      [62, 74, 137],
+      [68, 1, 84]       // Bottom (low values)
+    ];
 
-  transcriptSelection.forEach((selected, idx) => {
-    const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
-    const y = startY + idx * itemSpacing;
+    const barWidth = 30;
+    const barHeight = 175;
 
-    // Rounded color box
-    ctx.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]})`;
-    ctx.beginPath();
-    ctx.roundRect(startX, y, boxSize, boxSize, 50);
-    ctx.fill();
+    // Draw transcript name
+    ctx.fillStyle = "white";
+    ctx.font = "14px sans-serif";
+    ctx.textBaseline = "top";
+    const transcriptName = transcriptSelection.length > 0 ? transcriptSelection[0].label : "";
+    ctx.fillText(transcriptName, startX, startY);
 
-    // Label text
+    // Draw "Counts per tile" label
     ctx.fillStyle = "white";
     ctx.font = "12px sans-serif";
-    ctx.textBaseline = "top";
-    ctx.fillText(selected.label, startX + boxSize + 10, y + 2);
-  });
+    ctx.fillText("Counts per tile", startX, startY + 25);
+
+    // Draw vertical gradient bar
+    const gradient = ctx.createLinearGradient(startX, startY + 45, startX, startY + 45 + barHeight);
+    colorRange.forEach((color, idx) => {
+      const position = idx / (colorRange.length - 1);
+      gradient.addColorStop(position, `rgba(${color[0]}, ${color[1]}, ${color[2]}, 1)`);
+    });
+
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.roundRect(startX, startY + 45, barWidth, barHeight, 4);
+    ctx.fill();
+
+    // Draw range labels (max on top, min on bottom)
+    ctx.fillStyle = "white";
+    ctx.font = "12px sans-serif";
+    ctx.textBaseline = "middle";
+    ctx.fillText(transcriptHeatmapCountRange[1].toString(), startX + barWidth + 8, startY + 45);
+    ctx.fillText(transcriptHeatmapCountRange[0].toString(), startX + barWidth + 8, startY + 45 + barHeight);
+    
+  } else {
+    // Draw individual transcript color dots
+    const boxSize = 15;
+    const itemSpacing = 30;
+
+    transcriptSelection.forEach((selected, idx) => {
+      const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
+      const y = startY + idx * itemSpacing;
+
+      // Rounded color box
+      ctx.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]})`;
+      ctx.beginPath();
+      ctx.roundRect(startX, y, boxSize, boxSize, 50);
+      ctx.fill();
+
+      // Label text
+      ctx.fillStyle = "white";
+      ctx.font = "12px sans-serif";
+      ctx.textBaseline = "top";
+      ctx.fillText(selected.label, startX + boxSize + 10, y + 2);
+    });
+  }
 };
 
 

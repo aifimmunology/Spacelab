@@ -874,7 +874,10 @@ return (
         {/* Download current view as image button */}
         <Tooltip title="Download current view as image " placement="right" arrow>
           <IconButton
-            onClick={() => handleImageDownload(deckRef, datasetGenePanelInfo, cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap, transcriptSelection, TRANSCRIPT_COLORS)}
+            onClick={() => handleImageDownload(
+                                deckRef, datasetGenePanelInfo, 
+                                cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap, 
+                                transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS)}
             sx={{
               width: HEADER_HEIGHT,
               height: 48,

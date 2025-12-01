@@ -58,6 +58,9 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions   
 
+### 0.5.2
+- Add ability to export current view to image. 
+
 ### 0.5.1
 - Image
     - Performance updates to detecting viewState changes and memoization.     

@@ -6,7 +6,7 @@ import { ROOT_URL } from '../config/constants';
 import { loadOmeTiff } from '@hms-dbmi/viv';
 import { MultiscaleImageLayer } from '@vivjs/layers';
 
-import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, transcriptsDropdownSelectionType } from '../config/types';
+import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType } from '../config/types';
 import { omeTiffScaleFactor, nObsCutoff, IMAGE_URL } from '../config/constants';
 import { TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION, 
         CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION } from '../config/supportedXeniumVersions';
@@ -210,7 +210,7 @@ export const usePolygonData = (ROOT_URL: string) => {
 };
 
 
-export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: transcriptsDropdownSelectionType) => {
+export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: TranscriptsDropdownSelectionType) => {
   const [transcriptPositions, setTranscriptPositions] = useState<Float32Array[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();

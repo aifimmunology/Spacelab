@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef} from 'react';
 import { createRoot } from 'react-dom/client';
 import { 
   FormControl, 
@@ -26,22 +26,17 @@ import { Icon } from '@iconify/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 
-// many of the following are used for rendering DZI in deck.gl. Keep them around for now incase needed later. 
-import { OrthographicView } from '@deck.gl/core';
-import { TileLayer } from '@deck.gl/geo-layers';
-import { BitmapLayer, PolygonLayer, ScatterplotLayer, SolidPolygonLayer,  } from '@deck.gl/layers';
+import { PolygonLayer, ScatterplotLayer, SolidPolygonLayer,  } from '@deck.gl/layers';
 import { GridLayer } from '@deck.gl/aggregation-layers';
-import { load } from '@loaders.gl/core';
-import { clamp } from '@math.gl/core';
+import type { Deck } from "@deck.gl/core";
 
 import PictureInPictureViewer from './customViv'
-import {getPolygonTooltip, getPolygonInfoOnClick, getCountHeatmapTooltip} from '../utils/functions'
+import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
 
 import { openArray, openGroup} from 'zarr';
 
-
 // types
-import type { ImageChannelSelections, transcriptsDropdownSelectionType } from '../config/types';
+import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap} from '../config/types';
 
 // local imports
 import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage} from './dataLoaders';
@@ -53,9 +48,9 @@ import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
+import {getPolygonTooltip, getCountHeatmapTooltip} from '../utils/functions'
+import {handleImageDownload} from './imageSaver'
 
-import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
-import { max } from '@math.gl/core/dist/gl-matrix/vec4';
 
 //@ts-ignore
 async function preloadTiles(loader, concurrency = 4) {
@@ -197,7 +192,6 @@ const App: React.FC<AppProps> = ({
     const source = loader.data[loader.data.length - 1];
     const stats = await Promise.all(imageChannelProps.selections.map(async selection => {
       const raster = await source.getRaster({ selection });
-      console.log('raster:', raster);
       return getChannelStats(raster.data);
     }));
     // These are calculated bounds for the contrastLimits
@@ -218,6 +212,9 @@ const App: React.FC<AppProps> = ({
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [activeSection, setActiveSection] = useState(null); // 'tissue', 'cells', 'transcripts', or null
   const {datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo} = useDatssetInfo();
+
+  // deck reference which is needed to obtain canvas to download image
+  const deckRef = useRef<{ deck: Deck }>(null);
 
   // initial state (no top-level mutable let)
   const initialDataVisibility = {
@@ -259,7 +256,7 @@ const App: React.FC<AppProps> = ({
 
   // states: polygons
   const [cellAnnotations, setCellAnnotations] = useState<string>(); // Selected annotation key
-  const [cellAnnotationsSelection, setCellAnnotationsSelection] = useState<string>(); // Actual annotation data
+  const [cellAnnotationsSelection, setCellAnnotationsSelection] = useState<{label: string, value: string} | null>(null); // Actual annotation data
   const [cellAnnotationsCodes, setCellAnnotationsCodes] = useState<Uint8Array>(new Uint8Array); // Actual annotation data
   const [cellAnnotationsCats, setCellAnnotationsCats] = useState<string[]>([]); // Actual annotation data
   const [polygonOpacity, setPolygonOpacity] = useState(0.7);
@@ -278,7 +275,7 @@ const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("me
   };
 
   // states: transcripts
-  const [transcriptSelection, setTranscriptSelection] = useState<transcriptsDropdownSelectionType>([]);
+  const [transcriptSelection, setTranscriptSelection] = useState<TranscriptsDropdownSelectionType>([]);
   const [transcriptPointSize, setTranscriptPointSize] = useState(1);
   const [transcriptsViewType, setTranscriptsViewType] = useState<string>('points');
   const [heatmapOpacity, setHeatmapOpacity] = useState<number>(0.8);
@@ -345,7 +342,6 @@ const handlePolygonClick = async (info: any, ROOT_URL: string) => {
   setTooltipContent(<CustomLoadingCircle  size={14} text="Loading cell info " />);
   setTooltipPos({ x: info.x, y: info.y });
   setSelectedPolygonIndex(info.object);
-  console.log('info.index:', info);
 
   const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
 
@@ -491,7 +487,7 @@ const handlePolygonResolutionChange = useCallback(
 const numColors = ANNOTATION_COLORS.length;
 
 // for colors
-const cellAnnotationsColorMap = {} as any;
+const cellAnnotationsColorMap = {} as CellAnnotationsColorMap;
 for (let i = 0, len = cellAnnotationsCats.length; i < len; i++) {
   cellAnnotationsColorMap[cellAnnotationsCats[i]] = ANNOTATION_COLORS[i % numColors];
 }
@@ -519,7 +515,6 @@ const downsampledPolygonData = useMemo(() => {
   //@ts-ignore
   const nVerts = polygonResolutionOptions[polygonResolutionLevel][0]; //@ts-ignore
   const step = polygonResolutionOptions[polygonResolutionLevel][1];
-  console.log('nVerts:', nVerts, 'step:', step);
   
   // if high res, nthing to do
   if (nVerts === polygonOffset) {
@@ -581,8 +576,8 @@ const polygonLayers = useMemo(() => {
           const start = index * vertCount;
           return polyData.slice(start, start + vertCount);
         },
-        getFillColor: fillColor,
-        getLineColor: fillColor,
+        getFillColor: fillColor as any,
+        getLineColor: fillColor as any,
         opacity: polygonOpacity,
         filled: true,
         stroked: false,
@@ -609,7 +604,7 @@ const polygonLayers = useMemo(() => {
           const start = index * vertCount;
           return polyData.slice(start, start + vertCount);
         },
-        getLineColor: fillColor,
+        getLineColor: fillColor as any,
         opacity: polygonOpacity,
         filled: false,
         lineWidthMinPixels: 2,
@@ -827,7 +822,7 @@ return (
               },
             }}
           >
-            <Icon icon="material-symbols-light:image-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
+            <Icon icon="hugeicons:image-02" width={ICON_WIDTH} height={ICON_HEIGHT} />
           </IconButton>
         </Tooltip>
 
@@ -876,6 +871,24 @@ return (
         {/* Spacer if needed */}
         <Box sx={{ flexGrow: 1 }} />
 
+        {/* Download current view as image button */}
+        <Tooltip title="Download current view as image " placement="right" arrow>
+          <IconButton
+            onClick={() => handleImageDownload(
+                                deckRef, datasetGenePanelInfo, 
+                                cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap, 
+                                transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS)}
+            sx={{
+              width: HEADER_HEIGHT,
+              height: 48,
+              borderRadius: 0,
+            }}
+            >
+            <Icon icon="hugeicons:image-download-02" width={ICON_WIDTH} height={ICON_HEIGHT} />   
+          </IconButton>
+        </Tooltip>
+
+        {/* app version at bottom */}
         <Typography
           variant="caption"
           sx={{
@@ -885,7 +898,7 @@ return (
             textAlign: 'center',
             mb: 3
           }}
-        >
+          >
           v{APP_VERSION}
         </Typography>
       </Box>
@@ -923,12 +936,16 @@ return (
           {/* LEFT SIDE: checkbox + label */}
           <Box sx={{ display: 'flex', alignItems: 'center' }}>
             <Tooltip title="Hide entire layer" placement="bottom" arrow>
-              <Checkbox
-                checked={!!dataVisibility[activeSection]}
-                onChange={(_e, checked) => handleDataVisibility(activeSection, checked)}
-                size="small"
-                sx={{ p: 0.5, mr: 0.5 }}
-              />
+              {activeSection && activeSection !== "dataset-info" && (
+                <Checkbox
+                  checked={!!dataVisibility[activeSection]}
+                  onChange={(_e, checked) =>
+                    handleDataVisibility(activeSection, checked)
+                  }
+                  size="small"
+                  sx={{ p: 0.5, mr: 0.5 }}
+                />
+              )}
             </Tooltip>
             <Typography variant="h6">
               {activeSection === 'dataset-info' && 'Data info'}
@@ -1165,7 +1182,7 @@ return (
                       setCellAnnotationsSelection(newValue)
                       handleCellAnnotationsChange(_, newValue.value);
                     }} 
-                    value={cellAnnotationsSelection as unknown as {label: string, value: string}}
+                    value={cellAnnotationsSelection}
                     renderInput={(params) => (
                     <TextField
                       {...params}
@@ -1240,7 +1257,6 @@ return (
                     </Box>
                   </Box>
                 )}
-
 
 
                 <Divider >Cell polygon settings</Divider>
@@ -1453,6 +1469,8 @@ return (
        otherLayers = {layers}
        deckBackgroundColor={deckBgColor}
        tissueLayerVisible={tissueLayerVisible}
+       isOverviewOn={true}
+       ref={deckRef}
         deckProps={{
           tileCacheSize: 32,                  // number of tiles to keep
           maxCacheByteSize: 128 * 1024 * 1024, // 128MB
@@ -1510,7 +1528,7 @@ return (
           right: "10px",
           zIndex: "1",
           color: "white",
-          backgroundColor: "rgba(38, 38, 38, 0.9)",
+          backgroundColor: "rgba(0, 0, 0, 0.7)",
           padding: "5px 10px",
           borderRadius: "5px",
           fontSize: "14px",

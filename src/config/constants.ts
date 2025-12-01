@@ -1,6 +1,6 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 
-export const APP_VERSION = '0.5.1';
+export const APP_VERSION = '0.5.2';
 
 // ui
 export const ICON_HEIGHT: number = 25;
@@ -75,7 +75,6 @@ export const ANNOTATION_COLORS = [
     [237, 15, 52], 
     [8, 192, 213], 
     [219, 115, 2], 
-    [153, 153, 153], 
     [240, 236, 0], 
     [0, 64, 29], 
     [66, 66, 66], 

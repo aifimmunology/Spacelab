@@ -207,7 +207,7 @@ class VivViewerWrapper extends React.PureComponent {
       const legend = document.getElementById('size-legend-text');
       if (legend) {
         const convertedDistance = 300 / Math.pow(2, zoom);
-        legend.textContent = `${convertedDistance.toFixed(2)} μm`;
+        legend.textContent = `${convertedDistance.toFixed(0)} μm`;
         this._lastLegendZoom = zoom;
       }
     });
@@ -438,12 +438,18 @@ class VivViewerWrapper extends React.PureComponent {
     this._lastLegendZoom = null;
   }
 
+  getCanvas() {
+    console.log('this.deck:', this.deck);
+    return this.deck?.getCanvas() ?? null;
+  }
+
   render() {
     const { deckProps } = this.props;
     const { viewStates } = this.state;
     
     return (
       <DeckGL
+        ref={(r) => (this.deck = r?.deck ?? null)} 
         {...(deckProps ?? {})}
         layerFilter={this.layerFilter}
         layers={this._getMemoizedAllLayers()}
@@ -489,6 +495,7 @@ const PictureInPictureViewer = (props) => {
     otherLayers,
     deckBackgroundColor,
     tissueLayerVisible,
+    ref
   } = props;
 
   // memoize detail view state
@@ -559,6 +566,7 @@ const PictureInPictureViewer = (props) => {
     transparentColor,
     deckBackgroundColor,
     tissueLayerVisible,
+    ref,
   }), [
     loader,
     contrastLimits,
@@ -576,6 +584,7 @@ const PictureInPictureViewer = (props) => {
     transparentColor,
     deckBackgroundColor,
     tissueLayerVisible,
+    ref,
   ]);
 
   // memoize layer props
@@ -625,6 +634,7 @@ const PictureInPictureViewer = (props) => {
       otherLayers={memoizedOtherLayers}
       deckBackgroundColor={deckBackgroundColor}
       tissueLayerVisible={tissueLayerVisible}
+      ref={ref}
     />
   );
 };

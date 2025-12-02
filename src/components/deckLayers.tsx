@@ -286,6 +286,7 @@ const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("me
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
 
   const [transcriptHeatmapCountRange, setTranscriptHeatmapCountRange] = useState<[number, number]>([0, 1]);
+  const [transcriptQualityScoreThreshold, setTranscriptQualityScoreThreshold] = useState<number>(30);
 
   // transcript menu toggle (points vs heatmap)
   const [transcriptsMenuAlignment, setTranscriptsMenuAlignment] = React.useState('points');
@@ -304,7 +305,7 @@ const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("me
   const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
   const { transcriptNames, loading: transcriptNamesLoading, error: transcriptNamesError } = useTranscriptNames();
-  const { transcriptPositions, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection);
+  const { transcriptPositions, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection, transcriptQualityScoreThreshold);
 
 
   // Hardcoded rendering properties for now
@@ -1435,6 +1436,9 @@ return (
                   transcriptHeatmapCountRange={transcriptHeatmapCountRange}
                   transcriptsMenuAlignment={transcriptsMenuAlignment}
                   handleTranscriptsMenuTypeChange={handleTranscriptsMenuTypeChange}
+                  transcriptQualityScoreThreshold={transcriptQualityScoreThreshold}
+                  setTranscriptQualityScoreThreshold={setTranscriptQualityScoreThreshold}
+
                 />
               </Box>
             )}

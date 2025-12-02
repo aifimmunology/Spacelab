@@ -5,7 +5,8 @@ import {
   ToggleButton,
   ToggleButtonGroup,
   Slider,
-  Divider
+  Divider,
+  TextField
 } from '@mui/material';
 import Alert from '@mui/material/Alert';
 
@@ -20,6 +21,8 @@ interface ViewTranscriptsAsToggleProps {
   transcriptHeatmapCountRange: [number, number];
   transcriptsMenuAlignment: string
   handleTranscriptsMenuTypeChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
+  transcriptQualityScoreThreshold?: number;
+  setTranscriptQualityScoreThreshold?: React.Dispatch<React.SetStateAction<number>>;
 }
 
 
@@ -117,7 +120,9 @@ export default function ViewTranscriptsAsToggle({
   setTranscriptPointSize = () => {},
   transcriptHeatmapCountRange,
   transcriptsMenuAlignment = 'points',
-  handleTranscriptsMenuTypeChange
+  handleTranscriptsMenuTypeChange,
+  transcriptQualityScoreThreshold,
+  setTranscriptQualityScoreThreshold
 }: ViewTranscriptsAsToggleProps) {
 
 
@@ -147,14 +152,34 @@ export default function ViewTranscriptsAsToggle({
     []
   );
 
+  const handleTranscriptQualityScoreThresholdChange = React.useCallback(
+    (event: Event, newValue: number | number[]) => { //@ts-ignore
+      setTranscriptQualityScoreThreshold(Array.isArray(newValue) ? newValue[0] : newValue);
+    },
+    [setTranscriptQualityScoreThreshold]
+  );
 
 
 
   return (
     <Box>
       <Divider>Transcript settings</Divider>
-
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>   
+          <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+            Transcript Q-score threshold
+          </Typography> 
+          <TextField
+            type="number"
+            label=""
+            value={transcriptQualityScoreThreshold} //@ts-ignore
+            onChange={handleTranscriptQualityScoreThresholdChange}
+            size="small"
+            slotProps={{ inputLabel: { shrink: true } }}
+            sx={{ width: 75 }}
+          />
+      </Box>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
+
         <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
           View transcripts as
         </Typography>

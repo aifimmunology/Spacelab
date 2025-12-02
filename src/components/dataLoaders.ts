@@ -165,7 +165,6 @@ export const usePolygonData = (ROOT_URL: string) => {
         for (let i = 0; i < arr.data.length; i++) {
             arr.data[i] = arr.data[i] * omeTiffScaleFactor;
         }
-        console.log('polygon coords', arr.data);
 
 
         // get polygon offset attrs -- length of each polygon in the flat vertex coordinate array
@@ -222,7 +221,7 @@ export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: Tr
 
     const loadPositions = async () => {
       try {
-        // ff no transcripts selected, return empty array
+        // if no transcripts selected, return empty array
         if (transcriptSelection.length === 0) {
           if (isMounted) {
             setTranscriptPositions([]);
@@ -231,47 +230,66 @@ export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: Tr
           return;
         }
 
-        // load all selected transcripts in parallel
+        // load positions and q_scores for all selected transcripts in parallel
         const loadPromises = transcriptSelection.map(async (index) => {
-          const z = await openArray({
-            store: `${ROOT_URL}/transformed_transcripts.zarr/positions/${index.value}/`,
-          });
-          return await z.get(null);
+          const [positionsZ, qScoresZ] = await Promise.all([
+            openArray({
+              store: `${ROOT_URL}/transformed_transcripts.zarr/positions/${index.value}/`,
+            }),
+            openArray({
+              store: `${ROOT_URL}/transformed_transcripts.zarr/q_scores/${index.value}/`,
+            })
+          ]);
+          
+          const [positions, qScores] = await Promise.all([
+            positionsZ.get(null),
+            qScoresZ.get(null)
+          ]);
+          
+          return { positions, qScores };
         });
 
-        const allArrays = await Promise.all(loadPromises);
+        const allData = await Promise.all(loadPromises);
         
-        // flatten each array separately
-        const flattenArray = (data: any): Float32Array => {
-          const result: number[] = [];
-          
+        // flatten positions and filter based on q_scores
+        const flattenAndFilter = (posData: any, qScores: any): Float32Array => {
+          // flatten positions
+          const posResult: number[] = [];
           const flatten = (item: any) => {
             if (typeof item === 'number') {
-              result.push(item);
+              posResult.push(item);
             } else if (item && typeof item[Symbol.iterator] === 'function') {
               for (const subItem of item) {
                 flatten(subItem);
               }
             }
           };
+          flatten(posData.data);
           
-          flatten(data.data);
-          return new Float32Array(result);
+          // filter positions based on q_scores threshold
+          const filtered: number[] = [];
+          const qScoresData = qScores.data;
+
+          for (let i = 0; i < qScoresData.length; i++) {
+            if (qScoresData[i] >= transcriptQualityScoreThreshold) {
+              // each transcript has 2 positions (x, y) but 1 q_score
+              filtered.push(posResult[i * 2] * omeTiffScaleFactor);
+              filtered.push(posResult[i * 2 + 1] * omeTiffScaleFactor);
+            }
+          }
+          
+          return new Float32Array(filtered);
         };
 
-        // create separate float32 arrays for each transcript
+        // create separate filtered float32 arrays for each transcript
         const separateArrays: Float32Array[] = [];
-        for (const arr of allArrays) {
-          if (typeof arr === 'number') {
+        for (const { positions, qScores } of allData) {
+          if (typeof positions === 'number' || typeof qScores === 'number') {
             console.error('Unexpected number result from zarr');
             separateArrays.push(new Float32Array(0));
             continue;
           }
-          let flatArr = flattenArray(arr)
-          for (let i = 0; i < flatArr.length; i++) {
-            flatArr[i] *= omeTiffScaleFactor;
-          }
-          separateArrays.push(flatArr);
+          separateArrays.push(flattenAndFilter(positions, qScores));
         }
         
         if (isMounted) {
@@ -295,10 +313,11 @@ export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: Tr
     return () => {
       isMounted = false;
     };
-  }, [ROOT_URL, transcriptSelection]);
+  }, [ROOT_URL, transcriptSelection, transcriptQualityScoreThreshold]);
 
   return { transcriptPositions, loading, error };
 };
+
 
 
 export const useH5adData = (ROOT_URL: string) => {

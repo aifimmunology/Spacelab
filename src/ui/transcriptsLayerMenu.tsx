@@ -21,8 +21,8 @@ interface ViewTranscriptsAsToggleProps {
   transcriptHeatmapCountRange: [number, number];
   transcriptsMenuAlignment: string
   handleTranscriptsMenuTypeChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
-  transcriptQualityScoreThreshold?: number;
-  setTranscriptQualityScoreThreshold?: React.Dispatch<React.SetStateAction<number>>;
+  transcriptQualityScoreThreshold: number;
+  setTranscriptQualityScoreThreshold: React.Dispatch<React.SetStateAction<number>>;
 }
 
 
@@ -152,14 +152,14 @@ export default function ViewTranscriptsAsToggle({
     []
   );
 
-  const handleTranscriptQualityScoreThresholdChange = React.useCallback(
-    (event: Event, newValue: number | number[]) => { //@ts-ignore
-      setTranscriptQualityScoreThreshold(Array.isArray(newValue) ? newValue[0] : newValue);
+const handleTranscriptQualityScoreThresholdChange = React.useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => { 
+      const newValue = parseFloat(event.target.value);
+      console.log(newValue);
+      setTranscriptQualityScoreThreshold(isNaN(newValue) ? 0 : newValue);
     },
     [setTranscriptQualityScoreThreshold]
   );
-
-
 
   return (
     <Box>
@@ -171,7 +171,7 @@ export default function ViewTranscriptsAsToggle({
           <TextField
             type="number"
             label=""
-            value={transcriptQualityScoreThreshold} //@ts-ignore
+            value={transcriptQualityScoreThreshold}
             onChange={handleTranscriptQualityScoreThresholdChange}
             size="small"
             slotProps={{ inputLabel: { shrink: true } }}

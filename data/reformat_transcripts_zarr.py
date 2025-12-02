@@ -74,10 +74,10 @@ print('Creating zarr datasets...')
 for gene_idx in range(len(gene_names)):
     if gene_idx in gene_positions_dict:
         positions_data = np.array(gene_positions_dict[gene_idx], dtype=np.float32)
-        q_scores_data = np.array(q_scores_dict[gene_idx], dtype=np.float16)
+        q_scores_data = np.array(q_scores_dict[gene_idx], dtype=np.float32)
     else:
         positions_data = np.array([], dtype=np.float32).reshape(0, 2)
-        q_scores_data = np.array([], dtype=np.float16).reshape(0, 2)
+        q_scores_data = np.array([], dtype=np.float32).reshape(0, 2)
 
     positions_group.create_dataset(gene_idx, data=positions_data, chunks=True, compression='blosc')
     q_scores_group.create_dataset(gene_idx, data=q_scores_data, chunks=True, compression='blosc')

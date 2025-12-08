@@ -6,8 +6,10 @@ import {
   ToggleButtonGroup,
   Slider,
   Divider,
-  TextField
+  TextField,
+  Tooltip
 } from '@mui/material';
+import { Icon } from '@iconify/react';
 import Alert from '@mui/material/Alert';
 
 interface ViewTranscriptsAsToggleProps {
@@ -18,6 +20,8 @@ interface ViewTranscriptsAsToggleProps {
   setHeatmapGridSize?: React.Dispatch<React.SetStateAction<number>>;
   transcriptPointSize?: number;
   setTranscriptPointSize?: React.Dispatch<React.SetStateAction<number>>;
+  maxPointsPerTranscript: number,
+  setMaxPointsPerTranscript: React.Dispatch<React.SetStateAction<number>>;
   transcriptHeatmapCountRange: [number, number];
   transcriptsMenuAlignment: string
   handleTranscriptsMenuTypeChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
@@ -118,6 +122,8 @@ export default function ViewTranscriptsAsToggle({
   setHeatmapGridSize = () => {},
   transcriptPointSize = 2,
   setTranscriptPointSize = () => {},
+  maxPointsPerTranscript,
+  setMaxPointsPerTranscript,
   transcriptHeatmapCountRange,
   transcriptsMenuAlignment = 'points',
   handleTranscriptsMenuTypeChange,
@@ -138,6 +144,13 @@ export default function ViewTranscriptsAsToggle({
       setTranscriptPointSize(Array.isArray(newValue) ? newValue[0] : newValue);
     },
     [setTranscriptPointSize]
+  );
+
+  const   handleMaxPointsPerTranscript = React.useCallback(
+    (event: Event, newValue: number | number[]) => {
+      setMaxPointsPerTranscript(Array.isArray(newValue) ? newValue[0] : newValue);
+    },
+    [ setMaxPointsPerTranscript]
   );
 
   const handleGridSizeChange = React.useCallback(
@@ -197,7 +210,24 @@ const handleTranscriptQualityScoreThresholdChange = React.useCallback(
       </Box>
 
       {transcriptsMenuAlignment === 'points' ? (
-        <Box sx={{ mt: 2, width: 300}}>
+        <Box sx={{ mt: 2, justifyContent: 'space-between'}}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>
+              <Tooltip title="Down sample transcripts that have more counts than this threshold for better performance" placement="top" arrow>
+                <Typography sx={{ mr: 1,  whiteSpace: 'nowrap'}} variant="body2">
+                  Max points per transcript
+                </Typography>
+              </Tooltip>   
+              <Slider
+                value={maxPointsPerTranscript} 
+                onChange={handleMaxPointsPerTranscript}
+                aria-label="Max points per transcript"
+                valueLabelDisplay="auto"
+                step={1000}
+                min={1000}
+                max={1000000}
+                sx={{ width: '100%' }}
+              />
+            </Box>   
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>
             <Typography sx={{ mr: 1,  whiteSpace: 'nowrap'}} variant="body2">
               Transcript Point Size
@@ -212,7 +242,7 @@ const handleTranscriptQualityScoreThresholdChange = React.useCallback(
               max={10}
               sx={{ width: '100%' }}
             />
-            </Box>
+          </Box>
         </Box>
       ) : (
         <Box sx={{ mt: 2, width: 300, mb:1 }}>     

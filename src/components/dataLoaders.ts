@@ -209,7 +209,8 @@ export const usePolygonData = (ROOT_URL: string) => {
 };
 
 
-export const useTranscriptPositions = (ROOT_URL: string, transcriptSelection: TranscriptsDropdownSelectionType, transcriptQualityScoreThreshold: number) => {
+export const useTranscriptPositions = (
+  ROOT_URL: string, transcriptSelection: TranscriptsDropdownSelectionType, transcriptQualityScoreThreshold: number, maxPointsPerTranscript: number) => {
   const [transcriptPositions, setTranscriptPositions] = useState<Float32Array[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();

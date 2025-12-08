@@ -276,7 +276,8 @@ const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("me
 
   // states: transcripts
   const [transcriptSelection, setTranscriptSelection] = useState<TranscriptsDropdownSelectionType>([]);
-  const [transcriptPointSize, setTranscriptPointSize] = useState(1);
+  const [transcriptPointSize, setTranscriptPointSize] = useState<number>(1);
+  const [maxPointsPerTranscript, setMaxPointsPerTranscript] = useState<number>(500000);
   const [transcriptsViewType, setTranscriptsViewType] = useState<string>('points');
   const [heatmapOpacity, setHeatmapOpacity] = useState<number>(0.8);
   const [heatmapGridSize, setHeatmapGridSize] = useState<number>(30);
@@ -305,7 +306,7 @@ const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("me
   const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
   const { transcriptNames, loading: transcriptNamesLoading, error: transcriptNamesError } = useTranscriptNames();
-  const { transcriptPositions, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection, transcriptQualityScoreThreshold);
+  const { transcriptPositions, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection, transcriptQualityScoreThreshold, maxPointsPerTranscript);
 
 
   // Hardcoded rendering properties for now
@@ -1432,6 +1433,8 @@ return (
                   heatmapGridSize={heatmapGridSize}
                   setHeatmapGridSize={setHeatmapGridSize}
                   transcriptPointSize={transcriptPointSize}
+                  maxPointsPerTranscript={maxPointsPerTranscript}
+                  setMaxPointsPerTranscript={setMaxPointsPerTranscript}
                   setTranscriptPointSize={setTranscriptPointSize}
                   transcriptHeatmapCountRange={transcriptHeatmapCountRange}
                   transcriptsMenuAlignment={transcriptsMenuAlignment}

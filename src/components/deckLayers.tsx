@@ -36,7 +36,7 @@ import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
 import { openArray, openGroup} from 'zarr';
 
 // types
-import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap} from '../config/types';
+import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap, CellsDataStateType} from '../config/types';
 
 // local imports
 import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage} from './dataLoaders';
@@ -158,10 +158,15 @@ const getTooltip = (info: any) => {
 
 
 // main app component
-const App: React.FC<AppProps> = ({
-  autoHighlight = true,
-  onTilesLoad
-}) => {
+const App: React.FC<AppProps> = ({}) => {
+
+  // track rerenders for development
+  const renderCountRef = useRef(0);
+  useEffect(() => {
+    renderCountRef.current += 1;
+    console.log(`>>>>> RENDER #${renderCountRef.current}`);
+  });
+
 
   const [loader, setLoader]= useState(null);
   const [autoProps, setAutoProps] = useState(null);
@@ -256,14 +261,21 @@ const App: React.FC<AppProps> = ({
 
   // states: polygons
   const [cellAnnotations, setCellAnnotations] = useState<string>(); // Selected annotation key
-  const [cellAnnotationsSelection, setCellAnnotationsSelection] = useState<{label: string, value: string} | null>(null); // Actual annotation data
   const [cellAnnotationsCodes, setCellAnnotationsCodes] = useState<Uint8Array>(new Uint8Array); // Actual annotation data
   const [cellAnnotationsCats, setCellAnnotationsCats] = useState<string[]>([]); // Actual annotation data
+
+  // combine cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats to avoid state cascading effects
+  const [cellsDataState, setCellsDataState] = useState<CellsDataStateType>({
+      cellAnnotationsSelection: '',
+      cellAnnotationsCodes: {},
+      cellAnnotationsCats: [],
+  });
+
   const [polygonOpacity, setPolygonOpacity] = useState(0.7);
   const [layerVisibility, setLayerVisibility] = useState<Record<number, boolean>>({});
   const [selectedPolygonIndex, setSelectedPolygonIndex] = useState<number | null>(null);
   const [cellsMenuAlignment, setCellsMenuAlignment] = useState<string>('solid');
-const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("medium");
+  const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("medium");
 
   const handleCellsMenuTypeChange = (
     event: React.MouseEvent<HTMLElement>,
@@ -380,6 +392,7 @@ const handlePolygonClick = async (info: any, ROOT_URL: string) => {
       media.removeEventListener('change', listener);
     };
   }, []);
+  
 
   // generate theme with memo
   const theme = useMemo(() => createTheme({ palette: { mode } }), [mode]);
@@ -389,22 +402,18 @@ const handlePolygonClick = async (info: any, ROOT_URL: string) => {
 
 
   // initialize layer visibility when cell annotations change
-  useEffect(() => {
-    if (cellAnnotationsCats.length > 0) {
-      const initialVisibility: Record<number, boolean> = {};
-      cellAnnotationsCats.forEach((_, idx) => {
-        initialVisibility[idx] = true; // all layers visible by default
-      });
-      setLayerVisibility(initialVisibility);
-    }
-  }, [cellAnnotationsCats]);
+  // useEffect(() => {
+  //   if (cellsDataState.cellAnnotationsCats.length > 0) {
+  //     const initialVisibility: Record<number, boolean> = {};
+  //     cellsDataState.cellAnnotationsCats.forEach((_, idx) => {
+  //       initialVisibility[idx] = true; // all layers visible by default
+  //     });
+  //     setLayerVisibility(initialVisibility);
+  //   }
+  // }, [cellAnnotationsCats]);
 
 
   // event handlers
-  const handleCellAnnotationsDropdownChange = useCallback((event: any) => {
-    setCellAnnotationsSelection(event.target.value);
-  }, []);
-
   const handleOpacityChange = useCallback((event: any, value: number | number[]) => {
     setPolygonOpacity(value as number);
   }, []);
@@ -419,17 +428,6 @@ const handlePolygonResolutionChange = useCallback(
   []
 );
 
-
-  const handleTranscriptDropdownChange = useCallback((event: any) => {
-    setTranscriptSelection(event.target.value);
-  }, []);
-
-  // const handleTissueImageChannelChange = useCallback((channel: string, visible: boolean) => {
-  //   setChannelSelections({channel, visible});
-
-  // }, []);
-
-
   const handleCellLayerVisibilityChange = useCallback((layerIndex: number, visible: boolean) => {
     setLayerVisibility(prev => ({
       ...prev,
@@ -440,46 +438,61 @@ const handlePolygonResolutionChange = useCallback(
   const handleToggleAllCellLayers = useCallback(() => {
     const allVisible = Object.values(layerVisibility).every(visible => visible);
     const newVisibility: Record<number, boolean> = {};
-    cellAnnotationsCats.forEach((_, idx) => {
+    cellsDataState.cellAnnotationsCats.forEach((_, idx) => {
       newVisibility[idx] = !allVisible;
     });
     setLayerVisibility(newVisibility);
   }, [layerVisibility, cellAnnotationsCats]);
 
 
-  const handleCellAnnotationsChange = async (_: any, selectedKey: string) => {
+const handleCellAnnotationsChange = async (_: any, selectedKey: string) => {
+  const callId = Math.random().toString(36).substr(2, 9);
+  console.log(`🔥 [${callId}] handleCellAnnotationsChange START`);
+  // setIsLoadingPolygonAnnotations(true);
+  
+  try {
+    let cats: string[] = [];
+    let codeData: Uint8Array = new Uint8Array();
 
-    try {
-      let cats: string[] = [];
-      let codeData: Uint8Array = new Uint8Array;
+    if (selectedKey !== 'None') {
+      const obsAttrs = await openGroup(`${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/`);
+      const attrs = await obsAttrs.attrs.asObject();
+      cats = attrs['categories'];   
 
-      if (selectedKey !== 'None') {
-        // get data from zarr based on cell type selection
-        setIsLoadingPolygonAnnotations(true);
-        const obsAttrs = await openGroup(`${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/`);
-        const attrs = await obsAttrs.attrs.asObject();
-        cats = attrs['categories'];   
+      const codeArr = await openArray({store: `${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/codes/`});
+      const codes = await codeArr.get(null) as unknown as {data: Uint8Array};
+      codeData = codes.data;
 
-        const codeArr = await openArray({store: `${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/codes/`});
-        const codes = await codeArr.get(null) as unknown as {data: Uint8Array};
-        codeData = codes.data
-
-      } else {
-        const obsAttrs = await openGroup(`${ROOT_URL}/cells.zarr/`);
-        const attrs = await obsAttrs.attrs.asObject();
-        cats = ['All cells']
-        codeData = new Uint8Array(attrs['number_cells'])
-      }
-
-      setCellAnnotations(selectedKey);
-      setCellAnnotationsCats(cats);
-      setCellAnnotationsCodes(codeData);
-    } catch (error) {
-      console.error('Failed to fetch cell annotation data:', error);
-    } finally {
-      setIsLoadingPolygonAnnotations(false);
+    } else {
+      const obsAttrs = await openGroup(`${ROOT_URL}/cells.zarr/`);
+      const attrs = await obsAttrs.attrs.asObject();
+      cats = ['All cells'];
+      codeData = new Uint8Array(attrs['number_cells']);
     }
-  };
+
+    const separatedCellAnnotationsCodes = separateGroups(codeData);
+
+    console.log(`💾 [${callId}] ABOUT TO CALL setCellsDataState`);
+    setCellsDataState({
+      cellAnnotationsSelection: selectedKey,
+      cellAnnotationsCodes: separatedCellAnnotationsCodes, 
+      cellAnnotationsCats: cats, 
+    });
+    console.log(`✅ [${callId}] setCellsDataState DONE`);
+
+  } catch (error) {
+    console.error('Failed to fetch cell annotation data:', error);
+  } finally {
+    // setIsLoadingPolygonAnnotations(false);
+  }
+};
+
+// Add this useEffect to track cellsDataState changes
+useEffect(() => {
+  console.log('🔄 cellsDataState CHANGED:', cellsDataState);
+}, [cellsDataState]);
+
+
 
 
 
@@ -490,8 +503,8 @@ const numColors = ANNOTATION_COLORS.length;
 
 // for colors
 const cellAnnotationsColorMap = {} as CellAnnotationsColorMap;
-for (let i = 0, len = cellAnnotationsCats.length; i < len; i++) {
-  cellAnnotationsColorMap[cellAnnotationsCats[i]] = ANNOTATION_COLORS[i % numColors];
+for (let i = 0, len = cellsDataState.cellAnnotationsCats.length; i < len; i++) {
+  cellAnnotationsColorMap[cellsDataState.cellAnnotationsCats[i]] = ANNOTATION_COLORS[i % numColors];
 }
 
 // precalculate polygon geometry constants
@@ -501,13 +514,21 @@ if (half % 2 !== 0) {
 }
 
 // split out data by annotation code
-const separatedCellAnnotationsCodes = useMemo(
-  () => separateGroups(cellAnnotationsCodes),
-  [cellAnnotationsCodes]  
-);
+// const separatedCellAnnotationsCodes = useMemo(
+//   () => separateGroups(cellAnnotationsCodes),
+//   [cellAnnotationsCodes]  
+// );
 
 // cache annotations to avoid repeated lookups
 const annotationCache = {} as any; 
+
+const cellAnnotationsSelection = useMemo(() => {
+  if (!cellsDataState?.cellAnnotationsSelection) return null;
+  return {
+    label: cellsDataState.cellAnnotationsSelection,
+    value: cellsDataState.cellAnnotationsSelection
+  };
+}, [cellsDataState?.cellAnnotationsSelection]);
 
 
 // actual polygon deck layer
@@ -552,8 +573,22 @@ const downsampledPolygonData = useMemo(() => {
 
 // create the polygon layer
 const polygonLayers = useMemo(() => {
-  if (!polygonCoords || !downsampledPolygonData) return null;
+  if (!polygonCoords || !downsampledPolygonData || !cellsDataState) return null;
   const polyLayers = [];
+
+  console.log('🎨 polygonLayers useMemo called');
+  console.log('🎨 cellsDataState:', cellsDataState);
+  
+  if (!polygonCoords || !downsampledPolygonData || !cellsDataState) {
+    console.log('🎨 returning null - missing dependencies');
+    return null;
+  }
+  
+  console.log('🎨 Creating polygon layers...');
+  // deconstruct cells data
+  const cellAnnotations = cellsDataState.cellAnnotationsSelection
+  const separatedCellAnnotationsCodes = cellsDataState.cellAnnotationsCodes
+  const cellAnnotationsCats = cellsDataState.cellAnnotationsCats
   
   const { data: polyData, vertCount } = downsampledPolygonData;
 
@@ -626,9 +661,7 @@ const polygonLayers = useMemo(() => {
   }
 
   return polyLayers;
-}, [downsampledPolygonData, polygonOpacity, cellAnnotations, 
-    cellAnnotationsCodes, cellAnnotationsCats, layerVisibility, 
-    cellsMenuAlignment, cellsLayerVisible]);
+}, [cellsDataState]);
 
 
 
@@ -843,7 +876,7 @@ return (
               },
             }}
           >
-            <Badge badgeContent={cellAnnotationsSelection? 1:0} color="primary">
+            <Badge badgeContent={cellsDataState.cellAnnotationsSelection? 1:0} color="primary">
               <Icon icon="material-symbols-light:scatter-plot-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
             </Badge>
           </IconButton>
@@ -878,7 +911,7 @@ return (
           <IconButton
             onClick={() => handleImageDownload(
                                 deckRef, datasetGenePanelInfo, 
-                                cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap, 
+                                cellsDataState.cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap, 
                                 transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS)}
             sx={{
               width: HEADER_HEIGHT,
@@ -1175,32 +1208,35 @@ return (
             {activeSection === 'cells' && (
               <Box sx={{p:1}}>
                 <Box sx={{ mb: 2 }}>
-                  <Autocomplete
-                    options={['CellTypist_predicted_labels', 'cluster_cellcharter', 'segmentation_method', 'sample'].map((name: any, idx: number) => ({ label: name, value: name}))}
-                    onChange={(_: any, newValue: any) => {
-                      if (!newValue) {
-                        newValue = {label: 'None', value: 'None'}
-                      }
-                      setCellAnnotationsSelection(newValue)
-                      handleCellAnnotationsChange(_, newValue.value);
-                    }} 
-                    value={cellAnnotationsSelection}
-                    renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label="Cell annotations"
-                      variant="outlined"
-                      placeholder="Select annotations"
-                    />
-                    )}
-                    fullWidth
-                    size="small"
-                  />
+<Autocomplete
+  options={['CellTypist_predicted_labels', 'cluster_cellcharter', 'segmentation_method', 'sample'].map((name: any, idx: number) => ({ label: name, value: name}))}
+  onChange={(_: any, newValue: any) => {
+    console.log('🎯 Autocomplete onChange START');
+    if (!newValue) {
+      newValue = {label: 'None', value: 'None'};
+    }
+    console.log('🎯 About to call handleCellAnnotationsChange');
+    handleCellAnnotationsChange(_, newValue.value);
+    console.log('🎯 Autocomplete onChange END');
+  }} 
+  value={cellAnnotationsSelection}
+  renderInput={(params) => (
+    <TextField
+      {...params}
+      label="Cell annotations"
+      variant="outlined"
+      placeholder="Select annotations"
+    />
+  )}
+  fullWidth
+  size="small"
+  isOptionEqualToValue={(option, value) => option?.value === value?.value}
+/>
                   {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells'}></CustomLoadingCircle>)}              
               </Box>
 
                 {/* Cell annotations controls */}
-                {cellAnnotationsCats.length > 0 && (
+                {cellsDataState.cellAnnotationsCats.length > 0 && (
                   <Box sx={{ mb: 2 }}>
                     <Button
                       variant="outlined" size="small"
@@ -1215,10 +1251,10 @@ return (
                       overflowY: 'auto',
                       paddingRight: '8px',
                     }}>
-                      {cellAnnotationsCats.map((celltype, idx) => {
+                      {cellsDataState.cellAnnotationsCats.map((celltype, idx) => {
                         const color = cellAnnotationsColorMap[celltype] || [128, 128, 128, 200];
                         const name = celltype;
-                        const positions = separatedCellAnnotationsCodes[idx] || [];
+                        const positions = cellsDataState.cellAnnotationsCodes[idx];
                         const count = positions.length;
                         const isVisible = layerVisibility[idx] !== false;
 
@@ -1254,7 +1290,7 @@ return (
                     <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
                       <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
                         Total cell polygons:{' '}
-                        {sumCellCountsOfVisibleGroups(separatedCellAnnotationsCodes, layerVisibility).toLocaleString()}
+                        {sumCellCountsOfVisibleGroups(cellsDataState.cellAnnotationsCodes, layerVisibility).toLocaleString()}
                       </Typography>
                     </Box>
                   </Box>

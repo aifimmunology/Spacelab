@@ -7,7 +7,7 @@ import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap} from '.
 export const handleImageDownload = async (
   deckRef: RefObject<{ deck: Deck<null>; } | null>,
   datasetGenePanelInfo: any, 
-  cellAnnotationsSelection: {label: string, value: string} | null,
+  cellAnnotationsSelection: string | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMap,
   transcriptsViewType: string, 
@@ -106,7 +106,7 @@ const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement
 const drawLegendsPanel = async (
   ctx: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
-  cellAnnotationsSelection: {label: string, value: string} | null,
+  cellAnnotationsSelection: string | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMap,
   transcriptsViewType: string, 
@@ -136,7 +136,7 @@ const drawLegendsPanel = async (
 
   // Cell annotations section (only if there are cell annotations)
   if (cellAnnotationsSelection) {
-    drawSectionTitle(ctx, cellAnnotationsSelection.label, 15, currentY);
+    drawSectionTitle(ctx, cellAnnotationsSelection, 15, currentY);
     currentY += 30; // Space below title
     drawLegendItems(ctx, cellAnnotationsCats, cellAnnotationsColorMap, 20, currentY, false);
     currentY += cellAnnotationsCats.length * 30 + 40; // Space for items + gap to next section

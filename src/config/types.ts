@@ -52,3 +52,10 @@ export interface ImageChannelSelections {
 export interface CellAnnotationsColorMap {
   [key: string]: number[]; 
 }
+
+
+export interface CellsDataStateType {
+  cellAnnotationsSelection: string, // the annotation from the cell annotaitons dropdown  
+  cellAnnotationsCodes: Record<number, number[]>, // unique cell type codes as keys and indices of those cells as values
+  cellAnnotationsCats: string[], // unique cell label strings to decode codes
+}

@@ -487,13 +487,6 @@ const handleCellAnnotationsChange = async (_: any, selectedKey: string) => {
   }
 };
 
-// Add this useEffect to track cellsDataState changes
-useEffect(() => {
-  console.log('🔄 cellsDataState CHANGED:', cellsDataState);
-}, [cellsDataState]);
-
-
-
 
 
 // DECLGL LAYERS //
@@ -592,6 +585,8 @@ const polygonLayers = useMemo(() => {
   
   const { data: polyData, vertCount } = downsampledPolygonData;
 
+  console.log(cellsMenuAlignment)
+
   for (const key in separatedCellAnnotationsCodes) {
     const indices = separatedCellAnnotationsCodes[key];
     const keyInt = parseInt(key);
@@ -604,64 +599,40 @@ const polygonLayers = useMemo(() => {
     const annotationValue = annotationCache[keyInt];
     const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
 
-    if (cellsMenuAlignment === 'solid') {
-      polyLayers.push(new SolidPolygonLayer({
-        id: `solid-${annotationValue}`,
-        data: indices,
-        visible: cellsLayerVisible,
-        getPolygon: (index) => {
-          const start = index * vertCount;
-          return polyData.slice(start, start + vertCount);
-        },
-        getFillColor: fillColor as any,
-        getLineColor: fillColor as any,
-        opacity: polygonOpacity,
-        filled: true,
-        stroked: false,
-        lineWidthMinPixels: 1,
-        positionFormat: 'XY',
-        pickable: true,
-        _normalize: false,
-        autoHighlight: true,
-        useDevicePixels: false,
-        onHover: (info) => getPolygonTooltip(info), //@ts-ignore
-        onClick: (info) => handlePolygonClick(info, ROOT_URL),
-        updateTriggers: {
-          getPolygon: [downsampledPolygonData],
-          getFillColor: [cellAnnotations],
-          getLineColor: [cellAnnotations],
-        }
-      }));
-    } else {
-      polyLayers.push(new PolygonLayer({
-        id: `outline-${annotationValue}`,
-        data: indices,
-        visible: cellsLayerVisible,
-        getPolygon: (index) => {
-          const start = index * vertCount;
-          return polyData.slice(start, start + vertCount);
-        },
-        getLineColor: fillColor as any,
-        opacity: polygonOpacity,
-        filled: false,
-        lineWidthMinPixels: 2,
-        positionFormat: 'XY',
-        pickable: true,
-        _normalize: false,
-        autoHighlight: true,
-        useDevicePixels: false,
-        onHover: (info) => getPolygonTooltip(info), //@ts-ignore
-        onClick: (info) => handlePolygonClick(info, ROOT_URL),
-        updateTriggers: {
-          getPolygon: [downsampledPolygonData],
-          getLineColor: [cellAnnotations],
-        }
-      }));
-    }
+
+    polyLayers.push(new PolygonLayer({
+      id: annotationValue,
+      data: indices,
+      visible: cellsLayerVisible,
+      getPolygon: (index) => {
+        const start = index * vertCount;
+        return polyData.slice(start, start + vertCount);
+      },
+      getLineColor: fillColor as any,
+      lineWidthMinPixels: 1, // affects line density when zoomed out
+      lineWidthMaxPixels: 2, // affects line density when zoomed in
+      lineWidthScale: 0.5,
+      getLineWidth: 2,
+
+      getFillColor: fillColor as any, 
+      opacity: polygonOpacity,
+      filled: (cellsMenuAlignment === 'solid'),
+      positionFormat: 'XY',
+      pickable: true,
+      _normalize: false,
+      autoHighlight: true,
+      useDevicePixels: false,
+      onHover: (info) => getPolygonTooltip(info), //@ts-ignore
+      onClick: (info) => handlePolygonClick(info, ROOT_URL),
+      updateTriggers: {
+        getPolygon: [downsampledPolygonData],
+        getLineColor: [cellAnnotations],
+      },
+    }));
   }
 
   return polyLayers;
-}, [cellsDataState]);
+}, [cellsDataState, cellsMenuAlignment, layerVisibility, cellsLayerVisible, downsampledPolygonData]);
 
 
 

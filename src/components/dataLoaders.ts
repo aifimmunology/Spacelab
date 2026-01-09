@@ -14,6 +14,7 @@ import { TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION,
 // @ts-ignore
 import { File as H5File } from 'jsfive';
 
+
 // get data set info from zarr attrs to display in (!) info tab
 export const useDatssetInfo = () => {
   const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({major_version: 0, minor_version: 0, number_cells: 0, spatial_units: 'N/A'});
@@ -209,13 +210,27 @@ export const usePolygonData = (ROOT_URL: string) => {
 };
 
 
-export const useTranscriptPositions = (
+// transcript info type that is retured by useTranscriptPositions below
+export interface TranscriptInfo {
+  transcriptPositions: Float32Array;
+  transcriptQScores: (Float32Array | Float64Array | Uint8Array);
+  transcriptIndex: number;
+  nTotalTranscripts: number;
+  nDownsampledTranscripts: number;
+  isDownsampled: boolean;
+}
+type TranscriptsData = {
+  [transcriptName: string]: TranscriptInfo;
+};
+
+
+export const useTranscriptsData = (
   ROOT_URL: string,
   transcriptSelection: TranscriptsDropdownSelectionType,
   transcriptQualityScoreThreshold: number,
   maxPointsPerTranscript: number
 ) => {
-  const [transcriptPositions, setTranscriptPositions] = useState<Float32Array[]>([]);
+  const [transcriptsData, setTranscriptsData] = useState<TranscriptsData>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -227,23 +242,21 @@ export const useTranscriptPositions = (
 
     const loadPositions = async () => {
       try {
-        // No transcripts selected
         if (transcriptSelection.length === 0) {
           if (isMounted) {
-            setTranscriptPositions([]);
+            setTranscriptsData({});
             setLoading(false);
           }
           return;
         }
 
-        // Load all transcripts in parallel
-        const loadPromises = transcriptSelection.map(async (index) => {
+        const loadPromises = transcriptSelection.map(async (sel) => {
           const [positionsZ, qScoresZ] = await Promise.all([
             openArray({
-              store: `${ROOT_URL}/transformed_transcripts.zarr/positions/${index.value}/`,
+              store: `${ROOT_URL}/transformed_transcripts.zarr/positions/${sel.value}/`,
             }),
             openArray({
-              store: `${ROOT_URL}/transformed_transcripts.zarr/q_scores/${index.value}/`,
+              store: `${ROOT_URL}/transformed_transcripts.zarr/q_scores/${sel.value}/`,
             }),
           ]);
 
@@ -252,94 +265,123 @@ export const useTranscriptPositions = (
             qScoresZ.get(null),
           ]);
 
-          return { positions, qScores };
+          return {
+            transcriptName: sel.label,
+            transcriptIndex: sel.value,
+            positions,
+            qScores,
+          };
         });
 
         const allData = await Promise.all(loadPromises);
 
-        const separateArrays: Float32Array[] = [];
+        const out: TranscriptsData = {};
         const scale = omeTiffScaleFactor;
         const k = maxPointsPerTranscript;
         const rand = Math.random;
 
-        for (const { positions, qScores } of allData) {
-          if (
-            typeof positions === 'number' ||
-            typeof qScores === 'number'
-          ) {
+        for (const {
+          transcriptName,
+          transcriptIndex,
+          positions,
+          qScores,
+        } of allData) {
+          if (typeof positions === 'number' || typeof qScores === 'number') {
             console.error('Unexpected number result from zarr');
-            separateArrays.push(new Float32Array(0));
             continue;
           }
 
-          // data arrays
           const posData = positions.data as Float32Array[];
           const qData =
             qScores.data as Float32Array | Float64Array | Uint8Array;
 
           const qLen = qData.length;
+          const nTotal = qLen;
 
-          // if no downsampling needed, just filter by quality score
+          let outPositions: Float32Array;
+          let outQScores: typeof qData;
+
+          // No downsampling needed
+          let isDownsampled = false;
           if (qLen <= k) {
-            const out = new Float32Array(qLen * 2);
+            const posOut = new Float32Array(qLen * 2);
+            const qOut = new (qData.constructor as any)(qLen);
+
             let o = 0;
+            let q = 0;
 
             for (let i = 0; i < qLen; i++) {
               if (qData[i] >= transcriptQualityScoreThreshold) {
                 const p = posData[i];
-                out[o++] = p[0] * scale;
-                out[o++] = p[1] * scale;
+                posOut[o++] = p[0] * scale;
+                posOut[o++] = p[1] * scale;
+                qOut[q++] = qData[i];
               }
             }
 
-            separateArrays.push(o < out.length ? out.slice(0, o) : out);
-            continue;
-          }
+            outPositions = o < posOut.length ? posOut.slice(0, o) : posOut;
+            outQScores = q < qOut.length ? qOut.slice(0, q) : qOut;
+          } else {
+            // Reservoir sampling
+            isDownsampled = true;
+            const posReservoir = new Float32Array(k * 2);
+            const qReservoir = new (qData.constructor as any)(k);
 
-          // Reservoir sampling for large transcripts
-          const reservoir = new Float32Array(k * 2);
+            let kept = 0;
+            let filled = 0;
 
-          let kept = 0;    // number passing Q-score
-          let filled = 0;  // number stored in reservoir
+            for (let i = 0; i < qLen; i++) {
+              if (qData[i] < transcriptQualityScoreThreshold) continue;
 
-          for (let i = 0; i < qLen; i++) {
-            if (qData[i] < transcriptQualityScoreThreshold) continue;
+              const p = posData[i];
+              const x = p[0] * scale;
+              const y = p[1] * scale;
 
-            const p = posData[i];
-            const x = p[0] * scale;
-            const y = p[1] * scale;
+              kept++;
 
-            kept++;
-
-            if (filled < k) {
-              const o = filled * 2;
-              reservoir[o] = x;
-              reservoir[o + 1] = y;
-              filled++;
-            } else {
-              // Reservoir sampling step
-              const j = (rand() * kept) | 0;
-              if (j < k) {
-                const o = j * 2;
-                reservoir[o] = x;
-                reservoir[o + 1] = y;
+              if (filled < k) {
+                const o = filled * 2;
+                posReservoir[o] = x;
+                posReservoir[o + 1] = y;
+                qReservoir[filled] = qData[i];
+                filled++;
+              } else {
+                const j = (rand() * kept) | 0;
+                if (j < k) {
+                  const o = j * 2;
+                  posReservoir[o] = x;
+                  posReservoir[o + 1] = y;
+                  qReservoir[j] = qData[i];
+                }
               }
             }
+
+            outPositions =
+              filled < k
+                ? posReservoir.slice(0, filled * 2)
+                : posReservoir;
+            outQScores =
+              filled < k ? qReservoir.slice(0, filled) : qReservoir;
           }
 
-          separateArrays.push(
-            filled < k ? reservoir.slice(0, filled * 2) : reservoir
-          );
+          out[transcriptName] = {
+            transcriptPositions: outPositions,
+            transcriptQScores: outQScores,
+            transcriptIndex,
+            nTotalTranscripts: nTotal,
+            nDownsampledTranscripts: outQScores.length,
+            isDownsampled: isDownsampled
+          };
         }
 
         if (isMounted) {
-          setTranscriptPositions(separateArrays);
+          setTranscriptsData(out);
         }
       } catch (err) {
         console.error('Error loading transcript positions:', err);
         if (isMounted) {
           setError('Failed to load transcript positions');
-          setTranscriptPositions([]);
+          setTranscriptsData({});
         }
       } finally {
         if (isMounted) {
@@ -360,8 +402,9 @@ export const useTranscriptPositions = (
     maxPointsPerTranscript,
   ]);
 
-  return { transcriptPositions, loading, error };
+  return { transcriptsData, loading, error };
 };
+
 
 
 

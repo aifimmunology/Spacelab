@@ -39,7 +39,7 @@ import { openArray, openGroup} from 'zarr';
 import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap, CellsDataStateType} from '../config/types';
 
 // local imports
-import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptPositions, useVivImage} from './dataLoaders';
+import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptsData, useVivImage, TranscriptInfo} from './dataLoaders';
 import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, INITIAL_VIEW_STATE, 
   TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions} from '../config/constants';
 import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr} from '../utils/functions';
@@ -318,7 +318,7 @@ const App: React.FC<AppProps> = ({}) => {
   const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
   const { transcriptNames, loading: transcriptNamesLoading, error: transcriptNamesError } = useTranscriptNames();
-  const { transcriptPositions, loading: transcriptPositionsLoading, error: transcriptPositionsError } = useTranscriptPositions(ROOT_URL, transcriptSelection, transcriptQualityScoreThreshold, maxPointsPerTranscript);
+  const { transcriptsData, loading: transcriptsDataLoading, error: transcriptsDataError } = useTranscriptsData(ROOT_URL, transcriptSelection, transcriptQualityScoreThreshold, maxPointsPerTranscript);
 
 
   // Hardcoded rendering properties for now
@@ -447,7 +447,6 @@ const handlePolygonResolutionChange = useCallback(
 
 const handleCellAnnotationsChange = async (_: any, selectedKey: string) => {
   const callId = Math.random().toString(36).substr(2, 9);
-  console.log(`🔥 [${callId}] handleCellAnnotationsChange START`);
   // setIsLoadingPolygonAnnotations(true);
   
   try {
@@ -472,13 +471,11 @@ const handleCellAnnotationsChange = async (_: any, selectedKey: string) => {
 
     const separatedCellAnnotationsCodes = separateGroups(codeData);
 
-    console.log(`💾 [${callId}] ABOUT TO CALL setCellsDataState`);
     setCellsDataState({
       cellAnnotationsSelection: selectedKey,
       cellAnnotationsCodes: separatedCellAnnotationsCodes, 
       cellAnnotationsCats: cats, 
     });
-    console.log(`✅ [${callId}] setCellsDataState DONE`);
 
   } catch (error) {
     console.error('Failed to fetch cell annotation data:', error);
@@ -568,24 +565,16 @@ const downsampledPolygonData = useMemo(() => {
 const polygonLayers = useMemo(() => {
   if (!polygonCoords || !downsampledPolygonData || !cellsDataState) return null;
   const polyLayers = [];
-
-  console.log('🎨 polygonLayers useMemo called');
-  console.log('🎨 cellsDataState:', cellsDataState);
   
   if (!polygonCoords || !downsampledPolygonData || !cellsDataState) {
-    console.log('🎨 returning null - missing dependencies');
     return null;
   }
-  
-  console.log('🎨 Creating polygon layers...');
   // deconstruct cells data
   const cellAnnotations = cellsDataState.cellAnnotationsSelection
   const separatedCellAnnotationsCodes = cellsDataState.cellAnnotationsCodes
   const cellAnnotationsCats = cellsDataState.cellAnnotationsCats
   
   const { data: polyData, vertCount } = downsampledPolygonData;
-
-  console.log(cellsMenuAlignment)
 
   for (const key in separatedCellAnnotationsCodes) {
     const indices = separatedCellAnnotationsCodes[key];
@@ -639,14 +628,14 @@ const polygonLayers = useMemo(() => {
 // transcripts layer
 // memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
 const transcriptLayers = useMemo(() => {
-  if (!transcriptPositions || transcriptPositions.length === 0) return [];
+  if (!transcriptsData ) return [];
 
   if (transcriptsViewType === 'heatmap') {
     // default to first selected transcript for heat map for now
-    const firstTranscriptPositions = transcriptPositions[0];
-    if (!firstTranscriptPositions || firstTranscriptPositions.length === 0) return [];
+    const firstTranscriptsData = transcriptsData[transcriptSelection[0].label].transcriptPositions;
+    if (!firstTranscriptsData || firstTranscriptsData.length === 0) return [];
 
-    const pointCount = firstTranscriptPositions.length / 2;
+    const pointCount = firstTranscriptsData.length / 2;
     
     return [
       new GridLayer({
@@ -654,9 +643,9 @@ const transcriptLayers = useMemo(() => {
         data: { length: pointCount },
         visible: transcriptsLayerVisible,
         getPosition: (d, { index }) => [
-          firstTranscriptPositions[index * 2],
-          firstTranscriptPositions[index * 2 + 1]
-        ],
+          firstTranscriptsData[index * 2],
+          firstTranscriptsData[index * 2 + 1]
+        ] as any,
         cellSize: heatmapGridSize, 
         elevationScale: 0,
         extruded: false,
@@ -683,19 +672,23 @@ const transcriptLayers = useMemo(() => {
     ];
       } else {
         
-        return transcriptPositions.map((positions, transcriptIndex) => {
-          if (positions.length === 0) return null;
+        return Object.entries(transcriptsData).map(
+          ([transcriptName, transcriptInfo], transcriptIndex) => {
+            const {transcriptPositions} = transcriptInfo as TranscriptInfo;
 
-          const pointCount = positions.length / 2;
+          if (transcriptPositions.length === 0) return null;
+
+          const pointCount = transcriptPositions.length / 2;
+          console.log(transcriptPositions)
 
           return new ScatterplotLayer({
             id: `scatterplot-transcript-${transcriptIndex}`,
             data: { length: pointCount },
             visible: transcriptsLayerVisible,
             getPosition: (d, { index }) => [
-              positions[index * 2],
-              positions[index * 2 + 1]
-            ],
+              transcriptPositions[index * 2],
+              transcriptPositions[index * 2 + 1]
+            ] as any,
             getFillColor: TRANSCRIPT_COLORS[transcriptIndex % TRANSCRIPT_COLORS.length] as any,
             filled: true,
             radiusScale: transcriptPointSize,
@@ -710,7 +703,7 @@ const transcriptLayers = useMemo(() => {
           });
         }).filter(Boolean); // remove null layers
       }
-    }, [transcriptPositions, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize, transcriptsLayerVisible]);
+    }, [transcriptsData, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize, transcriptsLayerVisible]);
 
   // memoized array of all layers
   const layers = useMemo(() => {
@@ -739,11 +732,11 @@ const transcriptLayers = useMemo(() => {
   }, [ polygonLayers, transcriptLayers]);
 
   // some error handling
-  if (metadataError || polygonError || transcriptNamesError || transcriptPositionsError) {
+  if (metadataError || polygonError || transcriptNamesError || transcriptsDataError) {
     return (
       <Box sx={{ p: 2 }}>
         <Alert severity="error">
-          {metadataError || polygonError || transcriptNamesError || transcriptPositionsError}
+          {metadataError || polygonError || transcriptNamesError || transcriptsDataError}
         </Alert>
       </Box>
     );
@@ -1360,17 +1353,26 @@ return (
                 <Box sx={{ mb: 2 }}>
                   <Box sx={{ mb: 2 }}>
                     {transcriptSelection.map((selected, idx) => {
-                      const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
                       const name = selected.label;
-                      const positions = transcriptPositions[idx] || [];
-                      const count = positions.length ? positions.length / 2 : 0;
-                      const isLoading = transcriptPositions[idx] === undefined;
-                      
-                      // check if this transcript is displayed in heatmap 
+                      const info = transcriptsData[name];
+
+                      const isLoading = !info;
+                      const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
+
+                      const downsampledCount = info?.nDownsampledTranscripts ?? 0;
+                      const totalCount = info?.nTotalTranscripts ?? 0;
+
                       const isHeatmapMode = transcriptsViewType === 'heatmap';
                       const isFirstTranscript = idx === 0;
                       const isDisplayedInHeatmap = isHeatmapMode && isFirstTranscript;
                       const isGreyedOut = isHeatmapMode && !isFirstTranscript;
+
+                      // Safely use isDownsampled only if info exists
+                      const countsInfoText = isLoading
+                        ? name
+                        : info.isDownsampled
+                          ? `${name} (${downsampledCount.toLocaleString()} / ${totalCount.toLocaleString()})`
+                          : `${name} (${totalCount.toLocaleString()})`;
 
                       return (
                         <Box key={name} sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
@@ -1379,34 +1381,51 @@ return (
                               width: 16,
                               height: 16,
                               borderRadius: '50%',
-                              backgroundColor: isGreyedOut 
-                                ? 'rgba(128, 128, 128, 0.3)' 
+                              backgroundColor: isGreyedOut
+                                ? 'rgba(128, 128, 128, 0.3)'
                                 : `rgba(${color.join(',')})`,
                               border: '1px solid #333',
                               mr: 1,
                               opacity: isGreyedOut ? 0.5 : 1,
                             }}
                           />
-                          <Typography 
+
+                          <Typography
                             variant="body2"
                             sx={{
                               color: isGreyedOut ? 'text.disabled' : 'text.primary',
                               opacity: isGreyedOut ? 0.6 : 1,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 0.5, // space between text and icon
                             }}
                           >
                             {isLoading ? (
                               <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                                {name} (<CustomLoadingCircle size={12} text='Loading transcripts'></CustomLoadingCircle>)
+                                {name}{' '}
+                                (<CustomLoadingCircle size={12} text="Loading transcripts" />)
                               </Box>
                             ) : (
-                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                <span>{`${name} (${count.toLocaleString()})`}</span>
+                              <Box sx={{ display: 'flex', alignItems: 'bottom', gap: 0 }}>
+                                <span>{countsInfoText}</span>
+
+                                {/* Info icon for downsampled transcripts */}
+                                {info?.isDownsampled && (
+                                  <Tooltip
+                                    title="Points for this transcript were downsampled for performance reasons. Consider using the heatmap."
+                                    arrow
+                                    placement='right'
+                                  >
+                                    <Icon icon="material-symbols-light:info-outline-rounded" width={20} height={20} style={{color: '#90caf9'}} />
+                                  </Tooltip>
+                                )}
+
                                 {isDisplayedInHeatmap && (
-                                  <Typography 
-                                    sx={{ 
-                                      fontStyle: 'italic', 
+                                  <Typography
+                                    sx={{
+                                      fontStyle: 'italic',
                                       color: 'text.secondary',
-                                      fontSize: '0.75rem'
+                                      fontSize: '0.75rem',
                                     }}
                                   >
                                     - Currently displayed in heatmap
@@ -1416,17 +1435,21 @@ return (
                             )}
                           </Typography>
                         </Box>
+
                       );
                     })}
+
                   </Box>
 
                   <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
                     <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
                       Total transcripts:{' '}
-                      {transcriptSelection.reduce((sum, _, idx) => {
-                        const positions = transcriptPositions[idx] || [];
-                        const count = positions.length ? positions.length / 2 : 0;
-                        return sum + count;
+                      {transcriptSelection.reduce((sum, sel) => {
+                        const info = transcriptsData[sel.label];
+                        if (!info) return sum;
+
+                        // Each point = 2 entries (x,y)
+                        return sum + info.transcriptPositions.length / 2;
                       }, 0).toLocaleString()}
                     </Typography>
                   </Box>

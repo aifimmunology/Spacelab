@@ -210,19 +210,24 @@ export const usePolygonData = (ROOT_URL: string) => {
 
 
 export const useTranscriptPositions = (
-  ROOT_URL: string, transcriptSelection: TranscriptsDropdownSelectionType, transcriptQualityScoreThreshold: number, maxPointsPerTranscript: number) => {
+  ROOT_URL: string,
+  transcriptSelection: TranscriptsDropdownSelectionType,
+  transcriptQualityScoreThreshold: number,
+  maxPointsPerTranscript: number
+) => {
   const [transcriptPositions, setTranscriptPositions] = useState<Float32Array[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
 
   useEffect(() => {
     let isMounted = true;
+
     setLoading(true);
     setError(undefined);
 
     const loadPositions = async () => {
       try {
-        // if no transcripts selected, return empty array
+        // No transcripts selected
         if (transcriptSelection.length === 0) {
           if (isMounted) {
             setTranscriptPositions([]);
@@ -231,7 +236,7 @@ export const useTranscriptPositions = (
           return;
         }
 
-        // load positions and q_scores for all selected transcripts in parallel
+        // Load all transcripts in parallel
         const loadPromises = transcriptSelection.map(async (index) => {
           const [positionsZ, qScoresZ] = await Promise.all([
             openArray({
@@ -239,60 +244,94 @@ export const useTranscriptPositions = (
             }),
             openArray({
               store: `${ROOT_URL}/transformed_transcripts.zarr/q_scores/${index.value}/`,
-            })
+            }),
           ]);
-          
+
           const [positions, qScores] = await Promise.all([
             positionsZ.get(null),
-            qScoresZ.get(null)
+            qScoresZ.get(null),
           ]);
-          
+
           return { positions, qScores };
         });
 
         const allData = await Promise.all(loadPromises);
-        
-        // flatten positions and filter based on q_scores
-        const flattenAndFilter = (posData: any, qScores: any): Float32Array => {
-          // flatten positions
-          const posResult: number[] = [];
-          const flatten = (item: any) => {
-            if (typeof item === 'number') {
-              posResult.push(item);
-            } else if (item && typeof item[Symbol.iterator] === 'function') {
-              for (const subItem of item) {
-                flatten(subItem);
-              }
-            }
-          };
-          flatten(posData.data);
-          
-          // filter positions based on q_scores threshold
-          const filtered: number[] = [];
-          const qScoresData = qScores.data;
 
-          for (let i = 0; i < qScoresData.length; i++) {
-            if (qScoresData[i] >= transcriptQualityScoreThreshold) {
-              // each transcript has 2 positions (x, y) but 1 q_score
-              filtered.push(posResult[i * 2] * omeTiffScaleFactor);
-              filtered.push(posResult[i * 2 + 1] * omeTiffScaleFactor);
-            }
-          }
-          
-          return new Float32Array(filtered);
-        };
-
-        // create separate filtered float32 arrays for each transcript
         const separateArrays: Float32Array[] = [];
+        const scale = omeTiffScaleFactor;
+        const k = maxPointsPerTranscript;
+        const rand = Math.random;
+
         for (const { positions, qScores } of allData) {
-          if (typeof positions === 'number' || typeof qScores === 'number') {
+          if (
+            typeof positions === 'number' ||
+            typeof qScores === 'number'
+          ) {
             console.error('Unexpected number result from zarr');
             separateArrays.push(new Float32Array(0));
             continue;
           }
-          separateArrays.push(flattenAndFilter(positions, qScores));
+
+          // data arrays
+          const posData = positions.data as Float32Array[];
+          const qData =
+            qScores.data as Float32Array | Float64Array | Uint8Array;
+
+          const qLen = qData.length;
+
+          // if no downsampling needed, just filter by quality score
+          if (qLen <= k) {
+            const out = new Float32Array(qLen * 2);
+            let o = 0;
+
+            for (let i = 0; i < qLen; i++) {
+              if (qData[i] >= transcriptQualityScoreThreshold) {
+                const p = posData[i];
+                out[o++] = p[0] * scale;
+                out[o++] = p[1] * scale;
+              }
+            }
+
+            separateArrays.push(o < out.length ? out.slice(0, o) : out);
+            continue;
+          }
+
+          // Reservoir sampling for large transcripts
+          const reservoir = new Float32Array(k * 2);
+
+          let kept = 0;    // number passing Q-score
+          let filled = 0;  // number stored in reservoir
+
+          for (let i = 0; i < qLen; i++) {
+            if (qData[i] < transcriptQualityScoreThreshold) continue;
+
+            const p = posData[i];
+            const x = p[0] * scale;
+            const y = p[1] * scale;
+
+            kept++;
+
+            if (filled < k) {
+              const o = filled * 2;
+              reservoir[o] = x;
+              reservoir[o + 1] = y;
+              filled++;
+            } else {
+              // Reservoir sampling step
+              const j = (rand() * kept) | 0;
+              if (j < k) {
+                const o = j * 2;
+                reservoir[o] = x;
+                reservoir[o + 1] = y;
+              }
+            }
+          }
+
+          separateArrays.push(
+            filled < k ? reservoir.slice(0, filled * 2) : reservoir
+          );
         }
-        
+
         if (isMounted) {
           setTranscriptPositions(separateArrays);
         }
@@ -314,10 +353,16 @@ export const useTranscriptPositions = (
     return () => {
       isMounted = false;
     };
-  }, [ROOT_URL, transcriptSelection, transcriptQualityScoreThreshold]);
+  }, [
+    ROOT_URL,
+    transcriptSelection,
+    transcriptQualityScoreThreshold,
+    maxPointsPerTranscript,
+  ]);
 
   return { transcriptPositions, loading, error };
 };
+
 
 
 

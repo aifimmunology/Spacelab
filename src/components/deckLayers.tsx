@@ -39,7 +39,7 @@ import { openArray, openGroup} from 'zarr';
 import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap, CellsDataStateType} from '../config/types';
 
 // local imports
-import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptsData, useVivImage, TranscriptInfo} from './dataLoaders';
+import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptsData, TranscriptInfo} from './dataLoaders';
 import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, INITIAL_VIEW_STATE, 
   TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions} from '../config/constants';
 import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr} from '../utils/functions';

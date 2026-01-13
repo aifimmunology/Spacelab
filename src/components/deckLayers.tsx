@@ -81,6 +81,7 @@ async function preloadTiles(loader, concurrency = 4) {
 }
 
 const url = 'http://localhost:8000/morphology_focus_bioformats.ome.tif'; // OME-TIFF
+// const url = 'https://viv-demo.storage.googleapis.com/Vanderbilt-Spraggins-Kidney-MxIF.ome.tif'
 // const url = 'http://localhost:8000/output_pyramid.ome.tif ';
 
 

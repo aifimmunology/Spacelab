@@ -51,35 +51,6 @@ import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import {getPolygonTooltip, getCountHeatmapTooltip} from '../utils/functions'
 import {handleImageDownload} from './imageSaver'
 
-
-//@ts-ignore
-async function preloadTiles(loader, concurrency = 4) {
-  if (!loader || !loader.series) return;
-
-  const series = loader.series[0]; // choose the first series
-  const tiles = series.tiles.flat(); // all tiles in pyramid
-  let active = 0;
-  let index = 0;
-
-  return new Promise((resolve) => {
-    function next() {
-      if (index >= tiles.length && active === 0) { //@ts-ignore
-        resolve();
-        return;
-      }
-      while (active < concurrency && index < tiles.length) {
-        active++;
-        const tile = tiles[index++];
-        tile.decode().finally(() => {
-          active--;
-          next();
-        });
-      }
-    }
-    next();
-  });
-}
-
 const url = 'http://localhost:8000/morphology_focus_bioformats.ome.tif'; // OME-TIFF
 // const url = 'https://viv-demo.storage.googleapis.com/Vanderbilt-Spraggins-Kidney-MxIF.ome.tif'
 // const url = 'http://localhost:8000/output_pyramid.ome.tif ';
@@ -179,11 +150,6 @@ const App: React.FC<AppProps> = ({}) => {
         if (!mounted) return;
         //@ts-ignore
         setLoader(loader);
-
-        // preload a few tiles in parallel
-        preloadTiles(loader, 4).then(() => {
-          console.log('initial tiles preloaded');
-        });
       })
       .catch(err => console.error('OME-TIFF load error:', err));
 

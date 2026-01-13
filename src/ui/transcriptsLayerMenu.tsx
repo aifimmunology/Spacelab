@@ -222,8 +222,8 @@ const handleTranscriptQualityScoreThresholdChange = React.useCallback(
                 onChange={handleMaxPointsPerTranscript}
                 aria-label="Max points per transcript"
                 valueLabelDisplay="auto"
-                step={1000}
-                min={1000}
+                step={10000}
+                min={10000}
                 max={1000000}
                 sx={{ width: '100%' }}
               />

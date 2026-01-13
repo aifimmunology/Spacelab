@@ -1,13 +1,10 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useRef, } from 'react';
 import { openArray, openGroup} from 'zarr';
-import { encodeCellIdToStr } from '../utils/functions';
 import { ROOT_URL } from '../config/constants';
 
-import { loadOmeTiff } from '@hms-dbmi/viv';
-import { MultiscaleImageLayer } from '@vivjs/layers';
 
 import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType } from '../config/types';
-import { omeTiffScaleFactor, nObsCutoff, IMAGE_URL } from '../config/constants';
+import { omeTiffScaleFactor, nObsCutoff} from '../config/constants';
 import { TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION, 
         CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION } from '../config/supportedXeniumVersions';
 
@@ -224,6 +221,12 @@ type TranscriptsData = {
 };
 
 
+// Assumes you are using a bundler like Vite/Webpack that supports this syntax
+// If using Create React App, you might need: new Worker(new URL('./transcripts.worker.ts', import.meta.url));
+
+// NOTE will need to update for Vite:
+// import TranscriptsWorker from './transcripts.worker?worker'; 
+
 export const useTranscriptsData = (
   ROOT_URL: string,
   transcriptSelection: TranscriptsDropdownSelectionType,
@@ -233,162 +236,57 @@ export const useTranscriptsData = (
   const [transcriptsData, setTranscriptsData] = useState<TranscriptsData>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
+  const workerRef = useRef<Worker | null>(null);
 
   useEffect(() => {
-    let isMounted = true;
+    if (workerRef.current) workerRef.current.terminate();
+
+    if (transcriptSelection.length === 0) {
+      setTranscriptsData({});
+      setLoading(false);
+      return;
+    }
 
     setLoading(true);
     setError(undefined);
 
-    const loadPositions = async () => {
-      try {
-        if (transcriptSelection.length === 0) {
-          if (isMounted) {
-            setTranscriptsData({});
-            setLoading(false);
-          }
-          return;
-        }
+    // Create React App (Webpack 5) worker syntax
+    const worker = new Worker(new URL('./transcripts.worker.ts', import.meta.url));
 
-        const loadPromises = transcriptSelection.map(async (sel) => {
-          const [positionsZ, qScoresZ] = await Promise.all([
-            openArray({
-              store: `${ROOT_URL}/transformed_transcripts.zarr/positions/${sel.value}/`,
-            }),
-            openArray({
-              store: `${ROOT_URL}/transformed_transcripts.zarr/q_scores/${sel.value}/`,
-            }),
-          ]);
+    // update for Vite
+    // const worker = new TranscriptsWorker()
 
-          const [positions, qScores] = await Promise.all([
-            positionsZ.get(null),
-            qScoresZ.get(null),
-          ]);
+    workerRef.current = worker;
 
-          return {
-            transcriptName: sel.label,
-            transcriptIndex: sel.value,
-            positions,
-            qScores,
-          };
-        });
-
-        const allData = await Promise.all(loadPromises);
-
-        const out: TranscriptsData = {};
-        const scale = omeTiffScaleFactor;
-        const k = maxPointsPerTranscript;
-        const rand = Math.random;
-
-        for (const {
-          transcriptName,
-          transcriptIndex,
-          positions,
-          qScores,
-        } of allData) {
-          if (typeof positions === 'number' || typeof qScores === 'number') {
-            console.error('Unexpected number result from zarr');
-            continue;
-          }
-
-          const posData = positions.data as Float32Array[];
-          const qData =
-            qScores.data as Float32Array | Float64Array | Uint8Array;
-
-          const qLen = qData.length;
-          const nTotal = qLen;
-
-          let outPositions: Float32Array;
-          let outQScores: typeof qData;
-
-          // No downsampling needed
-          let isDownsampled = false;
-          if (qLen <= k) {
-            const posOut = new Float32Array(qLen * 2);
-            const qOut = new (qData.constructor as any)(qLen);
-
-            let o = 0;
-            let q = 0;
-
-            for (let i = 0; i < qLen; i++) {
-              if (qData[i] >= transcriptQualityScoreThreshold) {
-                const p = posData[i];
-                posOut[o++] = p[0] * scale;
-                posOut[o++] = p[1] * scale;
-                qOut[q++] = qData[i];
-              }
-            }
-
-            outPositions = o < posOut.length ? posOut.slice(0, o) : posOut;
-            outQScores = q < qOut.length ? qOut.slice(0, q) : qOut;
-          } else {
-            // Partial Fisher–Yates downsampling
-            isDownsampled = true;
-
-            const eligible: number[] = [];
-            for (let i = 0; i < qLen; i++) {
-              if (qData[i] >= transcriptQualityScoreThreshold) {
-                eligible.push(i);
-              }
-            }
-
-            const nEligible = eligible.length;
-            const nSample = Math.min(k, nEligible);
-
-            // Partial Fisher–Yates shuffle
-            for (let i = 0; i < nSample; i++) {
-              const j = i + ((rand() * (nEligible - i)) | 0);
-              const tmp = eligible[i];
-              eligible[i] = eligible[j];
-              eligible[j] = tmp;
-            }
-
-            const posOut = new Float32Array(nSample * 2);
-            const qOut = new (qData.constructor as any)(nSample);
-
-            for (let i = 0; i < nSample; i++) {
-              const idx = eligible[i];
-              const p = posData[idx];
-              posOut[i * 2]     = p[0] * scale;
-              posOut[i * 2 + 1] = p[1] * scale;
-              qOut[i] = qData[idx];
-            }
-
-            outPositions = posOut;
-            outQScores = qOut;
-          }
-
-
-          out[transcriptName] = {
-            transcriptPositions: outPositions,
-            transcriptQScores: outQScores,
-            transcriptIndex,
-            nTotalTranscripts: nTotal,
-            nDownsampledTranscripts: outQScores.length,
-            isDownsampled: isDownsampled
-          };
-        }
-
-        if (isMounted) {
-          setTranscriptsData(out);
-        }
-      } catch (err) {
-        console.error('Error loading transcript positions:', err);
-        if (isMounted) {
-          setError('Failed to load transcript positions');
-          setTranscriptsData({});
-        }
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
+    worker.onmessage = (event) => {
+      const { type, payload } = event.data;
+      if (type === 'SUCCESS') {
+        setTranscriptsData(payload);
+        setLoading(false);
+      } else if (type === 'ERROR') {
+        setError(payload);
+        setTranscriptsData({});
+        setLoading(false);
       }
     };
 
-    loadPositions();
+    worker.onerror = (err) => {
+      console.error('Worker error:', err);
+      setError('Worker encountered an error');
+      setLoading(false);
+    };
+
+    worker.postMessage({
+      ROOT_URL,
+      transcriptSelection,
+      transcriptQualityScoreThreshold,
+      maxPointsPerTranscript,
+      omeTiffScaleFactor, 
+    });
 
     return () => {
-      isMounted = false;
+      worker.terminate();
+      workerRef.current = null;
     };
   }, [
     ROOT_URL,

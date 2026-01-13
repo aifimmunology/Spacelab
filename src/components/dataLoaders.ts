@@ -322,47 +322,42 @@ export const useTranscriptsData = (
             outPositions = o < posOut.length ? posOut.slice(0, o) : posOut;
             outQScores = q < qOut.length ? qOut.slice(0, q) : qOut;
           } else {
-            // Reservoir sampling
+            // Partial Fisher–Yates downsampling
             isDownsampled = true;
-            const posReservoir = new Float32Array(k * 2);
-            const qReservoir = new (qData.constructor as any)(k);
 
-            let kept = 0;
-            let filled = 0;
-
+            const eligible: number[] = [];
             for (let i = 0; i < qLen; i++) {
-              if (qData[i] < transcriptQualityScoreThreshold) continue;
-
-              const p = posData[i];
-              const x = p[0] * scale;
-              const y = p[1] * scale;
-
-              kept++;
-
-              if (filled < k) {
-                const o = filled * 2;
-                posReservoir[o] = x;
-                posReservoir[o + 1] = y;
-                qReservoir[filled] = qData[i];
-                filled++;
-              } else {
-                const j = (rand() * kept) | 0;
-                if (j < k) {
-                  const o = j * 2;
-                  posReservoir[o] = x;
-                  posReservoir[o + 1] = y;
-                  qReservoir[j] = qData[i];
-                }
+              if (qData[i] >= transcriptQualityScoreThreshold) {
+                eligible.push(i);
               }
             }
 
-            outPositions =
-              filled < k
-                ? posReservoir.slice(0, filled * 2)
-                : posReservoir;
-            outQScores =
-              filled < k ? qReservoir.slice(0, filled) : qReservoir;
+            const nEligible = eligible.length;
+            const nSample = Math.min(k, nEligible);
+
+            // Partial Fisher–Yates shuffle
+            for (let i = 0; i < nSample; i++) {
+              const j = i + ((rand() * (nEligible - i)) | 0);
+              const tmp = eligible[i];
+              eligible[i] = eligible[j];
+              eligible[j] = tmp;
+            }
+
+            const posOut = new Float32Array(nSample * 2);
+            const qOut = new (qData.constructor as any)(nSample);
+
+            for (let i = 0; i < nSample; i++) {
+              const idx = eligible[i];
+              const p = posData[idx];
+              posOut[i * 2]     = p[0] * scale;
+              posOut[i * 2 + 1] = p[1] * scale;
+              qOut[i] = qData[idx];
+            }
+
+            outPositions = posOut;
+            outQScores = qOut;
           }
+
 
           out[transcriptName] = {
             transcriptPositions: outPositions,

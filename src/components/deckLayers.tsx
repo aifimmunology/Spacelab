@@ -290,7 +290,7 @@ const App: React.FC<AppProps> = ({}) => {
   // states: transcripts
   const [transcriptSelection, setTranscriptSelection] = useState<TranscriptsDropdownSelectionType>([]);
   const [transcriptPointSize, setTranscriptPointSize] = useState<number>(1);
-  const [maxPointsPerTranscript, setMaxPointsPerTranscript] = useState<number>(500000);
+  const [maxPointsPerTranscript, setMaxPointsPerTranscript] = useState<number>(1000000);
   const [transcriptsViewType, setTranscriptsViewType] = useState<string>('points');
   const [heatmapOpacity, setHeatmapOpacity] = useState<number>(0.8);
   const [heatmapGridSize, setHeatmapGridSize] = useState<number>(30);
@@ -1426,8 +1426,9 @@ return (
                                     sx={{
                                       fontStyle: 'italic',
                                       color: 'text.secondary',
-                                      fontSize: '0.75rem',
-                                    }}
+                                      fontSize: '0.8rem',
+                                      display: 'flex', alignItems: 'bottom', gap: 0,
+                                      ml: 0.5}}
                                   >
                                     - Currently displayed in heatmap
                                   </Typography>

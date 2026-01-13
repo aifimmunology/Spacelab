@@ -86,6 +86,8 @@ npm start
 `npm install deck.gl @luma.gl/core`
 `npm install file-saver`
 `npm install --save-dev @types/file-saver`
+`npm install lodash`
+`npm i --save-dev @types/lodash`
 
 #### For converting ome-tiff:
 

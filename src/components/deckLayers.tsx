@@ -596,6 +596,7 @@ const polygonLayers = useMemo(() => {
 // transcripts layer
 // memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
 const transcriptLayers = useMemo(() => {
+  console.log(transcriptNames)
   if (transcriptSelection.length===0) return [];
 
   if (transcriptsViewType === 'heatmap') {
@@ -632,7 +633,7 @@ const transcriptLayers = useMemo(() => {
           cellSize: heatmapGridSize     
         },
         //@ts-ignore
-        onHover: (info: any) => getCountHeatmapTooltip(info, transcriptNames[0]),
+        onHover: (info: any) => getCountHeatmapTooltip(info, transcriptSelection[0].label),
 
         // callback which retrieves the min/max counts after aggregations are calculated. Used in color scale legend. 
         onSetColorDomain: ([min, max]) => {setTranscriptHeatmapCountRange([min, max])}

@@ -62,7 +62,7 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
 
   const heatmapAlert = React.useMemo(() => (
     <Alert severity="info">
-      Note: heatmap tiles only appear where at least one transcript exists.
+      Note: heatmap tiles only appear where at least one transcript exists. If no tiles are visible, try increasing the grid size.
     </Alert>
   ), []);
 
@@ -168,7 +168,6 @@ export default function ViewTranscriptsAsToggle({
 const handleTranscriptQualityScoreThresholdChange = React.useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => { 
       const newValue = parseFloat(event.target.value);
-      console.log(newValue);
       setTranscriptQualityScoreThreshold(isNaN(newValue) ? 0 : newValue);
     },
     [setTranscriptQualityScoreThreshold]

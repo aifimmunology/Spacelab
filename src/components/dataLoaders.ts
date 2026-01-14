@@ -35,7 +35,6 @@ export const useDatssetInfo = () => {
     const fetchGenePanelInfo = async() => {
       const response = await fetch(`${ROOT_URL}/gene_panel.json`);
       const data = await response.json();
-      console.log('gene panel info', data);
       const panelInfo = {
         'Species': data.payload.panel.species,
         'Tissue': data.payload.panel.tissue,
@@ -237,7 +236,7 @@ export const useTranscriptsData = (
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const workerRef = useRef<Worker | null>(null);
-
+  console.log('data loaders called')
   useEffect(() => {
     if (workerRef.current) workerRef.current.terminate();
 

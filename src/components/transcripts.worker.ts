@@ -1,5 +1,8 @@
 /* eslint-disable no-restricted-globals */
-import { openArray } from 'zarr'; 
+
+// web worker to load transcript point positions from zarr store
+
+import { openArray, NestedArray } from 'zarr';
 
 const ctx: Worker = self as any;
 
@@ -13,25 +16,22 @@ ctx.onmessage = async (e: MessageEvent) => {
   } = e.data;
 
   try {
+    // promoses from zarr includes positions and quality scores
     const loadPromises = transcriptSelection.map(async (sel: any) => {
       const [positionsZ, qScoresZ] = await Promise.all([
         openArray({ store: `${ROOT_URL}/transformed_transcripts.zarr/positions/${sel.value}/` }),
         openArray({ store: `${ROOT_URL}/transformed_transcripts.zarr/q_scores/${sel.value}/` }),
       ]);
 
-      const [positions, qScores] = await Promise.all([
+      const [positions, qScores] = (await Promise.all([
         positionsZ.get(null),
         qScoresZ.get(null),
-      ]);
+      ])) as [NestedArray<Float32Array>, NestedArray<Uint8Array>]; 
 
       return {
         transcriptName: sel.label,
         transcriptIndex: sel.value,
-
-        //@ts-ignore
         positions: positions.data as Float32Array[], 
-
-        //@ts-ignore
         qScores: qScores.data as Float32Array | Float64Array | Uint8Array,
       };
     });
@@ -40,27 +40,32 @@ ctx.onmessage = async (e: MessageEvent) => {
     const out: any = {};
     const transferList: ArrayBuffer[] = []; 
 
+    // process each transcript's data
     for (const item of allData) {
       const { transcriptName, transcriptIndex, positions, qScores } = item;
-      const totalPoints = qScores.length;
+      const totalPoints = positions.length;
       const k = maxPointsPerTranscript;
       
-      // Use the passed factor
       const scale = omeTiffScaleFactor; 
 
       const maxOut = Math.min(totalPoints, k);
       const posOut = new Float32Array(maxOut * 2);
       const qOut = new (qScores.constructor as any)(maxOut);
 
+      let nTranscriptsPassingQuality = 0;
       let count = 0;
 
+      // filter by quality score, downsample, if needed, and scale positions to match ome-tiff scale
       for (let i = 0; i < totalPoints; i++) {
+
+        // check quality scores first
         const score = qScores[i];
         if (score < transcriptQualityScoreThreshold) continue;
-
+        nTranscriptsPassingQuality++; 
+        
+        // then downsample using reservoir sampling if needed
         if (count < k) {
           const p = positions[i];
-          // Scaling happens here to keep the main thread fast
           posOut[count * 2] = p[0] * scale;     
           posOut[count * 2 + 1] = p[1] * scale; 
           qOut[count] = score;
@@ -84,12 +89,12 @@ ctx.onmessage = async (e: MessageEvent) => {
       transferList.push(finalQ.buffer);
 
       out[transcriptName] = {
-        transcriptPositions: finalPos,
-        transcriptQScores: finalQ,
-        transcriptIndex,
-        nTotalTranscripts: totalPoints,
-        nDownsampledTranscripts: finalCount,
-        isDownsampled: count > k,
+        transcriptPositions: finalPos, // the actual transcript positions: Float32Array of [x1, y1, x2, y2, ...]
+        transcriptQScores: finalQ, // the quality scores of each transcript: Uint8Array of [q1, q2, ...]
+        transcriptIndex: transcriptIndex, // index of the transcript from zarr
+        nTotalTranscripts: nTranscriptsPassingQuality, // number of transcripts passing quality threshold BEFORE downsampling
+        nDownsampledTranscripts: finalCount, // number of transcripts passing quality threshold AFTER downsampling
+        isDownsampled: count > k, // whether downsampling was applied
       };
     }
 

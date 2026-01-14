@@ -51,7 +51,8 @@ import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import {getPolygonTooltip, getCountHeatmapTooltip} from '../utils/functions'
 import {handleImageDownload} from './imageSaver'
 
-const url = 'http://localhost:8000/morphology_focus_bioformats.ome.tif'; // OME-TIFF
+// const url = 'http://localhost:8000/morphology_focus_bioformats.ome.tif'; // OME-TIFF
+const url = 'http://localhost:8000/128_morphology_focus_bioformats.ome.tif'; // OME-TIFF
 // const url = 'https://viv-demo.storage.googleapis.com/Vanderbilt-Spraggins-Kidney-MxIF.ome.tif'
 // const url = 'http://localhost:8000/output_pyramid.ome.tif ';
 
@@ -595,7 +596,6 @@ const polygonLayers = useMemo(() => {
 // transcripts layer
 // memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
 const transcriptLayers = useMemo(() => {
-  console.log(transcriptsData, transcriptSelection);
   if (transcriptSelection.length===0) return [];
 
   if (transcriptsViewType === 'heatmap') {
@@ -647,7 +647,6 @@ const transcriptLayers = useMemo(() => {
           if (transcriptPositions.length === 0) return null;
 
           const pointCount = transcriptPositions.length / 2;
-          console.log(transcriptPositions)
 
           return new ScatterplotLayer({
             id: `scatterplot-transcript-${transcriptIndex}`,
@@ -881,7 +880,7 @@ return (
           backgroundColor: theme.palette.background.paper,
           borderRadius: 0,
           boxShadow: 3,
-          width: '22vw',
+          width: '25vw',
           minWidth: '300px',
           maxWidth: '400px',
           height: '100vh',
@@ -1143,13 +1142,10 @@ return (
 <Autocomplete
   options={['CellTypist_predicted_labels', 'cluster_cellcharter', 'segmentation_method', 'sample'].map((name: any, idx: number) => ({ label: name, value: name}))}
   onChange={(_: any, newValue: any) => {
-    console.log('🎯 Autocomplete onChange START');
     if (!newValue) {
       newValue = {label: 'None', value: 'None'};
     }
-    console.log('🎯 About to call handleCellAnnotationsChange');
     handleCellAnnotationsChange(_, newValue.value);
-    console.log('🎯 Autocomplete onChange END');
   }} 
   value={cellAnnotationsSelection}
   renderInput={(params) => (
@@ -1324,7 +1320,7 @@ return (
                       const name = selected.label;
                       const info = transcriptsData[name];
 
-                      const isLoading = !info;
+                      const isLoadingTranscripts = !info;
                       const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
 
                       const downsampledCount = info?.nDownsampledTranscripts ?? 0;
@@ -1336,7 +1332,7 @@ return (
                       const isGreyedOut = isHeatmapMode && !isFirstTranscript;
 
                       // Safely use isDownsampled only if info exists
-                      const countsInfoText = isLoading
+                      const countsInfoText = isLoadingTranscripts
                         ? name
                         : info.isDownsampled
                           ? `${name} (${downsampledCount.toLocaleString()} / ${totalCount.toLocaleString()})`
@@ -1368,7 +1364,7 @@ return (
                               gap: 0.5, // space between text and icon
                             }}
                           >
-                            {isLoading ? (
+                            {isLoadingTranscripts ? (
                               <Box sx={{ display: 'flex', alignItems: 'center' }}>
                                 {name}{' '}
                                 (<CustomLoadingCircle size={12} text="Loading transcripts" />)
@@ -1478,8 +1474,8 @@ return (
        isOverviewOn={true}
        ref={deckRef}
         deckProps={{
-          tileCacheSize: 1000,                  // number of tiles to keep
-          maxCacheByteSize: 1028 * 1024 * 1024, // 128MB
+          tileCacheSize: 128,                  // number of tiles to keep
+          maxCacheByteSize: 128 * 1024 * 1024, // 128MB
           useDevicePixels: 0.1,               // downscale GPU textures
           _typedArrayManagerProps: { poolSize: 4 }
         }}

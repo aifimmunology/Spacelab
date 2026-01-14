@@ -1,6 +1,8 @@
 /* eslint-disable no-restricted-globals */
 
 // web worker to load transcript point positions from zarr store
+// Transcripts are first fetched from zarr, then filtered for the selected quality score. 
+// After quality filtering, if downsampling is needed based on maxPointsPerTranscript, reservoir sampling is applied.
 
 import { openArray, NestedArray } from 'zarr';
 

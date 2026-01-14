@@ -595,7 +595,8 @@ const polygonLayers = useMemo(() => {
 // transcripts layer
 // memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
 const transcriptLayers = useMemo(() => {
-  if (!transcriptsData ) return [];
+  console.log(transcriptsData, transcriptSelection);
+  if (transcriptSelection.length===0) return [];
 
   if (transcriptsViewType === 'heatmap') {
     // default to first selected transcript for heat map for now
@@ -1477,8 +1478,8 @@ return (
        isOverviewOn={true}
        ref={deckRef}
         deckProps={{
-          tileCacheSize: 32,                  // number of tiles to keep
-          maxCacheByteSize: 128 * 1024 * 1024, // 128MB
+          tileCacheSize: 1000,                  // number of tiles to keep
+          maxCacheByteSize: 1028 * 1024 * 1024, // 128MB
           useDevicePixels: 0.1,               // downscale GPU textures
           _typedArrayManagerProps: { poolSize: 4 }
         }}

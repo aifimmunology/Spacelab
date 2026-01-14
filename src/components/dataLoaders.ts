@@ -250,7 +250,7 @@ export const useTranscriptsData = (
     setError(undefined);
 
     // Create React App (Webpack 5) worker syntax
-    const worker = new Worker(new URL('./transcripts.worker.ts', import.meta.url));
+    const worker = new Worker(new URL('../workers/transcripts.worker.ts', import.meta.url));
 
     // update for Vite
     // const worker = new TranscriptsWorker()

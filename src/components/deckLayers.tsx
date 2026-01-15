@@ -41,7 +41,8 @@ import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap, CellsDa
 // local imports
 import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptsData, TranscriptInfo} from './dataLoaders';
 import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, INITIAL_VIEW_STATE, 
-  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions} from '../config/constants';
+  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions,
+  omeTiffScaleFactor} from '../config/constants';
 import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr} from '../utils/functions';
 import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
@@ -286,7 +287,7 @@ const App: React.FC<AppProps> = ({}) => {
   const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
   const { transcriptNames, loading: transcriptNamesLoading, error: transcriptNamesError } = useTranscriptNames();
-  const { transcriptsData, loading: transcriptsDataLoading, error: transcriptsDataError } = useTranscriptsData(ROOT_URL, transcriptSelection, transcriptQualityScoreThreshold, maxPointsPerTranscript);
+  const { transcriptsData, loading: transcriptsDataLoading, error: transcriptsDataError } = useTranscriptsData(ROOT_URL, transcriptSelection, transcriptQualityScoreThreshold, maxPointsPerTranscript, omeTiffScaleFactor);
 
 
   // Hardcoded rendering properties for now

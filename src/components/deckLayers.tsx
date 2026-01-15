@@ -597,7 +597,6 @@ const polygonLayers = useMemo(() => {
 // transcripts layer
 // memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
 const transcriptLayers = useMemo(() => {
-  console.log(transcriptNames)
   if (transcriptSelection.length===0) return [];
 
   if (transcriptsViewType === 'heatmap') {

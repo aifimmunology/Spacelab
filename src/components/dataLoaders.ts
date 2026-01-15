@@ -230,41 +230,38 @@ export const useTranscriptsData = (
   ROOT_URL: string,
   transcriptSelection: TranscriptsDropdownSelectionType,
   transcriptQualityScoreThreshold: number,
-  maxPointsPerTranscript: number
+  maxPointsPerTranscript: number,
+  omeTiffScaleFactor: number,
 ) => {
   const [transcriptsData, setTranscriptsData] = useState<TranscriptsData>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
+  
   const workerRef = useRef<Worker | null>(null);
-  console.log('data loaders called')
+  const pendingFetchesRef = useRef<Set<string>>(new Set());
+
+  // worker Lifecycle & Cache Reset
+  // if global settings change (like omeTiffScaleFactor), we must recreate the worker AND clear data.
   useEffect(() => {
-    if (workerRef.current) workerRef.current.terminate();
+    setTranscriptsData({});
+    pendingFetchesRef.current.clear();
 
-    if (transcriptSelection.length === 0) {
-      setTranscriptsData({});
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    setError(undefined);
-
-    // Create React App (Webpack 5) worker syntax
-    const worker = new Worker(new URL('../workers/transcripts.worker.ts', import.meta.url));
-
-    // update for Vite
-    // const worker = new TranscriptsWorker()
-
+    const worker = new Worker(new URL('../workers/transcripts.worker.ts', import.meta.url), {
+      type: 'module'
+    });
     workerRef.current = worker;
 
     worker.onmessage = (event) => {
       const { type, payload } = event.data;
+      
       if (type === 'SUCCESS') {
-        setTranscriptsData(payload);
+        setTranscriptsData((prev) => ({ ...prev, ...payload }));
+        
+        // remove fetched items from pending list
+        Object.keys(payload).forEach(key => pendingFetchesRef.current.delete(key));
         setLoading(false);
       } else if (type === 'ERROR') {
         setError(payload);
-        setTranscriptsData({});
         setLoading(false);
       }
     };
@@ -275,23 +272,61 @@ export const useTranscriptsData = (
       setLoading(false);
     };
 
-    worker.postMessage({
-      ROOT_URL,
-      transcriptSelection,
-      transcriptQualityScoreThreshold,
-      maxPointsPerTranscript,
-      omeTiffScaleFactor, 
-    });
-
     return () => {
       worker.terminate();
       workerRef.current = null;
+      pendingFetchesRef.current.clear();
     };
+  }, [ROOT_URL, transcriptQualityScoreThreshold, maxPointsPerTranscript, omeTiffScaleFactor]);
+
+
+  // 2. Fetching Logic (Diffing)
+  useEffect(() => {
+    if (!workerRef.current) return;
+
+    // remove deselected items from state to save memory
+    const currentSelectionLabels = new Set(transcriptSelection.map(s => s.label));
+    
+    setTranscriptsData(prevData => {
+      const nextData = { ...prevData };
+      let hasChanges = false;
+      Object.keys(nextData).forEach(key => {
+        if (!currentSelectionLabels.has(key)) {
+          delete nextData[key];
+          hasChanges = true;
+        }
+      });
+      return hasChanges ? nextData : prevData;
+    });
+
+    // B. Fetch: Identify items that are selected BUT not in data AND not currently being fetched
+    const itemsToFetch = transcriptSelection.filter(item => {
+      const isAlreadyLoaded = !!transcriptsData[item.label];
+      const isBeingFetched = pendingFetchesRef.current.has(item.label);
+      
+      // If data is missing (or cleared by Effect 1), this will now be true
+      return !isAlreadyLoaded && !isBeingFetched;
+    });
+
+    if (itemsToFetch.length > 0) {
+      setLoading(true);
+      itemsToFetch.forEach(item => pendingFetchesRef.current.add(item.label));
+
+      workerRef.current.postMessage({
+        ROOT_URL,
+        transcriptSelection: itemsToFetch, 
+        transcriptQualityScoreThreshold,
+        maxPointsPerTranscript,
+        omeTiffScaleFactor, 
+      });
+    }
   }, [
-    ROOT_URL,
-    transcriptSelection,
-    transcriptQualityScoreThreshold,
-    maxPointsPerTranscript,
+    transcriptSelection, 
+    transcriptsData, 
+    ROOT_URL, 
+    transcriptQualityScoreThreshold, 
+    maxPointsPerTranscript, 
+    omeTiffScaleFactor
   ]);
 
   return { transcriptsData, loading, error };

@@ -1,133 +1,42 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef} from 'react';
 import { createRoot } from 'react-dom/client';
-import { 
-  FormControl, 
-  InputLabel, 
-  Box, 
-  Typography, 
-  Slider, 
-  CircularProgress,
-  Alert ,
-  Autocomplete,
-  TextField,
-  Checkbox,
-  Button,
-  IconButton,
-  Tooltip,
-  Badge,
-  FormControlLabel,
-  ToggleButtonGroup,
-  ToggleButton,
-  Divider
-} from '@mui/material';
+
+// ui imports
+import { Box, Typography, Slider, CircularProgress, Alert, Autocomplete, TextField,
+          Checkbox, Button, IconButton, Tooltip, Badge, FormControlLabel, ToggleButtonGroup, ToggleButton,
+          Divider} from '@mui/material';
 import CloseIcon from "@mui/icons-material/Close";
 import { Icon } from '@iconify/react';
-
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 
-import { PolygonLayer, ScatterplotLayer, SolidPolygonLayer,  } from '@deck.gl/layers';
-import { GridLayer } from '@deck.gl/aggregation-layers';
+// data layer imports
+import { PolygonLayer } from '@deck.gl/layers';
 import type { Deck } from "@deck.gl/core";
-
 import PictureInPictureViewer from './customViv'
 import  {getChannelStats, loadOmeTiff} from '@hms-dbmi/viv';
-
 import { openArray, openGroup} from 'zarr';
 
-// types
-import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap, CellsDataStateType} from '../config/types';
-
 // local imports
-import { useDatssetInfo, useDZIMetadata, usePolygonData, useTranscriptsData, TranscriptInfo} from './dataLoaders';
-import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, INITIAL_VIEW_STATE, 
+import type { AppProps, CellAnnotationsColorMap, CellsDataStateType} from '../config/types';
+import { useDatssetInfo, useDZIMetadata, usePolygonData } from './dataLoaders';
+import { useTranscriptsLayer } from './transcriptsLayer'; 
+import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, 
   TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions,
-  omeTiffScaleFactor} from '../config/constants';
+} from '../config/constants';
 import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr} from '../utils/functions';
 import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
-import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
-import {getPolygonTooltip, getCountHeatmapTooltip} from '../utils/functions'
+import {getPolygonTooltip} from '../utils/functions'
 import {handleImageDownload} from './imageSaver'
 
+// OME-TIF URLs
 // const url = 'http://localhost:8000/morphology_focus_bioformats.ome.tif'; // OME-TIFF
 const url = 'http://localhost:8000/128_morphology_focus_bioformats.ome.tif'; // OME-TIFF
 // const url = 'https://viv-demo.storage.googleapis.com/Vanderbilt-Spraggins-Kidney-MxIF.ome.tif'
 // const url = 'http://localhost:8000/output_pyramid.ome.tif ';
-
-
-// specify some object types
-interface AppProps {
-  polygonData?: number[][];
-  autoHighlight?: boolean;
-  onTilesLoad?: () => void;
-}
-
-
-// hooks
-const useTranscriptNames = () => {
-  const [transcriptNames, setTranscriptNames] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-
-  useEffect(() => {
-    let isMounted = true;
-
-    const fetchTranscriptNames = async () => {
-      try {
-        const response = await fetch(`${ROOT_URL}/transformed_transcripts.zarr/positions/.zattrs`);
-        
-        if (!response.ok) {
-          throw new Error(`Failed to fetch attributes: ${response.statusText}`);
-        }
-
-        const attrs = await response.json();
-        const geneNames = attrs['gene_names'] || ['No transcripts'];
-
-        if (isMounted) {
-          setTranscriptNames(geneNames);
-        }
-      } catch (err) {
-        if (isMounted) {
-          setError('Failed to read transcript names');
-        }
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    fetchTranscriptNames();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  return { transcriptNames, loading, error };
-};
-
-// memoized tooltip function
-const getTooltip = (info: any) => {
-  if (info.tile && info.bitmap) {
-    const { x, y, z } = info.tile.index;
-    return `tile: x: ${x}, y: ${y}, z: ${z}\n(${info.bitmap.pixel[0]},${info.bitmap.pixel[1]}) in ${info.bitmap.size.width}x${info.bitmap.size.height}`;
-  }
-  
-  if (info.object && info.layer && info.layer.id === 'polygon') {
-    return `${info.object.annotationKey}: ${info.object.annotation}`;
-  }
-  
-  if (info.object && info.layer && info.layer.id === 'scatterplot') {
-    const point = info.object;
-    return `Point at [${point.position[0]}, ${point.position[1]}]\nSize: ${point.size}`;
-  }
-  
-  return null;
-};
 
 
 
@@ -140,6 +49,68 @@ const App: React.FC<AppProps> = ({}) => {
     renderCountRef.current += 1;
     console.log(`>>>>> RENDER #${renderCountRef.current}`);
   });
+
+
+  // deck reference which is needed to obtain canvas to download image
+  const deckRef = useRef<{ deck: Deck }>(null);
+
+
+  // ui theme based on system preference and/or darkmode toggle
+  const getSystemTheme = () =>
+    window.matchMedia &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light';
+
+  const [mode, setMode] = useState<'light' | 'dark'>(getSystemTheme());
+
+  // update if system changes while app is running
+  useEffect(() => {
+    const listener = (e: MediaQueryListEvent) => {
+      setMode(e.matches ? 'dark' : 'light');
+    };
+
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    media.addEventListener('change', listener);
+
+    return () => {
+      media.removeEventListener('change', listener);
+    };
+  }, []);
+  
+  // generate theme with memo
+  const theme = useMemo(() => createTheme({ palette: { mode } }), [mode]);
+  const deckBgColor = mode === 'dark' ? '#000000' : '#f0f0f0';
+  const iconColor = mode === 'light' ? '#000000' : '#f0f0f0';
+
+
+  // states: ui
+  const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [activeSection, setActiveSection] = useState(null); // 'tissue', 'cells', 'transcripts', or null
+  const {datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo} = useDatssetInfo();
+  const [tooltipContent, setTooltipContent] = useState<React.ReactNode>(null);
+  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
+
+  // initial state
+  const initialDataVisibility = {
+    tissue: true,
+    cells: true,
+    transcripts: true,
+  };
+
+  const [dataVisibility, setDataVisibility] = useState<Record<string, boolean>>(initialDataVisibility);
+  const [tissueLayerVisible, setTissueLayerVisible] = useState(true);
+  const [cellsLayerVisible, setCellsLayerVisible] = useState(true);
+
+  const handleDataVisibility = useCallback((key: string, checked: boolean) => {
+    if (key === 'tissue') {
+      setTissueLayerVisible(checked);
+    } else if (key === 'cells') {
+      setCellsLayerVisible(checked);
+    } 
+    // Transcripts visibility is handled by passing dataVisibility.transcripts to the hook below
+    setDataVisibility(prev => ({ ...prev, [key]: checked }));
+  }, []);
 
 
   const [loader, setLoader]= useState(null);
@@ -158,7 +129,6 @@ const App: React.FC<AppProps> = ({}) => {
     return () => { mounted = false; };
   }, []);
 
-
   //@ts-ignore
   async function computeProps(loader){
     if (!loader) return null;
@@ -168,9 +138,6 @@ const App: React.FC<AppProps> = ({}) => {
       const raster = await source.getRaster({ selection });
       return getChannelStats(raster.data);
     }));
-    // These are calculated bounds for the contrastLimits
-    // that could be used for display purposes.
-    // domains = stats.map(stat => stat.domain);
     return imageChannelProps
   }
   
@@ -180,44 +147,7 @@ const App: React.FC<AppProps> = ({}) => {
   }, [loader])
 
 
-
-  // states: ui
-  const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
-  const [sidebarVisible, setSidebarVisible] = useState(true);
-  const [activeSection, setActiveSection] = useState(null); // 'tissue', 'cells', 'transcripts', or null
-  const {datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo} = useDatssetInfo();
-
-  // deck reference which is needed to obtain canvas to download image
-  const deckRef = useRef<{ deck: Deck }>(null);
-
-  // initial state (no top-level mutable let)
-  const initialDataVisibility = {
-    tissue: true,
-    cells: true,
-    transcripts: true,
-  };
-
-  const [dataVisibility, setDataVisibility] = useState<Record<string, boolean>>(initialDataVisibility);
-  const [tissueLayerVisible, setTissueLayerVisible] = useState(true);
-  const [cellsLayerVisible, setCellsLayerVisible] = useState(true);
-  const [transcriptsLayerVisible, setTranscriptsLayerVisible] = useState(true);
-
-
-  const handleDataVisibility = useCallback((key: string, checked: boolean) => {
-    // ugly but hey, it's simple and works
-    if (key === 'tissue') {
-      setTissueLayerVisible(checked);
-    } else if (key === 'cells') {
-      setCellsLayerVisible(checked);
-    } else if (key === 'transcripts') {
-      setTranscriptsLayerVisible(checked);
-    }
-    setDataVisibility(prev => ({ ...prev, [key]: checked }));
-  }, []);
-
-
   // states: image
-  // const [channelSelections, setChannelSelections] = useState(imageChannelProps.selections);
   const [dapiChannelVisible, setDapiChannelVisible] = useState(true);
   const [boundaryChannelVisible, setBoundaryChannelVisible] = useState(true);
   const [interiorRnaChannelVisible, setInteriorRnaChannelVisible] = useState(true);
@@ -227,68 +157,6 @@ const App: React.FC<AppProps> = ({}) => {
   const [boundaryChannelContrastRange, setBoundaryChannelContrastRange] = useState([100,7000]);
   const [interiorRnaChannelContrastRange, setInteriorRnaChannelContrastRange] = useState([1000,4800]);
   const [interiorProteinChannelContrastRange, setInteriorProteinChannelContrastRange] = useState([100,6000]);
-
-  // states: polygons
-  const [cellAnnotations, setCellAnnotations] = useState<string>(); // Selected annotation key
-  const [cellAnnotationsCodes, setCellAnnotationsCodes] = useState<Uint8Array>(new Uint8Array); // Actual annotation data
-  const [cellAnnotationsCats, setCellAnnotationsCats] = useState<string[]>([]); // Actual annotation data
-
-  // combine cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats to avoid state cascading effects
-  const [cellsDataState, setCellsDataState] = useState<CellsDataStateType>({
-      cellAnnotationsSelection: '',
-      cellAnnotationsCodes: {},
-      cellAnnotationsCats: [],
-  });
-
-  const [polygonOpacity, setPolygonOpacity] = useState(0.7);
-  const [layerVisibility, setLayerVisibility] = useState<Record<number, boolean>>({});
-  const [selectedPolygonIndex, setSelectedPolygonIndex] = useState<number | null>(null);
-  const [cellsMenuAlignment, setCellsMenuAlignment] = useState<string>('solid');
-  const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("medium");
-
-  const handleCellsMenuTypeChange = (
-    event: React.MouseEvent<HTMLElement>,
-    newAlignment: string,
-  ) => {
-    if (newAlignment !== null) {
-      setCellsMenuAlignment(newAlignment);
-    }
-  };
-
-  // states: transcripts
-  const [transcriptSelection, setTranscriptSelection] = useState<TranscriptsDropdownSelectionType>([]);
-  const [transcriptPointSize, setTranscriptPointSize] = useState<number>(1);
-  const [maxPointsPerTranscript, setMaxPointsPerTranscript] = useState<number>(1000000);
-  const [transcriptsViewType, setTranscriptsViewType] = useState<string>('points');
-  const [heatmapOpacity, setHeatmapOpacity] = useState<number>(0.8);
-  const [heatmapGridSize, setHeatmapGridSize] = useState<number>(30);
-
-  const [zoomInfo, setZoomInfo] = useState({});
-  const [tooltipContent, setTooltipContent] = useState<React.ReactNode>(null);
-  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
-
-  const [transcriptHeatmapCountRange, setTranscriptHeatmapCountRange] = useState<[number, number]>([0, 1]);
-  const [transcriptQualityScoreThreshold, setTranscriptQualityScoreThreshold] = useState<number>(30);
-
-  // transcript menu toggle (points vs heatmap)
-  const [transcriptsMenuAlignment, setTranscriptsMenuAlignment] = React.useState('points');
-
-  const handleTranscriptsMenuTypeChange = (
-    event: React.MouseEvent<HTMLElement>,
-    newAlignment: string,
-  ) => {
-    if (newAlignment !== null) {
-      setTranscriptsMenuAlignment(newAlignment);
-      setTranscriptsViewType(newAlignment);
-    }
-  };
-
-  // hooks
-  const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
-  const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
-  const { transcriptNames, loading: transcriptNamesLoading, error: transcriptNamesError } = useTranscriptNames();
-  const { transcriptsData, loading: transcriptsDataLoading, error: transcriptsDataError } = useTranscriptsData(ROOT_URL, transcriptSelection, transcriptQualityScoreThreshold, maxPointsPerTranscript, omeTiffScaleFactor);
-
 
   // Hardcoded rendering properties for now
   const imageChannelProps = useMemo(() => ({
@@ -315,87 +183,40 @@ const App: React.FC<AppProps> = ({}) => {
       interiorProteinChannelContrastRange, dapiChannelVisible, boundaryChannelVisible, 
       interiorRnaChannelVisible, interiorProteinChannelVisible]);
 
-const handlePolygonClick = async (info: any, ROOT_URL: string) => {
-  if (!info.object) {
-    setTooltipContent(null);
-    setSelectedPolygonIndex(null);
-    return;
-  }
 
-  setTooltipContent(<CustomLoadingCircle  size={14} text="Loading cell info " />);
-  setTooltipPos({ x: info.x, y: info.y });
-  setSelectedPolygonIndex(info.object);
+  // states: polygons
+  const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
+  const [cellAnnotations, setCellAnnotations] = useState<string>(); // Selected annotation key
+  const [cellAnnotationsCodes, setCellAnnotationsCodes] = useState<Uint8Array>(new Uint8Array); // Actual annotation data
+  const [cellAnnotationsCats, setCellAnnotationsCats] = useState<string[]>([]); // Actual annotation data
 
-  const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
+  // combine cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats to avoid state cascading effects
+  const [cellsDataState, setCellsDataState] = useState<CellsDataStateType>({
+      cellAnnotationsSelection: '',
+      cellAnnotationsCodes: {},
+      cellAnnotationsCats: [],
+  });
 
-  setTooltipContent(
-    <div>
-      <div dangerouslySetInnerHTML={{ __html: polyInfo }} />
-      <div style={{ marginTop: "6px", opacity: 0.7 }}>
-        Layer: {info.layer.id}
-      </div>
-    </div>
-  );
-};
+  const [polygonOpacity, setPolygonOpacity] = useState(0.7);
+  const [layerVisibility, setLayerVisibility] = useState<Record<number, boolean>>({});
+  const [selectedPolygonIndex, setSelectedPolygonIndex] = useState<number | null>(null);
+  const [cellsMenuAlignment, setCellsMenuAlignment] = useState<string>('solid');
+  const [polygonResolutionLevel, setPolygonResolutionLevel] = useState<string>("medium");
 
+  const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
 
-  // ui theme based on system preference and/or darkmode toggle
-  const getSystemTheme = () =>
-    window.matchMedia &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches
-      ? 'dark'
-      : 'light';
-
-  const [mode, setMode] = useState<'light' | 'dark'>(getSystemTheme());
-
-  // update if system changes while app is running
-  useEffect(() => {
-    const listener = (e: MediaQueryListEvent) => {
-      setMode(e.matches ? 'dark' : 'light');
-    };
-
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    media.addEventListener('change', listener);
-
-    return () => {
-      media.removeEventListener('change', listener);
-    };
-  }, []);
-  
-
-  // generate theme with memo
-  const theme = useMemo(() => createTheme({ palette: { mode } }), [mode]);
-  const deckBgColor = mode === 'dark' ? '#000000' : '#f0f0f0';
-  const iconColor = mode === 'light' ? '#000000' : '#f0f0f0';
-
-
-
-  // initialize layer visibility when cell annotations change
-  // useEffect(() => {
-  //   if (cellsDataState.cellAnnotationsCats.length > 0) {
-  //     const initialVisibility: Record<number, boolean> = {};
-  //     cellsDataState.cellAnnotationsCats.forEach((_, idx) => {
-  //       initialVisibility[idx] = true; // all layers visible by default
-  //     });
-  //     setLayerVisibility(initialVisibility);
-  //   }
-  // }, [cellAnnotationsCats]);
-
-
-  // event handlers
   const handleOpacityChange = useCallback((event: any, value: number | number[]) => {
     setPolygonOpacity(value as number);
   }, []);
 
-
-const handlePolygonResolutionChange = useCallback(
-  (_event: React.MouseEvent<HTMLElement>, value: string| null) => {
-    if (value !== null) {
-      setPolygonResolutionLevel(value);
-    }
-  },
-  []
-);
+  const handlePolygonResolutionChange = useCallback(
+    (_event: React.MouseEvent<HTMLElement>, value: string| null) => {
+      if (value !== null) {
+        setPolygonResolutionLevel(value);
+      }
+    },
+    []
+  );
 
   const handleCellLayerVisibilityChange = useCallback((layerIndex: number, visible: boolean) => {
     setLayerVisibility(prev => ({
@@ -413,272 +234,217 @@ const handlePolygonResolutionChange = useCallback(
     setLayerVisibility(newVisibility);
   }, [layerVisibility, cellAnnotationsCats]);
 
-
-const handleCellAnnotationsChange = async (_: any, selectedKey: string) => {
-  const callId = Math.random().toString(36).substr(2, 9);
-  // setIsLoadingPolygonAnnotations(true);
-  
-  try {
-    let cats: string[] = [];
-    let codeData: Uint8Array = new Uint8Array();
-
-    if (selectedKey !== 'None') {
-      const obsAttrs = await openGroup(`${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/`);
-      const attrs = await obsAttrs.attrs.asObject();
-      cats = attrs['categories'];   
-
-      const codeArr = await openArray({store: `${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/codes/`});
-      const codes = await codeArr.get(null) as unknown as {data: Uint8Array};
-      codeData = codes.data;
-
-    } else {
-      const obsAttrs = await openGroup(`${ROOT_URL}/cells.zarr/`);
-      const attrs = await obsAttrs.attrs.asObject();
-      cats = ['All cells'];
-      codeData = new Uint8Array(attrs['number_cells']);
+  const handleCellsMenuTypeChange = (
+    event: React.MouseEvent<HTMLElement>,
+    newAlignment: string,
+  ) => {
+    if (newAlignment !== null) {
+      setCellsMenuAlignment(newAlignment);
     }
-
-    const separatedCellAnnotationsCodes = separateGroups(codeData);
-
-    setCellsDataState({
-      cellAnnotationsSelection: selectedKey,
-      cellAnnotationsCodes: separatedCellAnnotationsCodes, 
-      cellAnnotationsCats: cats, 
-    });
-
-  } catch (error) {
-    console.error('Failed to fetch cell annotation data:', error);
-  } finally {
-    // setIsLoadingPolygonAnnotations(false);
-  }
-};
-
-
-
-// DECLGL LAYERS //
-
-// polygon prep
-const numColors = ANNOTATION_COLORS.length;
-
-// for colors
-const cellAnnotationsColorMap = {} as CellAnnotationsColorMap;
-for (let i = 0, len = cellsDataState.cellAnnotationsCats.length; i < len; i++) {
-  cellAnnotationsColorMap[cellsDataState.cellAnnotationsCats[i]] = ANNOTATION_COLORS[i % numColors];
-}
-
-// precalculate polygon geometry constants
-let half = Math.floor(polygonOffset / 2);
-if (half % 2 !== 0) {
-  half += 1;
-}
-
-// split out data by annotation code
-// const separatedCellAnnotationsCodes = useMemo(
-//   () => separateGroups(cellAnnotationsCodes),
-//   [cellAnnotationsCodes]  
-// );
-
-// cache annotations to avoid repeated lookups
-const annotationCache = {} as any; 
-
-const cellAnnotationsSelection = useMemo(() => {
-  if (!cellsDataState?.cellAnnotationsSelection) return null;
-  return {
-    label: cellsDataState.cellAnnotationsSelection,
-    value: cellsDataState.cellAnnotationsSelection
   };
-}, [cellsDataState?.cellAnnotationsSelection]);
 
-
-// actual polygon deck layer
-// precalc downsampled polygons once outside of the layer
-const downsampledPolygonData = useMemo(() => {
-  if (!polygonCoords || !polygonOffset) return null;
-  //@ts-ignore
-  const nVerts = polygonResolutionOptions[polygonResolutionLevel][0]; //@ts-ignore
-  const step = polygonResolutionOptions[polygonResolutionLevel][1];
+  const handleCellAnnotationsChange = async (_: any, selectedKey: string) => {
+    try {
+      let cats: string[] = [];
+      let codeData: Uint8Array = new Uint8Array();
   
-  // if high res, nthing to do
-  if (nVerts === polygonOffset) {
-    return { data: polygonCoords, vertCount: polygonOffset }
-  }
+      if (selectedKey !== 'None') {
+        const obsAttrs = await openGroup(`${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/`);
+        const attrs = await obsAttrs.attrs.asObject();
+        cats = attrs['categories'];   
   
-  const numPolygons = polygonCoords.length / polygonOffset;
-  const downsampled = new Float32Array(numPolygons * nVerts);
+        const codeArr = await openArray({store: `${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/codes/`});
+        const codes = await codeArr.get(null) as unknown as {data: Uint8Array};
+        codeData = codes.data;
   
-  for (let polyIdx = 0; polyIdx < numPolygons; polyIdx++) {
-    const srcStart = polyIdx * polygonOffset;
-    const dstStart = polyIdx * nVerts;
-    
-    // first point
-    downsampled[dstStart] = polygonCoords[srcStart];
-    downsampled[dstStart + 1] = polygonCoords[srcStart + 1];
-    
-    // middle points
-    let j = 2;
-    for (let i = step; j < nVerts - 1; i += step, j += 2) {
-      downsampled[dstStart + j] = polygonCoords[srcStart + i];
-      downsampled[dstStart + j + 1] = polygonCoords[srcStart + i + 1];
-    }
-    
-    // close polygon
-    downsampled[dstStart + nVerts - 2] = downsampled[dstStart];
-    downsampled[dstStart + nVerts - 1] = downsampled[dstStart + 1];
-  }
-  
-  return { data: downsampled, vertCount: nVerts };
-}, [polygonCoords, polygonOffset, polygonResolutionLevel]);
-
-
-// create the polygon layer
-const polygonLayers = useMemo(() => {
-  if (!polygonCoords || !downsampledPolygonData || !cellsDataState) return null;
-  const polyLayers = [];
-  
-  if (!polygonCoords || !downsampledPolygonData || !cellsDataState) {
-    return null;
-  }
-  // deconstruct cells data
-  const cellAnnotations = cellsDataState.cellAnnotationsSelection
-  const separatedCellAnnotationsCodes = cellsDataState.cellAnnotationsCodes
-  const cellAnnotationsCats = cellsDataState.cellAnnotationsCats
-  
-  const { data: polyData, vertCount } = downsampledPolygonData;
-
-  for (const key in separatedCellAnnotationsCodes) {
-    const indices = separatedCellAnnotationsCodes[key];
-    const keyInt = parseInt(key);
-    
-    if (layerVisibility[keyInt] === false) continue;
-    
-    if (!(keyInt in annotationCache)) {
-      annotationCache[keyInt] = cellAnnotationsCats[keyInt];
-    }
-    const annotationValue = annotationCache[keyInt];
-    const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
-
-
-    polyLayers.push(new PolygonLayer({
-      id: annotationValue,
-      data: indices,
-      visible: cellsLayerVisible,
-      getPolygon: (index) => {
-        const start = index * vertCount;
-        return polyData.slice(start, start + vertCount);
-      },
-      getLineColor: fillColor as any,
-      lineWidthMinPixels: 1, // affects line density when zoomed out
-      lineWidthMaxPixels: 2, // affects line density when zoomed in
-      lineWidthScale: 0.5,
-      getLineWidth: 2,
-
-      getFillColor: fillColor as any, 
-      opacity: polygonOpacity,
-      filled: (cellsMenuAlignment === 'solid'),
-      positionFormat: 'XY',
-      pickable: true,
-      _normalize: false,
-      autoHighlight: true,
-      useDevicePixels: false,
-      onHover: (info) => getPolygonTooltip(info), //@ts-ignore
-      onClick: (info) => handlePolygonClick(info, ROOT_URL),
-      updateTriggers: {
-        getPolygon: [downsampledPolygonData],
-        getLineColor: [cellAnnotations],
-      },
-    }));
-  }
-
-  return polyLayers;
-}, [cellsDataState, cellsMenuAlignment, layerVisibility, cellsLayerVisible, downsampledPolygonData]);
-
-
-
-// transcripts layer
-// memoized layers for multi transcripts (points or heatmap based on transcriptsViewType)
-const transcriptLayers = useMemo(() => {
-  if (transcriptSelection.length===0) return [];
-
-  if (transcriptsViewType === 'heatmap') {
-    // default to first selected transcript for heat map for now
-    const firstTranscriptsData = transcriptsData[transcriptSelection[0].label].transcriptPositions;
-    if (!firstTranscriptsData || firstTranscriptsData.length === 0) return [];
-
-    const pointCount = firstTranscriptsData.length / 2;
-    
-    return [
-      new GridLayer({
-        id: 'transcript-grid-layer',
-        data: { length: pointCount },
-        visible: transcriptsLayerVisible,
-        getPosition: (d, { index }) => [
-          firstTranscriptsData[index * 2],
-          firstTranscriptsData[index * 2 + 1]
-        ] as any,
-        cellSize: heatmapGridSize, 
-        elevationScale: 0,
-        extruded: false,
-        colorRange: [
-          [68, 1, 84, Math.round(255 * heatmapOpacity)],   
-          [62, 74, 137, Math.round(255 * heatmapOpacity)],
-          [38, 130, 142, Math.round(255 * heatmapOpacity)],
-          [39, 176, 105, Math.round(255 * heatmapOpacity)],
-          [224, 227, 30, Math.round(255 * heatmapOpacity)]
-        ],
-        pickable: true,
-        upperPercentile: 100,
-        coverage: 1,
-        updateTriggers: {
-          getFillColor: heatmapOpacity,  
-          cellSize: heatmapGridSize     
-        },
-        //@ts-ignore
-        onHover: (info: any) => getCountHeatmapTooltip(info, transcriptSelection[0].label),
-
-        // callback which retrieves the min/max counts after aggregations are calculated. Used in color scale legend. 
-        onSetColorDomain: ([min, max]) => {setTranscriptHeatmapCountRange([min, max])}
-      })
-    ];
       } else {
-        
-        return Object.entries(transcriptsData).map(
-          ([transcriptName, transcriptInfo], transcriptIndex) => {
-            const {transcriptPositions} = transcriptInfo as TranscriptInfo;
-
-          if (transcriptPositions.length === 0) return null;
-
-          const pointCount = transcriptPositions.length / 2;
-
-          return new ScatterplotLayer({
-            id: `scatterplot-transcript-${transcriptIndex}`,
-            data: { length: pointCount },
-            visible: transcriptsLayerVisible,
-            getPosition: (d, { index }) => [
-              transcriptPositions[index * 2],
-              transcriptPositions[index * 2 + 1]
-            ] as any,
-            getFillColor: TRANSCRIPT_COLORS[transcriptIndex % TRANSCRIPT_COLORS.length] as any,
-            filled: true,
-            radiusScale: transcriptPointSize,
-            radiusMinPixels: 0.3,
-            getRadius: 5,
-            lineWidthMinPixels: 1,
-            pickable: false,
-            antialiasing: false,
-            updateTriggers: {
-              radiusScale: transcriptPointSize,
-            }
-          });
-        }).filter(Boolean); // remove null layers
+        const obsAttrs = await openGroup(`${ROOT_URL}/cells.zarr/`);
+        const attrs = await obsAttrs.attrs.asObject();
+        cats = ['All cells'];
+        codeData = new Uint8Array(attrs['number_cells']);
       }
-    }, [transcriptsData, transcriptPointSize, transcriptsViewType, heatmapOpacity, heatmapGridSize, transcriptsLayerVisible]);
+  
+      const separatedCellAnnotationsCodes = separateGroups(codeData);
+  
+      setCellsDataState({
+        cellAnnotationsSelection: selectedKey,
+        cellAnnotationsCodes: separatedCellAnnotationsCodes, 
+        cellAnnotationsCats: cats, 
+      });
+  
+    } catch (error) {
+      console.error('Failed to fetch cell annotation data:', error);
+    }
+  };
+
+  const handlePolygonClick = async (info: any, ROOT_URL: string) => {
+    if (!info.object) {
+      setTooltipContent(null);
+      setSelectedPolygonIndex(null);
+      return;
+    }
+  
+    setTooltipContent(<CustomLoadingCircle  size={14} text="Loading cell info " />);
+    setTooltipPos({ x: info.x, y: info.y });
+    setSelectedPolygonIndex(info.object);
+  
+    const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
+  
+    setTooltipContent(
+      <div>
+        <div dangerouslySetInnerHTML={{ __html: polyInfo }} />
+        <div style={{ marginTop: "6px", opacity: 0.7 }}>
+          Layer: {info.layer.id}
+        </div>
+      </div>
+    );
+  };
+
+  // polygon prep
+  const numColors = ANNOTATION_COLORS.length;
+
+  // for colors
+  const cellAnnotationsColorMap = {} as CellAnnotationsColorMap;
+  for (let i = 0, len = cellsDataState.cellAnnotationsCats.length; i < len; i++) {
+    cellAnnotationsColorMap[cellsDataState.cellAnnotationsCats[i]] = ANNOTATION_COLORS[i % numColors];
+  }
+
+  // precalculate polygon geometry constants
+  let half = Math.floor(polygonOffset / 2);
+  if (half % 2 !== 0) {
+    half += 1;
+  }
+
+  // cache annotations to avoid repeated lookups
+  const annotationCache = {} as any; 
+
+  const cellAnnotationsSelection = useMemo(() => {
+    if (!cellsDataState?.cellAnnotationsSelection) return null;
+    return {
+      label: cellsDataState.cellAnnotationsSelection,
+      value: cellsDataState.cellAnnotationsSelection
+    };
+  }, [cellsDataState?.cellAnnotationsSelection]);
+
+  // actual polygon deck layer
+  // precalc downsampled polygons once outside of the layer
+  const downsampledPolygonData = useMemo(() => {
+    if (!polygonCoords || !polygonOffset) return null;
+    //@ts-ignore
+    const nVerts = polygonResolutionOptions[polygonResolutionLevel][0]; //@ts-ignore
+    const step = polygonResolutionOptions[polygonResolutionLevel][1];
+    
+    // if high res, nthing to do
+    if (nVerts === polygonOffset) {
+      return { data: polygonCoords, vertCount: polygonOffset }
+    }
+    
+    const numPolygons = polygonCoords.length / polygonOffset;
+    const downsampled = new Float32Array(numPolygons * nVerts);
+    
+    for (let polyIdx = 0; polyIdx < numPolygons; polyIdx++) {
+      const srcStart = polyIdx * polygonOffset;
+      const dstStart = polyIdx * nVerts;
+      
+      // first point
+      downsampled[dstStart] = polygonCoords[srcStart];
+      downsampled[dstStart + 1] = polygonCoords[srcStart + 1];
+      
+      // middle points
+      let j = 2;
+      for (let i = step; j < nVerts - 1; i += step, j += 2) {
+        downsampled[dstStart + j] = polygonCoords[srcStart + i];
+        downsampled[dstStart + j + 1] = polygonCoords[srcStart + i + 1];
+      }
+      
+      // close polygon
+      downsampled[dstStart + nVerts - 2] = downsampled[dstStart];
+      downsampled[dstStart + nVerts - 1] = downsampled[dstStart + 1];
+    }
+    
+    return { data: downsampled, vertCount: nVerts };
+  }, [polygonCoords, polygonOffset, polygonResolutionLevel]);
+
+  // create the polygon layer
+  const polygonLayers = useMemo(() => {
+    if (!polygonCoords || !downsampledPolygonData || !cellsDataState) return null;
+    const polyLayers = [];
+    
+    if (!polygonCoords || !downsampledPolygonData || !cellsDataState) {
+      return null;
+    }
+    // deconstruct cells data
+    const cellAnnotations = cellsDataState.cellAnnotationsSelection
+    const separatedCellAnnotationsCodes = cellsDataState.cellAnnotationsCodes
+    const cellAnnotationsCats = cellsDataState.cellAnnotationsCats
+    
+    const { data: polyData, vertCount } = downsampledPolygonData;
+
+    for (const key in separatedCellAnnotationsCodes) {
+      const indices = separatedCellAnnotationsCodes[key];
+      const keyInt = parseInt(key);
+      
+      if (layerVisibility[keyInt] === false) continue;
+      
+      if (!(keyInt in annotationCache)) {
+        annotationCache[keyInt] = cellAnnotationsCats[keyInt];
+      }
+      const annotationValue = annotationCache[keyInt];
+      const fillColor = cellAnnotationsColorMap[annotationValue] || [128, 128, 128, 200];
+
+
+      polyLayers.push(new PolygonLayer({
+        id: annotationValue,
+        data: indices,
+        visible: cellsLayerVisible,
+        getPolygon: (index) => {
+          const start = index * vertCount;
+          return polyData.slice(start, start + vertCount);
+        },
+        getLineColor: fillColor as any,
+        lineWidthMinPixels: 1, // affects line density when zoomed out
+        lineWidthMaxPixels: 2, // affects line density when zoomed in
+        lineWidthScale: 0.5,
+        getLineWidth: 2,
+
+        getFillColor: fillColor as any, 
+        opacity: polygonOpacity,
+        filled: (cellsMenuAlignment === 'solid'),
+        positionFormat: 'XY',
+        pickable: true,
+        _normalize: false,
+        autoHighlight: true,
+        useDevicePixels: false,
+        onHover: (info) => getPolygonTooltip(info), //@ts-ignore
+        onClick: (info) => handlePolygonClick(info, ROOT_URL),
+        updateTriggers: {
+          getPolygon: [downsampledPolygonData],
+          getLineColor: [cellAnnotations],
+        },
+      }));
+    }
+
+    return polyLayers;
+  }, [cellsDataState, cellsMenuAlignment, layerVisibility, cellsLayerVisible, downsampledPolygonData]);
+
+  
+  // --- TRANSCRIPTS HOOK ---
+  const { 
+    layers: transcriptLayers, 
+    renderControls: renderTranscriptControls, 
+    isAvailable: transcriptsAvailable,
+    selection: transcriptSelection, // for Badge & Download
+    colorMap: transcriptColorMap, // for Download
+    viewType: transcriptsViewType, // for Download
+    countRange: transcriptHeatmapCountRange, // for Download
+    isLoading: transcriptsLoading
+  } = useTranscriptsLayer(dataVisibility.transcripts);
+
 
   // memoized array of all layers
   const layers = useMemo(() => {
     const layerArray = [];
     
-    // if (tileLayer) layerArray.push(tileLayer);
-
     if (polygonLayers) {
       if (Array.isArray(polygonLayers)) {
         layerArray.push(...polygonLayers);
@@ -687,6 +453,7 @@ const transcriptLayers = useMemo(() => {
       }
     }
 
+    // Add transcript layers from the hook
     if (transcriptLayers) {
       if (Array.isArray(transcriptLayers)) {
         layerArray.push(...transcriptLayers);
@@ -696,23 +463,24 @@ const transcriptLayers = useMemo(() => {
     }
     
     return layerArray;
-  // }, [tileLayer, polygonLayers, transcriptLayers]);
   }, [ polygonLayers, transcriptLayers]);
 
+  // --- HOOKS ---
+  const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();
+
   // some error handling
-  if (metadataError || polygonError || transcriptNamesError || transcriptsDataError) {
+  if (metadataError || polygonError) {
     return (
       <Box sx={{ p: 2 }}>
         <Alert severity="error">
-          {metadataError || polygonError || transcriptNamesError || transcriptsDataError}
+          {metadataError || polygonError }
         </Alert>
       </Box>
     );
   }
 
   // loading state
-  // if (metadataLoading || polygonLoading || transcriptNamesLoading) {
-  if ( polygonLoading || transcriptNamesLoading) {
+  if ( polygonLoading ) {
     return (
       <Box sx={{ 
         display: 'flex', 
@@ -814,26 +582,28 @@ return (
           </IconButton>
         </Tooltip>
 
-        {/* Transcripts Button */}
-        <Tooltip title="Transcripts layer" placement="right" arrow>
-          <IconButton
-            onClick={() => setActiveSection(activeSection === 'transcripts' ? null : 'transcripts' as any)}
-            sx={{
-              width: HEADER_HEIGHT,
-              height: 48,
-              borderRadius: 0,
-              backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.main : 'transparent',
-              color: activeSection === 'transcripts' ? theme.palette.primary.contrastText : theme.palette.text.primary,
-              '&:hover': {
-                backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.dark : theme.palette.action.hover,
-              },
-            }}
-          >
-            <Badge badgeContent={transcriptSelection.length} color="primary">
-              <Icon icon="ph:dna-light" width={ICON_WIDTH} height={ICON_HEIGHT} />
-            </Badge>
-          </IconButton>
-        </Tooltip>
+        {/* Transcripts Button - Only render if available */}
+        {transcriptsAvailable && (
+          <Tooltip title="Transcripts layer" placement="right" arrow>
+            <IconButton
+              onClick={() => setActiveSection(activeSection === 'transcripts' ? null : 'transcripts' as any)}
+              sx={{
+                width: HEADER_HEIGHT,
+                height: 48,
+                borderRadius: 0,
+                backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.main : 'transparent',
+                color: activeSection === 'transcripts' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+                '&:hover': {
+                  backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.dark : theme.palette.action.hover,
+                },
+              }}
+            >
+              <Badge badgeContent={transcriptSelection.length} color="primary">
+                <Icon icon="ph:dna-light" width={ICON_WIDTH} height={ICON_HEIGHT} />
+              </Badge>
+            </IconButton>
+          </Tooltip>
+        )}
 
         {/* Spacer if needed */}
         <Box sx={{ flexGrow: 1 }} />
@@ -1283,179 +1053,12 @@ return (
               </Box>
             )}
 
-            {/* Transcripts Content */}
-            {activeSection === 'transcripts' && (
-              <Box sx={{p:1}}>
-                <Box sx={{ mb: 2 }}>
-                  <FormControl fullWidth size="small">
-                    <InputLabel id="transcripts-dropdown-label"></InputLabel>
-                    <Autocomplete
-                      multiple
-                      options={transcriptNames.map((name, idx) => ({ label: name, value: idx }))}
-                      value={transcriptSelection || []}
-                      onChange={(_, newValue) => {
-                        setTranscriptSelection(newValue as any);
-                      }} 
-                      getOptionLabel={(option) => option.label}
-                      isOptionEqualToValue={(option, value) => option.value === value.value}
-                      renderInput={(params) => (
-                        <TextField
-                          {...params}
-                          label="Genes"
-                          variant="outlined"
-                          disabled={transcriptNamesLoading}
-                          placeholder="Select Genes"
-                        />
-                      )}
-                      disabled={transcriptNamesLoading}
-                      fullWidth
-                      size="small"
-                    />
-                  </FormControl>
-                </Box>
-
-                {/* Transcripts legend */}
-                <Box sx={{ mb: 2 }}>
-                  <Box sx={{ mb: 2 }}>
-                    {transcriptSelection.map((selected, idx) => {
-                      const name = selected.label;
-                      const info = transcriptsData[name];
-
-                      const isLoadingTranscripts = !info;
-                      const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
-
-                      const downsampledCount = info?.nDownsampledTranscripts ?? 0;
-                      const totalCount = info?.nTotalTranscripts ?? 0;
-
-                      const isHeatmapMode = transcriptsViewType === 'heatmap';
-                      const isFirstTranscript = idx === 0;
-                      const isDisplayedInHeatmap = isHeatmapMode && isFirstTranscript;
-                      const isGreyedOut = isHeatmapMode && !isFirstTranscript;
-
-                      // Safely use isDownsampled only if info exists
-                      const countsInfoText = isLoadingTranscripts
-                        ? name
-                        : info.isDownsampled
-                          ? `${name} (${downsampledCount.toLocaleString()} / ${totalCount.toLocaleString()})`
-                          : `${name} (${totalCount.toLocaleString()})`;
-
-                      return (
-                        <Box key={name} sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-                          <Box
-                            sx={{
-                              width: 16,
-                              height: 16,
-                              borderRadius: '50%',
-                              backgroundColor: isGreyedOut
-                                ? 'rgba(128, 128, 128, 0.3)'
-                                : `rgba(${color.join(',')})`,
-                              border: '1px solid #333',
-                              mr: 1,
-                              opacity: isGreyedOut ? 0.5 : 1,
-                            }}
-                          />
-
-                          <Typography
-                            variant="body2"
-                            sx={{
-                              color: isGreyedOut ? 'text.disabled' : 'text.primary',
-                              opacity: isGreyedOut ? 0.6 : 1,
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 0.5, // space between text and icon
-                            }}
-                          >
-                            {isLoadingTranscripts ? (
-                              <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                                {name}{' '}
-                                (<CustomLoadingCircle size={12} text="Loading transcripts" />)
-                              </Box>
-                            ) : (
-                              <Box sx={{ display: 'flex', alignItems: 'bottom', gap: 0 }}>
-                                <span>{countsInfoText}</span>
-
-                                {/* Info icon for downsampled transcripts */}
-                                {info?.isDownsampled && (
-                                  <Tooltip
-                                    title="Points for this transcript were downsampled for performance reasons. Consider using the heatmap."
-                                    arrow
-                                    placement='right'
-                                  >
-                                    <Icon icon="material-symbols-light:info-outline-rounded" width={20} height={20} style={{color: '#90caf9'}} />
-                                  </Tooltip>
-                                )}
-
-                                {isDisplayedInHeatmap && (
-                                  <Typography
-                                    sx={{
-                                      fontStyle: 'italic',
-                                      color: 'text.secondary',
-                                      fontSize: '0.8rem',
-                                      display: 'flex', alignItems: 'bottom', gap: 0,
-                                      ml: 0.5}}
-                                  >
-                                    - Currently displayed in heatmap
-                                  </Typography>
-                                )}
-                              </Box>
-                            )}
-                          </Typography>
-                        </Box>
-
-                      );
-                    })}
-
-                  </Box>
-
-                  <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
-                    <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-                      Total transcripts:{' '}
-                      {transcriptSelection.reduce((sum, sel) => {
-                        const info = transcriptsData[sel.label];
-                        if (!info) return sum;
-
-                        // Each point = 2 entries (x,y)
-                        return sum + info.transcriptPositions.length / 2;
-                      }, 0).toLocaleString()}
-                    </Typography>
-                  </Box>
-                </Box>
-
-                {/* Transcripts layer menus */}
-                <ViewTranscriptsAsToggle 
-                  setTranscriptsViewType={setTranscriptsViewType}
-                  heatmapOpacity={heatmapOpacity}
-                  setHeatmapOpacity={setHeatmapOpacity}
-                  heatmapGridSize={heatmapGridSize}
-                  setHeatmapGridSize={setHeatmapGridSize}
-                  transcriptPointSize={transcriptPointSize}
-                  maxPointsPerTranscript={maxPointsPerTranscript}
-                  setMaxPointsPerTranscript={setMaxPointsPerTranscript}
-                  setTranscriptPointSize={setTranscriptPointSize}
-                  transcriptHeatmapCountRange={transcriptHeatmapCountRange}
-                  transcriptsMenuAlignment={transcriptsMenuAlignment}
-                  handleTranscriptsMenuTypeChange={handleTranscriptsMenuTypeChange}
-                  transcriptQualityScoreThreshold={transcriptQualityScoreThreshold}
-                  setTranscriptQualityScoreThreshold={setTranscriptQualityScoreThreshold}
-
-                />
-              </Box>
-            )}
+            {/* Transcripts Content (Rendered via Hook) */}
+            {activeSection === 'transcripts' && renderTranscriptControls()}
           </Box>
         </Box>
       )}
-    {/* <DeckGL
-      views={[new OrthographicView({ id: 'ortho'})]}  
-      layers={layers}
-      initialViewState={{
-        ortho: INITIAL_VIEW_STATE  
-      }}
-      controller={true}
-      getTooltip={getTooltip}
-      style={{
-        backgroundColor: deckBgColor
-      }}
-    /> */}
+
      <PictureInPictureViewer
      //@ts-ignore
        loader={loader.data}//@ts-ignore

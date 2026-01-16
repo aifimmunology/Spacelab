@@ -3,13 +3,12 @@ import { openArray, openGroup} from 'zarr';
 import { ROOT_URL } from '../config/constants';
 
 
-import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType } from '../config/types';
+import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType, TranscriptsData} from '../config/types';
 import { omeTiffScaleFactor, nObsCutoff} from '../config/constants';
 import { TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION, 
         CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION } from '../config/supportedXeniumVersions';
 
-// @ts-ignore
-import { File as H5File } from 'jsfive';
+// import { File as H5File } from 'jsfive';
 
 
 // get data set info from zarr attrs to display in (!) info tab
@@ -62,6 +61,7 @@ export const useDatssetInfo = () => {
   }, []);
   return {datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo};
 }
+
 
 export const useDZIMetadata = () => {
   const [dimensions, setDimensions] = useState<TilelayerDimensions>();
@@ -139,6 +139,7 @@ export const useDZIMetadata = () => {
   return { dimensions, loading, error };
 };
 
+
 export const usePolygonData = (ROOT_URL: string) => {
   const [obsKeysForPlottingAnnotations, setObsKeysForPlottingAnnotations] = useState<string[]>([]);
   const [polygonOffset, setPolygonOffset] = useState<number>(0);
@@ -206,26 +207,11 @@ export const usePolygonData = (ROOT_URL: string) => {
 };
 
 
-// transcript info type that is retured by useTranscriptPositions below
-export interface TranscriptInfo {
-  transcriptPositions: Float32Array;
-  transcriptQScores: (Float32Array | Float64Array | Uint8Array);
-  transcriptIndex: number;
-  nTotalTranscripts: number;
-  nDownsampledTranscripts: number;
-  isDownsampled: boolean;
-}
-type TranscriptsData = {
-  [transcriptName: string]: TranscriptInfo;
-};
-
 
 // Assumes you are using a bundler like Vite/Webpack that supports this syntax
 // If using Create React App, you might need: new Worker(new URL('./transcripts.worker.ts', import.meta.url));
-
 // NOTE will need to update for Vite:
 // import TranscriptsWorker from './transcripts.worker?worker'; 
-
 export const useTranscriptsData = (
   ROOT_URL: string,
   transcriptSelection: TranscriptsDropdownSelectionType,
@@ -280,7 +266,7 @@ export const useTranscriptsData = (
   }, [ROOT_URL, transcriptQualityScoreThreshold, maxPointsPerTranscript, omeTiffScaleFactor]);
 
 
-  // 2. Fetching Logic (Diffing)
+  // fetching logic (diffing)
   useEffect(() => {
     if (!workerRef.current) return;
 
@@ -334,48 +320,47 @@ export const useTranscriptsData = (
 
 
 
+// not currently needed, but hang on to it for now since it works
+// export const useH5adData = (ROOT_URL: string) => {
+//   const [h5adData, setH5adData] = useState<any>(null);
+//   const [loading, setLoading] = useState(true);
+//   const [error, setError] = useState<string>();
 
+//   useEffect(() => {
+//     let isMounted = true;
 
-export const useH5adData = (ROOT_URL: string) => {
-  const [h5adData, setH5adData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+//     const loadH5ad = async () => {
+//       try {
+//         const response = await fetch(`${ROOT_URL}/xenium_TIS02790-001_adata_scvi_cellcharter.h5ad`);
+//         const buffer = await response.arrayBuffer();
 
-  useEffect(() => {
-    let isMounted = true;
+//         const f = new H5File(buffer);
 
-    const loadH5ad = async () => {
-      try {
-        const response = await fetch(`${ROOT_URL}/xenium_TIS02790-001_adata_scvi_cellcharter.h5ad`);
-        const buffer = await response.arrayBuffer();
+//         const cellIdDataset = f.get('obs/cell_id');
 
-        const f = new H5File(buffer);
+//         const cellIdsRaw = cellIdDataset?.value;
+//         const cellIds = Array.from(cellIdsRaw, x => String(x));
 
-        const cellIdDataset = f.get('obs/cell_id');
+//         if (isMounted) {
+//           setH5adData(cellIds);
+//         }
+//       } catch (err) {
+//         console.error('Failed to load H5AD:', err);
+//         if (isMounted) {
+//           setError('Failed to load .h5ad — check CORS, path, and file format');
+//         }
+//       } finally {
+//         if (isMounted) {
+//           setLoading(false);
+//         }
+//       }
+//     };
 
-        const cellIdsRaw = cellIdDataset?.value;
-        const cellIds = Array.from(cellIdsRaw, x => String(x));
+//     loadH5ad();
+//     return () => {
+//       isMounted = false;
+//     };
+//   }, [ROOT_URL]);
 
-        if (isMounted) {
-          setH5adData(cellIds);
-        }
-      } catch (err) {
-        console.error('Failed to load H5AD:', err);
-        if (isMounted) {
-          setError('Failed to load .h5ad — check CORS, path, and file format');
-        }
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    loadH5ad();
-    return () => {
-      isMounted = false;
-    };
-  }, [ROOT_URL]);
-
-  return { h5adData, loading, error };
-};
+//   return { h5adData, loading, error };
+// };

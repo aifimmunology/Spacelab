@@ -1,5 +1,12 @@
 import { COLOR_OPTIONS } from "./constants";
 
+
+export interface AppProps {
+  polygonData?: number[][];
+  autoHighlight?: boolean;
+  onTilesLoad?: () => void;
+}
+
 export type TranscriptsDropdownSelectionType = {
   label: string;
   value: number;
@@ -59,3 +66,20 @@ export interface CellsDataStateType {
   cellAnnotationsCodes: Record<number, number[]>, // unique cell type codes as keys and indices of those cells as values
   cellAnnotationsCats: string[], // unique cell label strings to decode codes
 }
+
+
+
+
+// transcript info type that is retured by useTranscriptPositions below
+export interface TranscriptInfo {
+  transcriptPositions: Float32Array;
+  transcriptQScores: (Float32Array | Float64Array | Uint8Array);
+  transcriptIndex: number;
+  nTotalTranscripts: number;
+  nDownsampledTranscripts: number;
+  isDownsampled: boolean;
+}
+
+export type TranscriptsData = {
+  [transcriptName: string]: TranscriptInfo;
+};

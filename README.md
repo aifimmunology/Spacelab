@@ -60,6 +60,7 @@ The app will be running on `http://localhost:3000/`.
 
 ### 0.6.0
 - Added transcript downsampling, Q-score filtering, and worker processing.  
+- Refactor transcripts layer component so it's easier to manage.
 
 ### 0.5.2
 - Add ability to export current view to image. 

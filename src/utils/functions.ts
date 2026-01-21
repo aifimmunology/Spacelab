@@ -29,11 +29,14 @@ export function encodeCellIdToStr(cellIdPrefix: number, datasetSuffix: number = 
 }
 
 
-export function separateGroups(uint8Array: Uint8Array): Record<number, number[]> {
+export function separateGroups(codes: Uint8Array): Record<number, number[]> {
+  // separate array of cell codes by annotation group/label
+  // codes is a int encoded label
+  // cats are the string labels for each code index
   const indexObj = {} as Record<number, number[]>;
   
-  for (let i = 0, len = uint8Array.length; i < len; i++) {
-    const value = uint8Array[i];
+  for (let i = 0, len = codes.length; i < len; i++) {
+    const value = codes[i];
     (indexObj[value] ??= []).push(i);
   }
   
@@ -56,41 +59,43 @@ export const sumCellCountsOfVisibleGroups = (
 
 
 export const getPolygonTooltip = (info: any) => {
-    if (info.object !== undefined) {
-      // create or update tooltip
-      const tooltip = document.getElementById('deckgl-tooltip') || (() => {
-        const div = document.createElement('div');
-        div.id = 'deckgl-tooltip';
-        div.style.position = 'absolute';
-        div.style.pointerEvents = 'none';
-        div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-        div.style.color = 'white';
-        div.style.padding = '8px 12px';
-        div.style.borderRadius = '5px';
-        div.style.fontSize = '12px';
-        div.style.fontFamily = 'monospace';
-        div.style.zIndex = '1000';
-        div.style.transition = 'opacity 0.2s';
-        document.body.appendChild(div);
-        return div;
-      })();
+  if (info.picked) {
+    // create or update tooltip
+    const tooltip = document.getElementById('deckgl-tooltip') || (() => {
+      const div = document.createElement('div');
+      div.id = 'deckgl-tooltip';
+      div.style.position = 'absolute';
+      div.style.pointerEvents = 'none';
+      div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
+      div.style.color = 'white';
+      div.style.padding = '8px 12px';
+      div.style.borderRadius = '5px';
+      div.style.fontSize = '12px';
+      div.style.fontFamily = 'monospace';
+      div.style.zIndex = '1000';
+      div.style.transition = 'opacity 0.2s';
+      document.body.appendChild(div);
+      return div;
+    })();
 
-      tooltip.innerHTML = `Annotation: ${info.layer.id}<br/> <small>Click for more info</small>`;
-      tooltip.style.left = `${info.x + 10}px`;
-      tooltip.style.top = `${info.y - 0}px`;
-      tooltip.style.opacity = '1';
-      tooltip.style.display = 'block';
-    } else {
-      // hide tooltip when not hovering
-      const tooltip = document.getElementById('deckgl-tooltip');
-      if (tooltip) {
-        tooltip.style.opacity = '0';
-        setTimeout(() => {
-          tooltip.style.display = 'none';
-        }, 200);
-      }
+    tooltip.innerHTML = `${info.layer.id}`;
+    
+    tooltip.style.left = `${info.x + 10}px`;
+    tooltip.style.top = `${info.y}px`;
+    tooltip.style.opacity = '1';
+    tooltip.style.display = 'block';
+
+  } else {
+    // hide tooltip when not hovering
+    const tooltip = document.getElementById('deckgl-tooltip');
+    if (tooltip) {
+      tooltip.style.opacity = '0';
+      setTimeout(() => {
+        tooltip.style.display = 'none';
+      }, 200);
     }
-  };
+  }
+};
 
 
 

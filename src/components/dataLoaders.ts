@@ -43,7 +43,6 @@ export const useDatssetInfo = () => {
       setDatasetGenePanelInfo(panelInfo);
 
     }
-
     // validate data versions (should minor version be validated too??? 10x says only major version changes will break things...)
     if (!CELLS_ZARR_MAJOR_VERSION.includes(datasetInfo.major_version) && datasetInfo.major_version !== 0) {
       throw new Error(`Unsupported cells.zarr major version ${datasetInfo.major_version}. Supported major versions: ${CELLS_ZARR_MAJOR_VERSION.join(', ')}`);
@@ -144,6 +143,7 @@ export const usePolygonData = (ROOT_URL: string) => {
   const [obsKeysForPlottingAnnotations, setObsKeysForPlottingAnnotations] = useState<string[]>([]);
   const [polygonOffset, setPolygonOffset] = useState<number>(0);
   const [polygonCoords, setPolygonCoords] = useState<any>(null);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
 
@@ -160,10 +160,10 @@ export const usePolygonData = (ROOT_URL: string) => {
         let arr = await z.get(null) as {data:Float32Array};
 
         // scale vertex coords to match ome-tiff
-        for (let i = 0; i < arr.data.length; i++) {
-            arr.data[i] = arr.data[i] * omeTiffScaleFactor;
+        const rawData = arr.data;
+        for (let i = 0; i < rawData.length; i++) {
+            rawData[i] = rawData[i] * omeTiffScaleFactor;
         }
-
 
         // get polygon offset attrs -- length of each polygon in the flat vertex coordinate array
         const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
@@ -177,10 +177,8 @@ export const usePolygonData = (ROOT_URL: string) => {
           (_group, idx) => nUniqueObs[idx] <= nObsCutoff
         );
 
-        
         if (isMounted) {
-          // setPolygonCoords(polys);
-          setPolygonCoords(arr.data);
+          setPolygonCoords(rawData); 
           setPolygonOffset(polygonOffset);
           setObsKeysForPlottingAnnotations(obsKeysForPlottingAnnotations);
         }
@@ -198,9 +196,7 @@ export const usePolygonData = (ROOT_URL: string) => {
 
     loadZarr();
 
-    return () => {
-      isMounted = false;
-    };
+    return () => {isMounted = false;};
   }, [ROOT_URL]);
 
   return {obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading, error };

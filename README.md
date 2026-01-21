@@ -58,6 +58,9 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions   
 
+### 0.7.0
+- Big polygon performance improvements, including worker  
+
 ### 0.6.0
 - Added transcript downsampling, Q-score filtering, and worker processing.  
 - Refactor transcripts layer component so it's easier to manage.

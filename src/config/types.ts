@@ -1,28 +1,17 @@
 import { COLOR_OPTIONS } from "./constants";
 
 
+// general app
 export interface AppProps {
   polygonData?: number[][];
   autoHighlight?: boolean;
   onTilesLoad?: () => void;
 }
 
-export type TranscriptsDropdownSelectionType = {
-  label: string;
-  value: number;
-}[];
-
-
-
 export type ColorOption = keyof typeof COLOR_OPTIONS;
 
-export interface TilelayerDimensions {
-  width: number;
-  height: number;
-  tileSize: number;
-}
 
-
+// data info layer
 export interface DataSetInfo {
   major_version: number;
   minor_version: number;
@@ -45,6 +34,13 @@ export interface DataSetTranscriptsInfo {
 }
 
 
+// image layer
+export type TilelayerDimensions = {
+  width: number;
+  height: number;
+  tileSize: number;
+}
+
 export interface ImageChannelSelections {
   selections: Array<{
     z: number;
@@ -56,21 +52,41 @@ export interface ImageChannelSelections {
   channelsVisible: boolean[];
 }
 
-export interface CellAnnotationsColorMap {
-  [key: string]: number[]; 
+
+// cells layer
+export type binaryPolygonDataType = {
+  string: {
+    positions: Float32Array;
+    startIndices: Uint32Array;
+    length: number;
+  }
 }
 
+export type CellAnnotationsColorMapType = {
+  [key: string]: [number, number, number]; 
+}
 
-export interface CellsDataStateType {
-  cellAnnotationsSelection: string, // the annotation from the cell annotaitons dropdown  
+export type CellsDataStateType = {
+  cellAnnotationsSelection: {label: string, value: string} | null, // the annotation from the cell annotaitons dropdown  
   cellAnnotationsCodes: Record<number, number[]>, // unique cell type codes as keys and indices of those cells as values
   cellAnnotationsCats: string[], // unique cell label strings to decode codes
 }
 
+export type polygonResolutionOptionsType = {
+  low: [number, number],
+  medium: [number, number], 
+  high: [number, number],
+}
+
+export type PolygonResolutionLevelType = keyof polygonResolutionOptionsType;
 
 
+// transcripts layer
+export type TranscriptsDropdownSelectionType = {
+  label: string;
+  value: number;
+}[];
 
-// transcript info type that is retured by useTranscriptPositions below
 export interface TranscriptInfo {
   transcriptPositions: Float32Array;
   transcriptQScores: (Float32Array | Float64Array | Uint8Array);
@@ -83,3 +99,5 @@ export interface TranscriptInfo {
 export type TranscriptsData = {
   [transcriptName: string]: TranscriptInfo;
 };
+
+

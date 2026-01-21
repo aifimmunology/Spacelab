@@ -2,14 +2,14 @@ import { RefObject} from 'react';
 import { saveAs } from "file-saver";
 import type { Deck } from "@deck.gl/core";
 
-import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMap} from '../config/types';
+import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMapType} from '../config/types';
 
 export const handleImageDownload = async (
   deckRef: RefObject<{ deck: Deck<null>; } | null>,
   datasetGenePanelInfo: any, 
   cellAnnotationsSelection: string | null,
   cellAnnotationsCats: string[],
-  cellAnnotationsColorMap: CellAnnotationsColorMap,
+  cellAnnotationsColorMap: CellAnnotationsColorMapType,
   transcriptsViewType: string, 
   transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
@@ -108,7 +108,7 @@ const drawLegendsPanel = async (
   canvas: HTMLCanvasElement,
   cellAnnotationsSelection: string | null,
   cellAnnotationsCats: string[],
-  cellAnnotationsColorMap: CellAnnotationsColorMap,
+  cellAnnotationsColorMap: CellAnnotationsColorMapType,
   transcriptsViewType: string, 
   transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
@@ -160,7 +160,7 @@ const drawSectionTitle = (ctx: CanvasRenderingContext2D, title: string, x: numbe
 const drawLegendItems = (
   ctx: CanvasRenderingContext2D,
   items: string[],
-  colorMap: CellAnnotationsColorMap,
+  colorMap: CellAnnotationsColorMapType,
   startX: number,
   startY: number,
   rounded: boolean = false

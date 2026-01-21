@@ -1,6 +1,7 @@
 import type { OrthographicViewState } from '@deck.gl/core';
+import { polygonResolutionOptionsType } from './types'; 
 
-export const APP_VERSION = '0.6.0';
+export const APP_VERSION = '0.7.0';
 
 // ui
 export const ICON_HEIGHT: number = 25;
@@ -35,7 +36,7 @@ export const polygonResolutionOptions = {
   low: [14, 8],
   medium: [24, 4],
   high: [50, 1],
-};
+} as polygonResolutionOptionsType;
 
 
 
@@ -64,7 +65,7 @@ export const COLOR_OPTIONS = {
   pink: [255, 192, 203, 100]
 };
 
-export const ANNOTATION_COLORS = [
+export const ANNOTATION_COLORS: [number, number, number][] = [
     [243, 83, 254], 
     [0, 57, 156], 
     [69, 224, 148], 
@@ -75,8 +76,8 @@ export const ANNOTATION_COLORS = [
     [237, 15, 52], 
     [8, 192, 213], 
     [219, 115, 2], 
-    [140, 144, 150], 
-    [0, 64, 29], 
+    [84, 128, 163],
+    [100, 100, 100], 
     [66, 66, 66], 
     [99, 36, 0],
 

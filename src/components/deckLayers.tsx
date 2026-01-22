@@ -20,7 +20,7 @@ import { openArray, openGroup} from 'zarr';
 // local imports
 import type { 
   AppProps, CellAnnotationsColorMapType, CellsDataStateType, polygonResolutionOptionsType, PolygonResolutionLevelType, 
-  binaryPolygonDataType} from '../config/types';
+  binaryPolygonDataType, ActiveSelectionType} from '../config/types';
 import { useDatssetInfo, useDZIMetadata, usePolygonData } from './dataLoaders';
 import { useTranscriptsLayer } from './transcriptsLayer'; 
 import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, 
@@ -91,7 +91,7 @@ const App: React.FC<AppProps> = ({}) => {
 
   // states: ui
   const [sidebarVisible, setSidebarVisible] = useState(true);
-  const [activeSection, setActiveSection] = useState(null); // 'tissue', 'cells', 'transcripts', or null
+  const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null); // 'tissue', 'cells', 'transcripts', or null
   const {datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo} = useDatssetInfo();
   const [tooltipContent, setTooltipContent] = useState<React.ReactNode>(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
@@ -211,7 +211,7 @@ const App: React.FC<AppProps> = ({}) => {
 
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
 
-  const handleOpacityChange = useCallback((event: any, value: number | number[]) => {
+  const handleOpacityChange = useCallback((event: Event, value: number | number[]) => {
     setPolygonOpacity(value as number);
   }, []);
 
@@ -249,7 +249,7 @@ const App: React.FC<AppProps> = ({}) => {
     }
   };
 
-  const handleCellAnnotationsChange = async (_: any, selectedKey: string) => {
+  const handleCellAnnotationsChange = async (event: Event, selectedKey: string) => {
     try {
       let cats: string[] = [];
       let codeData: Uint8Array = new Uint8Array();
@@ -293,28 +293,29 @@ const App: React.FC<AppProps> = ({}) => {
     }
   };
 
-  const handlePolygonClick = async (info: any, ROOT_URL: string) => {
-    if (!info.object) {
-      setTooltipContent(null);
-      setSelectedPolygonIndex(null);
-      return;
-    }
+  // hide polygon click for now
+  // const handlePolygonClick = async (info: any, ROOT_URL: string) => {
+  //   if (!info.object) {
+  //     setTooltipContent(null);
+  //     setSelectedPolygonIndex(null);
+  //     return;
+  //   }
   
-    setTooltipContent(<CustomLoadingCircle  size={14} text="Loading cell info " />);
-    setTooltipPos({ x: info.x, y: info.y });
-    setSelectedPolygonIndex(info.object);
+  //   setTooltipContent(<CustomLoadingCircle  size={14} text="Loading cell info " />);
+  //   setTooltipPos({ x: info.x, y: info.y });
+  //   setSelectedPolygonIndex(info.object);
   
-    const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
+  //   const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
   
-    setTooltipContent(
-      <div>
-        <div dangerouslySetInnerHTML={{ __html: polyInfo }} />
-        <div style={{ marginTop: "6px", opacity: 0.7 }}>
-          Layer: {info.layer.id}
-        </div>
-      </div>
-    );
-  };
+  //   setTooltipContent(
+  //     <div>
+  //       <div dangerouslySetInnerHTML={{ __html: polyInfo }} />
+  //       <div style={{ marginTop: "6px", opacity: 0.7 }}>
+  //         Layer: {info.layer.id}
+  //       </div>
+  //     </div>
+  //   );
+  // };
 
   // to hold the binary data received from worker
 const [binaryPolygonData, setBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
@@ -569,7 +570,7 @@ return (
         {/* Dataset info Button */}
         <Tooltip title="Data info" placement="right" arrow>
           <IconButton
-            onClick={() => setActiveSection(activeSection === 'dataset-info' ? null : 'dataset-info' as any)}
+            onClick={() => setActiveSection(activeSection === 'dataset-info' ? null : 'dataset-info')}
             sx={{
               width: HEADER_HEIGHT,
               height: 48,
@@ -590,7 +591,7 @@ return (
         {/* Tissue Image Button */}
         <Tooltip title="Tissue image layer" placement="right" arrow>
           <IconButton
-            onClick={() => setActiveSection(activeSection === 'tissue' ? null : 'tissue' as any)}
+            onClick={() => setActiveSection(activeSection === 'tissue' ? null : 'tissue')}
             sx={{
               width: HEADER_HEIGHT ,
               height: 48 ,
@@ -609,7 +610,7 @@ return (
         {/* Cells Button */}
         <Tooltip title="Cells layer" placement="right" arrow>
           <IconButton
-            onClick={() => setActiveSection(activeSection === 'cells' ? null : 'cells' as any)}
+            onClick={() => setActiveSection(activeSection === 'cells' ? null : 'cells')}
             sx={{
               width: HEADER_HEIGHT,
               height: 48,
@@ -631,7 +632,7 @@ return (
         {transcriptsAvailable && (
           <Tooltip title="Transcripts layer" placement="right" arrow>
             <IconButton
-              onClick={() => setActiveSection(activeSection === 'transcripts' ? null : 'transcripts' as any)}
+              onClick={() => setActiveSection(activeSection === 'transcripts' ? null : 'transcripts')}
               sx={{
                 width: HEADER_HEIGHT,
                 height: 48,
@@ -717,7 +718,8 @@ return (
         >
           {/* LEFT SIDE: checkbox + label */}
           <Box sx={{ display: 'flex', alignItems: 'center' }}>
-            <Tooltip title="Hide entire layer" placement="bottom" arrow>
+          <Tooltip title="Hide entire layer" placement="bottom" arrow>
+            <span>
               {activeSection && activeSection !== "dataset-info" && (
                 <Checkbox
                   checked={!!dataVisibility[activeSection]}
@@ -728,7 +730,9 @@ return (
                   sx={{ p: 0.5, mr: 0.5 }}
                 />
               )}
-            </Tooltip>
+            </span>
+          </Tooltip>
+
             <Typography variant="h6">
               {activeSection === 'dataset-info' && 'Data info'}
               {activeSection === 'tissue' && 'Tissue Image Layer'}

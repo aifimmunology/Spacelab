@@ -10,6 +10,8 @@ export interface AppProps {
 
 export type ColorOption = keyof typeof COLOR_OPTIONS;
 
+export type ActiveSelectionType = 'dataset-info' | 'tissue' | 'cells' | 'transcripts' | null;
+
 
 // data info layer
 export interface DataSetInfo {

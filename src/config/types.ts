@@ -37,6 +37,35 @@ export interface DataSetTranscriptsInfo {
 
 
 // image layer
+
+// yes yes, needs work :( 
+export type OmeTiffDataType = {
+  data: any;
+  metadata: any;
+} | null;
+
+type RGB = [number, number, number];
+type ContrastLimits = [number, number];
+
+type ChannelSelection = {
+  z: number;
+  t: number;
+  c: number;
+};
+
+
+export type ChannelStateType = {
+  selections: ChannelSelection[];
+  colors: RGB[];
+  contrastLimits: ContrastLimits[];
+  channelsVisible: boolean[];
+} | null;
+
+export type SetChannelState = React.Dispatch<
+  React.SetStateAction<ChannelStateType>
+>;
+
+// for DZI
 export type TilelayerDimensions = {
   width: number;
   height: number;

@@ -20,7 +20,7 @@ import { openArray, openGroup} from 'zarr';
 // local imports
 import type { 
   AppProps, CellAnnotationsColorMapType, CellsDataStateType, polygonResolutionOptionsType, PolygonResolutionLevelType, 
-  binaryPolygonDataType, ActiveSelectionType} from '../config/types';
+  binaryPolygonDataType, ActiveSelectionType, OmeTiffDataType, ChannelStateType, SetChannelState} from '../config/types';
 import { useDatssetInfo, useDZIMetadata, usePolygonData } from './dataLoaders';
 import { useTranscriptsLayer } from './transcriptsLayer'; 
 import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, 
@@ -118,50 +118,52 @@ const App: React.FC<AppProps> = ({}) => {
   }, []);
 
 
-  const [loader, setLoader]= useState(null);
-  const [autoProps, setAutoProps] = useState(null);
+  // load ome tiff
+  const [loader, setLoader]= useState<OmeTiffDataType | null>(null); // ome-tif loader
+  const [autoProps, setAutoProps] = useState<ChannelStateType>(null); // auto-computed image channel props
 
   useEffect(() => {
     let mounted = true;
     loadOmeTiff(url)
       .then(loader => {
         if (!mounted) return;
-        //@ts-ignore
         setLoader(loader);
+        console.log('OME-TIFF loaded:', loader);
       })
       .catch(err => console.error('OME-TIFF load error:', err));
 
     return () => { mounted = false; };
   }, []);
 
-  //@ts-ignore
-  async function computeProps(loader){
+
+  // compute the props for the ome tiff (color, contrast, selections, etc.)
+  async function computeProps(loader: OmeTiffDataType) {
     if (!loader) return null;
-    // use lowest level of image pyramid to calculate stats.
-    const source = loader.data[loader.data.length - 1];
-    const stats = await Promise.all(imageChannelProps.selections.map(async selection => {
+      // use lowest level of image pyramid to calculate stats.
+      const source = loader.data[loader.data.length - 1];
+      const stats = await Promise.all(imageChannelProps.selections.map(async selection => {
       const raster = await source.getRaster({ selection });
       return getChannelStats(raster.data);
     }));
-    return imageChannelProps
+    return imageChannelProps as ChannelStateType;
   }
-  
+
+  // compute the props for the ome tiff (color, contrast, selections, etc.)
   useEffect(() => {
-    //@ts-ignore
     computeProps(loader).then(setAutoProps)
   }, [loader])
 
 
   // states: image
-  const [dapiChannelVisible, setDapiChannelVisible] = useState(true);
-  const [boundaryChannelVisible, setBoundaryChannelVisible] = useState(true);
-  const [interiorRnaChannelVisible, setInteriorRnaChannelVisible] = useState(true);
-  const [interiorProteinChannelVisible, setInteriorProteinChannelVisible] = useState(true);
+  const [dapiChannelVisible, setDapiChannelVisible] = useState<boolean>(true);
+  const [boundaryChannelVisible, setBoundaryChannelVisible] = useState<boolean>(true);
+  const [interiorRnaChannelVisible, setInteriorRnaChannelVisible] = useState<boolean>(true);
+  const [interiorProteinChannelVisible, setInteriorProteinChannelVisible] = useState<boolean>(true);
 
-  const [dapiChannelContrastRange, setDapiChannelContrastRange] = useState([1000,3100]);
-  const [boundaryChannelContrastRange, setBoundaryChannelContrastRange] = useState([100,7000]);
-  const [interiorRnaChannelContrastRange, setInteriorRnaChannelContrastRange] = useState([1000,4800]);
-  const [interiorProteinChannelContrastRange, setInteriorProteinChannelContrastRange] = useState([100,6000]);
+  const [dapiChannelContrastRange, setDapiChannelContrastRange] = useState<[number, number]>([1000,3100]);
+  const [boundaryChannelContrastRange, setBoundaryChannelContrastRange] = useState<[number, number]>([100,7000]);
+  const [interiorRnaChannelContrastRange, setInteriorRnaChannelContrastRange] = useState<[number, number]>([1000,4800]);
+  const [interiorProteinChannelContrastRange, setInteriorProteinChannelContrastRange] = useState<[number, number]>([100,6000]);
 
   // Hardcoded rendering properties for now
   const imageChannelProps = useMemo(() => ({
@@ -431,7 +433,7 @@ const polygonLayers = useMemo(() => {
         _normalize: false,
         autoHighlight: true,
         useDevicePixels: false,
-        onHover: (info) => getPolygonTooltip(info), //@ts-ignore
+        onHover: (info) => getPolygonTooltip(info), 
         // onClick: (info) => handlePolygonClick(info, ROOT_URL),
         updateTriggers: {
           getColor: [fillColor]
@@ -805,8 +807,7 @@ return (
                           <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap'}}>Contrast limits:</Typography>
                           <Slider
                             value={dapiChannelContrastRange}
-                            //@ts-ignore
-                            onChange={(e) => setDapiChannelContrastRange(e.target.value)}
+                            onChange={(_event, value) => {setDapiChannelContrastRange(value as [number, number])}}
                             valueLabelDisplay="auto"
                             // getAriaValueText={valuetext}
                             min={contrastSliderMin}
@@ -849,8 +850,7 @@ return (
                           <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap'}}>Contrast limits:</Typography>
                           <Slider
                             value={boundaryChannelContrastRange}
-                            //@ts-ignore
-                            onChange={(e) => setBoundaryChannelContrastRange(e.target.value)}
+                            onChange={(_event, value)  => setBoundaryChannelContrastRange(value as [number, number])}
                             valueLabelDisplay="auto"
                             // getAriaValueText={valuetext}
                             min={contrastSliderMin}
@@ -894,8 +894,7 @@ return (
                           <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap'}}>Contrast limits:</Typography>
                           <Slider
                             value={interiorRnaChannelContrastRange}
-                            //@ts-ignore
-                            onChange={(e) => setInteriorRnaChannelContrastRange(e.target.value)}
+                            onChange={(_event, value)  => setInteriorRnaChannelContrastRange(value as [number, number])}
                             valueLabelDisplay="auto"
                             // getAriaValueText={valuetext}
                             min={contrastSliderMin}
@@ -938,8 +937,7 @@ return (
                           <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap'}}>Contrast limits:</Typography>
                           <Slider
                             value={interiorProteinChannelContrastRange}
-                            //@ts-ignore
-                            onChange={(e) => setInteriorProteinChannelContrastRange(e.target.value)}
+                            onChange={(_event, value)  => setInteriorProteinChannelContrastRange(value as [number, number])}
                             valueLabelDisplay="auto"
                             // getAriaValueText={valuetext}
                             min={contrastSliderMin}
@@ -1119,18 +1117,15 @@ return (
       )}
 
      <PictureInPictureViewer
-     //@ts-ignore
-       loader={loader.data}//@ts-ignore
+       loader={loader.data}
        contrastLimits={imageChannelProps.contrastLimits}
        // Default extension is ColorPaletteExtension so no need to specify it if
       // that is the desired rendering, using the `colors` prop.
-       //@ts-ignore
-       colors={imageChannelProps.colors}//@ts-ignore
-       channelsVisible={imageChannelProps.channelsVisible}//@ts-ignore
+       colors={imageChannelProps.colors}
+       channelsVisible={imageChannelProps.channelsVisible}
        selections={imageChannelProps.selections}
        height={1080}
        width={1920}
-       //@ts-ignore
        otherLayers = {layers}
        deckBackgroundColor={deckBgColor}
        tissueLayerVisible={tissueLayerVisible}

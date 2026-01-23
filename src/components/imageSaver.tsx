@@ -6,7 +6,7 @@ import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMapType} fro
 
 export const handleImageDownload = async (
   deckRef: RefObject<{ deck: Deck<null>; } | null>,
-  datasetGenePanelInfo: any, 
+  datasetGenePanelInfo: Record<string, string | number>,
   cellAnnotationsSelection: string | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMapType,
@@ -15,7 +15,6 @@ export const handleImageDownload = async (
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][]
 ) => {
-  //@ts-ignore
   const deck = deckRef.current;
   if (!deck) {
     console.warn('No deck instance found');

@@ -15,7 +15,7 @@ import { TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION,
 export const useDatssetInfo = () => {
   const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({major_version: 0, minor_version: 0, number_cells: 0, spatial_units: 'N/A'});
   const [datasetTranscriptsInfo, setDatasetTranscriptsInfo] = useState<DataSetTranscriptsInfo>({major_version: 0, minor_version: 0, name: '', number_genes: 0, number_rnas: 0, spatial_units: 'N/A'});
-  const [datasetGenePanelInfo, setDatasetGenePanelInfo] = useState<any>(null);
+  const [datasetGenePanelInfo, setDatasetGenePanelInfo] = useState<Record<string, string | number>>({});
 
   useEffect(() => {
     // get cells.zarr attrs 
@@ -142,7 +142,7 @@ export const useDZIMetadata = () => {
 export const usePolygonData = (ROOT_URL: string) => {
   const [obsKeysForPlottingAnnotations, setObsKeysForPlottingAnnotations] = useState<string[]>([]);
   const [polygonOffset, setPolygonOffset] = useState<number>(0);
-  const [polygonCoords, setPolygonCoords] = useState<any>(null);
+  const [polygonCoords, setPolygonCoords] = useState<Float32Array>(new Float32Array());
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();

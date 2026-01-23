@@ -128,7 +128,6 @@ const App: React.FC<AppProps> = ({}) => {
       .then(loader => {
         if (!mounted) return;
         setLoader(loader);
-        console.log('OME-TIFF loaded:', loader);
       })
       .catch(err => console.error('OME-TIFF load error:', err));
 
@@ -1134,7 +1133,7 @@ return (
         deckProps={{
           tileCacheSize: 128,                  // number of tiles to keep
           maxCacheByteSize: 128 * 1024 * 1024, // 128MB
-          useDevicePixels: 0.1,               // downscale GPU textures
+          useDevicePixels: 1,               // downscale GPU textures
           _typedArrayManagerProps: { poolSize: 4 }
         }}
      />

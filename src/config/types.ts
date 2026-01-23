@@ -85,6 +85,12 @@ export interface ImageChannelSelections {
 
 
 // cells layer
+export type CellAnnotationOptionType = {
+  label: string;
+  value: string;
+};
+
+
 export type binaryPolygonDataType = {
   string: {
     positions: Float32Array;

@@ -1,5 +1,5 @@
 import type { OrthographicViewState } from '@deck.gl/core';
-import { polygonResolutionOptionsType } from './types'; 
+import { polygonResolutionOptionsType, CellAnnotationOptionType} from './types'; 
 
 export const APP_VERSION = '0.7.0';
 
@@ -8,6 +8,14 @@ export const ICON_HEIGHT: number = 25;
 export const ICON_WIDTH: number = 25;
 
 export const HEADER_HEIGHT = 55; // affects header height and vertical side menu width
+
+export const cellAnnotationOptions: CellAnnotationOptionType[] = [
+  'CellTypist_predicted_labels',
+  'cluster_cellcharter',
+  'segmentation_method',
+  'sample',
+].map(name => ({ label: name, value: name }));
+
 
 // data locations
 export const ROOT_URL = 'http://localhost:8000';

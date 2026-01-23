@@ -19,12 +19,13 @@ import { openArray, openGroup} from 'zarr';
 
 // local imports
 import type { 
-  AppProps, CellAnnotationsColorMapType, CellsDataStateType, polygonResolutionOptionsType, PolygonResolutionLevelType, 
-  binaryPolygonDataType, ActiveSelectionType, OmeTiffDataType, ChannelStateType, SetChannelState} from '../config/types';
-import { useDatssetInfo, useDZIMetadata, usePolygonData } from './dataLoaders';
+  AppProps, CellAnnotationsColorMapType, CellsDataStateType, PolygonResolutionLevelType, 
+  binaryPolygonDataType, ActiveSelectionType, OmeTiffDataType, ChannelStateType, CellAnnotationOptionType} from '../config/types';
+import { useDatssetInfo, usePolygonData } from './dataLoaders';
 import { useTranscriptsLayer } from './transcriptsLayer'; 
 import { APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, 
   TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions,
+  cellAnnotationOptions
 } from '../config/constants';
 import {separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr} from '../utils/functions';
 import HeaderBar from '../ui/header';
@@ -34,16 +35,19 @@ import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import {getPolygonTooltip} from '../utils/functions'
 import {handleImageDownload} from './imageSaver'
 
+
 // OME-TIF URLs
 // const url = 'http://localhost:8000/morphology_focus_bioformats.ome.tif'; // OME-TIFF
 const url = 'http://localhost:8000/128_morphology_focus_bioformats.ome.tif'; // OME-TIFF
 // const url = 'https://viv-demo.storage.googleapis.com/Vanderbilt-Spraggins-Kidney-MxIF.ome.tif'
 // const url = 'http://localhost:8000/output_pyramid.ome.tif ';
 
+
 // initialize polygon worker
 const polygonWorker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
       type: 'module'
     });
+
 
 // main app component
 const App: React.FC<AppProps> = ({}) => {
@@ -250,7 +254,7 @@ const App: React.FC<AppProps> = ({}) => {
     }
   };
 
-  const handleCellAnnotationsChange = async (event: Event, selectedKey: string) => {
+  const handleCellAnnotationsChange = async (event: React.SyntheticEvent, selectedKey: string) => {
     try {
       let cats: string[] = [];
       let codeData: Uint8Array = new Uint8Array();
@@ -764,7 +768,7 @@ return (
             {/* Dataset info Content */}
             {activeSection === 'dataset-info' && (
               <Box>
-                  {DatasetInfoDisplay({datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo}) as any}
+                  {DatasetInfoDisplay({datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo}) as React.ReactNode}
               </Box>
             )}
 
@@ -956,37 +960,39 @@ return (
             {activeSection === 'cells' && (
               <Box sx={{p:1}}>
                 <Box sx={{ mb: 2 }}>
-                <Autocomplete
-                  options={['CellTypist_predicted_labels', 'cluster_cellcharter', 'segmentation_method', 'sample'].map((name: any, idx: number) => ({ label: name, value: name}))}
-                  onChange={(_: any, newValue: any) => {
-                    // If user clears the input (hits X), newValue is null
-                    if (!newValue) {
-                      setCellsDataState(prev => ({
-                        ...prev,
-                        cellAnnotationsSelection: null, 
-                        cellAnnotationsCodes: {}, 
-                        cellAnnotationsCats: []
-                      }));
-                      setBinaryPolygonData(null); // clear polygon data to free up memory
-                      return;
-                    }
-                    handleCellAnnotationsChange(_, newValue.value);
-                  }} 
-                  value={cellsDataState.cellAnnotationsSelection}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label="Cell annotations"
-                      variant="outlined"
-                      placeholder="Select annotations"
-                    />
-                  )}
-                  fullWidth
-                  size="small"
-                  isOptionEqualToValue={(option, value) => option?.value === value?.value}
-                />
+                  <Autocomplete<CellAnnotationOptionType, false, false, false>
+                    options={cellAnnotationOptions}
+                    value={cellsDataState.cellAnnotationsSelection}
+                    onChange={(
+                      _event: React.SyntheticEvent,
+                      newValue: CellAnnotationOptionType | null
+                    ) => {
+                      if (!newValue) {
+                        setCellsDataState(prev => ({
+                          ...prev,
+                          cellAnnotationsSelection: null,
+                          cellAnnotationsCodes: {},
+                          cellAnnotationsCats: [],
+                        }));
+                        setBinaryPolygonData(null);
+                        return;
+                      }
+                      handleCellAnnotationsChange(_event, newValue.value);
+                    }}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        label="Cell annotations"
+                        variant="outlined"
+                        placeholder="Select annotations"
+                      />
+                    )}
+                    fullWidth
+                    size="small"
+                    isOptionEqualToValue={(option, value) => option.value === value.value}
+                  />
                   {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells'}></CustomLoadingCircle>)}              
-              </Box>
+                </Box>
 
                 {/* Cell annotations controls */}
                 {cellsDataState.cellAnnotationsCats.length > 0 && (

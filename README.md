@@ -59,7 +59,8 @@ The app will be running on `http://localhost:3000/`.
 ## Versions   
 
 ### 0.7.0
-- Big polygon performance improvements, including worker  
+- Big polygon performance improvements, including worker 
+- Removed (almost) all usage of any type and //@ts-ignore 
 
 ### 0.6.0
 - Added transcript downsampling, Q-score filtering, and worker processing.  

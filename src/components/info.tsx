@@ -6,7 +6,7 @@ import { DataSetInfo, DataSetTranscriptsInfo} from '../config/types';
 interface DatasetInfoDisplayProps {
   datasetInfo: DataSetInfo;
   datasetTranscriptsInfo: DataSetTranscriptsInfo;
-  datasetGenePanelInfo: any; // TODO: make proper type. 
+  datasetGenePanelInfo: Record<string, string | number>; 
 }
 
 export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo}) => {
@@ -24,7 +24,7 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({ datasetI
       .join(' ');
   };
 
-  const formatValue = (key: string, value: any): string => {
+  const formatValue = (key: string, value: string | number): string => {
     if (key === 'major_version' || key === 'minor_version') {
       return '';
     }
@@ -40,11 +40,10 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({ datasetI
     return String(value);
   };
 
-  const renderSection = (key: string, value: any) => {
+  const renderSection = (key: string, value: string | number) => {
     if (key === 'minor_version') {
       return null;
     }
-    
     let displayKey = formatKey(key);
     let displayValue = formatValue(key, value);
     

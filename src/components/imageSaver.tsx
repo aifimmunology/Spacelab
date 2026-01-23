@@ -21,6 +21,7 @@ export const handleImageDownload = async (
     return;
   }
 
+
   // @ts-ignore
   const canvas = deck.getCanvas() as HTMLCanvasElement;
   if (!canvas) {
@@ -168,7 +169,7 @@ const drawLegendItems = (
   const itemSpacing = 30; // Increased from 25
 
   items.forEach((item, idx) => {
-    const color = colorMap[item] || [128, 128, 128, 200];
+    const color = colorMap[idx] || [128, 128, 128, 200];
     const y = startY + idx * itemSpacing;
 
     // Color box

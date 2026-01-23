@@ -664,7 +664,7 @@ return (
           <IconButton
             onClick={() => handleImageDownload(
                                 deckRef, datasetGenePanelInfo, 
-                                cellsDataState.cellAnnotationsSelection?.label ?? null, cellAnnotationsCats, {}, 
+                                cellsDataState.cellAnnotationsSelection?.label ?? null, cellsDataState.cellAnnotationsCats, cellAnnotationsColorMap, 
                                 transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS)}
             sx={{
               width: HEADER_HEIGHT,

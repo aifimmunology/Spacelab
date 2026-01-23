@@ -198,7 +198,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
             transcriptPositions[index * 2],
             transcriptPositions[index * 2 + 1]
           ],
-          getFillColor: color as any,
+          getFillColor: color as [number, number, number],
           filled: true,
           radiusScale: pointSize,
           radiusMinPixels: 0.3,

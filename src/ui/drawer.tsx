@@ -1,11 +1,37 @@
-import * as React from 'react';
-import Drawer from '@mui/material/Drawer';
-import IconButton from '@mui/material/IconButton';
-import { Box, Typography, Link} from '@mui/material';
-import { Icon } from '@iconify/react';
-import { ICON_HEIGHT, ICON_WIDTH} from '../config/constants';
+import * as React from "react";
+import {
+  Drawer,
+  IconButton,
+  Box,
+  Typography,
+  Link,
+  Divider,
+  List,
+  ListItem,
+  Stack,
+} from "@mui/material";
+import { Icon } from "@iconify/react";
+import { ICON_HEIGHT } from "../config/constants";
 
+type LayerSectionProps = {
+  icon: string;
+  title: string;
+  children: React.ReactNode;
+};
 
+function LayerSection({ icon, title, children }: LayerSectionProps) {
+  return (
+    <Stack spacing={0.5}>
+      <Stack direction="row" spacing={1} alignItems="center">
+        <Icon icon={icon} width={22} height={22} />
+        <Typography variant="subtitle1" fontWeight="bold">
+          {title}
+        </Typography>
+      </Stack>
+      <Typography variant="body2">{children}</Typography>
+    </Stack>
+  );
+}
 
 export default function InfoDrawer() {
   const [open, setOpen] = React.useState(false);
@@ -14,85 +40,131 @@ export default function InfoDrawer() {
     setOpen(newOpen);
   };
 
-  const DrawerContent = (
-<Box sx={{ width: '20vw', p:2}} role="presentation" onClick={toggleDrawer(false)}>
-  <Typography component="span" variant="h5" sx={{ fontWeight: 'bold', mb: 1}}>
-    App Info
-  </Typography>
-  <hr></hr>
-  <Typography component="span" variant="body1">
-    Use the left sidebar to manipulate the data layers. The plot shows:
-  </Typography>
-  
-  {/* Tissue Section */}
-  <Box sx={{ mt: 2, mb: 2 }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-      <Icon icon="material-symbols-light:image-outline" width={24} height={24} />
-      <Typography component="span" variant="h6" sx={{ ml: 0, fontWeight: 'bold' }}>
-        Tissue Image Layer
-      </Typography>
-    </Box>
-    <Typography component="span" variant="body1" sx={{ ml: 0 }}>
-      The base layer consists of a multi-channel tissue image. Use the Tissue Image Layer controls to toggle 
-      channel visibility and set contrast limits.
-    </Typography>
-  </Box>
-  
-  {/* Cell Polygons Section */}
-  <Box sx={{ mb: 2 }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-      <Icon icon="material-symbols-light:scatter-plot-outline" width={24} height={24} />
-      <Typography component="span" variant="h6" sx={{ ml: 1, fontWeight: 'bold' }}>
-        Cells Layer
-      </Typography>
-    </Box>
-    <Typography component="span" variant="body1" sx={{ ml: 0 }}>
-      Algorithmically-determined polygons representing cell boundaries are overlaid on top of the tissue image layer. 
-      Use the cells layer controls to make changes to the polygons.
-    </Typography>
-  </Box>
-  
-  {/* Transcripts Section */}
-  <Box sx={{ mb: 2 }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-      <Icon icon="ph:dna-light" width={24} height={24} />
-      <Typography component="span" variant="h6" sx={{ ml: 1, fontWeight: 'bold' }}>
-        Transcripts Layer
-      </Typography>
-    </Box>
-    <Typography component="span" variant="body1" sx={{ ml: 0 }}>
-      Transcripts are plotted on the top layer as either individual points or as a density map. 
-      Use the transcript layer controls to make changes to the transcripts.
-    </Typography>
-  </Box>
-
-  {/*add support button at bottom*/}
-  <Box sx={{ position: 'absolute', bottom: 16, left: 16 }}>
-      <Link
-        href="https://explore.allenimmunology.org/contact"
-        target="_blank"
-        underline="none"
-        color="inherit"
-        sx={{ display: 'flex', alignItems: 'center' }}
-      >
-        Support
-        <Icon icon="akar-icons:link-out" height={15} style={{marginLeft:3}} />
-      </Link>
-  </Box>
-</Box>
-  );
-
   return (
     <>
-      <IconButton 
-        sx={{ color: 'white' }}
-        onClick={toggleDrawer(true)}
-      >
+      <IconButton sx={{ color: "white" }} onClick={toggleDrawer(true)}>
         <Icon icon="material-symbols-light:help-outline" height={ICON_HEIGHT} />
       </IconButton>
-      
-      <Drawer open={open} onClose={toggleDrawer(false)} anchor='right'>
-        {DrawerContent}
+
+      <Drawer anchor="right" open={open} onClose={toggleDrawer(false)}>
+        <Box
+          sx={{
+            width: { xs: 300, sm: 360 },
+            p: 3,
+            height: "100%",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          {/* Header */}
+          <Typography variant="h5" fontWeight="bold">
+            App Info
+          </Typography>
+
+          <Divider sx={{ my: 2 }} />
+
+          <Typography variant="body2" color="text.secondary">
+            Use the left sidebar to manipulate the data layers. The plot shows:
+          </Typography>
+
+          {/* Content */}
+          <Stack spacing={2.5} sx={{ mt: 2, flexGrow: 1 }}>
+            <LayerSection
+              icon="material-symbols-light:image-outline"
+              title="Tissue Image Layer"
+            >
+              The base layer consists of a multi-channel tissue image. Use the
+              Tissue Image Layer controls to toggle channel visibility and set
+              contrast limits.
+            </LayerSection>
+
+            <LayerSection
+              icon="material-symbols-light:scatter-plot-outline"
+              title="Cells Layer"
+            >
+              Algorithmically-determined polygons representing cell boundaries
+              are overlaid on top of the tissue image layer. Use the cells layer
+              controls to modify the polygons.
+            </LayerSection>
+
+            <LayerSection icon="ph:dna-light" title="Transcripts Layer">
+              Transcripts are plotted on the top layer as individual points or as
+              a density map. Use the transcript layer controls to modify the
+              transcript display.
+            </LayerSection>
+
+            {/* Authors & Citation */}
+            <Box>
+              <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
+                Authors and citation
+              </Typography>
+
+              <Divider sx={{ mb: 1.5 }} />
+
+              <Typography variant="subtitle2" fontWeight="bold">
+                Citation
+              </Typography>
+
+              <Typography variant="body2" sx={{ mt: 0.5 }}>
+                For full citation information related to this study, see the{" "}
+                <Link
+                  href="https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/cite/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Citation and Contributors
+                </Link>{" "}
+                page.
+              </Typography>
+
+              <Typography
+                variant="subtitle2"
+                fontWeight="bold"
+                sx={{ mt: 2 }}
+              >
+                Visualization App Authors
+              </Typography>
+
+              <List dense disablePadding>
+                <ListItem disableGutters>
+                  <Typography variant="body2">
+                    Christian M. La France&nbsp;
+                    <Link
+                      href="https://orcid.org/0009-0006-0763-2002"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      sx={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        ml: 0.5,
+                      }}
+                    >
+                      <Icon icon="academicons:orcid" height={18} />
+                    </Link>
+                  </Typography>
+                </ListItem>
+              </List>
+            </Box>
+          </Stack>
+
+          {/* Support link */}
+          <Divider sx={{ my: 2 }} />
+
+          <Link
+            href="https://explore.allenimmunology.org/contact"
+            target="_blank"
+            underline="none"
+            color="inherit"
+            sx={{ display: "inline-flex", alignItems: "center" }}
+          >
+            Support
+            <Icon
+              icon="akar-icons:link-out"
+              height={14}
+              style={{ marginLeft: 4 }}
+            />
+          </Link>
+        </Box>
       </Drawer>
     </>
   );

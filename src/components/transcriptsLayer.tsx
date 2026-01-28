@@ -168,14 +168,14 @@ export const useTranscriptsLayer = (visible: boolean) => {
             [39, 176, 105, Math.round(255 * heatmapOpacity)],
             [224, 227, 30, Math.round(255 * heatmapOpacity)]
           ],
-          pickable: true,
+          pickable: false, // Disabled due to deck.gl v9 GridLayer picking incompatibility (setUniforms error)
           updateTriggers: {
             getFillColor: [heatmapOpacity],
             cellSize: [heatmapGridSize],
             getPosition: [transcriptPositions]
           },
-          // @ts-ignore
-          onHover: (info) => getCountHeatmapTooltip(info, primaryGene),
+          // onHover disabled - GridLayer picking not compatible with deck.gl v9
+          // onHover: (info) => getCountHeatmapTooltip(info, primaryGene),
           onSetColorDomain: ([min, max]) => setHeatmapCountRange([min, max])
         })
       ];

@@ -33,7 +33,7 @@ ctx.onmessage = async (e: MessageEvent) => {
       return {
         transcriptName: sel.label,
         transcriptIndex: sel.value,
-        positions: positions.data as Float32Array[], 
+        positions: positions as unknown as Float32Array[],
         qScores: qScores.data as Float32Array | Float64Array | Uint8Array,
       };
     });

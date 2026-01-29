@@ -18,7 +18,7 @@ export const cellAnnotationOptions: CellAnnotationOptionType[] = [
 
 
 // data locations
-export const ROOT_URL = 'http://localhost:8000';
+export const ROOT_URL = import.meta.env.VITE_ROOT_URL || 'http://localhost:8000';
 export const IMAGE_URL = 'http://localhost:8000/LuCa-7color_Scan.ome.tif';
 export const H5AD_PATH = 'xenium_TIS02790-001_adata_scvi_cellcharter.h5ad';
 

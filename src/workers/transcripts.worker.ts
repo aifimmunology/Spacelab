@@ -33,7 +33,7 @@ ctx.onmessage = async (e: MessageEvent) => {
       return {
         transcriptName: sel.label,
         transcriptIndex: sel.value,
-        positions: positions as unknown as Float32Array[],
+        positions: positions.data as Float32Array,
         qScores: qScores.data as Float32Array | Float64Array | Uint8Array,
       };
     });
@@ -99,7 +99,7 @@ ctx.onmessage = async (e: MessageEvent) => {
         isDownsampled: count > k, // whether downsampling was applied
       };
     }
-
+    
     ctx.postMessage({ type: 'SUCCESS', payload: out }, { transfer: transferList });
 
   } catch (err) {

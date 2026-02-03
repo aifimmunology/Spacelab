@@ -32,7 +32,7 @@ export const contrastSliderMax = 10000
 
 // deckgl config
 export const VIEW_ID = 'viv-layer';
-export const INITIAL_VIEW_STATE: OrthographicViewState = {
+export const INITIAL_VIEW_STATE: typeof OrthographicViewState = {
   target: [3500, 7600],
   zoom: -3,
   minZoom: -4, 

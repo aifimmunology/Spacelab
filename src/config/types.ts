@@ -27,12 +27,12 @@ export interface DataSetInfo {
 }
 
 export interface DataSetTranscriptsInfo {
- major_version: number;
- minor_version: number;
- name: String;
- number_genes: number;
- number_rnas: number;
- spatial_units: string;
+  major_version: number;
+  minor_version: number;
+  name: String;
+  number_genes: number;
+  number_rnas: number;
+  spatial_units: string;
 }
 
 
@@ -78,8 +78,8 @@ export interface ImageChannelSelections {
     t: number;
     c: number;
   }>;
-  colors: [number, number, number][]; 
-  contrastLimits: [number, number][]; 
+  colors: [number, number, number][];
+  contrastLimits: [number, number][];
   channelsVisible: boolean[];
 }
 
@@ -90,6 +90,14 @@ export type CellAnnotationOptionType = {
   value: string;
 };
 
+export type PolygonPickingInfo = {
+  x: number;
+  y: number;
+  layer: {
+    id: string;
+  };
+  [key: string]: any;
+};
 
 export type binaryPolygonDataType = {
   string: {
@@ -100,18 +108,18 @@ export type binaryPolygonDataType = {
 }
 
 export type CellAnnotationsColorMapType = {
-  [key: string]: [number, number, number]; 
+  [key: string]: [number, number, number];
 }
 
 export type CellsDataStateType = {
-  cellAnnotationsSelection: {label: string, value: string} | null, // the annotation from the cell annotaitons dropdown  
+  cellAnnotationsSelection: { label: string, value: string } | null, // the annotation from the cell annotaitons dropdown  
   cellAnnotationsCodes: Record<number, number[]>, // unique cell type codes as keys and indices of those cells as values
   cellAnnotationsCats: string[], // unique cell label strings to decode codes
 }
 
 export type polygonResolutionOptionsType = {
   low: [number, number],
-  medium: [number, number], 
+  medium: [number, number],
   high: [number, number],
 }
 

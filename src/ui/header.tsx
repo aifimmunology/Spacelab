@@ -12,16 +12,18 @@ import {
 import { Icon } from '@iconify/react';
 import { HEADER_HEIGHT, ICON_WIDTH, ICON_HEIGHT } from '../config/constants';
 import InfoDrawer from './drawer';
+import { DatasetConfig } from '../config/types';
 
 interface HeaderBarProps {
   theme: any,
   mode: 'light' | 'dark';
   setMode: React.Dispatch<React.SetStateAction<'light' | 'dark'>>;
   title?: string;
+  datasetConfig: DatasetConfig;
 }
 
 
-export default function HeaderBar({ theme, mode, setMode, title }: HeaderBarProps) {
+export default function HeaderBar({ theme, mode, setMode, datasetConfig }: HeaderBarProps) {
 
   return (
     <AppBar position="static"
@@ -46,7 +48,7 @@ export default function HeaderBar({ theme, mode, setMode, title }: HeaderBarProp
             />
           </Box>
           <Typography variant="h6" sx={{ fontFamily: 'monospace' }}>
-            {title || 'Spatial Transcriptomics Viewer'}
+            {datasetConfig.app_title || 'Spatial Transcriptomics Viewer'}
           </Typography>
         </Box>
 
@@ -73,7 +75,7 @@ export default function HeaderBar({ theme, mode, setMode, title }: HeaderBarProp
           </IconButton>
 
           {/* Help Button */}
-          <InfoDrawer />
+          <InfoDrawer datasetConfig={datasetConfig} />
 
         </Box>
       </Toolbar>

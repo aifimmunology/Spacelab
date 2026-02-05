@@ -556,7 +556,7 @@ const App: React.FC<AppProps> = ({ }) => {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <HeaderBar theme={theme} mode={mode} setMode={setMode} title={datasetConfig?.app_title} />
+      <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} />
       <Box sx={{ position: 'relative', width: '100vw', height: '100vh' }}>
         {/* Slim vertical bar with buttons - always visible */}
         <Box sx={{

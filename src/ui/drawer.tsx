@@ -9,9 +9,12 @@ import {
   List,
   ListItem,
   Stack,
+  Chip,
 } from "@mui/material";
 import { Icon } from "@iconify/react";
 import { ICON_HEIGHT } from "../config/constants";
+import { DatasetConfig } from "../config/types";
+
 
 type LayerSectionProps = {
   icon: string;
@@ -33,7 +36,7 @@ function LayerSection({ icon, title, children }: LayerSectionProps) {
   );
 }
 
-export default function InfoDrawer() {
+export default function InfoDrawer({ datasetConfig }: { datasetConfig: DatasetConfig }) {
   const [open, setOpen] = React.useState(false);
 
   const toggleDrawer = (newOpen: boolean) => () => {
@@ -93,6 +96,28 @@ export default function InfoDrawer() {
               transcript display.
             </LayerSection>
           </Stack>
+
+          {datasetConfig.authors && datasetConfig.authors.length > 0 && (
+            <Box sx={{ mb: 1.5 }}>
+              <Typography variant="caption" display="block" color="text.secondary" gutterBottom>
+                Authors:
+              </Typography>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
+                {datasetConfig.authors.map((author, i) => (
+                  <Chip
+                    key={i}
+                    label={author.name}
+                    component="a"
+                    href={author.link}
+                    target="_blank"
+                    clickable
+                    size="small"
+                    variant="outlined"
+                  />
+                ))}
+              </Stack>
+            </Box>
+          )}
 
           {/* Support link */}
           <Divider sx={{ my: 2 }} />

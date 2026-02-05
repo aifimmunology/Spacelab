@@ -97,30 +97,8 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
           {datasetConfig.study_overview && (
             <Box sx={{ mb: 1 }}>
               <Link href={datasetConfig.study_overview} target="_blank" rel="noopener noreferrer" underline="hover">
-                Study Overview ({datasetConfig.study_overview})
+                Study Overview
               </Link>
-            </Box>
-          )}
-
-          {datasetConfig.authors && datasetConfig.authors.length > 0 && (
-            <Box sx={{ mb: 1.5 }}>
-              <Typography variant="caption" display="block" color="text.secondary" gutterBottom>
-                Authors:
-              </Typography>
-              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
-                {datasetConfig.authors.map((author, i) => (
-                  <Chip
-                    key={i}
-                    label={author.name}
-                    component="a"
-                    href={author.link}
-                    target="_blank"
-                    clickable
-                    size="small"
-                    variant="outlined"
-                  />
-                ))}
-              </Stack>
             </Box>
           )}
 
@@ -135,7 +113,8 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
             />
           )}
 
-          {datasetConfig.contact_email && (
+          {/* contact and additional links. saving for later if needed */}
+          {/* {datasetConfig.contact_email && (
             <InfoRow label="Contact" value={<Link href={`mailto:${datasetConfig.contact_email}`}>{datasetConfig.contact_email}</Link>} />
           )}
 
@@ -152,7 +131,7 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
                 ))}
               </Stack>
             </Box>
-          )}
+          )} */}
         </InfoSection>
       )}
 

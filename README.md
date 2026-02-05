@@ -30,6 +30,9 @@ npm install
 ## Convert data
 Use `data/prep_xenium_data_for_viz.ipynb` to get Xenium data from HISE by Batch ID and convert everything so that it works with the app. When finished, download the entire Xenium directory locally to run with the app.   
 
+## Fill out `dataset_config.json` and add to DATA_DIR
+It will still work if you don't fill this out, but it's recommended to do so. This will include additional information in the app's info tab, links, study information, etc. 
+
 ## Set the data path
 Update `server/server.js` to point to the data directory that was generated in the previous step. 
 
@@ -57,6 +60,9 @@ The app will be running on `http://localhost:3000/`.
 
 
 ## Versions   
+
+### 0.8.1
+- Add dataset_config.json support
 
 ### 0.8.0
 - Bun + Vite 

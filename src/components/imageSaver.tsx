@@ -1,16 +1,16 @@
-import { RefObject} from 'react';
+import { RefObject } from 'react';
 import { saveAs } from "file-saver";
 import type { Deck } from "@deck.gl/core";
 
-import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMapType} from '../config/types';
+import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMapType } from '../config/types';
 
 export const handleImageDownload = async (
-  deckRef: RefObject<{ deck: Deck<null>; } | null>,
+  deckRef: RefObject<{ deck: typeof Deck; } | null>,
   datasetGenePanelInfo: Record<string, string | number>,
   cellAnnotationsSelection: string | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMapType,
-  transcriptsViewType: string, 
+  transcriptsViewType: string,
   transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][]
@@ -53,8 +53,8 @@ export const handleImageDownload = async (
   drawSizeLegend(ctx, canvas);
 
   // add cells and transcript legends
-  await drawLegendsPanel(ctx, canvas, 
-    cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap, 
+  await drawLegendsPanel(ctx, canvas,
+    cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS);
 
   // generate filename
@@ -88,12 +88,12 @@ const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement
   ctx.fillStyle = "white";
   ctx.font = "14px sans-serif";
   ctx.textBaseline = "top";
-  ctx.fillText(legend.textContent || "", legendX - 80, legendY-1);
+  ctx.fillText(legend.textContent || "", legendX - 80, legendY - 1);
 
   // Bar lines
   ctx.strokeStyle = "white";
   ctx.lineWidth = 1;
-  
+
   // Left, right, and bottom lines
   ctx.beginPath();
   ctx.moveTo(legendX, legendY);
@@ -109,7 +109,7 @@ const drawLegendsPanel = async (
   cellAnnotationsSelection: string | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMapType,
-  transcriptsViewType: string, 
+  transcriptsViewType: string,
   transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][]
@@ -122,7 +122,7 @@ const drawLegendsPanel = async (
   }
 
   const panelWidth = 280;
-  
+
   // Background panel
   ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
   ctx.fillRect(0, 0, panelWidth, canvas.height);
@@ -243,7 +243,7 @@ const drawTranscriptItems = (
     ctx.textBaseline = "middle";
     ctx.fillText(transcriptHeatmapCountRange[1].toString(), startX + barWidth + 8, startY + 45);
     ctx.fillText(transcriptHeatmapCountRange[0].toString(), startX + barWidth + 8, startY + 45 + barHeight);
-    
+
   } else {
     // Draw individual transcript color dots
     const boxSize = 15;
@@ -274,9 +274,9 @@ const drawLogos = async (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElemen
   const logoGraphic = await loadImage('https://storage.googleapis.com/aifi-static-assets/logo_imm_graphic_desktop.png');
   const logoType = await loadImage('https://storage.googleapis.com/aifi-static-assets/logo_imm_type_desktop_trimmed.png');
 
-  const logoHeight = 40; 
+  const logoHeight = 40;
   const padding = 20;
-  const spacing = 10; 
+  const spacing = 10;
 
   // Calculate positions (top-left corner)
   const x = padding;

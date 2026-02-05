@@ -16,7 +16,7 @@ import * as React from 'react';
 const areViewStatesEqual = (viewState, otherViewState) => {
   if (otherViewState === viewState) return true;
   if (!viewState || !otherViewState) return false;
-  
+
   return (
     viewState.zoom === otherViewState.zoom &&
     viewState.rotationX === otherViewState.rotationX &&
@@ -49,23 +49,23 @@ class VivViewerWrapper extends React.PureComponent {
     this.state = {
       viewStates: {}
     };
-    
+
     // cached/memoized values
     this._memoizedDeckGLViews = null;
     this._memoizedLayers = null;
     this._lastViewsHash = null;
     this._lastLayerPropsHash = null;
-    
+
     // stable objects
     this._styleObject = { backgroundColor: props.deckBackgroundColor };
     this._lastBackgroundColor = props.deckBackgroundColor;
-    
+
 
     this._onViewStateChange = this._onViewStateChange.bind(this);
     this.layerFilter = this.layerFilter.bind(this);
     this.onHover = this.onHover.bind(this);
     this._getCursor = this._getCursor.bind(this);
-    
+
     // initialize view states
     const { views, viewStates: initialViewStates } = props;
     const viewStates = {};
@@ -75,7 +75,7 @@ class VivViewerWrapper extends React.PureComponent {
       viewStates[view.id] = view.filterViewState({ viewState: initialState });
     }
     this.state.viewStates = viewStates;
-    
+
     this._legendUpdateScheduled = false;
     this._lastLegendZoom = null;
   }
@@ -86,14 +86,14 @@ class VivViewerWrapper extends React.PureComponent {
 
   _getMemoizedDeckGLViews() {
     const { views, randomize } = this.props;
-    
+
     // hash map to detect changes
     let viewsHash = '';
     for (let i = 0; i < views.length; i++) {
       const v = views[i];
       viewsHash += `${v.id}|${v.constructor.name}|${v.height}|${v.width}|`;
     }
-    
+
     if (this._lastViewsHash !== viewsHash || !this._memoizedDeckGLViews) {
       this._memoizedDeckGLViews = new Array(views.length);
       for (let i = 0; i < views.length; i++) {
@@ -105,7 +105,7 @@ class VivViewerWrapper extends React.PureComponent {
     if (randomize && this._memoizedDeckGLViews.length > 1) {
       const random = Math.random();
       const randomizedIndex = Math.round(random * 1.49 * (views.length - 1));
-      
+
       if (randomizedIndex > 0) {
         const randomizedViews = this._memoizedDeckGLViews.slice();
         const temp = randomizedViews[0];
@@ -121,13 +121,13 @@ class VivViewerWrapper extends React.PureComponent {
   _getMemoizedLayers() {
     const { views, layerProps } = this.props;
     const { viewStates } = this.state;
-    
+
     let layerPropsHash = '';
     for (let i = 0; i < layerProps.length; i++) {
       const props = layerProps[i];
       layerPropsHash += `${props?.loader?.id}|${fastArrayHash(props?.contrastLimits)}|${fastArrayHash(props?.channelsVisible)}|`;
     }
-    
+
     // detect views state changes
     let viewStatesHash = '';
     const viewIds = Object.keys(viewStates);
@@ -136,9 +136,9 @@ class VivViewerWrapper extends React.PureComponent {
       const vs = viewStates[id];
       viewStatesHash += `${id}|${vs.zoom}|${vs.target?.[0]}|${vs.target?.[1]}|`;
     }
-    
+
     const combinedHash = `${layerPropsHash}${viewStatesHash}`;
-    
+
     if (this._lastLayerPropsHash !== combinedHash || !this._memoizedLayers) {
       this._memoizedLayers = new Array(views.length);
       for (let i = 0; i < views.length; i++) {
@@ -158,7 +158,7 @@ class VivViewerWrapper extends React.PureComponent {
 
   _getMemoizedAllLayers() {
     const { otherLayers = [], deckProps } = this.props;
-    
+
     // always recalculate - don't cache at all for otherLayers
     // this ensures any changes in the layers flow through immediately
     // need to think about a better way to handle this
@@ -170,7 +170,7 @@ class VivViewerWrapper extends React.PureComponent {
         flatVivLayers.push(layers[j]);
       }
     }
-    
+
     return [
       ...flatVivLayers,
       ...otherLayers,
@@ -180,12 +180,12 @@ class VivViewerWrapper extends React.PureComponent {
 
   _getMemoizedStyle() {
     const { deckBackgroundColor } = this.props;
-    
+
     if (this._lastBackgroundColor !== deckBackgroundColor) {
       this._styleObject = { backgroundColor: deckBackgroundColor };
       this._lastBackgroundColor = deckBackgroundColor;
     }
-    
+
     return this._styleObject;
   }
 
@@ -198,9 +198,9 @@ class VivViewerWrapper extends React.PureComponent {
     if (this._lastLegendZoom !== null && Math.abs(zoom - this._lastLegendZoom) < 0.01) {
       return;
     }
-    
+
     if (this._legendUpdateScheduled) return;
-    
+
     this._legendUpdateScheduled = true;
     requestAnimationFrame(() => {
       this._legendUpdateScheduled = false;
@@ -225,11 +225,11 @@ class VivViewerWrapper extends React.PureComponent {
       });
       if (newViewState) viewState = newViewState;
     }
-    
+
     this.setState(prevState => {
       const viewStates = {};
       let hasChanges = false;
-      
+
       for (let i = 0; i < views.length; i++) {
         const view = views[i];
         const currentViewState = prevState.viewStates[view.id];
@@ -238,9 +238,9 @@ class VivViewerWrapper extends React.PureComponent {
           oldViewState,
           currentViewState
         });
-        
+
         viewStates[view.id] = newState;
-        
+
         if (!areViewStatesEqual(currentViewState, newState)) {
           hasChanges = true;
         }
@@ -258,14 +258,14 @@ class VivViewerWrapper extends React.PureComponent {
 
       return { viewStates };
     });
-    
+
     return viewState;
   }
 
   componentDidUpdate(prevProps) {
     const { props } = this;
     const { views } = props;
-    
+
     // reference equality checks first
     if (prevProps.views !== props.views) {
       this._memoizedDeckGLViews = null;
@@ -281,32 +281,32 @@ class VivViewerWrapper extends React.PureComponent {
       this._lastLayerPropsHash = null;
     }
 
-    if (prevProps.otherLayers !== props.otherLayers || 
-        prevProps.deckProps?.layers !== props.deckProps?.layers) {
+    if (prevProps.otherLayers !== props.otherLayers ||
+      prevProps.deckProps?.layers !== props.deckProps?.layers) {
       this._memoizedAllLayers = null;
       this._lastOtherLayersHash = null;
       this._lastDeckPropsLayersHash = null;
     }
-    
+
     const viewStates = {};
     let anyChanged = false;
-    
+
     for (let i = 0; i < views.length; i++) {
       const view = views[i];
       const currViewState = props.viewStates?.find(vs => vs.id === view.id);
-      
+
       if (!currViewState) {
         viewStates[view.id] = this.state.viewStates[view.id];
         continue;
       }
-      
+
       const prevViewState = prevProps.viewStates?.find(vs => vs.id === view.id);
-      
+
       if (areViewStatesEqual(currViewState, prevViewState)) {
         viewStates[view.id] = this.state.viewStates[view.id];
         continue;
       }
-      
+
       anyChanged = true;
       const { height, width } = view;
       viewStates[view.id] = view.filterViewState({
@@ -318,7 +318,7 @@ class VivViewerWrapper extends React.PureComponent {
         }
       });
     }
-    
+
     if (anyChanged) {
       this.setState({ viewStates });
     }
@@ -326,19 +326,19 @@ class VivViewerWrapper extends React.PureComponent {
 
   static getDerivedStateFromProps(props, prevState) {
     const { views, viewStates: viewStatesProps } = props;
-    
+
     let needsUpdate = false;
     for (let i = 0; i < views.length; i++) {
       const view = views[i];
       const prevViewState = prevState.viewStates[view.id];
-      if (!prevViewState || 
-          view.height !== prevViewState.height || 
-          view.width !== prevViewState.width) {
+      if (!prevViewState ||
+        view.height !== prevViewState.height ||
+        view.width !== prevViewState.width) {
         needsUpdate = true;
         break;
       }
     }
-    
+
     if (needsUpdate) {
       const viewStates = {};
       for (let i = 0; i < views.length; i++) {
@@ -356,31 +356,31 @@ class VivViewerWrapper extends React.PureComponent {
       }
       return { viewStates };
     }
-    
+
     return null;
   }
 
   onHover(info, event) {
     const { tile, coordinate, sourceLayer: layer } = info;
     const { onHover, hoverHooks } = this.props;
-    
+
     if (onHover) {
       onHover(info, event);
     }
-    
+
     if (!hoverHooks || !coordinate || !layer) {
       return null;
     }
-    
-    const { handleValue = () => {}, handleCoordnate = () => {} } = hoverHooks;
+
+    const { handleValue = () => { }, handleCoordnate = () => { } } = hoverHooks;
     let hoverData;
-    
+
     if (layer.id.includes('Tiled')) {
       if (!tile?.content) return null;
-      
+
       const { content, bbox, index: { z } } = tile;
       if (!content.data || !bbox) return null;
-      
+
       const { data, width, height } = content;
       const { left, right, top, bottom } = bbox;
       const bounds = [
@@ -389,14 +389,14 @@ class VivViewerWrapper extends React.PureComponent {
         data.width < layer.tileSize ? width : right,
         top
       ];
-      
+
       const layerZoomScale = Math.max(1, 2 ** Math.round(-z));
       const dataCoords = [
         Math.floor((coordinate[0] - bounds[0]) / layerZoomScale),
         Math.floor((coordinate[1] - bounds[3]) / layerZoomScale)
       ];
       const coords = dataCoords[1] * width + dataCoords[0];
-      
+
       hoverData = new Array(data.length);
       for (let i = 0; i < data.length; i++) {
         hoverData[i] = data[i][coords];
@@ -404,10 +404,10 @@ class VivViewerWrapper extends React.PureComponent {
     } else {
       const { channelData } = layer.props;
       if (!channelData) return null;
-      
+
       const { data, width, height } = channelData;
       if (!data || !width || !height) return null;
-      
+
       const bounds = [0, height, width, 0];
       const { zoom } = layer.context.viewport;
       const layerZoomScale = Math.max(1, 2 ** Math.floor(-zoom));
@@ -416,13 +416,13 @@ class VivViewerWrapper extends React.PureComponent {
         Math.floor((coordinate[1] - bounds[3]) / layerZoomScale)
       ];
       const coords = dataCoords[1] * width + dataCoords[0];
-      
+
       hoverData = new Array(data.length);
       for (let i = 0; i < data.length; i++) {
         hoverData[i] = data[i][coords];
       }
     }
-    
+
     handleValue(hoverData);
     handleCoordnate(coordinate);
   }
@@ -446,10 +446,10 @@ class VivViewerWrapper extends React.PureComponent {
   render() {
     const { deckProps } = this.props;
     const { viewStates } = this.state;
-    
+
     return (
       <DeckGL
-        ref={(r) => (this.deck = r?.deck ?? null)} 
+        ref={(r) => (this.deck = r?.deck ?? null)}
         {...(deckProps ?? {})}
         layerFilter={this.layerFilter}
         layers={this._getMemoizedAllLayers()}
@@ -465,7 +465,7 @@ class VivViewerWrapper extends React.PureComponent {
 }
 
 
-const PictureInPictureViewer = (props) => {
+const PictureInPictureViewer = React.forwardRef((props, ref) => {
   const {
     loader,
     contrastLimits,
@@ -495,7 +495,6 @@ const PictureInPictureViewer = (props) => {
     otherLayers,
     deckBackgroundColor,
     tissueLayerVisible,
-    ref
   } = props;
 
   // memoize detail view state
@@ -515,7 +514,7 @@ const PictureInPictureViewer = (props) => {
   const views = React.useMemo(() => {
     const detailView = new DetailView({ id: DETAIL_VIEW_ID, height, width, snapScaleBar });
     const viewsArray = [detailView];
-    
+
     if (overviewOn && loader && tissueLayerVisible) {
       const overviewView = new OverviewView({
         id: OVERVIEW_VIEW_ID,
@@ -542,7 +541,7 @@ const PictureInPictureViewer = (props) => {
 
   // memoize hover hooks
   const memoizedHoverHooks = React.useMemo(() => {
-    return hoverHooks || { handleValue: () => {}, handleCoordinate: () => {} };
+    return hoverHooks || { handleValue: () => { }, handleCoordinate: () => { } };
   }, [hoverHooks]);
 
   // dont memoize otherLayers. let it pass through directly to trigger updates
@@ -591,17 +590,17 @@ const PictureInPictureViewer = (props) => {
   const layerProps = React.useMemo(() => {
     const cfg = tissueLayerVisible
       ? layerConfig
-      : { 
-          ...layerConfig, 
-          channelsVisible: [false, false, false], 
-          opacity: 0 
-        };
+      : {
+        ...layerConfig,
+        channelsVisible: [false, false, false],
+        opacity: 0
+      };
 
     const props = [cfg];
     if (overviewOn && loader) {
-      props.push({ 
-        ...cfg, 
-        lensEnabled: false 
+      props.push({
+        ...cfg,
+        lensEnabled: false
       });
     }
 
@@ -637,7 +636,7 @@ const PictureInPictureViewer = (props) => {
       ref={ref}
     />
   );
-};
+});
 
 PictureInPictureViewer.displayName = 'PictureInPictureViewer';
 

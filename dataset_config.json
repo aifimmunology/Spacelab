@@ -28,5 +28,6 @@
             "url": "https://explore.allenimmunology.org/"
         }
     ],
-    "contact_email": "christian.lafrance@alleninstitute.org"
+    "contact_email": "christian.lafrance@alleninstitute.org",
+    "segmentation_method": ""
 }

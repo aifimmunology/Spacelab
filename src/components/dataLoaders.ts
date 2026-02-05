@@ -54,10 +54,21 @@ export const useDatssetInfo = () => {
           const config = await response.json();
           setDatasetConfig(config);
         } else {
-          console.warn('dataset_config.json not found, skipping.');
+          console.warn('Remote dataset_config.json not found, attempting fallback to local...');
+          try {
+            const localResponse = await fetch('dataset_config.json');
+            if (localResponse.ok) {
+              const localConfig = await localResponse.json();
+              setDatasetConfig(localConfig);
+            } else {
+              console.warn('Local dataset_config.json not found either.');
+            }
+          } catch (localError) {
+            console.warn('Failed to load local dataset_config.json:', localError);
+          }
         }
       } catch (error) {
-        console.warn('Failed to load dataset_config.json:', error);
+        console.warn('Failed to load remote dataset_config.json:', error);
       }
     };
 

@@ -100,7 +100,7 @@ export default function InfoDrawer({ datasetConfig }: { datasetConfig: DatasetCo
           {datasetConfig.authors && datasetConfig.authors.length > 0 && (
             <Box sx={{ mb: 1.5 }}>
               <Typography variant="caption" display="block" color="text.secondary" gutterBottom>
-                Authors:
+                Visualization App Contributors:
               </Typography>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
                 {datasetConfig.authors.map((author, i) => (

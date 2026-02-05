@@ -23,7 +23,7 @@ function LayerSection({ icon, title, children }: LayerSectionProps) {
   return (
     <Stack spacing={0.5}>
       <Stack direction="row" spacing={1} alignItems="center">
-        <Icon icon={icon} width={22} height={22} />
+        <Icon icon={icon} width={ICON_HEIGHT} height={ICON_HEIGHT} />
         <Typography variant="subtitle1" fontWeight="bold">
           {title}
         </Typography>
@@ -92,59 +92,6 @@ export default function InfoDrawer() {
               a density map. Use the transcript layer controls to modify the
               transcript display.
             </LayerSection>
-
-            {/* Authors & Citation */}
-            <Box>
-              <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-                Authors and citation
-              </Typography>
-
-              <Divider sx={{ mb: 1.5 }} />
-
-              <Typography variant="subtitle2" fontWeight="bold">
-                Citation
-              </Typography>
-
-              <Typography variant="body2" sx={{ mt: 0.5 }}>
-                For full citation information related to this study, see the{" "}
-                <Link
-                  href="https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/cite/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Citation and Contributors
-                </Link>{" "}
-                page.
-              </Typography>
-
-              <Typography
-                variant="subtitle2"
-                fontWeight="bold"
-                sx={{ mt: 2 }}
-              >
-                Visualization App Authors
-              </Typography>
-
-              <List dense disablePadding>
-                <ListItem disableGutters>
-                  <Typography variant="body2">
-                    Christian M. La France&nbsp;
-                    <Link
-                      href="https://orcid.org/0009-0006-0763-2002"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        ml: 0.5,
-                      }}
-                    >
-                      <Icon icon="academicons:orcid" height={18} />
-                    </Link>
-                  </Typography>
-                </ListItem>
-              </List>
-            </Box>
           </Stack>
 
           {/* Support link */}

@@ -1,37 +1,40 @@
 import { useEffect, useState, useRef, } from 'react';
-import { openArray, openGroup} from 'zarr';
+import { openArray, openGroup } from 'zarr';
 import { ROOT_URL } from '../config/constants';
 
 
-import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType, TranscriptsData} from '../config/types';
-import { omeTiffScaleFactor, nObsCutoff} from '../config/constants';
-import { TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION, 
-        CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION } from '../config/supportedXeniumVersions';
+import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType, TranscriptsData, DatasetConfig } from '../config/types';
+import { omeTiffScaleFactor, nObsCutoff } from '../config/constants';
+import {
+  TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION,
+  CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION
+} from '../config/supportedXeniumVersions';
 
 // import { File as H5File } from 'jsfive';
 
 
 // get data set info from zarr attrs to display in (!) info tab
 export const useDatssetInfo = () => {
-  const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({major_version: 0, minor_version: 0, number_cells: 0, spatial_units: 'N/A'});
-  const [datasetTranscriptsInfo, setDatasetTranscriptsInfo] = useState<DataSetTranscriptsInfo>({major_version: 0, minor_version: 0, name: '', number_genes: 0, number_rnas: 0, spatial_units: 'N/A'});
+  const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({ major_version: 0, minor_version: 0, number_cells: 0, spatial_units: 'N/A' });
+  const [datasetTranscriptsInfo, setDatasetTranscriptsInfo] = useState<DataSetTranscriptsInfo>({ major_version: 0, minor_version: 0, name: '', number_genes: 0, number_rnas: 0, spatial_units: 'N/A' });
   const [datasetGenePanelInfo, setDatasetGenePanelInfo] = useState<Record<string, string | number>>({});
+  const [datasetConfig, setDatasetConfig] = useState<DatasetConfig | null>(null);
 
   useEffect(() => {
     // get cells.zarr attrs 
-    const fetchCellAttrs = async() => {
-        const attrsGroup = await openGroup(`${ROOT_URL}/cells.zarr/`);
-        const attrs = await attrsGroup.attrs.asObject();
-        setDatasetInfo(attrs as DataSetInfo);
+    const fetchCellAttrs = async () => {
+      const attrsGroup = await openGroup(`${ROOT_URL}/cells.zarr/`);
+      const attrs = await attrsGroup.attrs.asObject();
+      setDatasetInfo(attrs as DataSetInfo);
     }
-    const fetchTranscriptAttrs = async() => {
+    const fetchTranscriptAttrs = async () => {
       const attrsGroup = await openGroup(`${ROOT_URL}/transcripts.zarr/`);
-      const attrs =  await attrsGroup.attrs.asObject();
+      const attrs = await attrsGroup.attrs.asObject();
       setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
 
     }
 
-    const fetchGenePanelInfo = async() => {
+    const fetchGenePanelInfo = async () => {
       const response = await fetch(`${ROOT_URL}/gene_panel.json`);
       const data = await response.json();
       const panelInfo = {
@@ -43,6 +46,21 @@ export const useDatssetInfo = () => {
       setDatasetGenePanelInfo(panelInfo);
 
     }
+
+    const fetchDatasetConfig = async () => {
+      try {
+        const response = await fetch(`${ROOT_URL}/dataset_config.json`);
+        if (response.ok) {
+          const config = await response.json();
+          setDatasetConfig(config);
+        } else {
+          console.warn('dataset_config.json not found, skipping.');
+        }
+      } catch (error) {
+        console.warn('Failed to load dataset_config.json:', error);
+      }
+    };
+
     // validate data versions (should minor version be validated too??? 10x says only major version changes will break things...)
     if (!CELLS_ZARR_MAJOR_VERSION.includes(datasetInfo.major_version) && datasetInfo.major_version !== 0) {
       throw new Error(`Unsupported cells.zarr major version ${datasetInfo.major_version}. Supported major versions: ${CELLS_ZARR_MAJOR_VERSION.join(', ')}`);
@@ -54,11 +72,12 @@ export const useDatssetInfo = () => {
     fetchCellAttrs();
     fetchTranscriptAttrs();
     fetchGenePanelInfo();
+    fetchDatasetConfig();
 
     return () => {
     };
   }, []);
-  return {datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo};
+  return { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig };
 }
 
 
@@ -74,7 +93,7 @@ export const useDZIMetadata = () => {
       try {
         const dziSource = `${ROOT_URL}/morphology_focus_0000.dzi`;
         const response = await fetch(dziSource);
-        
+
         if (!response.ok) {
           throw new Error(`Failed to fetch metadata: ${response.statusText}`);
         }
@@ -109,7 +128,7 @@ export const useDZIMetadata = () => {
         // console.log('numCells', numCells);
         // console.log('scaler', scaler);
         // let scaler = 0.2125; // default to 1, can be adjusted later if needed
-        
+
         if (isMounted) {
           setDimensions({
             height: Number(sizeNode.getAttribute('Height')) / scaler,
@@ -157,18 +176,18 @@ export const usePolygonData = (ROOT_URL: string) => {
           store: `${ROOT_URL}/cell_info.zarr/uns/polygon_vertices/`
         });
 
-        let arr = await z.get(null) as {data:Float32Array};
+        let arr = await z.get(null) as { data: Float32Array };
 
         // scale vertex coords to match ome-tiff
         const rawData = arr.data;
         for (let i = 0; i < rawData.length; i++) {
-            rawData[i] = rawData[i] * omeTiffScaleFactor;
+          rawData[i] = rawData[i] * omeTiffScaleFactor;
         }
 
         // get polygon offset attrs -- length of each polygon in the flat vertex coordinate array
         const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
         const attrs = await attrsGroup.attrs.asObject();
-        const polygonOffset = attrs['polygon_offset'];   
+        const polygonOffset = attrs['polygon_offset'];
 
         // get obs keys to be plotted as polygon annotaitons, limiting them when too many unique values
         const obsGroups: string[] = attrs['obs_groups'] || [];
@@ -178,14 +197,14 @@ export const usePolygonData = (ROOT_URL: string) => {
         );
 
         if (isMounted) {
-          setPolygonCoords(rawData); 
+          setPolygonCoords(rawData);
           setPolygonOffset(polygonOffset);
           setObsKeysForPlottingAnnotations(obsKeysForPlottingAnnotations);
         }
       } catch (err) {
         if (isMounted) {
-            console.error(err);
-            setError('CORS error - use http-server --cors or python CORS server');
+          console.error(err);
+          setError('CORS error - use http-server --cors or python CORS server');
         }
       } finally {
         if (isMounted) {
@@ -196,10 +215,10 @@ export const usePolygonData = (ROOT_URL: string) => {
 
     loadZarr();
 
-    return () => {isMounted = false;};
+    return () => { isMounted = false; };
   }, [ROOT_URL]);
 
-  return {obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading, error };
+  return { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading, error };
 };
 
 
@@ -218,7 +237,7 @@ export const useTranscriptsData = (
   const [transcriptsData, setTranscriptsData] = useState<TranscriptsData>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
-  
+
   const workerRef = useRef<Worker | null>(null);
   const pendingFetchesRef = useRef<Set<string>>(new Set());
 
@@ -235,10 +254,10 @@ export const useTranscriptsData = (
 
     worker.onmessage = (event) => {
       const { type, payload } = event.data;
-      
+
       if (type === 'SUCCESS') {
         setTranscriptsData((prev) => ({ ...prev, ...payload }));
-        
+
         // remove fetched items from pending list
         Object.keys(payload).forEach(key => pendingFetchesRef.current.delete(key));
         setLoading(false);
@@ -268,7 +287,7 @@ export const useTranscriptsData = (
 
     // remove deselected items from state to save memory
     const currentSelectionLabels = new Set(transcriptSelection.map(s => s.label));
-    
+
     setTranscriptsData(prevData => {
       const nextData = { ...prevData };
       let hasChanges = false;
@@ -285,7 +304,7 @@ export const useTranscriptsData = (
     const itemsToFetch = transcriptSelection.filter(item => {
       const isAlreadyLoaded = !!transcriptsData[item.label];
       const isBeingFetched = pendingFetchesRef.current.has(item.label);
-      
+
       // If data is missing (or cleared by Effect 1), this will now be true
       return !isAlreadyLoaded && !isBeingFetched;
     });
@@ -296,18 +315,18 @@ export const useTranscriptsData = (
 
       workerRef.current.postMessage({
         ROOT_URL,
-        transcriptSelection: itemsToFetch, 
+        transcriptSelection: itemsToFetch,
         transcriptQualityScoreThreshold,
         maxPointsPerTranscript,
-        omeTiffScaleFactor, 
+        omeTiffScaleFactor,
       });
     }
   }, [
-    transcriptSelection, 
-    transcriptsData, 
-    ROOT_URL, 
-    transcriptQualityScoreThreshold, 
-    maxPointsPerTranscript, 
+    transcriptSelection,
+    transcriptsData,
+    ROOT_URL,
+    transcriptQualityScoreThreshold,
+    maxPointsPerTranscript,
     omeTiffScaleFactor
   ]);
 

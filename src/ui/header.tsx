@@ -17,18 +17,19 @@ interface HeaderBarProps {
   theme: any,
   mode: 'light' | 'dark';
   setMode: React.Dispatch<React.SetStateAction<'light' | 'dark'>>;
+  title?: string;
 }
 
 
-export default function HeaderBar({ theme, mode, setMode }: HeaderBarProps) {
+export default function HeaderBar({ theme, mode, setMode, title }: HeaderBarProps) {
 
   return (
     <AppBar position="static"
-       sx={{
-         height: HEADER_HEIGHT, backgroundColor: mode === 'dark'? '#000000' : '#003057',
-         justifyContent: 'center', borderBottom: `1px solid ${theme.palette.header}`,
-        }}>
-      <Toolbar disableGutters sx={{ justifyContent: 'space-between', pl:'13px'}}>
+      sx={{
+        height: HEADER_HEIGHT, backgroundColor: mode === 'dark' ? '#000000' : '#003057',
+        justifyContent: 'center', borderBottom: `1px solid ${theme.palette.header}`,
+      }}>
+      <Toolbar disableGutters sx={{ justifyContent: 'space-between', pl: '13px' }}>
         {/* Logo and Title */}
         <Box display="flex" alignItems="center">
           <Box display="flex" alignItems="center" mr={2}>
@@ -36,7 +37,7 @@ export default function HeaderBar({ theme, mode, setMode }: HeaderBarProps) {
               src="https://storage.googleapis.com/aifi-static-assets/logo_imm_graphic_desktop.png"
               alt="AI logo"
               height={28}
-              style={{ marginRight: 8}}
+              style={{ marginRight: 8 }}
             />
             <img
               src="https://storage.googleapis.com/aifi-static-assets/logo_imm_type_desktop_trimmed.png"
@@ -45,7 +46,7 @@ export default function HeaderBar({ theme, mode, setMode }: HeaderBarProps) {
             />
           </Box>
           <Typography variant="h6" sx={{ fontFamily: 'monospace' }}>
-            Spatial Transcriptomics Viewer
+            {title || 'Spatial Transcriptomics Viewer'}
           </Typography>
         </Box>
 
@@ -59,21 +60,21 @@ export default function HeaderBar({ theme, mode, setMode }: HeaderBarProps) {
             color="inherit"
             sx={{ display: 'flex', alignItems: 'center' }}
           >
-            <Icon icon="fluent:document-one-page-beaker-16-regular" height={ICON_HEIGHT} style={{ marginRight: 4 }} />
+            <Icon icon="fluent:document-one-page-beaker-16-regular" height={ICON_HEIGHT} />
             Study Overview
-            <Icon icon="akar-icons:link-out" height={15} style={{marginLeft:3}} />
           </Link>
-
-          {/* Help Button */}
-          <InfoDrawer />
 
           {/* Dark Mode Toggle */}
           <IconButton
             onClick={() => setMode((prev: 'light' | 'dark') => (prev === 'light' ? 'dark' : 'light'))}
-            sx={{color: 'white',}}>
+            sx={{ color: 'white', }}>
             <Icon icon={mode === 'dark' ? 'ph:sun' : 'ph:moon'} height={ICON_HEIGHT}
             />
           </IconButton>
+
+          {/* Help Button */}
+          <InfoDrawer />
+
         </Box>
       </Toolbar>
     </AppBar>

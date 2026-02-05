@@ -101,7 +101,7 @@ const App: React.FC<AppProps> = ({ }) => {
   // states: ui
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null); // 'tissue', 'cells', 'transcripts', or null
-  const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo } = useDatssetInfo();
+  const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig } = useDatssetInfo();
   const [tooltipContent, setTooltipContent] = useState<React.ReactNode>(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
 
@@ -556,7 +556,7 @@ const App: React.FC<AppProps> = ({ }) => {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <HeaderBar theme={theme} mode={mode} setMode={setMode} />
+      <HeaderBar theme={theme} mode={mode} setMode={setMode} title={datasetConfig?.app_title} />
       <Box sx={{ position: 'relative', width: '100vw', height: '100vh' }}>
         {/* Slim vertical bar with buttons - always visible */}
         <Box sx={{
@@ -772,7 +772,7 @@ const App: React.FC<AppProps> = ({ }) => {
               {/* Dataset info Content */}
               {activeSection === 'dataset-info' && (
                 <Box>
-                  {DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo }) as React.ReactNode}
+                  {DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig }) as React.ReactNode}
                 </Box>
               )}
 
@@ -1144,7 +1144,8 @@ const App: React.FC<AppProps> = ({ }) => {
             tileCacheSize: 128,                  // number of tiles to keep
             maxCacheByteSize: 128 * 1024 * 1024, // 128MB
             useDevicePixels: 1,               // downscale GPU textures
-            _typedArrayManagerProps: { poolSize: 4 }
+            _typedArrayManagerProps: { poolSize: 4 },
+            glOptions: { preserveDrawingBuffer: true }
           }}
         />
         {tooltipContent && (

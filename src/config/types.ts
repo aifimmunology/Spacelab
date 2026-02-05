@@ -36,6 +36,19 @@ export interface DataSetTranscriptsInfo {
 }
 
 
+export interface DatasetConfig {
+  app_title?: string;
+  study_overview?: string; // URL string
+  authors?: { name: string; link: string }[];
+  citation?: string;
+  citation_link?: string; // URL string
+  description?: string;
+  additional_links?: { label: string; url: string }[];
+  contact_email?: string;
+  [key: string]: any;
+}
+
+
 // image layer
 
 // yes yes, needs work :( 

@@ -1,7 +1,7 @@
 import * as React from 'react';
-import { 
-  Box, 
-  Typography, 
+import {
+  Box,
+  Typography,
   ToggleButton,
   ToggleButtonGroup,
   Slider,
@@ -12,6 +12,7 @@ import {
 import { Icon } from '@iconify/react';
 import Alert from '@mui/material/Alert';
 
+// some types. TODO: move to types.ts
 interface ViewTranscriptsAsToggleProps {
   setTranscriptsViewType: React.Dispatch<React.SetStateAction<string>>;
   heatmapOpacity?: number;
@@ -36,12 +37,13 @@ interface TranscriptHeatmapColorBarProps {
   width?: number;
 }
 
+
+// The color bar for the heatmap and an alert explaining the heatmap
 const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
   transcriptHeatmapCountRange,
   height = 30,
   width = 175,
 }) => {
-
   const colorRange = [
     [68, 1, 84],
     [62, 74, 137],
@@ -50,7 +52,6 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
     [224, 227, 30]
 
   ];
-
   // convert to CSS rgba() strings with smooth gradient
   const rgbaColors = colorRange.map(
     ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, 255)`
@@ -62,7 +63,7 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
 
   const heatmapAlert = React.useMemo(() => (
     <Alert severity="info">
-      Note: heatmap tiles only appear where at least one transcript exists. If no tiles are visible, try increasing the grid size.
+      Note: The heatmap counts are binned and aggregated in real-time to show local transcript density based on the current view.
     </Alert>
   ), []);
 
@@ -70,8 +71,8 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
     <Box>
       {heatmapAlert}
       <Box sx={{ display: 'flex', alignItems: 'center', mt: 2, gap: 1 }}>
-        <Typography variant="body2" sx={{ whiteSpace: 'nowrap', mb:3 }}>
-          Counts per tile
+        <Typography variant="body2" sx={{ whiteSpace: 'nowrap', mb: 3 }}>
+          Transcript density
         </Typography>
 
         {/* colorbar and labs container */}
@@ -99,10 +100,10 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
             }}
           >
             <Typography variant="caption" color="text.secondary">
-              {transcriptHeatmapCountRange[0]}
+              Low
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              {transcriptHeatmapCountRange[1]}
+              High
             </Typography>
           </Box>
         </Box>
@@ -114,14 +115,15 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
 };
 
 
+// The main toggle component for heatmap/points 
 export default function ViewTranscriptsAsToggle({
   setTranscriptsViewType,
   heatmapOpacity = 0.8,
-  setHeatmapOpacity = () => {},
+  setHeatmapOpacity = () => { },
   heatmapGridSize = 30,
-  setHeatmapGridSize = () => {},
+  setHeatmapGridSize = () => { },
   transcriptPointSize = 2,
-  setTranscriptPointSize = () => {},
+  setTranscriptPointSize = () => { },
   maxPointsPerTranscript,
   setMaxPointsPerTranscript,
   transcriptHeatmapCountRange,
@@ -146,11 +148,11 @@ export default function ViewTranscriptsAsToggle({
     [setTranscriptPointSize]
   );
 
-  const   handleMaxPointsPerTranscript = React.useCallback(
+  const handleMaxPointsPerTranscript = React.useCallback(
     (event: Event, newValue: number | number[]) => {
       setMaxPointsPerTranscript(Array.isArray(newValue) ? newValue[0] : newValue);
     },
-    [ setMaxPointsPerTranscript]
+    [setMaxPointsPerTranscript]
   );
 
   const handleGridSizeChange = React.useCallback(
@@ -165,8 +167,8 @@ export default function ViewTranscriptsAsToggle({
     []
   );
 
-const handleTranscriptQualityScoreThresholdChange = React.useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => { 
+  const handleTranscriptQualityScoreThresholdChange = React.useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
       const newValue = parseFloat(event.target.value);
       setTranscriptQualityScoreThreshold(isNaN(newValue) ? 0 : newValue);
     },
@@ -176,19 +178,19 @@ const handleTranscriptQualityScoreThresholdChange = React.useCallback(
   return (
     <Box>
       <Divider>Transcript settings</Divider>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>   
-          <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-            Transcript Q-score threshold
-          </Typography> 
-          <TextField
-            type="number"
-            label=""
-            value={transcriptQualityScoreThreshold}
-            onChange={handleTranscriptQualityScoreThresholdChange}
-            size="small"
-            slotProps={{ inputLabel: { shrink: true } }}
-            sx={{ width: 75 }}
-          />
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
+        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+          Transcript Q-score threshold
+        </Typography>
+        <TextField
+          type="number"
+          label=""
+          value={transcriptQualityScoreThreshold}
+          onChange={handleTranscriptQualityScoreThresholdChange}
+          size="small"
+          // slotProps={{ inputLabel: { shrink: true } }}
+          sx={{ width: 75 }}
+        />
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
 
@@ -198,7 +200,7 @@ const handleTranscriptQualityScoreThresholdChange = React.useCallback(
         <ToggleButtonGroup
           color="primary"
           value={transcriptsMenuAlignment}
-          exclusive 
+          exclusive
           onChange={handleTranscriptsMenuTypeChange}
           aria-label="Platform"
           size="small"
@@ -209,63 +211,63 @@ const handleTranscriptQualityScoreThresholdChange = React.useCallback(
       </Box>
 
       {transcriptsMenuAlignment === 'points' ? (
-        <Box sx={{ mt: 2, justifyContent: 'space-between'}}>
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>
-              <Tooltip title="Down sample transcripts that have more counts than this threshold for better performance" placement="top" arrow>
-                <Typography sx={{ mr: 1,  whiteSpace: 'nowrap'}} variant="body2">
-                  Max points per transcript
-                </Typography>
-              </Tooltip>   
-              <Slider
-                value={maxPointsPerTranscript} 
-                onChange={handleMaxPointsPerTranscript}
-                aria-label="Max points per transcript"
-                valueLabelDisplay="auto"
-                step={10000}
-                min={10000}
-                max={1000000}
-                sx={{ width: '100%' }}
-              />
-            </Box>   
+        <Box sx={{ mt: 2, justifyContent: 'space-between' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>
-            <Typography sx={{ mr: 1,  whiteSpace: 'nowrap'}} variant="body2">
+            <Tooltip title="Down sample transcripts that have more counts than this threshold for better performance" placement="top" arrow>
+              <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
+                Max points per transcript
+              </Typography>
+            </Tooltip>
+            <Slider
+              value={maxPointsPerTranscript}
+              onChange={handleMaxPointsPerTranscript}
+              aria-label="Max points per transcript"
+              valueLabelDisplay="auto"
+              step={10000}
+              min={10000}
+              max={1000000}
+              sx={{ width: '100%' }}
+            />
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>
+            <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
               Transcript Point Size
             </Typography>
             <Slider
-              value={transcriptPointSize} 
+              value={transcriptPointSize}
               onChange={handlePointSizeChange}
               aria-label="Transcript point size"
               valueLabelDisplay="auto"
               step={0.1}
               min={0.1}
-              max={10}
+              max={5}
               sx={{ width: '100%' }}
             />
           </Box>
         </Box>
       ) : (
-        <Box sx={{ mt: 2, width: 300, mb:1 }}>     
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb:1}}>
-            <Typography sx={{ mr: 1,  whiteSpace: 'nowrap' }} variant="body2">
+        <Box sx={{ mt: 2, width: 300, mb: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb: 1 }}>
+            <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
               Heatmap Opacity
             </Typography>
             <Slider
-              value={heatmapOpacity} 
+              value={heatmapOpacity}
               onChange={handleOpacityChange}
               min={0.1}
               max={1}
               step={0.1}
               valueLabelDisplay="auto"
               valueLabelFormat={formatOpacityValue}
-              sx={{ width: '100%',}}
+              sx={{ width: '100%', }}
             />
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb:1}}>
-            <Typography sx={{ mr: 1,  whiteSpace: 'nowrap' }} variant="body2">
-              Grid Size (microns)
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb: 1 }}>
+            <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
+              Heatmap bin size (pixels)
             </Typography>
             <Slider
-              value={heatmapGridSize} 
+              value={heatmapGridSize}
               onChange={handleGridSizeChange}
               min={10}
               max={100}
@@ -273,11 +275,11 @@ const handleTranscriptQualityScoreThresholdChange = React.useCallback(
               valueLabelDisplay="auto"
               sx={{ width: '100%' }}
             />
-            </Box>
+          </Box>
 
-        <TranscriptHeatmapColorBar
-          transcriptHeatmapCountRange={transcriptHeatmapCountRange}
-        />
+          <TranscriptHeatmapColorBar
+            transcriptHeatmapCountRange={transcriptHeatmapCountRange}
+          />
         </Box>
 
 

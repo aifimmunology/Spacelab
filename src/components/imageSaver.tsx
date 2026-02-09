@@ -223,7 +223,7 @@ const drawTranscriptItems = (
     // Draw "Counts per tile" label
     ctx.fillStyle = "white";
     ctx.font = "12px sans-serif";
-    ctx.fillText("Counts per tile", startX, startY + 25);
+    ctx.fillText("Transcript density", startX, startY + 25);
 
     // Draw vertical gradient bar
     const gradient = ctx.createLinearGradient(startX, startY + 45, startX, startY + 45 + barHeight);
@@ -241,8 +241,8 @@ const drawTranscriptItems = (
     ctx.fillStyle = "white";
     ctx.font = "12px sans-serif";
     ctx.textBaseline = "middle";
-    ctx.fillText(transcriptHeatmapCountRange[1].toString(), startX + barWidth + 8, startY + 45);
-    ctx.fillText(transcriptHeatmapCountRange[0].toString(), startX + barWidth + 8, startY + 45 + barHeight);
+    ctx.fillText("High", startX + barWidth + 8, startY + 45);
+    ctx.fillText("Low", startX + barWidth + 8, startY + 45 + barHeight);
 
   } else {
     // Draw individual transcript color dots

@@ -1,30 +1,28 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { 
-  Box, 
-  Typography, 
-  FormControl, 
-  InputLabel, 
-  Autocomplete, 
-  TextField, 
-  Tooltip, 
-  Icon 
+import {
+  Box,
+  Typography,
+  FormControl,
+  InputLabel,
+  Autocomplete,
+  TextField,
+  Tooltip,
+  Icon
 } from '@mui/material';
 import { ScatterplotLayer } from '@deck.gl/layers';
-import { GridLayer } from '@deck.gl/aggregation-layers';
+import { GridLayer, HeatmapLayer } from '@deck.gl/aggregation-layers';
 
-// Types and Constants
-import { 
-  TranscriptsDropdownSelectionType, 
-  TranscriptInfo 
+import {
+  TranscriptsDropdownSelectionType,
+  TranscriptInfo
 } from '../config/types';
-import { 
-  ROOT_URL, 
-  TRANSCRIPT_COLORS, 
-  omeTiffScaleFactor 
+import {
+  ROOT_URL,
+  TRANSCRIPT_COLORS,
+  omeTiffScaleFactor
 } from '../config/constants';
 
-// Local Imports
-import { useTranscriptsData } from './dataLoaders'; // Keep your existing worker loader here
+import { useTranscriptsData } from './dataLoaders';
 import CustomLoadingCircle from '../ui/loading';
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu';
 import { getCountHeatmapTooltip } from '../utils/functions';
@@ -62,9 +60,8 @@ const useTranscriptAvailability = () => {
     let isMounted = true;
     const checkAvailability = async () => {
       try {
-        // First check if the folder/attributes exist
         const response = await fetch(`${ROOT_URL}/transformed_transcripts.zarr/positions/.zattrs`);
-        
+
         if (response.status === 404) {
           if (isMounted) {
             setIsAvailable(false);
@@ -84,11 +81,9 @@ const useTranscriptAvailability = () => {
         }
       } catch (err) {
         if (isMounted) {
-            // If it's a network error/cors, we might assume not available or show error
-            // For now, let's treat generic errors as "not available" to prevent UI crash
-            console.warn("Transcripts data not reachable:", err);
-            setIsAvailable(false);
-            setError("Failed to load transcripts");
+          console.warn("Transcripts data not reachable:", err);
+          setIsAvailable(false);
+          setError("Failed to load transcripts");
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -102,12 +97,10 @@ const useTranscriptAvailability = () => {
   return { names, isAvailable, loading, error };
 };
 
-// --- MAIN HOOK ---
+// main hook for the transcripts layer
 export const useTranscriptsLayer = (visible: boolean) => {
-  // 1. Availability & Metadata
   const { names: transcriptNames, isAvailable, loading: namesLoading } = useTranscriptAvailability();
 
-  // 2. State
   const [selection, setSelection] = useState<TranscriptsDropdownSelectionType>([]);
   const [pointSize, setPointSize] = useState<number>(1);
   const [maxPoints, setMaxPoints] = useState<number>(1000000);
@@ -118,7 +111,6 @@ export const useTranscriptsLayer = (visible: boolean) => {
   const [qScoreThreshold, setQScoreThreshold] = useState<number>(30);
   const [menuAlignment, setMenuAlignment] = useState('points');
 
-  // 3. Data Loading (Worker)
   const { transcriptsData, loading: dataLoading, error: dataError } = useTranscriptsData(
     ROOT_URL,
     selection,
@@ -127,10 +119,27 @@ export const useTranscriptsLayer = (visible: boolean) => {
     omeTiffScaleFactor
   );
 
-  // 4. Persistent Colors
+  // apply a "focus" view to transcripts legend when clicked
+  const handleTranscriptClick = useCallback((clickedName: string) => {
+    setSelection((prev) => {
+      const index = prev.findIndex(s => s.label === clickedName);
+      if (index <= 0) return prev; // Already at top or not found
+
+      const newSelection = [...prev];
+      const [item] = newSelection.splice(index, 1);
+      newSelection.unshift(item); // Move to index 0
+      return newSelection;
+    });
+
+    if (viewType !== 'heatmap') {
+      setViewType('heatmap');
+      setMenuAlignment('heatmap');
+    }
+  }, [viewType]);
+
   const colorMap = usePersistentTranscriptColors(selection, TRANSCRIPT_COLORS);
 
-  // 5. Event Handlers
+  // event handler for the menu
   const handleMenuChange = useCallback((event: React.MouseEvent<HTMLElement>, newAlignment: string) => {
     if (newAlignment !== null) {
       setMenuAlignment(newAlignment);
@@ -138,7 +147,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
     }
   }, []);
 
-  // 6. Layer Generation
+  // make the layers
   const layers = useMemo(() => {
     if (!isAvailable || !visible || !transcriptsData || Object.keys(transcriptsData).length === 0) return [];
 
@@ -150,33 +159,31 @@ export const useTranscriptsLayer = (visible: boolean) => {
       const pointCount = transcriptPositions.length / 2;
 
       return [
-        new GridLayer({
+        new HeatmapLayer({
           id: 'transcript-grid-layer',
           data: { length: pointCount },
           visible: visible,
-          getPosition: (_, { index }) => [
+          getPosition: (_: any, { index }: { index: number }) => [
             transcriptPositions[index * 2],
             transcriptPositions[index * 2 + 1]
           ],
-          cellSize: heatmapGridSize,
-          elevationScale: 0,
-          extruded: false,
+          debounceTimeout: 1000,
+          aggregationMode: 'SUM',
+          weightsTextureSize: 512,
+          radiusPixels: heatmapGridSize,
           colorRange: [
-            [68, 1, 84, Math.round(255 * heatmapOpacity)],   
+            [68, 1, 84, Math.round(255 * heatmapOpacity)],
             [62, 74, 137, Math.round(255 * heatmapOpacity)],
             [38, 130, 142, Math.round(255 * heatmapOpacity)],
             [39, 176, 105, Math.round(255 * heatmapOpacity)],
             [224, 227, 30, Math.round(255 * heatmapOpacity)]
           ],
-          pickable: false, // Disabled due to deck.gl v9 GridLayer picking incompatibility (setUniforms error)
+          pickable: false,
           updateTriggers: {
             getFillColor: [heatmapOpacity],
             cellSize: [heatmapGridSize],
             getPosition: [transcriptPositions]
           },
-          // onHover disabled - GridLayer picking not compatible with deck.gl v9
-          // onHover: (info) => getCountHeatmapTooltip(info, primaryGene),
-          onSetColorDomain: ([min, max]) => setHeatmapCountRange([min, max])
         })
       ];
     } else {
@@ -194,7 +201,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
           id: `scatterplot-${name}`,
           data: { length: pointCount },
           visible: visible,
-          getPosition: (_, { index }) => [
+          getPosition: (_: any, { index }: { index: number }) => [
             transcriptPositions[index * 2],
             transcriptPositions[index * 2 + 1]
           ],
@@ -214,11 +221,12 @@ export const useTranscriptsLayer = (visible: boolean) => {
       }).filter(Boolean);
     }
   }, [
-    isAvailable, visible, transcriptsData, selection, viewType, 
+    isAvailable, visible, transcriptsData, selection, viewType,
     heatmapGridSize, heatmapOpacity, pointSize, colorMap
   ]);
 
-  // 7. Sidebar Render Function
+  console.log('layers', layers);
+  // Sidebar Render Function
   const renderControls = () => {
     if (!isAvailable) return null;
 
@@ -270,7 +278,18 @@ export const useTranscriptsLayer = (visible: boolean) => {
                 : `${name} (${totalCount.toLocaleString()})`;
 
             return (
-              <Box key={name} sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+              <Box
+                key={name}
+                onClick={() => handleTranscriptClick(name)}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  mb: 1,
+                  cursor: 'pointer',
+                  transition: 'opacity 0.2s',
+                  '&:hover': { opacity: isGreyedOut ? 0.8 : 1 }
+                }}
+              >
                 <Box
                   sx={{
                     width: 16,
@@ -279,7 +298,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
                     backgroundColor: isGreyedOut
                       ? 'rgba(128, 128, 128, 0.3)'
                       : `rgba(${color.join(',')})`,
-                    border: '1px solid #333',
+                    border: isFirst && isHeatmapMode ? '2px solid #90caf9' : '1px solid #333',
                     mr: 1,
                     opacity: isGreyedOut ? 0.5 : 1,
                   }}
@@ -292,6 +311,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
                     display: 'flex',
                     alignItems: 'center',
                     gap: 0.5,
+                    fontWeight: isFirst && isHeatmapMode ? 'bold' : 'normal'
                   }}
                 >
                   {isLoading ? (
@@ -299,16 +319,16 @@ export const useTranscriptsLayer = (visible: boolean) => {
                       {name} (<CustomLoadingCircle size={12} text="Loading" />)
                     </Box>
                   ) : (
-                    <Box sx={{ display: 'flex', alignItems: 'bottom', gap: 0 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                       <span>{countsInfoText}</span>
                       {info?.isDownsampled && (
-                        <Tooltip title="This transcript was downsampled for performance reasons. Consider using the heatmap for full density." arrow placement='right'>
-                          <IconifyIcon icon="material-symbols-light:info-outline-rounded" width={20} height={20} style={{color: '#90caf9'}} />
+                        <Tooltip title="Downsampled for performance. Click to view as heatmap." arrow placement='right'>
+                          <IconifyIcon icon="material-symbols-light:info-outline-rounded" width={20} height={20} style={{ color: '#90caf9' }} />
                         </Tooltip>
                       )}
                       {isHeatmapMode && isFirst && (
-                        <Typography sx={{ fontStyle: 'italic', color: 'text.secondary', fontSize: '0.8rem', ml: 0.5 }}>
-                          - Heatmap view
+                        <Typography component="span" sx={{ fontStyle: 'italic', color: '#90caf9', fontSize: '0.75rem', ml: 0.5 }}>
+                          (Heatmap view)
                         </Typography>
                       )}
                     </Box>
@@ -317,7 +337,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
               </Box>
             );
           })}
-          
+
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
             <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
               Total transcripts: {selection.reduce((sum, sel) => {
@@ -352,10 +372,10 @@ export const useTranscriptsLayer = (visible: boolean) => {
     layers,
     renderControls,
     isAvailable,
-    selection, // exported for Download Image function
-    countRange: heatmapCountRange, // exported for Download Image function
-    viewType, // exported for Download Image function
-    colorMap, // exported for Download Image function
+    selection,
+    countRange: heatmapCountRange,
+    viewType,
+    colorMap,
     isLoading: namesLoading || dataLoading
   };
 };

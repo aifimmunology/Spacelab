@@ -61,6 +61,9 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions   
 
+### 0.8.2
+- Use HeatmapLayer for transcripts to address deckgl v9 issues with gridlayer. 
+
 ### 0.8.1
 - Add dataset_config.json support
 

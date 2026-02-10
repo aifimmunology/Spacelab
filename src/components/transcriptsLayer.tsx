@@ -10,7 +10,7 @@ import {
   Icon
 } from '@mui/material';
 import { ScatterplotLayer } from '@deck.gl/layers';
-import { GridLayer, HeatmapLayer } from '@deck.gl/aggregation-layers';
+import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 
 import {
   TranscriptsDropdownSelectionType,
@@ -22,7 +22,7 @@ import {
   omeTiffScaleFactor
 } from '../config/constants';
 
-import { useTranscriptsData } from './dataLoaders';
+import { useTranscriptsData, generateTranscriptDensityGrid } from './dataLoaders';
 import CustomLoadingCircle from '../ui/loading';
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu';
 import { getCountHeatmapTooltip } from '../utils/functions';
@@ -110,6 +110,16 @@ export const useTranscriptsLayer = (visible: boolean) => {
   const [heatmapCountRange, setHeatmapCountRange] = useState<[number, number]>([0, 1]);
   const [qScoreThreshold, setQScoreThreshold] = useState<number>(30);
   const [menuAlignment, setMenuAlignment] = useState('points');
+  const [focusedTranscript, setFocusedTranscript] = useState<string | null>(null);
+
+
+  // update focusedTranscript when selection changes (e.g., if focused item is removed)
+  useEffect(() => {
+    if (selection.length > 0 && (!focusedTranscript || !selection.find(s => s.label === focusedTranscript))) {
+      setFocusedTranscript(selection[0].label);
+    }
+  }, [selection, focusedTranscript]);
+
 
   const { transcriptsData, loading: dataLoading, error: dataError } = useTranscriptsData(
     ROOT_URL,
@@ -121,23 +131,21 @@ export const useTranscriptsLayer = (visible: boolean) => {
 
   // apply a "focus" view to transcripts legend when clicked
   const handleTranscriptClick = useCallback((clickedName: string) => {
-    setSelection((prev) => {
-      const index = prev.findIndex(s => s.label === clickedName);
-      if (index <= 0) return prev; // Already at top or not found
-
-      const newSelection = [...prev];
-      const [item] = newSelection.splice(index, 1);
-      newSelection.unshift(item); // Move to index 0
-      return newSelection;
-    });
-
-    if (viewType !== 'heatmap') {
+    if (focusedTranscript === clickedName && viewType === 'heatmap') {
+      // if clicking the already-focused item, go back to points
+      setViewType('points');
+      setMenuAlignment('points');
+    } else {
+      // otherwise, focus this item and switch to heatmap
+      setFocusedTranscript(clickedName);
       setViewType('heatmap');
       setMenuAlignment('heatmap');
     }
-  }, [viewType]);
+  }, [focusedTranscript, viewType]);
+
 
   const colorMap = usePersistentTranscriptColors(selection, TRANSCRIPT_COLORS);
+
 
   // event handler for the menu
   const handleMenuChange = useCallback((event: React.MouseEvent<HTMLElement>, newAlignment: string) => {
@@ -152,7 +160,8 @@ export const useTranscriptsLayer = (visible: boolean) => {
     if (!isAvailable || !visible || !transcriptsData || Object.keys(transcriptsData).length === 0) return [];
 
     if (viewType === 'heatmap') {
-      const primaryGene = selection[0]?.label;
+      // use focusedTranscript, fallback to selection[0] if null
+      const primaryGene = focusedTranscript || selection[0]?.label;
       if (!primaryGene || !transcriptsData[primaryGene]) return [];
 
       const { transcriptPositions } = transcriptsData[primaryGene];
@@ -182,7 +191,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
           updateTriggers: {
             getFillColor: [heatmapOpacity],
             cellSize: [heatmapGridSize],
-            getPosition: [transcriptPositions]
+            getPosition: [transcriptPositions, focusedTranscript]
           },
         })
       ];
@@ -222,7 +231,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
     }
   }, [
     isAvailable, visible, transcriptsData, selection, viewType,
-    heatmapGridSize, heatmapOpacity, pointSize, colorMap
+    heatmapGridSize, heatmapOpacity, pointSize, colorMap, focusedTranscript
   ]);
 
   console.log('layers', layers);
@@ -265,17 +274,16 @@ export const useTranscriptsLayer = (visible: boolean) => {
             const isLoading = !info;
             const color = colorMap[name] || [128, 128, 128];
 
-            const downsampledCount = info?.nDownsampledTranscripts ?? 0;
-            const totalCount = info?.nTotalTranscripts ?? 0;
             const isHeatmapMode = viewType === 'heatmap';
-            const isFirst = selection[0]?.label === name;
-            const isGreyedOut = isHeatmapMode && !isFirst;
+            const isFocused = focusedTranscript === name;
+            // An item is greyed out ONLY if we are in heatmap mode and it's NOT the focused one
+            const isGreyedOut = isHeatmapMode && !isFocused;
 
             const countsInfoText = isLoading
               ? name
               : info.isDownsampled
-                ? `${name} (${downsampledCount.toLocaleString()} / ${totalCount.toLocaleString()})`
-                : `${name} (${totalCount.toLocaleString()})`;
+                ? `${name} (${info.nDownsampledTranscripts.toLocaleString()} / ${info.nTotalTranscripts.toLocaleString()})`
+                : `${name} (${info.nTotalTranscripts.toLocaleString()})`;
 
             return (
               <Box
@@ -286,10 +294,14 @@ export const useTranscriptsLayer = (visible: boolean) => {
                   alignItems: 'center',
                   mb: 1,
                   cursor: 'pointer',
-                  transition: 'opacity 0.2s',
-                  '&:hover': { opacity: isGreyedOut ? 0.8 : 1 }
+                  p: '2px 8px',
+                  borderRadius: '4px',
+                  // Subtle highlight for the focused row
+                  backgroundColor: isFocused && isHeatmapMode ? 'rgba(144, 202, 249, 0.1)' : 'transparent',
+                  '&:hover': { backgroundColor: 'action.hover' },
                 }}
               >
+                {/* Legend Circle */}
                 <Box
                   sx={{
                     width: 16,
@@ -298,20 +310,23 @@ export const useTranscriptsLayer = (visible: boolean) => {
                     backgroundColor: isGreyedOut
                       ? 'rgba(128, 128, 128, 0.3)'
                       : `rgba(${color.join(',')})`,
-                    border: isFirst && isHeatmapMode ? '2px solid #90caf9' : '1px solid #333',
+                    border: isFocused && isHeatmapMode ? '2px solid #90caf9' : '1px solid #333',
                     mr: 1,
-                    opacity: isGreyedOut ? 0.5 : 1,
+                    opacity: isGreyedOut ? 0.4 : 1,
                   }}
                 />
+
+                {/* Label Text */}
                 <Typography
                   variant="body2"
                   sx={{
+                    // The label stays, but turns grey if not focused
                     color: isGreyedOut ? 'text.disabled' : 'text.primary',
-                    opacity: isGreyedOut ? 0.6 : 1,
+                    opacity: isGreyedOut ? 0.5 : 1,
+                    fontWeight: isFocused && isHeatmapMode ? 600 : 400,
                     display: 'flex',
                     alignItems: 'center',
                     gap: 0.5,
-                    fontWeight: isFirst && isHeatmapMode ? 'bold' : 'normal'
                   }}
                 >
                   {isLoading ? (
@@ -321,14 +336,29 @@ export const useTranscriptsLayer = (visible: boolean) => {
                   ) : (
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                       <span>{countsInfoText}</span>
+
                       {info?.isDownsampled && (
-                        <Tooltip title="Downsampled for performance. Click to view as heatmap." arrow placement='right'>
-                          <IconifyIcon icon="material-symbols-light:info-outline-rounded" width={20} height={20} style={{ color: '#90caf9' }} />
+                        <Tooltip title="Downsampled for performance" arrow placement="right">
+                          <IconifyIcon
+                            icon="material-symbols-light:info-outline-rounded"
+                            width={20} height={20}
+                            style={{ color: isGreyedOut ? '#ccc' : '#90caf9' }}
+                          />
                         </Tooltip>
                       )}
-                      {isHeatmapMode && isFirst && (
-                        <Typography component="span" sx={{ fontStyle: 'italic', color: '#90caf9', fontSize: '0.75rem', ml: 0.5 }}>
-                          (Heatmap view)
+
+                      {/* "Heatmap view" tag - Only shows for the focused item */}
+                      {isHeatmapMode && isFocused && (
+                        <Typography
+                          component="span"
+                          sx={{
+                            fontStyle: 'italic',
+                            color: '#90caf9',
+                            fontSize: '0.75rem',
+                            ml: 0.5,
+                          }}
+                        >
+                          — Heatmap view
                         </Typography>
                       )}
                     </Box>

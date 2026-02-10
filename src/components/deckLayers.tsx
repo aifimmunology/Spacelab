@@ -25,12 +25,12 @@ import type {
   binaryPolygonDataType, ActiveSelectionType, OmeTiffDataType, ChannelStateType, CellAnnotationOptionType,
   PolygonPickingInfo
 } from '../config/types';
-import { useDatssetInfo, usePolygonData } from './dataLoaders';
+import { useDatssetInfo, usePolygonData, generateTranscriptDensityGrid } from './dataLoaders';
 import { useTranscriptsLayer } from './transcriptsLayer';
 import {
   APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH,
   TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions,
-  cellAnnotationOptions
+  cellAnnotationOptions, omeTiffScaleFactor
 } from '../config/constants';
 import { separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr } from '../utils/functions';
 import HeaderBar from '../ui/header';
@@ -46,7 +46,6 @@ const url = 'http://localhost:8000/morphology_focus_bioformats.ome.tif'; // OME-
 // const url = 'http://localhost:8000/128_morphology_focus_bioformats.ome.tif'; // OME-TIFF
 // const url = 'https://viv-demo.storage.googleapis.com/Vanderbilt-Spraggins-Kidney-MxIF.ome.tif'
 // const url = 'http://localhost:8000/output_pyramid.ome.tif ';
-
 
 // initialize polygon worker
 const polygonWorker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
@@ -484,6 +483,176 @@ const App: React.FC<AppProps> = ({ }) => {
   }, [binaryPolygonData, layerVisibility, polygonOpacity, cellsMenuAlignment, cellsLayerVisible]);
 
 
+
+  //////////////////////////////////////////////////////////////////////////////////////////////
+
+  // ------------------------------------------------------------------
+  // 1. Helper: Generate Binary Data Blob for Deck.gl
+  // ------------------------------------------------------------------
+  function generateGridLayerData(
+    nCols: number,
+    nRows: number,
+    originX: number,
+    originY: number,
+    gridSizeX: number,
+    gridSizeY: number,
+    omeTiffScaleFactor: number
+  ) {
+    const numPolygons = nCols * nRows;
+
+    // 5 vertices per square (BL -> BR -> TR -> TL -> BL)
+    // 2 coordinates per vertex (x, y)
+    const positionData = new Float32Array(numPolygons * 5 * 2);
+
+    // Start indices: N+1 to mark start of each polygon + end of last one
+    const startIndices = new Uint32Array(numPolygons + 1);
+
+    let posIdx = 0;
+    let polyIdx = 0;
+
+    console.log("originX", originX);
+    console.log("originY", originY);
+    console.log("gridSizeX", gridSizeX);
+    console.log("gridSizeY", gridSizeY);
+    console.log("omeTiffScaleFactor", omeTiffScaleFactor);
+
+    for (let row = 0; row < nRows; row++) {
+      const yBottom = originY + row * gridSizeY;
+      const yTop = yBottom + gridSizeY;
+
+      for (let col = 0; col < nCols; col++) {
+        const xLeft = originX + col * gridSizeX;
+        const xRight = xLeft + gridSizeX;
+
+        // Mark start of this polygon (index in vertex count, not float count)
+        startIndices[polyIdx] = posIdx / 2;
+        // Vertex 1: Bottom-Left
+        positionData[posIdx++] = xLeft * omeTiffScaleFactor;
+        positionData[posIdx++] = yBottom * omeTiffScaleFactor;
+
+        // Vertex 2: Bottom-Right
+        positionData[posIdx++] = xRight * omeTiffScaleFactor;
+        positionData[posIdx++] = yBottom * omeTiffScaleFactor;
+
+        // Vertex 3: Top-Right
+        positionData[posIdx++] = xRight * omeTiffScaleFactor;
+        positionData[posIdx++] = yTop * omeTiffScaleFactor;
+
+        // Vertex 4: Top-Left
+        positionData[posIdx++] = xLeft * omeTiffScaleFactor;
+        positionData[posIdx++] = yTop * omeTiffScaleFactor;
+
+        // Vertex 5: Bottom-Left (Repeat start to close the loop)
+        positionData[posIdx++] = xLeft * omeTiffScaleFactor;
+        positionData[posIdx++] = yBottom * omeTiffScaleFactor;
+
+        polyIdx++;
+      }
+    }
+
+    // Final index to close the buffer
+    startIndices[polyIdx] = posIdx / 2;
+
+    console.log("positions", positionData);
+    console.log("startIndices", startIndices);
+    console.log("length", numPolygons);
+
+    return {
+      length: numPolygons,
+      startIndices: startIndices,
+      attributes: {
+        getPolygon: { value: positionData, size: 2 },
+      },
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // 2. Main Component Logic
+  // ------------------------------------------------------------------
+  const useGridLayer = (rootUrl: string, gridSize: number) => {
+    const [gridDims, setGridDims] = useState<any | null>(null);
+
+    // A. Fetch the dimensions
+    useEffect(() => {
+      let mounted = true;
+
+      const loadData = async () => {
+        try {
+          // Assuming generateTranscriptDensityGrid is imported from your service
+          const dims = await generateTranscriptDensityGrid(rootUrl, gridSize);
+
+          if (mounted) {
+            console.log("Fetched Grid Dims:", dims);
+            setGridDims(dims);
+          }
+        } catch (err) {
+          console.error("Error fetching grid dims:", err);
+        }
+      };
+
+      if (rootUrl) loadData();
+
+      return () => { mounted = false; };
+    }, [rootUrl, gridSize]);
+
+
+    // B. Generate the Layer
+    const gridPolygonLayer = useMemo(() => {
+      if (!gridDims) return null;
+
+      // Destructure using the snake_case keys returned by your Python/Zarr service
+      const {
+        nCols,
+        nRows,
+        originX,
+        originY,
+        gridSizeX,
+        gridSizeY
+      } = gridDims;
+
+      // Generate the binary data blob
+      const binaryData = generateGridLayerData(
+        nCols,
+        nRows,
+        originX,
+        originY,
+        gridSizeX,
+        gridSizeY,
+        omeTiffScaleFactor
+      );
+      console.log("Binary Data:", binaryData);
+
+      return new SolidPolygonLayer({
+        id: 'grid-layer',
+        data: binaryData,
+
+        // Critical for binary data performance
+        _normalize: false,
+        positionFormat: 'XY',
+
+        // Visuals
+        filled: true,
+        stroked: true,
+        getFillColor: [0, 0, 0, 50],     // Transparent fill
+        getLineColor: [0, 255, 0, 150], // Green grid lines
+        lineWidthMinPixels: 1,
+
+
+        // Interaction
+        pickable: true,
+        autoHighlight: true,
+        highlightColor: [255, 255, 0, 100],
+      });
+    }, [gridDims]);
+
+    return gridPolygonLayer;
+  };
+
+  //////////////////////////////////////////////////////////////////////////////////////////////
+
+
+
+
   // --- TRANSCRIPTS HOOK ---
   const {
     layers: transcriptLayers,
@@ -520,6 +689,13 @@ const App: React.FC<AppProps> = ({ }) => {
 
     return layerArray;
   }, [polygonLayers, transcriptLayers]);
+
+  //////////////////////////////////////////////////////////////////////////////////////////////
+  // layers.push(useGridLayer(ROOT_URL, 10));
+  //////////////////////////////////////////////////////////////////////////////////////////////
+
+
+
 
   // hide DZI code for now
   // const { dimensions, loading: metadataLoading, error: metadataError } = useDZIMetadata();

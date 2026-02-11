@@ -1,13 +1,92 @@
-export const BLENDED_VIRIDIS_GRADIENT: number[][][] = [
-    [[0, 0, 0], [19, 8, 28], [39, 16, 56], [59, 24, 85], [78, 32, 113], [98, 41, 141], [118, 49, 170], [137, 57, 198], [157, 65, 226], [177, 74, 255]],
-    [[0, 28, 0], [20, 35, 25], [41, 42, 50], [61, 50, 75], [82, 57, 100], [103, 64, 125], [123, 72, 151], [144, 79, 176], [165, 86, 201], [185, 94, 226]],
-    [[0, 56, 0], [21, 63, 22], [43, 69, 44], [64, 75, 66], [86, 82, 88], [107, 88, 110], [129, 95, 132], [151, 101, 154], [172, 107, 176], [194, 114, 198]],
-    [[0, 85, 0], [22, 90, 18], [45, 95, 37], [67, 101, 56], [90, 106, 75], [112, 112, 94], [135, 117, 113], [157, 123, 132], [180, 128, 151], [203, 134, 170]],
-    [[0, 113, 0], [23, 117, 15], [47, 122, 31], [70, 127, 47], [94, 131, 62], [117, 136, 78], [141, 140, 94], [164, 145, 110], [188, 149, 125], [211, 154, 141]],
-    [[0, 141, 0], [24, 145, 12], [48, 148, 25], [73, 152, 37], [97, 156, 50], [122, 159, 62], [146, 163, 75], [171, 167, 88], [195, 170, 100], [220, 174, 113]],
-    [[0, 170, 0], [25, 172, 9], [50, 175, 18], [76, 178, 28], [101, 180, 37], [127, 183, 47], [152, 186, 56], [178, 189, 66], [203, 191, 75], [229, 194, 85]],
-    [[0, 198, 0], [26, 200, 6], [52, 201, 12], [79, 203, 18], [105, 205, 25], [132, 207, 31], [158, 209, 37], [184, 211, 44], [211, 212, 50], [237, 214, 56]],
-    [[0, 226, 0], [27, 227, 3], [54, 228, 6], [82, 229, 9], [109, 230, 12], [136, 231, 15], [164, 232, 18], [191, 233, 22], [218, 233, 25], [246, 234, 28]],
-    [[0, 255, 0], [28, 255, 0], [56, 255, 0], [85, 255, 0], [113, 255, 0], [141, 255, 0], [170, 255, 0], [198, 255, 0], [226, 255, 0], [255, 255, 0]]
+import { useMemo } from 'react';
+import { ContourLayer } from '@deck.gl/aggregation-layers';
+import { useTranscriptsData } from './dataLoaders';
+import { ROOT_URL, omeTiffScaleFactor } from '../config/constants';
+
+// Define distinct colors for the two layers (e.g., Magenta and Green)
+const PAIR_COLORS = [
+    [255, 0, 255], // Magenta
+    [0, 255, 0],   // Green
 ];
 
+export const usePairedContourLayers = (
+    visible: boolean,
+    pairedTranscripts: string[], // [GeneA, GeneB]
+    threshold: number = 50,       // Density threshold
+    cellSize: number = 30        // Grid cell size in pixels
+) => {
+
+    // 1. Fetch data for the two selected transcripts
+    const selection = useMemo(() =>
+        pairedTranscripts.map(t => ({ label: t, value: 0 })),
+        [pairedTranscripts]);
+
+    const { transcriptsData, loading } = useTranscriptsData(
+        ROOT_URL,
+        selection,
+        30, // Default Q-Score
+        1000000, // Max points
+        omeTiffScaleFactor
+    );
+
+    // 2. Generate the Layers
+    const layers = useMemo(() => {
+        // Strict early return if data isn't ready or visible
+        if (!visible || !transcriptsData || pairedTranscripts.length !== 2) return [];
+
+        return pairedTranscripts.map((transcriptName, index) => {
+            const data = transcriptsData[transcriptName];
+
+            // CRITICAL FIX: Prevent luma.gl assertion failure
+            // If data is missing or empty, do NOT create the layer.
+            if (!data || !data.transcriptPositions || data.transcriptPositions.length < 2) {
+                return null;
+            }
+
+            const { transcriptPositions } = data;
+            const pointCount = transcriptPositions.length / 2;
+            const color = PAIR_COLORS[index % PAIR_COLORS.length];
+
+            // Safety: Ensure cellSize is at least 1 to prevent 0-dimension grid errors
+            const safeCellSize = 200 //Math.max(cellSize, 5);
+            // Safety: Ensure threshold is at least 1
+            const safeThreshold = 1 //Math.max(threshold, 1);
+
+            return new ContourLayer({
+                id: `contour-${transcriptName}`,
+                data: { length: pointCount },
+
+                // Data Accessor
+                getPosition: (_: any, { index: i }: { index: number }) => {
+                    const x = transcriptPositions[i * 2];
+                    const y = transcriptPositions[i * 2 + 1];
+                    // Safety: Catch NaNs which can crash WebGL buffers
+                    if (Number.isNaN(x) || Number.isNaN(y)) return [0, 0];
+                    return [x, y];
+                },
+
+                // Visuals
+                cellSize: safeCellSize,
+                contours: [
+                    { threshold: safeThreshold, color: [...color, 100], strokeWidth: 1 },
+                    { threshold: safeThreshold * 5, color: [...color, 255], strokeWidth: 2 }
+                ],
+
+                // Optimizations
+                aggregation: 'SUM',
+                pickable: false,
+                visible: visible,
+
+                // Update triggers
+                updateTriggers: {
+                    cellSize: [safeCellSize],
+                    contours: [safeThreshold],
+                    getPosition: [transcriptPositions]
+                }
+            });
+        }).filter(Boolean); // Filter out nulls
+
+    }, [visible, transcriptsData, pairedTranscripts, threshold, cellSize]);
+
+    return { layers, loading };
+};

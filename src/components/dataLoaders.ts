@@ -360,7 +360,6 @@ export async function generateTranscriptDensityGrid(
   // Open the group to access attributes
   const z = await openGroup(`${dataDir}/transcripts.zarr/density/gene/`);
   const attrs = await z.attrs.asObject();
-  console.log('attrs>>>>>>>>>>>', attrs);
 
   // tiles are 10um x 10um so this won't change (as per Python comments)
   const gridSizeMultiplier = gridSize / 10;
@@ -383,6 +382,10 @@ export async function generateTranscriptDensityGrid(
     gridSizeMultiplier: gridSizeMultiplier
   };
 }
+
+
+
+
 
 
 

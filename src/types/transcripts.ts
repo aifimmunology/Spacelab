@@ -1,11 +1,11 @@
 export interface GridDims {
-    n_cols: number;
-    n_rows: number;
-    origin_x: number;
-    origin_y: number;
-    grid_size_x: number;
-    grid_size_y: number;
-    grid_size_multiplier: number;
+    nCols: number;
+    nRows: number;
+    originX: number;
+    originY: number;
+    gridSizeX: number;
+    gridSizeY: number;
+    gridSizeMultiplier: number;
 }
 
 export interface TranscriptDataResult {

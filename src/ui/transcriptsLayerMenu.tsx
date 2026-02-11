@@ -7,7 +7,8 @@ import {
   Slider,
   Divider,
   TextField,
-  Tooltip
+  Tooltip,
+  Switch
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 import Alert from '@mui/material/Alert';
@@ -178,8 +179,26 @@ export default function ViewTranscriptsAsToggle({
   return (
     <Box>
       <Divider>Transcript settings</Divider>
+
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
-        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }} variant="body2">
+          Transcripts view
+        </Typography>
+        <ToggleButtonGroup
+          color="primary"
+          value={transcriptsMenuAlignment}
+          exclusive
+          onChange={handleTranscriptsMenuTypeChange}
+          aria-label="Platform"
+          size="small"
+        >
+          <ToggleButton value="points">Points</ToggleButton>
+          <ToggleButton value="heatmap">Heatmap</ToggleButton>
+          <ToggleButton value="paired">Paired</ToggleButton>
+        </ToggleButtonGroup>
+      </Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
+        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }} variant="body2">
           Transcript Q-score threshold
         </Typography>
         <TextField
@@ -192,24 +211,6 @@ export default function ViewTranscriptsAsToggle({
           sx={{ width: 75 }}
         />
       </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
-
-        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-          View transcripts as
-        </Typography>
-        <ToggleButtonGroup
-          color="primary"
-          value={transcriptsMenuAlignment}
-          exclusive
-          onChange={handleTranscriptsMenuTypeChange}
-          aria-label="Platform"
-          size="small"
-        >
-          <ToggleButton value="points">Points</ToggleButton>
-          <ToggleButton value="heatmap">Heatmap</ToggleButton>
-        </ToggleButtonGroup>
-      </Box>
-
       {transcriptsMenuAlignment === 'points' ? (
         <Box sx={{ mt: 2, justifyContent: 'space-between' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>

@@ -3,11 +3,11 @@ import {
   Box,
   Typography,
   FormControl,
-  InputLabel,
   Autocomplete,
   TextField,
   Tooltip,
-  Icon
+  Checkbox,
+  Alert
 } from '@mui/material';
 import { ScatterplotLayer } from '@deck.gl/layers';
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
@@ -22,10 +22,9 @@ import {
   omeTiffScaleFactor
 } from '../config/constants';
 
-import { useTranscriptsData, generateTranscriptDensityGrid } from './dataLoaders';
+import { useTranscriptsData } from './dataLoaders';
 import CustomLoadingCircle from '../ui/loading';
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu';
-import { getCountHeatmapTooltip } from '../utils/functions';
 import { Icon as IconifyIcon } from '@iconify/react';
 
 // --- Helper: Persistent Colors ---
@@ -111,9 +110,9 @@ export const useTranscriptsLayer = (visible: boolean) => {
   const [qScoreThreshold, setQScoreThreshold] = useState<number>(30);
   const [menuAlignment, setMenuAlignment] = useState('points');
   const [focusedTranscript, setFocusedTranscript] = useState<string | null>(null);
+  const [pairedTranscripts, setPairedTranscripts] = useState<string[]>([]);
 
-
-  // update focusedTranscript when selection changes (e.g., if focused item is removed)
+  // Update focusedTranscript when selection changes
   useEffect(() => {
     if (selection.length > 0 && (!focusedTranscript || !selection.find(s => s.label === focusedTranscript))) {
       setFocusedTranscript(selection[0].label);
@@ -121,7 +120,25 @@ export const useTranscriptsLayer = (visible: boolean) => {
   }, [selection, focusedTranscript]);
 
 
-  const { transcriptsData, loading: dataLoading, error: dataError } = useTranscriptsData(
+  // Add this effect to keep pairedTranscripts in sync with selection
+  useEffect(() => {
+    // Create a set of currently available gene names for O(1) lookup
+    const currentSelectionNames = new Set(selection.map(s => s.label));
+
+    setPairedTranscripts((prev) => {
+      // Filter the paired list: keep only names that still exist in the main selection
+      const validPaired = prev.filter(name => currentSelectionNames.has(name));
+
+      // Only update state if the length actually changed to prevent infinite loops
+      if (validPaired.length !== prev.length) {
+        return validPaired;
+      }
+      return prev;
+    });
+  }, [selection]);
+
+
+  const { transcriptsData, loading: dataLoading } = useTranscriptsData(
     ROOT_URL,
     selection,
     qScoreThreshold,
@@ -129,25 +146,47 @@ export const useTranscriptsLayer = (visible: boolean) => {
     omeTiffScaleFactor
   );
 
-  // apply a "focus" view to transcripts legend when clicked
+  const colorMap = usePersistentTranscriptColors(selection, TRANSCRIPT_COLORS);
+
+  // --- HANDLERS ---
+
+  // Handle Paired Mode Toggles
+  const handlePairedTranscriptToggle = useCallback((transcriptName: string) => {
+    setPairedTranscripts((prev) => {
+      // If already selected, remove it
+      if (prev.includes(transcriptName)) {
+        return prev.filter((name) => name !== transcriptName);
+      }
+      // If not selected and we have less than 2, add it
+      if (prev.length < 2) {
+        return [...prev, transcriptName];
+      }
+      // If 2 are already selected, do nothing
+      return prev;
+    });
+  }, []);
+
+  // Handle Row Clicks
   const handleTranscriptClick = useCallback((clickedName: string) => {
+    // 1. Paired Mode Logic
+    if (viewType === 'paired') {
+      // Allow clicking the row to toggle the checkbox, but respect the limit logic
+      handlePairedTranscriptToggle(clickedName);
+      return;
+    }
+
+    // 2. Standard Heatmap Logic
     if (focusedTranscript === clickedName && viewType === 'heatmap') {
-      // if clicking the already-focused item, go back to points
       setViewType('points');
       setMenuAlignment('points');
     } else {
-      // otherwise, focus this item and switch to heatmap
       setFocusedTranscript(clickedName);
       setViewType('heatmap');
       setMenuAlignment('heatmap');
     }
-  }, [focusedTranscript, viewType]);
+  }, [focusedTranscript, viewType, handlePairedTranscriptToggle]);
 
-
-  const colorMap = usePersistentTranscriptColors(selection, TRANSCRIPT_COLORS);
-
-
-  // event handler for the menu
+  // Handle Menu Changes
   const handleMenuChange = useCallback((event: React.MouseEvent<HTMLElement>, newAlignment: string) => {
     if (newAlignment !== null) {
       setMenuAlignment(newAlignment);
@@ -155,12 +194,11 @@ export const useTranscriptsLayer = (visible: boolean) => {
     }
   }, []);
 
-  // make the layers
+  // --- LAYERS ---
   const layers = useMemo(() => {
     if (!isAvailable || !visible || !transcriptsData || Object.keys(transcriptsData).length === 0) return [];
 
     if (viewType === 'heatmap') {
-      // use focusedTranscript, fallback to selection[0] if null
       const primaryGene = focusedTranscript || selection[0]?.label;
       if (!primaryGene || !transcriptsData[primaryGene]) return [];
 
@@ -196,7 +234,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
         })
       ];
     } else {
-      // Scatterplot
+      // Scatterplot (standard or paired - layers don't change, just UI)
       return selection.map((item) => {
         const name = item.label;
         const info = transcriptsData[name];
@@ -234,13 +272,18 @@ export const useTranscriptsLayer = (visible: boolean) => {
     heatmapGridSize, heatmapOpacity, pointSize, colorMap, focusedTranscript
   ]);
 
-  console.log('layers', layers);
-  // Sidebar Render Function
+  // --- RENDER CONTROLS ---
+  // --- RENDER CONTROLS ---
   const renderControls = () => {
     if (!isAvailable) return null;
 
+    const isPairedMode = viewType === 'paired';
+    const pairCount = pairedTranscripts.length;
+    const hasSelection = selection.length > 0;
+
     return (
       <Box sx={{ p: 1 }}>
+        {/* Dropdown - Always Visible */}
         <Box sx={{ mb: 2 }}>
           <FormControl fullWidth size="small">
             <Autocomplete
@@ -266,134 +309,192 @@ export const useTranscriptsLayer = (visible: boolean) => {
           </FormControl>
         </Box>
 
-        {/* Legend */}
-        <Box sx={{ mb: 2 }}>
-          {selection.map((selected) => {
-            const name = selected.label;
-            const info = transcriptsData[name];
-            const isLoading = !info;
-            const color = colorMap[name] || [128, 128, 128];
-
-            const isHeatmapMode = viewType === 'heatmap';
-            const isFocused = focusedTranscript === name;
-            // An item is greyed out ONLY if we are in heatmap mode and it's NOT the focused one
-            const isGreyedOut = isHeatmapMode && !isFocused;
-
-            const countsInfoText = isLoading
-              ? name
-              : info.isDownsampled
-                ? `${name} (${info.nDownsampledTranscripts.toLocaleString()} / ${info.nTotalTranscripts.toLocaleString()})`
-                : `${name} (${info.nTotalTranscripts.toLocaleString()})`;
-
-            return (
-              <Box
-                key={name}
-                onClick={() => handleTranscriptClick(name)}
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  mb: 1,
-                  cursor: 'pointer',
-                  p: '2px 8px',
-                  borderRadius: '4px',
-                  // Subtle highlight for the focused row
-                  backgroundColor: isFocused && isHeatmapMode ? 'rgba(144, 202, 249, 0.1)' : 'transparent',
-                  '&:hover': { backgroundColor: 'action.hover' },
-                }}
-              >
-                {/* Legend Circle */}
-                <Box
-                  sx={{
-                    width: 16,
-                    height: 16,
-                    borderRadius: '50%',
-                    backgroundColor: isGreyedOut
-                      ? 'rgba(128, 128, 128, 0.3)'
-                      : `rgba(${color.join(',')})`,
-                    border: isFocused && isHeatmapMode ? '2px solid #90caf9' : '1px solid #333',
-                    mr: 1,
-                    opacity: isGreyedOut ? 0.4 : 1,
-                  }}
-                />
-
-                {/* Label Text */}
-                <Typography
-                  variant="body2"
-                  sx={{
-                    // The label stays, but turns grey if not focused
-                    color: isGreyedOut ? 'text.disabled' : 'text.primary',
-                    opacity: isGreyedOut ? 0.5 : 1,
-                    fontWeight: isFocused && isHeatmapMode ? 600 : 400,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 0.5,
-                  }}
-                >
-                  {isLoading ? (
-                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                      {name} (<CustomLoadingCircle size={12} text="Loading" />)
-                    </Box>
-                  ) : (
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                      <span>{countsInfoText}</span>
-
-                      {info?.isDownsampled && (
-                        <Tooltip title="Downsampled for performance" arrow placement="right">
-                          <IconifyIcon
-                            icon="material-symbols-light:info-outline-rounded"
-                            width={20} height={20}
-                            style={{ color: isGreyedOut ? '#ccc' : '#90caf9' }}
-                          />
-                        </Tooltip>
-                      )}
-
-                      {/* "Heatmap view" tag - Only shows for the focused item */}
-                      {isHeatmapMode && isFocused && (
-                        <Typography
-                          component="span"
-                          sx={{
-                            fontStyle: 'italic',
-                            color: '#90caf9',
-                            fontSize: '0.75rem',
-                            ml: 0.5,
-                          }}
-                        >
-                          — Heatmap view
-                        </Typography>
-                      )}
-                    </Box>
-                  )}
-                </Typography>
-              </Box>
-            );
-          })}
-
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
-            <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-              Total transcripts: {selection.reduce((sum, sel) => {
-                const info = transcriptsData[sel.label];
-                return sum + (info ? info.transcriptPositions.length / 2 : 0);
-              }, 0).toLocaleString()}
+        {/* Empty State Prompt */}
+        {!hasSelection ? (
+          <Box sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            py: 4,
+            opacity: 0.6
+          }}>
+            <IconifyIcon icon="ph:dna-light" width={40} height={40} />
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              Select genes to begin
             </Typography>
           </Box>
-        </Box>
+        ) : (
+          /* Active UI - Only rendered if selections exist */
+          <>
+            {/* Paired Mode Alert */}
+            {isPairedMode && (
+              <Box sx={{ mb: 1.5 }}>
+                <Alert
+                  severity={pairCount === 2 ? "success" : "warning"}
+                  sx={{ py: 0, fontSize: '0.8125rem', alignItems: 'center' }}
+                >
+                  {pairCount === 2
+                    ? "2 genes selected."
+                    : "Select 2 genes to view paired heatmap."}
+                </Alert>
+              </Box>
+            )}
 
-        <ViewTranscriptsAsToggle
-          setTranscriptsViewType={setViewType}
-          heatmapOpacity={heatmapOpacity}
-          setHeatmapOpacity={setHeatmapOpacity}
-          heatmapGridSize={heatmapGridSize}
-          setHeatmapGridSize={setHeatmapGridSize}
-          transcriptPointSize={pointSize}
-          setTranscriptPointSize={setPointSize}
-          maxPointsPerTranscript={maxPoints}
-          setMaxPointsPerTranscript={setMaxPoints}
-          transcriptHeatmapCountRange={heatmapCountRange}
-          transcriptsMenuAlignment={menuAlignment}
-          handleTranscriptsMenuTypeChange={handleMenuChange}
-          transcriptQualityScoreThreshold={qScoreThreshold}
-          setTranscriptQualityScoreThreshold={setQScoreThreshold}
-        />
+            {/* Legend */}
+            <Box sx={{ mb: 2 }}>
+              {selection.map((selected) => {
+                const name = selected.label;
+                const info = transcriptsData[name];
+                const isLoading = !info;
+                const color = colorMap[name] || [128, 128, 128];
+
+                const isHeatmapMode = viewType === 'heatmap';
+                const isFocused = focusedTranscript === name;
+
+                // Paired Mode Logic
+                const isSelectedInPair = pairedTranscripts.includes(name);
+                const isPairDisabled = isPairedMode && pairCount >= 2 && !isSelectedInPair;
+
+                // Determine if greyed out
+                let isGreyedOut = false;
+                if (isHeatmapMode) {
+                  isGreyedOut = !isFocused;
+                } else if (isPairedMode) {
+                  // In paired mode, grey out if we have 2 selected and this isn't one of them
+                  isGreyedOut = isPairDisabled;
+                }
+
+                const countsInfoText = isLoading
+                  ? name
+                  : info.isDownsampled
+                    ? `${name} (${info.nDownsampledTranscripts.toLocaleString()} / ${info.nTotalTranscripts.toLocaleString()})`
+                    : `${name} (${info.nTotalTranscripts.toLocaleString()})`;
+
+                return (
+                  <Box
+                    key={name}
+                    onClick={() => !isPairDisabled && handleTranscriptClick(name)}
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      mb: 1,
+                      cursor: isPairDisabled ? 'not-allowed' : 'pointer',
+                      p: '2px 8px',
+                      borderRadius: '4px',
+                      backgroundColor: isFocused && isHeatmapMode ? 'rgba(144, 202, 249, 0.1)' : 'transparent',
+                      '&:hover': {
+                        backgroundColor: isPairDisabled ? 'transparent' : 'action.hover'
+                      },
+                    }}
+                  >
+                    {/* Legend Circle */}
+                    <Box
+                      sx={{
+                        width: 16,
+                        height: 16,
+                        borderRadius: '50%',
+                        backgroundColor: isGreyedOut
+                          ? 'rgba(128, 128, 128, 0.3)'
+                          : `rgba(${color.join(',')})`,
+                        border: isFocused && isHeatmapMode ? '2px solid #90caf9' : '1px solid #333',
+                        mr: 1,
+                        opacity: isGreyedOut ? 0.4 : 1,
+                      }}
+                    />
+
+                    {/* Label Text */}
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        color: isGreyedOut ? 'text.disabled' : 'text.primary',
+                        opacity: isGreyedOut ? 0.5 : 1,
+                        fontWeight: isFocused && isHeatmapMode ? 600 : 400,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 0.5,
+                        flexGrow: 1
+                      }}
+                    >
+                      {isLoading ? (
+                        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                          {name} (<CustomLoadingCircle size={12} text="Loading" />)
+                        </Box>
+                      ) : (
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, width: '100%' }}>
+                          <span>{countsInfoText}</span>
+
+                          {info?.isDownsampled && (
+                            <Tooltip title="Downsampled for performance." arrow placement="right">
+                              <IconifyIcon
+                                icon="material-symbols-light:info-outline-rounded"
+                                width={20} height={20}
+                                style={{ color: isGreyedOut ? '#ccc' : '#90caf9' }}
+                              />
+                            </Tooltip>
+                          )}
+
+                          {/* Heatmap Label */}
+                          {isHeatmapMode && isFocused && (
+                            <Typography
+                              component="span"
+                              sx={{
+                                fontStyle: 'italic',
+                                color: '#90caf9',
+                                fontSize: '0.75rem',
+                                ml: 0.5,
+                              }}
+                            >
+                              — Heatmap view
+                            </Typography>
+                          )}
+
+                          {/* Paired Mode Checkbox */}
+                          {isPairedMode && (
+                            <Checkbox
+                              size="small"
+                              checked={isSelectedInPair}
+                              disabled={isPairDisabled}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => handlePairedTranscriptToggle(name)}
+                              sx={{ ml: 'auto', p: 0 }}
+                            />
+                          )}
+                        </Box>
+                      )}
+                    </Typography>
+                  </Box>
+                );
+              })}
+
+              <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
+                <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                  Total transcripts: {selection.reduce((sum, sel) => {
+                    const info = transcriptsData[sel.label];
+                    return sum + (info ? info.transcriptPositions.length / 2 : 0);
+                  }, 0).toLocaleString()}
+                </Typography>
+              </Box>
+            </Box>
+
+            <ViewTranscriptsAsToggle
+              setTranscriptsViewType={setViewType}
+              heatmapOpacity={heatmapOpacity}
+              setHeatmapOpacity={setHeatmapOpacity}
+              heatmapGridSize={heatmapGridSize}
+              setHeatmapGridSize={setHeatmapGridSize}
+              transcriptPointSize={pointSize}
+              setTranscriptPointSize={setPointSize}
+              maxPointsPerTranscript={maxPoints}
+              setMaxPointsPerTranscript={setMaxPoints}
+              transcriptHeatmapCountRange={heatmapCountRange}
+              transcriptsMenuAlignment={menuAlignment}
+              handleTranscriptsMenuTypeChange={handleMenuChange}
+              transcriptQualityScoreThreshold={qScoreThreshold}
+              setTranscriptQualityScoreThreshold={setQScoreThreshold}
+            />
+          </>
+        )}
       </Box>
     );
   };
@@ -406,6 +507,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
     countRange: heatmapCountRange,
     viewType,
     colorMap,
-    isLoading: namesLoading || dataLoading
+    isLoading: namesLoading || dataLoading,
+    pairedTranscripts // Exported in case needed by parent
   };
 };

@@ -29,8 +29,7 @@ import { useDatssetInfo, usePolygonData, generateTranscriptDensityGrid } from '.
 import { useTranscriptsLayer } from './transcriptsLayer';
 import {
   APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH,
-  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions,
-  cellAnnotationOptions, omeTiffScaleFactor
+  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions, omeTiffScaleFactor
 } from '../config/constants';
 import { separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr } from '../utils/functions';
 import HeaderBar from '../ui/header';
@@ -220,6 +219,48 @@ const App: React.FC<AppProps> = ({ }) => {
 
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL);
 
+  const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<CellAnnotationOptionType[]>([]);
+  const [isLoadingAnnotations, setIsLoadingAnnotations] = useState<boolean>(false);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchAnnotationDropdownOptions = async () => {
+      // Prevent fetching if selectedKey is not ready
+
+
+      setIsLoadingAnnotations(true);
+      
+      try {
+        const obsAttrs = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
+        const attrs = await obsAttrs.attrs.asObject(); 
+        console.log("Zarr attributes for cell_info:", attrs); // Debug log to check available attributes
+        const options = attrs['annotation_dropdown_options'] || []; 
+        
+        if (isMounted) {
+          // Map the raw string categories to your CellAnnotationOptionType shape
+          const formattedOptions = options.map((cat: string) => ({
+            label: cat,
+            value: cat,
+          }));
+          
+          setCellAnnotationDropdownOptions(formattedOptions);
+        }
+      } catch (error) {
+        console.error("Failed to load cell annotations from Zarr:", error);
+        if (isMounted) setCellAnnotationDropdownOptions([]);
+      } finally {
+        if (isMounted) setIsLoadingAnnotations(false);
+      }
+    };
+
+    fetchAnnotationDropdownOptions();
+
+    // Cleanup to prevent setting state on an unmounted component
+    return () => {
+      isMounted = false;
+    };
+  }, []); // Re-run whenever selectedKey changes
 
   const handleOpacityChange = useCallback((event: Event, value: number | number[]) => {
     setPolygonOpacity(value as number);
@@ -965,7 +1006,8 @@ const App: React.FC<AppProps> = ({ }) => {
                 <Box sx={{ p: 1 }}>
                   <Box sx={{ mb: 2 }}>
                     <Autocomplete<CellAnnotationOptionType, false, false, false>
-                      options={cellAnnotationOptions}
+                      options={cellAnnotationDropdownOptions}
+                      loading={isLoadingAnnotations}
                       value={cellsDataState.cellAnnotationsSelection}
                       onChange={(
                         _event: React.SyntheticEvent,
@@ -989,6 +1031,15 @@ const App: React.FC<AppProps> = ({ }) => {
                           label="Cell annotations"
                           variant="outlined"
                           placeholder="Select annotations"
+                          InputProps={{
+                            ...params.InputProps,
+                            endAdornment: (
+                              <React.Fragment>
+                                {isLoadingAnnotations ? <CircularProgress color="inherit" size={20} /> : null}
+                                {params.InputProps.endAdornment}
+                              </React.Fragment>
+                            ),
+                          }}
                         />
                       )}
                       fullWidth

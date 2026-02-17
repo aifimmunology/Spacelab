@@ -14,6 +14,7 @@ export const cellAnnotationOptions: CellAnnotationOptionType[] = [
   'cluster_cellcharter',
   'segmentation_method',
   'sample',
+  'Xenium_cell_types'
 ].map(name => ({ label: name, value: name }));
 
 

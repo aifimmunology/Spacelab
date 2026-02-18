@@ -1062,7 +1062,7 @@ const App: React.FC<AppProps> = ({ }) => {
 
                       {/* cell type legend with checkboxes */}
                       <Box sx={{
-                        maxHeight: '70vh',
+                        maxHeight: '40vh',
                         overflowY: 'auto',
                         paddingRight: '8px',
                       }}>

@@ -710,7 +710,7 @@ const App: React.FC<AppProps> = ({ }) => {
               onClick={() => handleImageDownload(
                 deckRef, datasetGenePanelInfo,
                 cellsDataState.cellAnnotationsSelection?.label ?? null, cellsDataState.cellAnnotationsCats, cellAnnotationsColorMap,
-                transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS)}
+                transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, layerVisibility)}
               sx={{
                 width: HEADER_HEIGHT,
                 height: 48,

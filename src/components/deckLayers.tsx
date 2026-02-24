@@ -230,20 +230,20 @@ const App: React.FC<AppProps> = ({ }) => {
 
 
       setIsLoadingAnnotations(true);
-      
+
       try {
         const obsAttrs = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
-        const attrs = await obsAttrs.attrs.asObject(); 
+        const attrs = await obsAttrs.attrs.asObject();
         console.log("Zarr attributes for cell_info:", attrs); // Debug log to check available attributes
-        const options = attrs['annotation_dropdown_options'] || []; 
-        
+        const options = attrs['annotation_dropdown_options'] || [];
+
         if (isMounted) {
           // Map the raw string categories to your CellAnnotationOptionType shape
           const formattedOptions = options.map((cat: string) => ({
             label: cat,
             value: cat,
           }));
-          
+
           setCellAnnotationDropdownOptions(formattedOptions);
         }
       } catch (error) {
@@ -315,7 +315,7 @@ const App: React.FC<AppProps> = ({ }) => {
         codeData = codes.data;
 
       } else {
-        const obsAttrs = await openGroup(`${ROOT_URL}/cells.zarr/`);
+        const obsAttrs = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
         const attrs = await obsAttrs.attrs.asObject();
         cats = ['All cells'];
         codeData = new Uint8Array(attrs['number_cells']);

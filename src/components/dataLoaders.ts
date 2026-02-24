@@ -25,12 +25,12 @@ export const useDatssetInfo = () => {
   useEffect(() => {
     // get cells.zarr attrs 
     const fetchCellAttrs = async () => {
-      const attrsGroup = await openGroup(`${ROOT_URL}/cells.zarr/`);
+      const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
       const attrs = await attrsGroup.attrs.asObject();
       setDatasetInfo(attrs as DataSetInfo);
     }
     const fetchTranscriptAttrs = async () => {
-      const attrsGroup = await openGroup(`${ROOT_URL}/transcripts.zarr/`);
+      const attrsGroup = await openGroup(`${ROOT_URL}/transformed_transcripts.zarr/`);
       const attrs = await attrsGroup.attrs.asObject();
       setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
 

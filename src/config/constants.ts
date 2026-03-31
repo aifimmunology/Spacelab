@@ -18,7 +18,7 @@ export const cellAnnotationOptions: CellAnnotationOptionType[] = [
 
 
 // data locations
-export const ROOT_URL = window.location.protocol + '//' + window.location.hostname + (window.location.port ? ':' + window.location.port : '') + window.location.pathname.replace(/\/+$/, '');
+export const ROOT_URL = import.meta.env.VITE_ROOT_URL || 'http://localhost:8000';
 export const IMAGE_URL = 'http://localhost:8000/LuCa-7color_Scan.ome.tif';
 export const H5AD_PATH = 'xenium_TIS02790-001_adata_scvi_cellcharter.h5ad';
 
@@ -32,7 +32,7 @@ export const contrastSliderMax = 10000
 
 // deckgl config
 export const VIEW_ID = 'viv-layer';
-export const INITIAL_VIEW_STATE: OrthographicViewState = {
+export const INITIAL_VIEW_STATE: typeof OrthographicViewState = {
   target: [3500, 7600],
   zoom: -3,
   minZoom: -4,

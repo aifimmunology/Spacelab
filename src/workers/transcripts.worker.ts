@@ -21,8 +21,8 @@ ctx.onmessage = async (e: MessageEvent) => {
     // promoses from zarr includes positions and quality scores
     const loadPromises = transcriptSelection.map(async (sel: any) => {
       const [positionsZ, qScoresZ] = await Promise.all([
-        openArray({ store: `${ROOT_URL}`, path: `transformed_transcripts.zarr/positions/${sel.value}/` }),
-        openArray({ store: `${ROOT_URL}`, path: `transformed_transcripts.zarr/q_scores/${sel.value}/` }),
+        openArray({ store: `${ROOT_URL}/transformed_transcripts.zarr/positions/${sel.value}/` }),
+        openArray({ store: `${ROOT_URL}/transformed_transcripts.zarr/q_scores/${sel.value}/` }),
       ]);
 
       const [positions, qScores] = (await Promise.all([

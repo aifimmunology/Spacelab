@@ -42,7 +42,7 @@ import { handleImageDownload } from './imageSaver'
 
 
 // OME-TIF URLs
-//const url = 'file:///Users/autumn.kelsey/Downloads/spatial-app-test-data/morphology_focus_bioformats.ome.tif'; // OME-TIFF
+const url = 'http://localhost:8000/morphology_focus_bioformats.ome.tif'; // OME-TIFF
 // const url = 'http://localhost:8000/128_morphology_focus_bioformats.ome.tif'; // OME-TIFF
 // const url = 'https://viv-demo.storage.googleapis.com/Vanderbilt-Spraggins-Kidney-MxIF.ome.tif'
 // const url = 'http://localhost:8000/output_pyramid.ome.tif ';
@@ -133,7 +133,7 @@ const App: React.FC<AppProps> = ({ }) => {
 
   useEffect(() => {
     let mounted = true;
-    loadOmeTiff(ROOT_URL + '/morphology_focus_bioformats.ome.tif')
+    loadOmeTiff(url)
       .then((loader: OmeTiffDataType) => {
         if (!mounted) return;
         setLoader(loader);
@@ -265,16 +265,16 @@ const App: React.FC<AppProps> = ({ }) => {
       let codeData: Uint8Array = new Uint8Array();
 
       if (selectedKey !== 'None') {
-        const obsAttrs = await openGroup(`${ROOT_URL}`, `/cell_info.zarr/obs/${selectedKey}/`);
+        const obsAttrs = await openGroup(`${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/`);
         const attrs = await obsAttrs.attrs.asObject();
         cats = attrs['categories'];
 
-        const codeArr = await openArray({ store: `${ROOT_URL}`, path: `cell_info.zarr/obs/${selectedKey}/codes/` });
+        const codeArr = await openArray({ store: `${ROOT_URL}/cell_info.zarr/obs/${selectedKey}/codes/` });
         const codes = await codeArr.get(null) as unknown as { data: Uint8Array };
         codeData = codes.data;
 
       } else {
-        const obsAttrs = await openGroup(`${ROOT_URL}`, `cells.zarr/`);
+        const obsAttrs = await openGroup(`${ROOT_URL}/cells.zarr/`);
         const attrs = await obsAttrs.attrs.asObject();
         cats = ['All cells'];
         codeData = new Uint8Array(attrs['number_cells']);
@@ -350,6 +350,7 @@ const App: React.FC<AppProps> = ({ }) => {
       });
     }
   }, [cellsDataState.cellAnnotationsCats]);
+
 
   // polygons worker lifecycle management
   useEffect(() => {
@@ -440,7 +441,6 @@ const App: React.FC<AppProps> = ({ }) => {
           _normalize: false,
           autoHighlight: true,
           useDevicePixels: false,
-          //@ts-ignore
           onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info),
           // onClick: (info) => handlePolygonClick(info, ROOT_URL),
           updateTriggers: {
@@ -472,7 +472,6 @@ const App: React.FC<AppProps> = ({ }) => {
           miterLimit: 0,
           pickable: true,
           autoHighlight: true,
-          //@ts-ignore
           onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info),
           updateTriggers: {
             getColor: [fillColor]
@@ -1127,7 +1126,6 @@ const App: React.FC<AppProps> = ({ }) => {
         )}
 
         <PictureInPictureViewer
-          //@ts-ignore
           loader={loader.data}
           contrastLimits={imageChannelProps.contrastLimits}
           // Default extension is ColorPaletteExtension so no need to specify it if

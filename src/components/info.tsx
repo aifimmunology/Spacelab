@@ -26,12 +26,12 @@ const formatNumber = (num: number): string => {
 
 const InfoRow: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
   <Grid container spacing={1} sx={{ mb: 0.5 }}>
-    <Grid size={5}>
+    <Grid item xs={5}>
       <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
         {label}
       </Typography>
     </Grid>
-    <Grid size={7}>
+    <Grid item xs={7}>
       <Typography variant="body2" color="text.primary" sx={{ wordBreak: 'break-word' }}>
         {value}
       </Typography>

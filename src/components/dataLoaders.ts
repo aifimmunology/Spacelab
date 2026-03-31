@@ -28,7 +28,7 @@ export const useDatssetInfo = () => {
       setDatasetInfo(attrs as DataSetInfo);
     }
     const fetchTranscriptAttrs = async () => {
-      const attrsGroup = await openGroup(`${ROOT_URL}`, `transcripts.zarr/`);
+      const attrsGroup = await openGroup(`${ROOT_URL}/transcripts.zarr/`);
       const attrs = await attrsGroup.attrs.asObject();
       setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
 
@@ -129,7 +129,7 @@ export const useDZIMetadata = () => {
         //const size = 4.706; // this is for colon // <<<< adjusting tiles in this way may have a performance impact? 
 
         // neet to get number of cells to calcultate scale of image
-        // const group = await openGroup(`${ROOT_URL}` as any, `cells.zarr/`);
+        // const group = await openGroup(`${ROOT_URL}/cells.zarr/` as any);
         // const attrs = await group.attrs.asObject();
         // let numCells: number;
         // if ('number_cells' in attrs) {
@@ -196,7 +196,7 @@ export const usePolygonData = (ROOT_URL: string) => {
         }
 
         // get polygon offset attrs -- length of each polygon in the flat vertex coordinate array
-        const attrsGroup = await openGroup(`${ROOT_URL}`, `/cell_info.zarr/`);
+        const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
         const attrs = await attrsGroup.attrs.asObject();
         const polygonOffset = attrs['polygon_offset'];
 
@@ -258,11 +258,10 @@ export const useTranscriptsData = (
     setTranscriptsData({});
     pendingFetchesRef.current.clear();
 
-    const worker = new Worker(new URL('./../workers/transcripts.worker.ts', import.meta.url), {
+    const worker = new Worker(new URL('../workers/transcripts.worker.ts', import.meta.url), {
       type: 'module'
     });
     workerRef.current = worker;
-    console.log("setting transcripts worker")
 
     worker.onmessage = (event) => {
       const { type, payload } = event.data;

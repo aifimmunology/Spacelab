@@ -140,7 +140,7 @@ export const getCountHeatmapTooltip = (info: any, transcript: string) => {
 
 export const getPolygonInfoFromZarr = async (index: number, ROOT_URL: string) => {
   const arr = await openArray({
-    store: `${ROOT_URL}`, path: `/cells.zarr/cell_summary`
+    store: `${ROOT_URL}/cells.zarr/cell_summary`
   });
   const attrs = await arr.attrs.asObject();
   const colDescriptors = attrs['column_descriptions'];
@@ -149,7 +149,7 @@ export const getPolygonInfoFromZarr = async (index: number, ROOT_URL: string) =>
   const parentAttrs = await openGroup(`${ROOT_URL}/cells.zarr`)
   const parentAttrsObj = await parentAttrs.attrs.asObject();
   const methodsArr = await openArray({
-    store: `${ROOT_URL}`, path: `/cells.zarr//polygon_sets/0/method`
+    store: `${ROOT_URL}/cells.zarr//polygon_sets/0/method`
   });
   const methodVal = await methodsArr.get([index]);
   const textSegMethod = parentAttrsObj['segmentation_methods'][methodVal as any]

@@ -1,7 +1,6 @@
 /* eslint-disable no-restricted-globals */
 
 export {};
-
 // Web worker to process polygon geometry
 // Exact logic replication of deckLayers.tsx for vertex downsampling
 

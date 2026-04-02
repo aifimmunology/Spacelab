@@ -1,7 +1,7 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 import { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
 
-export const APP_VERSION = '0.8.3';
+export const APP_VERSION = '0.8.2';
 
 // ui
 export const ICON_HEIGHT: number = 25;
@@ -14,7 +14,6 @@ export const cellAnnotationOptions: CellAnnotationOptionType[] = [
   'cluster_cellcharter',
   'segmentation_method',
   'sample',
-  'Xenium_cell_types'
 ].map(name => ({ label: name, value: name }));
 
 

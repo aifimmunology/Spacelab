@@ -7,8 +7,7 @@ import {
   Slider,
   Divider,
   TextField,
-  Tooltip,
-  Switch
+  Tooltip
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 import Alert from '@mui/material/Alert';
@@ -179,10 +178,24 @@ export default function ViewTranscriptsAsToggle({
   return (
     <Box>
       <Divider>Transcript settings</Divider>
-
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
-        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }} variant="body2">
-          Transcripts view
+        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+          Transcript Q-score threshold
+        </Typography>
+        <TextField
+          type="number"
+          label=""
+          value={transcriptQualityScoreThreshold}
+          onChange={handleTranscriptQualityScoreThresholdChange}
+          size="small"
+          // slotProps={{ inputLabel: { shrink: true } }}
+          sx={{ width: 75 }}
+        />
+      </Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
+
+        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+          View transcripts as
         </Typography>
         <ToggleButtonGroup
           color="primary"
@@ -196,20 +209,7 @@ export default function ViewTranscriptsAsToggle({
           <ToggleButton value="heatmap">Heatmap</ToggleButton>
         </ToggleButtonGroup>
       </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
-        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }} variant="body2">
-          Transcript Q-score threshold
-        </Typography>
-        <TextField
-          type="number"
-          label=""
-          value={transcriptQualityScoreThreshold}
-          onChange={handleTranscriptQualityScoreThresholdChange}
-          size="small"
-          // slotProps={{ inputLabel: { shrink: true } }}
-          sx={{ width: 75 }}
-        />
-      </Box>
+
       {transcriptsMenuAlignment === 'points' ? (
         <Box sx={{ mt: 2, justifyContent: 'space-between' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>

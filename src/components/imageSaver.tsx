@@ -13,8 +13,7 @@ export const handleImageDownload = async (
   transcriptsViewType: string,
   transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
-  TRANSCRIPT_COLORS: number[][],
-  layerVisibility: Record<string, boolean>
+  TRANSCRIPT_COLORS: number[][]
 ) => {
   const deck = deckRef.current;
   if (!deck) {
@@ -56,8 +55,7 @@ export const handleImageDownload = async (
   // add cells and transcript legends
   await drawLegendsPanel(ctx, canvas,
     cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
-    transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
-    layerVisibility);
+    transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS);
 
   // generate filename
   const now = new Date();
@@ -115,8 +113,6 @@ const drawLegendsPanel = async (
   transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][]
-  ,
-  layerVisibility: Record<string, boolean>
 ) => {
   // only draw panel if there are legends to show
   if (cellAnnotationsCats.length === 0 && transcriptSelection.length === 0) {
@@ -140,21 +136,10 @@ const drawLegendsPanel = async (
 
   // Cell annotations section (only if there are cell annotations)
   if (cellAnnotationsSelection) {
-    // filter items by layer visibility (treat undefined as visible)
-    const visibleIndices = cellAnnotationsCats
-      .map((_, idx) => idx)
-      .filter((idx) => layerVisibility[idx] !== false);
-
-    if (visibleIndices.length > 0) {
-      drawSectionTitle(ctx, cellAnnotationsSelection, 15, currentY);
-      currentY += 30; // Space below title
-
-      const visibleItems = visibleIndices.map(i => cellAnnotationsCats[i]);
-      const visibleColors = visibleIndices.map(i => cellAnnotationsColorMap[i] || [128, 128, 128]);
-
-      drawLegendItems(ctx, visibleItems, visibleColors, 20, currentY, false);
-      currentY += visibleItems.length * 30 + 40; // Space for items + gap to next section
-    }
+    drawSectionTitle(ctx, cellAnnotationsSelection, 15, currentY);
+    currentY += 30; // Space below title
+    drawLegendItems(ctx, cellAnnotationsCats, cellAnnotationsColorMap, 20, currentY, false);
+    currentY += cellAnnotationsCats.length * 30 + 40; // Space for items + gap to next section
   }
 
   // Transcripts section (only if there are transcripts)
@@ -175,7 +160,7 @@ const drawSectionTitle = (ctx: CanvasRenderingContext2D, title: string, x: numbe
 const drawLegendItems = (
   ctx: CanvasRenderingContext2D,
   items: string[],
-  colors: number[][],
+  colorMap: CellAnnotationsColorMapType,
   startX: number,
   startY: number,
   rounded: boolean = false
@@ -184,7 +169,7 @@ const drawLegendItems = (
   const itemSpacing = 30; // Increased from 25
 
   items.forEach((item, idx) => {
-    const color = colors[idx] || [128, 128, 128];
+    const color = colorMap[idx] || [128, 128, 128, 200];
     const y = startY + idx * itemSpacing;
 
     // Color box

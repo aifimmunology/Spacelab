@@ -61,6 +61,12 @@ The app will be running on `http://localhost:3000/`.
 
 ## Versions   
 
+### 0.9.1
+- Data conversion script overhaul and updates to data_config.json
+
+### 0.9.0
+- Updates to deploy in HISE 
+
 ### 0.8.2
 - Use HeatmapLayer for transcripts to address deckgl v9 issues with gridlayer. 
 

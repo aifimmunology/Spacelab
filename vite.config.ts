@@ -2,7 +2,8 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
-  plugins: [react()],
+  base: './', // Set the base public path to a relative path
+  plugins: [ react() ],
   optimizeDeps: {
     include: ['deck.gl', '@deck.gl/core', '@deck.gl/react', '@luma.gl/core', '@hms-dbmi/viv', 'zarr', '@zarrita/storage'],
     esbuildOptions: { target: 'esnext' },

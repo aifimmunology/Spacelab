@@ -194,7 +194,6 @@ export default function ViewTranscriptsAsToggle({
         >
           <ToggleButton value="points">Points</ToggleButton>
           <ToggleButton value="heatmap">Heatmap</ToggleButton>
-          <ToggleButton value="paired">Paired</ToggleButton>
         </ToggleButtonGroup>
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>

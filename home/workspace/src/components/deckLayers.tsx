@@ -316,7 +316,7 @@ const App: React.FC<AppProps> = ({ }) => {
         codeData = codes.data;
 
       } else {
-        const obsAttrs = await openGroup(`${ROOT_URL}`, `cells.zarr/`);
+        const obsAttrs = await openGroup(`${ROOT_URL}`, `cell_info.zarr/`);
         const attrs = await obsAttrs.attrs.asObject();
         cats = ['All cells'];
         codeData = new Uint8Array(attrs['number_cells']);

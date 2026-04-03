@@ -1,7 +1,7 @@
 # React + DeckGL visualization app for Xenium data
 Visualize Xenium data in an interactive app using React, DeckGL, and Viv. 
 
-![App screenshot](./public/xenium-viz-app-screenshot.png)
+![App screenshot](./home/workspace/public/xenium-viz-app-screenshot.png)
 
   
 

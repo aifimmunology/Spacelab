@@ -482,6 +482,7 @@ const App: React.FC<AppProps> = ({ }) => {
           _normalize: false,
           autoHighlight: true,
           useDevicePixels: false,
+          //@ts-ignore
           onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info),
           // onClick: (info) => handlePolygonClick(info, ROOT_URL),
           updateTriggers: {
@@ -513,6 +514,7 @@ const App: React.FC<AppProps> = ({ }) => {
           miterLimit: 0,
           pickable: true,
           autoHighlight: true,
+          //@ts-ignore
           onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info),
           updateTriggers: {
             getColor: [fillColor]
@@ -1177,6 +1179,7 @@ const App: React.FC<AppProps> = ({ }) => {
         )}
 
         <PictureInPictureViewer
+          //@ts-ignore
           loader={loader.data}
           contrastLimits={imageChannelProps.contrastLimits}
           // Default extension is ColorPaletteExtension so no need to specify it if

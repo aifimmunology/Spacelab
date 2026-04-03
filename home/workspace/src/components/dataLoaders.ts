@@ -10,6 +10,8 @@ import {
   CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION
 } from '../config/supportedXeniumVersions';
 
+// import { GridDims } from '../types/transcripts';
+
 // import { File as H5File } from 'jsfive';
 
 
@@ -23,12 +25,12 @@ export const useDatssetInfo = () => {
   useEffect(() => {
     // get cells.zarr attrs 
     const fetchCellAttrs = async () => {
-      const attrsGroup = await openGroup(`${ROOT_URL}/cells.zarr/`);
+      const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
       const attrs = await attrsGroup.attrs.asObject();
       setDatasetInfo(attrs as DataSetInfo);
     }
     const fetchTranscriptAttrs = async () => {
-      const attrsGroup = await openGroup(`${ROOT_URL}`, `transcripts.zarr/`);
+      const attrsGroup = await openGroup(`${ROOT_URL}/transformed_transcripts.zarr/`);
       const attrs = await attrsGroup.attrs.asObject();
       setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
 
@@ -129,7 +131,7 @@ export const useDZIMetadata = () => {
         //const size = 4.706; // this is for colon // <<<< adjusting tiles in this way may have a performance impact? 
 
         // neet to get number of cells to calcultate scale of image
-        // const group = await openGroup(`${ROOT_URL}` as any, `cells.zarr/`);
+        // const group = await openGroup(`${ROOT_URL}/cells.zarr/` as any);
         // const attrs = await group.attrs.asObject();
         // let numCells: number;
         // if ('number_cells' in attrs) {
@@ -196,7 +198,7 @@ export const usePolygonData = (ROOT_URL: string) => {
         }
 
         // get polygon offset attrs -- length of each polygon in the flat vertex coordinate array
-        const attrsGroup = await openGroup(`${ROOT_URL}`, `/cell_info.zarr/`);
+        const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
         const attrs = await attrsGroup.attrs.asObject();
         const polygonOffset = attrs['polygon_offset'];
 
@@ -262,7 +264,6 @@ export const useTranscriptsData = (
       type: 'module'
     });
     workerRef.current = worker;
-    console.log("setting transcripts worker")
 
     worker.onmessage = (event) => {
       const { type, payload } = event.data;
@@ -344,6 +345,52 @@ export const useTranscriptsData = (
 
   return { transcriptsData, loading, error };
 };
+
+
+
+
+// /**
+//  * Generate dimensions for transcript density heatmap tiles.
+//  */
+// export async function generateTranscriptDensityGrid(
+//   dataDir: string,
+//   gridSize: number
+// ): Promise<GridDims> {
+
+//   // Open the group to access attributes
+//   const z = await openGroup(`${dataDir}/transcripts.zarr/density/gene/`);
+//   const attrs = await z.attrs.asObject();
+
+//   // tiles are 10um x 10um so this won't change (as per Python comments)
+//   const gridSizeMultiplier = gridSize / 10;
+
+//   // get dims and origin from attrs
+//   // Note: We cast to Number to ensure safety, assuming valid Zarr attrs
+//   const n_cols = Math.floor((attrs['cols'] as number) / gridSizeMultiplier);
+//   const n_rows = Math.floor((attrs['rows'] as number) / gridSizeMultiplier);
+//   const grid_size_x = gridSize;
+//   const grid_size_y = gridSize;
+
+//   const origin = attrs['origin'] as { x: number, y: number };
+//   const origin_x = origin.x;
+//   const origin_y = origin.y;
+
+//   return {
+//     nCols: n_cols, nRows: n_rows,
+//     originX: origin_x, originY: origin_y,
+//     gridSizeX: grid_size_x, gridSizeY: grid_size_y,
+//     gridSizeMultiplier: gridSizeMultiplier
+//   };
+// }
+
+
+
+
+
+
+
+
+
 
 
 

@@ -74,7 +74,7 @@ export const COLOR_OPTIONS = {
 };
 
 export const ANNOTATION_COLORS: [number, number, number][] = [
-  [243, 83, 254],
+  [150, 150, 150],
   [0, 57, 156],
   [69, 224, 148],
   [91, 75, 189],

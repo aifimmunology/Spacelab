@@ -76,8 +76,8 @@ See: https://github.com/hms-dbmi/viv/blob/main/sites/docs/tutorial/README.md
 
 ```bash
 conda activate /home/workspace/bioformats/
-bioformats2raw ./morphology_focus_0000.ome.tif output.zarr
-raw2ometiff output.zarr ./morphology_focus_bioformats.ome.tif
+bioformats2raw ./morphology_focus_0000.ome.tif output.zarr --resolutions 6 --tile_width 256 --tile_height 256
+raw2ometiff output.zarr ./morphology_focus_bioformats.ome.tif --compression uncompressed
 ```
 
 ### Cell layer

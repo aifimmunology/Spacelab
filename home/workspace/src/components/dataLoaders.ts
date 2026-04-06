@@ -5,7 +5,7 @@ import { ROOT_URL } from '../config/constants';
 
 import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType, 
   TiffConfig, TranscriptsData, DatasetConfig } from '../config/types';
-import { omeTiffScaleFactor, nObsCutoff } from '../config/constants';
+import { omeTiffScaleFactor, nObsCutoff, DefaultTiffConfig} from '../config/constants';
 import {
   TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION,
   CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION
@@ -358,10 +358,12 @@ export const useOMETiffConfig = (ROOT_URL: string) => {
         if (!response.ok) {
           throw new Error(`Failed to fetch TIFF config: ${response.statusText}`);
         }
-        const config = await response.json();
-        setTiffMetadata(config);
+        const config = await response.json() as TiffConfig;
+        setTiffMetadata(config as TiffConfig);
       } catch (err) {
         console.error('Error fetching TIFF config:', err);
+        // default to default
+        setTiffMetadata(DefaultTiffConfig);
       }
     };
 

@@ -21,7 +21,7 @@ import { openArray, openGroup } from 'zarr';
 
 // local imports
 import type {
-  AppProps, CellAnnotationsColorMapType, CellsDataStateType, PolygonResolutionLevelType,
+  AppProps, TiffConfig, Channel, Contrast, CellAnnotationsColorMapType, CellsDataStateType, PolygonResolutionLevelType,
   binaryPolygonDataType, ActiveSelectionType, OmeTiffDataType, ChannelStateType, CellAnnotationOptionType,
   PolygonPickingInfo
 } from '../config/types';
@@ -161,43 +161,61 @@ const App: React.FC<AppProps> = ({ }) => {
 
 
   // states: image
-  const [dapiChannelVisible, setDapiChannelVisible] = useState<boolean>(true);
-  const [boundaryChannelVisible, setBoundaryChannelVisible] = useState<boolean>(true);
-  const [interiorRnaChannelVisible, setInteriorRnaChannelVisible] = useState<boolean>(true);
-  const [interiorProteinChannelVisible, setInteriorProteinChannelVisible] = useState<boolean>(true);
-
-  const [dapiChannelContrastRange, setDapiChannelContrastRange] = useState<[number, number]>([1000, 3100]);
-  const [boundaryChannelContrastRange, setBoundaryChannelContrastRange] = useState<[number, number]>([100, 7000]);
-  const [interiorRnaChannelContrastRange, setInteriorRnaChannelContrastRange] = useState<[number, number]>([1000, 4800]);
-  const [interiorProteinChannelContrastRange, setInteriorProteinChannelContrastRange] = useState<[number, number]>([100, 6000]);
+  const [channelVisibility, setChannelVisibility] = useState<Record<number, boolean>>({});
+  const [channelContrast, setChannelContrast] = useState<Record<number, [number, number]>>({});
 
   const {omeTiffConfig} = useOMETiffConfig(ROOT_URL);
-  console.log("OME-TIFF config from Zarr:", omeTiffConfig); // Debug log to check OME-TIFF config
 
-  // Hardcoded rendering properties for now
-  const imageChannelProps = useMemo(() => ({
-    selections: [
-      { z: 0, t: 0, c: 0 },
-      { z: 0, t: 0, c: 1 },
-      // { z: 0, t: 0, c: 2 },
-      // { z: 0, t: 0, c: 3 },
-    ],
-    colors: [
-      [0, 26, 255],
-      [7, 245, 59],
-      [252, 3, 198],
-      [255, 255, 0],
-    ],
-    contrastLimits: [
-      dapiChannelContrastRange,
-      boundaryChannelContrastRange,
-      interiorRnaChannelContrastRange,
-      interiorProteinChannelContrastRange,
-    ],
-    channelsVisible: [dapiChannelVisible, boundaryChannelVisible, interiorRnaChannelVisible, interiorProteinChannelVisible],
-  }), [dapiChannelContrastRange, boundaryChannelContrastRange, interiorRnaChannelContrastRange,
-    interiorProteinChannelContrastRange, dapiChannelVisible, boundaryChannelVisible,
-    interiorRnaChannelVisible, interiorProteinChannelVisible]);
+  useEffect(() => {
+    if (omeTiffConfig?.channels) {
+      const initialVis: Record<number, boolean> = {};
+      const initialContrast: Record<number, [number, number]> = {};
+      
+      omeTiffConfig.channels.forEach((ch: Channel) => {
+        initialVis[ch.channel_number] = true; // Default all to visible
+        initialContrast[ch.channel_number] = [ch.contrast.defaultLower, ch.contrast.defaultUpper];
+      });
+      
+      setChannelVisibility(initialVis);
+      setChannelContrast(initialContrast);
+    }
+  }, [omeTiffConfig]);
+
+
+
+  const imageChannelProps = useMemo(() => {
+    // Return empty arrays if the config hasn't loaded yet
+    if (!omeTiffConfig?.channels) {
+      return {
+        selections: [],
+        colors: [],
+        contrastLimits: [],
+        channelsVisible: [],
+      };
+    }
+
+    return {
+      // Maps each channel to a selection object {z: 0, t: 0, c: 0}, {z: 0, t: 0, c: 1}, etc.
+      selections: omeTiffConfig?.channels?.map((ch: Channel) => ({ 
+        z: 0, 
+        t: 0, 
+        c: ch.channel_number 
+      })),
+
+      // Extracts the [r, g, b] array for each channel
+      colors: omeTiffConfig?.channels?.map((ch: Channel) => ch.color),
+
+      // Pulls contrast from state, falling back to config defaults if state isn't ready
+      contrastLimits: omeTiffConfig?.channels?.map((ch: Channel) => 
+        channelContrast[ch.channel_number] || [ch.contrast.defaultLower, ch.contrast.defaultUpper]
+      ),
+
+      // Pulls visibility from state, defaulting to true
+      channelsVisible: omeTiffConfig?.channels?.map((ch: Channel) => 
+        channelVisibility[ch.channel_number] ?? true
+      ),
+    };
+  }, [omeTiffConfig, channelContrast, channelVisibility]); // Dependencies updated to match the new state
 
 
   // states: polygons
@@ -828,178 +846,79 @@ const App: React.FC<AppProps> = ({ }) => {
                   <Box sx={{ mb: 1 }}>
                     <Box>
 
-                      {/* Nuclear (DAPI) - Blue */}
-                      <Box>
-                        <Box key='dapi' sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-                          <Box
-                            sx={{
-                              width: 16,
-                              height: 16,
-                              borderRadius: '50%',
-                              backgroundColor: 'rgb(0, 26, 255)',
-                              mr: 1,
-                              opacity: 1
-                            }}
-                          />
-                          <Typography
-                            variant="body1"
-                            sx={{ opacity: 1 }}
-                          >Nuclear (DAPI)
-                          </Typography>
-                        </Box>
-                        <Box sx={{ ml: 2, mb: 1 }}>
-                          <FormControlLabel control={
-                            <Checkbox
-                              checked={dapiChannelVisible}
-                              onChange={(e) => setDapiChannelVisible(e.target.checked)}
-                              size="small"
-                              sx={{ p: 0.5, mr: 0.5 }}
-                            />
-                          } label="Channel visible" />
-                          <Box key='dapi' sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
-                            <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>Contrast limits:</Typography>
-                            <Slider
-                              value={dapiChannelContrastRange}
-                              onChange={(_event, value) => { setDapiChannelContrastRange(value as [number, number]) }}
-                              valueLabelDisplay="auto"
-                              // getAriaValueText={valuetext}
-                              min={contrastSliderMin}
-                              max={contrastSliderMax}
-                              sx={{ flexGrow: 1 }}
-                            />
-                          </Box>
-                        </Box>
-                      </Box>
+                    {omeTiffConfig?.channels?.map((channel: Channel) => {
+                      // Fallback to true if state hasn't initialized yet
+                      const isVisible = channelVisibility[channel.channel_number] ?? true; 
+                      
+                      // Fallback to config defaults if state hasn't initialized yet
+                      const contrastRange = channelContrast[channel.channel_number] ?? [
+                        channel.contrast.defaultLower, 
+                        channel.contrast.defaultUpper
+                      ];
 
-                      {/* Boundary - Green */}
-                      <Box>
-                        <Box key='boundary' sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-                          <Box
-                            sx={{
-                              width: 16,
-                              height: 16,
-                              borderRadius: '50%',
-                              backgroundColor: 'rgb(7, 245, 59)',
-                              mr: 1,
-                              opacity: 1
-                            }}
-                          />
-                          <Typography
-                            variant="body1"
-                            sx={{ opacity: 1 }}
-                          >Boundary (ATP1A1/E-Cadherin/CD45)
-                          </Typography>
-                        </Box>
-                        <Box sx={{ ml: 2, mb: 1 }}>
-                          <FormControlLabel control={
-                            <Checkbox
-                              checked={boundaryChannelVisible}
-                              onChange={(e) => setBoundaryChannelVisible(e.target.checked)}
-                              size="small"
-                              sx={{ p: 0.5, mr: 0.5 }}
+                      return (
+                        <Box key={channel.channel_number} sx={{ mb: 2 }}>
+                          
+                          {/* Channel Header (Color Swatch + Name) */}
+                          <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
+                            <Box
+                              sx={{
+                                width: 16,
+                                height: 16,
+                                borderRadius: '50%',
+                                // Join the RGB array directly into a valid CSS string
+                                backgroundColor: `rgb(${channel.color.join(', ')})`,
+                                mr: 1,
+                                opacity: 1
+                              }}
                             />
-                          } label="Channel visible" />
-                          <Box key='dapi' sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
-                            <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>Contrast limits:</Typography>
-                            <Slider
-                              value={boundaryChannelContrastRange}
-                              onChange={(_event, value) => setBoundaryChannelContrastRange(value as [number, number])}
-                              valueLabelDisplay="auto"
-                              // getAriaValueText={valuetext}
-                              min={contrastSliderMin}
-                              max={contrastSliderMax}
-                              sx={{ flexGrow: 1 }}
-                            />
+                            <Typography variant="body1" sx={{ opacity: 1 }}>
+                              {channel.channel_name}
+                            </Typography>
                           </Box>
-                        </Box>
-                      </Box>
 
-
-                      {/* Interior - RNA - Red */}
-                      <Box>
-                        <Box key='interior-rna' sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-                          <Box
-                            sx={{
-                              width: 16,
-                              height: 16,
-                              borderRadius: '50%',
-                              backgroundColor: 'rgb(252, 3, 198)',
-                              mr: 1,
-                              opacity: 1
-                            }}
-                          />
-                          <Typography
-                            variant="body1"
-                            sx={{ opacity: 1 }}
-                          >Interior - RNA (18S)
-                          </Typography>
-                        </Box>
-                        <Box sx={{ ml: 2, mb: 1 }}>
-                          <FormControlLabel control={
-                            <Checkbox
-                              checked={interiorRnaChannelVisible}
-                              onChange={(e) => setInteriorRnaChannelVisible(e.target.checked)}
-                              size="small"
-                              sx={{ p: 0.5, mr: 0.5 }}
+                          {/* Channel Controls (Checkbox + Slider) */}
+                          <Box sx={{ ml: 2, mb: 1 }}>
+                            <FormControlLabel 
+                              label="Channel visible" 
+                              control={
+                                <Checkbox
+                                  checked={isVisible}
+                                  onChange={(e) => 
+                                    setChannelVisibility(prev => ({
+                                      ...prev, 
+                                      [channel.channel_number]: e.target.checked 
+                                    }))
+                                  }
+                                  size="small"
+                                  sx={{ p: 0.5, mr: 0.5 }}
+                                />
+                              } 
                             />
-                          } label="Channel visible" />
-                          <Box key='dapi' sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
-                            <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>Contrast limits:</Typography>
-                            <Slider
-                              value={interiorRnaChannelContrastRange}
-                              onChange={(_event, value) => setInteriorRnaChannelContrastRange(value as [number, number])}
-                              valueLabelDisplay="auto"
-                              // getAriaValueText={valuetext}
-                              min={contrastSliderMin}
-                              max={contrastSliderMax}
-                              sx={{ flexGrow: 1 }}
-                            />
+                            
+                            <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                              <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                                Contrast limits:
+                              </Typography>
+                              <Slider
+                                value={contrastRange}
+                                onChange={(_event, value) => { 
+                                  setChannelContrast(prev => ({
+                                    ...prev, 
+                                    [channel.channel_number]: value as [number, number]
+                                  })) 
+                                }}
+                                valueLabelDisplay="auto"
+                                min={channel.contrast.min}
+                                max={channel.contrast.max}
+                                sx={{ flexGrow: 1 }}
+                              />
+                            </Box>
                           </Box>
+                          
                         </Box>
-                      </Box>
-
-                      {/* Interior - Protein - Yellow */}
-                      <Box>
-                        <Box key='interior-protein' sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-                          <Box
-                            sx={{
-                              width: 16,
-                              height: 16,
-                              borderRadius: '50%',
-                              backgroundColor: 'rgb(255, 255, 0)',
-                              mr: 1,
-                              opacity: 1
-                            }}
-                          />
-                          <Typography
-                            variant="body1"
-                            sx={{ opacity: 1 }}
-                          >Interior - Protein (alphaSMA/Vimentin)
-                          </Typography>
-                        </Box>
-                        <Box sx={{ ml: 2, mb: 1 }}>
-                          <FormControlLabel control={
-                            <Checkbox
-                              checked={interiorProteinChannelVisible}
-                              onChange={(e) => setInteriorProteinChannelVisible(e.target.checked)}
-                              size="small"
-                              sx={{ p: 0.5, mr: 0.5 }}
-                            />
-                          } label="Channel visible" />
-                          <Box key='dapi' sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
-                            <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>Contrast limits:</Typography>
-                            <Slider
-                              value={interiorProteinChannelContrastRange}
-                              onChange={(_event, value) => setInteriorProteinChannelContrastRange(value as [number, number])}
-                              valueLabelDisplay="auto"
-                              // getAriaValueText={valuetext}
-                              min={contrastSliderMin}
-                              max={contrastSliderMax}
-                              sx={{ flexGrow: 1 }}
-                            />
-                          </Box>
-                        </Box>
-                      </Box>
+                      );
+                    })}
 
                     </Box>
                   </Box>

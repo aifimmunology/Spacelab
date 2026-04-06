@@ -50,6 +50,19 @@ export interface DatasetConfig {
 
 
 // image layer
+export interface TiffConfig {
+    channels: {
+        channel_number: number;
+        channel_name: string;
+        color: [number, number, number];
+        contrast: {
+            min: number;
+            max: number;
+            defaultLower: number;
+            defaultUpper: number;
+        };
+    }[];
+};
 
 // yes yes, needs work :( 
 export type OmeTiffDataType = {

@@ -25,7 +25,7 @@ import type {
   binaryPolygonDataType, ActiveSelectionType, OmeTiffDataType, ChannelStateType, CellAnnotationOptionType,
   PolygonPickingInfo
 } from '../config/types';
-import { useDatssetInfo, usePolygonData } from './dataLoaders';
+import { useDatssetInfo, useOMETiffConfig, usePolygonData } from './dataLoaders';
 import { useTranscriptsLayer } from './transcriptsLayer';
 import {
   APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH,
@@ -171,13 +171,16 @@ const App: React.FC<AppProps> = ({ }) => {
   const [interiorRnaChannelContrastRange, setInteriorRnaChannelContrastRange] = useState<[number, number]>([1000, 4800]);
   const [interiorProteinChannelContrastRange, setInteriorProteinChannelContrastRange] = useState<[number, number]>([100, 6000]);
 
+  const {omeTiffConfig} = useOMETiffConfig(ROOT_URL);
+  console.log("OME-TIFF config from Zarr:", omeTiffConfig); // Debug log to check OME-TIFF config
+
   // Hardcoded rendering properties for now
   const imageChannelProps = useMemo(() => ({
     selections: [
       { z: 0, t: 0, c: 0 },
       { z: 0, t: 0, c: 1 },
-      { z: 0, t: 0, c: 2 },
-      { z: 0, t: 0, c: 3 },
+      // { z: 0, t: 0, c: 2 },
+      // { z: 0, t: 0, c: 3 },
     ],
     colors: [
       [0, 26, 255],

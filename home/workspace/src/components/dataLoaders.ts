@@ -3,7 +3,8 @@ import { openArray, openGroup } from 'zarr';
 import { ROOT_URL } from '../config/constants';
 
 
-import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType, TranscriptsData, DatasetConfig } from '../config/types';
+import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType, 
+  TiffConfig, TranscriptsData, DatasetConfig } from '../config/types';
 import { omeTiffScaleFactor, nObsCutoff } from '../config/constants';
 import {
   TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION,
@@ -348,6 +349,26 @@ export const useTranscriptsData = (
 
 
 
+export const useOMETiffConfig = (ROOT_URL: string) => {
+  const [tiffMetadata, setTiffMetadata] = useState<TiffConfig>();
+  useEffect(() => {
+    const fetchTiffConfig = async () => {
+      try {
+        const response = await fetch(`${ROOT_URL}/tiff_config.json`);
+        if (!response.ok) {
+          throw new Error(`Failed to fetch TIFF config: ${response.statusText}`);
+        }
+        const config = await response.json();
+        setTiffMetadata(config);
+      } catch (err) {
+        console.error('Error fetching TIFF config:', err);
+      }
+    };
+
+    fetchTiffConfig();
+  }, [ROOT_URL]);
+  return { omeTiffConfig: tiffMetadata };
+}
 
 // /**
 //  * Generate dimensions for transcript density heatmap tiles.

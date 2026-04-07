@@ -1119,7 +1119,7 @@ const App: React.FC<AppProps> = ({ }) => {
           deckProps={{
             tileCacheSize: 128,                  // number of tiles to keep
             maxCacheByteSize: 128 * 1024 * 1024, // 128MB
-            useDevicePixels: 1,               // downscale GPU textures
+            //useDevicePixels: 1,               // downscale GPU textures
             _typedArrayManagerProps: { poolSize: 4 },
             glOptions: { preserveDrawingBuffer: true }
           }}

@@ -5,7 +5,7 @@ import type { Deck } from "@deck.gl/core";
 import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMapType } from '../config/types';
 
 export const handleImageDownload = async (
-  deckRef: RefObject<{ deck: typeof Deck; } | null>,
+  deckRef: RefObject<any>, // Simplify to any to bypass strict type checking here
   datasetGenePanelInfo: Record<string, string | number>,
   cellAnnotationsSelection: string | null,
   cellAnnotationsCats: string[],
@@ -16,15 +16,22 @@ export const handleImageDownload = async (
   TRANSCRIPT_COLORS: number[][],
   layerVisibility: Record<string, boolean>
 ) => {
-  const deck = deckRef.current;
-  if (!deck) {
-    console.warn('No deck instance found');
+  const deckComponent = deckRef.current;
+  if (!deckComponent) {
+    console.warn('No deck component found');
     return;
   }
 
+  // @deck.gl/react exposes the core Deck.gl instance inside the `.deck` property
+  const deckInstance = deckComponent.deck || deckComponent;
 
-  // @ts-ignore
-  const canvas = deck.getCanvas() as HTMLCanvasElement;
+  // Safely extract the canvas 
+  const canvas = (
+    typeof deckInstance.getCanvas === 'function' 
+      ? deckInstance.getCanvas() 
+      : deckInstance.canvas
+  ) as HTMLCanvasElement;
+
   if (!canvas) {
     console.warn('No canvas found');
     return;
@@ -70,6 +77,7 @@ export const handleImageDownload = async (
     if (blob) saveAs(blob, imageFileName);
   });
 };
+
 
 const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement) => {
   const legend = document.getElementById("size-legend-text");

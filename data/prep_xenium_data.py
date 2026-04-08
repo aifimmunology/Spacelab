@@ -12,6 +12,7 @@ python prep_xenium_data.py -u SINGLE_UUID_STRING -o /path/to/output
 
 import os
 import glob
+import json
 import re
 import zarr
 import shutil
@@ -28,6 +29,8 @@ import scipy.sparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+import tifffile
+from ome_types import from_xml
 
 # Configure robust logging
 logging.basicConfig(
@@ -116,7 +119,7 @@ def add_new_labels_to_cells_zarr(data_dir: str, label_args: list):
         new_group.attrs['categories'] = categories.tolist()
 
 
-def copy_local_xenium_files(input_dir: str, target_dir: str):
+def copy_local_xenium_files(input_dir: str, target_dir: str, tiff_path: str):
     """Copies required Xenium files from a local input directory to target_dir."""
     logger.info(f"Copying files from {input_dir} to {target_dir}")
     os.makedirs(target_dir, exist_ok=True)
@@ -146,6 +149,11 @@ def copy_local_xenium_files(input_dir: str, target_dir: str):
                     logger.info(f"Copied: {filename}")
                 else:
                     logger.debug(f"Skipped (already exists): {filename}")
+
+    if tiff_path:
+        shutil.copy2(tiff_path, target_dir)
+        logger.info(f"Copied: {tiff_path}")
+        
 
 def download_interaction_data(target_dir: str):
     """Downloads CellPhoneDB interaction input csv."""
@@ -431,21 +439,78 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
 
     logger.info("Transcripts transformation completed successfully.")
 
-def convert_ome_tiff(target_dir: str):
-    """Executes the bash commands to convert OME-TIFF files."""
-    # Find any ome.tiff file containing '0000' in its name
-    search_pattern = os.path.join(target_dir, "*0000*.ome.tif*")
-    matching_files = glob.glob(search_pattern)
 
-    if not matching_files:
-        logger.warning(f"No image matching '*0000*.ome.tif*' found in {target_dir}. Skipping bioformats conversion.")
-        return
 
-    # Warn if multiple matches are found, but default to the first one
-    if len(matching_files) > 1:
-        logger.warning(f"Multiple matching files found for pattern '*0000*.ome.tif*'. Defaulting to: {os.path.basename(matching_files[0])}")
+def convert_ome_tiff(target_dir: str, source_file_path: str = None):
+    """Executes the bash commands to convert OME-TIFF files and extracts channel metadata."""
+    
+    # Hardcoded default colors for the first 4 channels
+    DEFAULT_COLORS = [
+        [0, 26, 255],
+        [7, 245, 59],
+        [252, 3, 198],
+        [255, 255, 0],
+    ]
 
-    target_file = os.path.basename(matching_files[0])
+    if not source_file_path:
+        # Find any ome.tiff file containing '0000' in its name
+        search_pattern = os.path.join(target_dir, "*0000*.ome.tif*")
+        matching_files = glob.glob(search_pattern)
+        
+        if not matching_files:
+            logger.warning(f"No image matching '*0000*.ome.tif*' found in {target_dir}. Skipping bioformats conversion.")
+            return
+        
+        # Warn if multiple matches are found, but default to the first one
+        if len(matching_files) > 1:
+            logger.warning(f"Multiple matching files found for pattern '*0000*.ome.tif*'. Defaulting to: {os.path.basename(matching_files[0])}")
+        
+        source_file_path = matching_files[0]
+        
+    target_file = os.path.basename(source_file_path)
+
+    logger.info(f"Extracting channel metadata from {target_file}...")
+    try:
+        with tifffile.TiffFile(source_file_path) as tif:
+            ome_xml_data = tif.ome_metadata
+        
+        if ome_xml_data:
+            ome = from_xml(ome_xml_data)
+            channels_info = []
+            
+            # Grab channels from the first image in the OME-XML
+            if ome.images and ome.images[0].pixels.channels:
+                for idx, channel in enumerate(ome.images[0].pixels.channels):
+                    
+                    # Determine color: use hardcoded if available, otherwise random RGB
+                    if idx < len(DEFAULT_COLORS):
+                        channel_color = DEFAULT_COLORS[idx]
+                    else:
+                        channel_color = [random.randint(0, 255), random.randint(0, 255), random.randint(0, 255)]
+
+                    channels_info.append({
+                        "channel_number": idx,
+                        "channel_name": channel.name or f"Channel_{idx}", # Fallback if name is empty
+                        "color": channel_color,
+                        "contrast": {
+                            "min": 0,
+                            "max": 15000,
+                            "defaultLower": 100,
+                            "defaultUpper": 7000
+                        }
+                    })
+            
+            # Write to config.json in the target directory
+            config_path = os.path.join(target_dir, "tiff_config.json")
+            with open(config_path, "w") as config_file:
+                json.dump({"channels": channels_info}, config_file, indent=4)
+                
+            logger.info(f"Successfully wrote channel metadata to {config_path}")
+        else:
+            logger.warning(f"No OME-XML metadata found in {target_file}.")
+            
+    except Exception as e:
+        logger.error(f"Failed to extract OME-TIFF metadata: {e}")
 
     logger.info(f"Starting OME-TIFF conversion with bioformats on {target_file}...")
 
@@ -456,7 +521,7 @@ def convert_ome_tiff(target_dir: str):
     conda activate /home/workspace/bioformats/
     
     echo "Running bioformats2raw..."
-    bioformats2raw {target_file} output.zarr --resolutions 6 --tile_width 256 --tile_height 256
+    bioformats2raw {target_file} output.zarr --max-workers 8 --tile_width 256 --tile_height 256
     
     echo "Running raw2ometiff..."
     raw2ometiff output.zarr/ morphology_focus_bioformats.ome.tif --compression uncompressed
@@ -467,6 +532,10 @@ def convert_ome_tiff(target_dir: str):
         logger.info("OME-TIFF conversion completed successfully.")
     except subprocess.CalledProcessError as e:
         logger.error(f"OME-TIFF conversion script failed with exit code {e.returncode}.")
+
+
+
+        
 
 def cleanup_intermediate_files(target_dir: str):
     """Deletes intermediate or raw files to save disk space after successful processing."""
@@ -525,7 +594,7 @@ def run_tissue_pipeline(tissue_dir: str, args: argparse.Namespace):
         reformat_and_update_transcripts(tissue_dir, max_workers=args.threads)
 
     if not args.skip_tiff:
-        convert_ome_tiff(tissue_dir)
+        convert_ome_tiff(tissue_dir, args.tiff)
 
     if not args.keep_intermediates:
         cleanup_intermediate_files(tissue_dir)
@@ -542,6 +611,7 @@ def main():
 
     parser.add_argument("-o", "--output-dir", help="Workspace destination directory for the tissue(s)")
     parser.add_argument("-t", "--threads", type=int, default=8, help="Number of threads for parallel processing (default: 8)")
+    parser.add_argument("--tiff", type=str, help="Path to OME-TIFF file.")
     parser.add_argument("--skip-tiff", action="store_true", help="Skip processing ome-tiff")
     parser.add_argument("--skip-genes", action="store_true", help="Skip processing transcripts.zarr")
     parser.add_argument("--keep-intermediates", action="store_true", help="Do not delete raw/intermediate files at the end of the pipeline")
@@ -571,7 +641,7 @@ def main():
             return
             
         logger.info(f"Mode: Local Directory ({args.dir})")
-        copy_local_xenium_files(args.dir, args.output_dir)
+        copy_local_xenium_files(args.dir, args.output_dir, args.tiff)
         run_tissue_pipeline(args.output_dir, args)
 
     elif args.uuid:
@@ -615,7 +685,7 @@ def main():
             # Use the existing function to parse through the unzipped contents
             # and move the required targets to the final args.output_dir
             logger.info("Locating and copying required files from unzipped directory...")
-            copy_local_xenium_files(temp_dir, args.output_dir)
+            copy_local_xenium_files(temp_dir, args.output_dir, args.tiff)
             
         # Continue with processing on the isolated, copied data
         run_tissue_pipeline(args.output_dir, args)

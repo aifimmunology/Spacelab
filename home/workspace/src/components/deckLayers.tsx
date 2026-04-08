@@ -16,8 +16,10 @@ import CssBaseline from '@mui/material/CssBaseline';
 import { SolidPolygonLayer, PathLayer } from '@deck.gl/layers';
 import type { Deck } from "@deck.gl/core";
 import PictureInPictureViewer from './customViv'
-import { getChannelStats, loadOmeTiff } from '@hms-dbmi/viv';
+import { getChannelStats, loadOmeTiff, loadOmeZarr} from '@hms-dbmi/viv';
 import { openArray, openGroup } from 'zarr';
+
+import { OrthographicViewport } from "@deck.gl/core";
 
 // local imports
 import type {
@@ -38,6 +40,15 @@ import DatasetInfoDisplay from './info'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import { getPolygonTooltip } from '../utils/functions'
 import { handleImageDownload } from './imageSaver'
+
+import DeckGL from '@deck.gl/react';
+import {
+  MultiscaleImageLayer,
+  DetailView,
+  OverviewView,
+  getDefaultInitialViewState,
+  ColorPaletteExtension
+} from '@hms-dbmi/viv';
 
 
 // OME-TIF URLs
@@ -126,17 +137,36 @@ const App: React.FC<AppProps> = ({ }) => {
 
 
   // load ome tiff
+
+  // load ome tiff
   const [loader, setLoader] = useState<OmeTiffDataType | null>(null); // ome-tif loader
   const [autoProps, setAutoProps] = useState<ChannelStateType>(null); // auto-computed image channel props
 
-  useEffect(() => {
+
+  // View state management for DeckGL
+  const [viewState, setViewState] = useState<any>(null);
+
+  // Memoize Viv extensions
+  const extensions = useMemo(() => [new ColorPaletteExtension()], []);
+
+useEffect(() => {
     let mounted = true;
     loadOmeTiff(ROOT_URL + '/morphology_focus_bioformats.ome.tif')
       .then((loader: OmeTiffDataType) => {
         if (!mounted) return;
         setLoader(loader);
+        console.log('OME-TIFF loaded successfully:', loader);
+        
+        // Initialize DeckGL ViewState
+        if (loader && loader.data) {
+          const defaultViewState = getDefaultInitialViewState(loader.data, { height: window.innerHeight, width: window.innerWidth }, 0.5) as any;
+          setViewState({
+            detail: { ...defaultViewState, id: 'detail' },
+            overview: { ...defaultViewState, id: 'overview', zoom: defaultViewState.zoom - 3 }
+          });
+        }
       })
-      .catch((err: any) => console.error('OME-TIFF load error:', err)); // use any since error could theoretically be anything
+      .catch((err: any) => console.error('OME-TIFF load error:', err));
 
     return () => { mounted = false; };
   }, []);
@@ -159,6 +189,35 @@ const App: React.FC<AppProps> = ({ }) => {
     computeProps(loader).then(setAutoProps)
   }, [loader])
 
+
+  // Dynamically calculate the bounding box for the minimap
+  const boundingBoxLayer = useMemo(() => {
+    if (!viewState?.detail) return null;
+
+    // Use DeckGL's math to unproject the corners of the screen
+    const viewport = new OrthographicViewport({
+      ...viewState.detail,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+
+    const tl = viewport.unproject([0, 0]);
+    const tr = viewport.unproject([window.innerWidth, 0]);
+    const br = viewport.unproject([window.innerWidth, window.innerHeight]);
+    const bl = viewport.unproject([0, window.innerHeight]);
+
+    return new PathLayer({
+      id: 'minimap-bounding-box',
+      data: [{ path: [tl, tr, br, bl, tl] }], // A closed loop around the screen corners
+      getPath: (d: any) => d.path,
+      getColor: [255, 0, 0, 255], // Red outline
+      getWidth: 2,
+      widthUnits: 'pixels',
+      updateTriggers: {
+        getPath: [viewState.detail]
+      }
+    });
+  }, [viewState]);
 
   // states: image
   const [channelVisibility, setChannelVisibility] = useState<Record<number, boolean>>({});
@@ -612,7 +671,7 @@ const App: React.FC<AppProps> = ({ }) => {
     );
   }
 
-  if (!loader || !autoProps) return null;
+if (!loader || !autoProps || !viewState) return null;
 
 
 
@@ -1099,31 +1158,95 @@ const App: React.FC<AppProps> = ({ }) => {
             </Box>
           </Box>
         )}
+        <div style={{ width: '100vw', height: '100vh', overflow: 'hidden' }}>
+          <DeckGL
+            ref={deckRef as any}
+            layers={[
+              // Base Image Layer (Detail View)
+              new MultiscaleImageLayer({
+                id: 'multiscale-image-layer',
+                loader: loader.data,
+                contrastLimits: imageChannelProps.contrastLimits,
+                colors: imageChannelProps.colors,
+                channelsVisible: imageChannelProps.channelsVisible,
+                selections: imageChannelProps.selections,
+                opacity: tissueLayerVisible ? 1 : 0,
+                extensions: extensions,
+              } as any),
+              
+              // Overview Image Layer (Minimap View)
+              new MultiscaleImageLayer({
+                id: 'overview-image-layer',
+                loader: loader.data,
+                contrastLimits: imageChannelProps.contrastLimits,
+                colors: imageChannelProps.colors,
+                channelsVisible: imageChannelProps.channelsVisible,
+                selections: imageChannelProps.selections,
+                extensions: extensions,
+                visible: true,
+              } as any),
+              
+              // The Red Rectangle
+              boundingBoxLayer,
 
-        <PictureInPictureViewer
-          //@ts-ignore
-          loader={loader.data}
-          contrastLimits={imageChannelProps.contrastLimits}
-          // Default extension is ColorPaletteExtension so no need to specify it if
-          // that is the desired rendering, using the `colors` prop.
-          colors={imageChannelProps.colors}
-          channelsVisible={imageChannelProps.channelsVisible}
-          selections={imageChannelProps.selections}
-          height={1080}
-          width={1920}
-          otherLayers={layers}
-          deckBackgroundColor={deckBgColor}
-          tissueLayerVisible={tissueLayerVisible}
-          isOverviewOn={true}
-          ref={deckRef}
-          deckProps={{
-            tileCacheSize: 128,                  // number of tiles to keep
-            maxCacheByteSize: 128 * 1024 * 1024, // 128MB
-            //useDevicePixels: 1,               // downscale GPU textures
-            _typedArrayManagerProps: { poolSize: 4 },
-            glOptions: { preserveDrawingBuffer: true }
-          }}
-        />
+              // Other Layers (Polygons, Transcripts)
+              ...layers
+            ]}
+            layerFilter={({ layer, viewport }: { layer: any, viewport: any }) => {
+              // The main screen
+              if (viewport.id === 'detail') {
+                return layer.id !== 'overview-image-layer' && layer.id !== 'minimap-bounding-box';
+              }
+              // The minimap in the corner
+              if (viewport.id === 'overview') {
+                return layer.id === 'overview-image-layer' || layer.id === 'minimap-bounding-box';
+              }
+              return true;
+            }}
+            views={[
+              new DetailView({ 
+                id: 'detail', 
+                height: '100%', 
+                width: '100%', 
+                controller: true 
+              } as any).getDeckGlView(),
+              
+              // the minimap
+              new OverviewView({ 
+                id: 'overview', 
+                loader: loader.data, 
+                detailHeight: window.innerHeight, 
+                detailWidth: window.innerWidth,
+                margin: 10,
+                position: 'top-right',
+                minimumWidth: 100,
+                maximumWidth: 200,
+                controller: false 
+              } as any).getDeckGlView()
+            ]}
+            viewState={viewState}
+            onViewStateChange={({ viewId, viewState: newViewState }) => {
+              if (viewId === 'detail') {
+                // 1. Update the camera state
+                setViewState((prev: any) => ({
+                  ...prev,
+                  detail: newViewState
+                }));
+
+                // 2. High-performance direct DOM update for the scale bar
+                const legend = document.getElementById('size-legend-text');
+                if (legend) {
+                  const currentZoom = newViewState.zoom ?? 0;
+                  const convertedDistance = 300 / Math.pow(2, currentZoom);
+                  legend.textContent = `${convertedDistance.toFixed(0)} μm`;
+                }
+              }
+            }}
+            //@ts-ignore
+            glOptions={{ preserveDrawingBuffer: true }}
+            useDevicePixels={false}
+          />
+        </div>
         {tooltipContent && (
           <div
             style={{

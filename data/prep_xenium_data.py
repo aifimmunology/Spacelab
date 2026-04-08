@@ -372,11 +372,18 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
     # Read only the required columns into memory for efficiency
     df = pd.read_parquet(transcripts_parquet, columns=['feature_name', 'x_location', 'y_location', 'qv'])
     
-    # Get unique features (gene names) and sort them to guarantee stable indexing
-    gene_names = sorted(df['feature_name'].dropna().unique().tolist())
+    # Get unique features (gene names), sort them, and FILTER out controls BEFORE looping
+    all_genes = sorted(df['feature_name'].dropna().unique().tolist())
+    
+    # Filter out Negative Controls and Unassigned Codewords
+    gene_names = [
+        g for g in all_genes 
+        if not (g.lower().startswith('negcontrol') or g.lower().startswith('unassignedcodeword'))
+    ]
+    
     num_genes = len(gene_names)
     
-    logger.info(f"Found {num_genes} unique features. Grouping coordinates and Q-scores...")
+    logger.info(f"Found {num_genes} valid target genes (filtered out controls). Grouping coordinates and Q-scores...")
     compressor = numcodecs.Blosc(cname='zstd', clevel=3, shuffle=numcodecs.Blosc.BITSHUFFLE)
     
     grouped = df.groupby('feature_name')
@@ -384,9 +391,9 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
     processed_count = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = []
+        # Enumerate over the FILTERED list so gene_idx is perfectly sequential (0, 1, 2, 3...)
         for gene_idx, gene_name in enumerate(gene_names):
-            if any([gene_name.startswith('NegControl'), gene_name.startswith('UnassignedCodeword')]):
-                continue
+            
             if gene_name in grouped.groups:
                 group_df = grouped.get_group(gene_name)
                 pos_data = group_df[['x_location', 'y_location']].values.astype(np.float32)
@@ -412,6 +419,7 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
                 logger.info(f"Created optimized zarr datasets for {processed_count}/{num_genes} genes")
 
     logger.info("Appending gene annotations to transformed_transcripts.zarr...")
+    # Because we used the filtered list, 'gene_names' here accurately matches the indices we just wrote!
     positions_group.attrs.update({
         'gene_names': gene_names, 
         'info': 'z.positions[i] contains flat array of x,y transcript coordinates, where i is the index of a gene in z.positions.attrs["gene_name"]'
@@ -438,6 +446,8 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
         logger.warning(f"Could not find {transcripts_zarr_zip} to copy root attributes.")
 
     logger.info("Transcripts transformation completed successfully.")
+
+
 
 def convert_ome_tiff(target_dir: str):
     """Executes the bash commands to convert OME-TIFF files."""

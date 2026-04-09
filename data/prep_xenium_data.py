@@ -300,7 +300,7 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
                     logger.error(f"Invalid label format: '{label_arg}'. Expected format is NAME=PATH. Skipping.")
                     continue
                     
-                name, path = label_arg.split('=', 1)
+                name, path, barcode_col, label_col = label_arg.split('=', 3)
                 
                 if ' ' in name:
                     logger.error(f"Label name cannot contain spaces: '{name}'. Skipping.")
@@ -312,19 +312,19 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
                     
                 logger.info(f"Loading custom labels '{name}' from {path}")
                 try:
-                    df = pd.read_csv(path, dtype={'cell_id': str, 'group': str})
+                    df = pd.read_csv(path, dtype={barcode_col: str, label_col: str})
                     
-                    if 'group' not in df.columns or 'cell_id' not in df.columns:
-                        logger.error(f"Label file {path} must contain 'group' and 'cell_id' columns. Skipping.")
+                    if label_col not in df.columns or barcode_col not in df.columns:
+                        logger.error(f"Label file {path} must contain {label_col} and {barcode_col} columns. Skipping.")
                         continue
                         
                     # Standardize IDs
-                    df['cell_id'] = standardize_cell_ids(df['cell_id'])
-                    df = df.drop_duplicates(subset=['cell_id'])
-                    group_map = df.set_index('cell_id')['group']
+                    df[barcode_col] = standardize_cell_ids(df[barcode_col])
+                    df = df.drop_duplicates(subset=[barcode_col])
+                    group_map = df.set_index(barcode_col)[label_col]
                     
-                    if 'cell_id' in adata.obs.columns:
-                        mapped_groups = adata.obs['cell_id'].astype(str).map(group_map)
+                    if barcode_col in adata.obs.columns:
+                        mapped_groups = adata.obs[barcode_col].astype(str).map(group_map)
                     else:
                         mapped_groups = adata.obs.index.astype(str).map(group_map)
                         

@@ -396,7 +396,7 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
         return
 
     logger.info("Starting transcripts transformation from Parquet (Parallelized)...")
-    
+
     if os.path.exists(transcripts_transformed):
         logger.info(f"Removing existing {transcripts_transformed} to overwrite.")
         shutil.rmtree(transcripts_transformed)
@@ -407,31 +407,30 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
     q_scores_group = zarr_root.create_group('q_scores')
 
     logger.info("Reading transcripts.parquet...")
-    # Read only the required columns into memory for efficiency
+
     df = pd.read_parquet(transcripts_parquet, columns=['feature_name', 'x_location', 'y_location', 'qv'])
-    
-    # Get unique features (gene names), sort them, and FILTER out controls BEFORE looping
+
     all_genes = sorted(df['feature_name'].dropna().unique().tolist())
     
-    # Filter out Negative Controls and Unassigned Codewords
+    # filter out any genes that are actually controls (e.g., "negcontrol_1", "unassignedcodeword_5", etc.)
     gene_names = [
         g for g in all_genes 
         if not (g.lower().startswith('negcontrol') or g.lower().startswith('unassignedcodeword'))
     ]
     
     num_genes = len(gene_names)
-    
+
     logger.info(f"Found {num_genes} valid target genes (filtered out controls). Grouping coordinates and Q-scores...")
     compressor = numcodecs.Blosc(cname='zstd', clevel=3, shuffle=numcodecs.Blosc.BITSHUFFLE)
-    
+
     grouped = df.groupby('feature_name')
 
     processed_count = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = []
-        # Enumerate over the FILTERED list so gene_idx is perfectly sequential (0, 1, 2, 3...)
+
         for gene_idx, gene_name in enumerate(gene_names):
-            
+        
             if gene_name in grouped.groups:
                 group_df = grouped.get_group(gene_name)
                 pos_data = group_df[['x_location', 'y_location']].values.astype(np.float32)
@@ -448,23 +447,21 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
                     positions_group, q_scores_group, compressor
                 )
             )
-            
+
         for future in as_completed(futures):
             future.result()
-            
+
             processed_count += 1
             if processed_count % 100 == 0 or processed_count == num_genes:
                 logger.info(f"Created optimized zarr datasets for {processed_count}/{num_genes} genes")
 
     logger.info("Appending gene annotations to transformed_transcripts.zarr...")
-    # Because we used the filtered list, 'gene_names' here accurately matches the indices we just wrote!
     positions_group.attrs.update({
         'gene_names': gene_names, 
         'info': 'z.positions[i] contains flat array of x,y transcript coordinates, where i is the index of a gene in z.positions.attrs["gene_name"]'
     })
     q_scores_group.attrs.update({'gene_names': gene_names})
 
-    # Copy root attrs from transcripts.zarr.zip if available
     if os.path.exists(transcripts_zarr_zip):
         logger.info("Copying root attributes from transcripts.zarr.zip to transformed_transcripts.zarr...")
         try:
@@ -472,8 +469,7 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
             # Copy top level attrs
             zarr_root.attrs.update(tz.attrs)
             zarr_root.attrs["number_genes"] = num_genes # update gene counts after filtering unassigned and controlled
-            
-            # Optional: Copy density/gene group if it exists
+
             if 'density' in tz and 'gene' in tz['density']:
                 if 'density' not in zarr_root:
                     zarr_root.create_group('density')
@@ -485,7 +481,6 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
         logger.warning(f"Could not find {transcripts_zarr_zip} to copy root attributes.")
 
     logger.info("Transcripts transformation completed successfully.")
-
 
 
 def convert_ome_tiff(target_dir: str, source_file_path: str = None):

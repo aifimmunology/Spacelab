@@ -7,17 +7,21 @@
             "link": "https://orcid.org/0009-0006-0763-2002"
         },
         {
+            "name": "Autumn Kelsey",
+            "link": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/cite/"
+        },
+        {
             "name": "Ed Johnson",
-            "link": "https://alleninstitute.org/person/ed-johnson/"
+            "link": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/cite/"
         },
         {
             "name": "Anne Vetto",
-            "link": "https://alleninstitute.org/person/anne-vetto/"
+            "link": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/cite/"
         }
     ],
     "citation": null,
     "citation_link": null,
-    "description": "This is a demo of the spatial transcriptomics viewer.",
+    "description": "This is a demo of the spatial transcriptomics viewer featuring Xenium whole transcriptome data.",
     "additional_links": [
         {
             "label": "Protocol",

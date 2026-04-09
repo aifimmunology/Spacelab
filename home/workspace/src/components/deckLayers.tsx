@@ -219,6 +219,28 @@ useEffect(() => {
     });
   }, [viewState]);
 
+
+    // outline for minimap
+    const minimapBorderLayer = useMemo(() => {
+      if (!loader?.data?.[0]?.shape) return null;
+
+      const shape = loader.data[0].shape;
+      const width = shape[shape.length - 1]; 
+      const height = shape[shape.length - 2]; 
+
+      return new PathLayer({
+        id: 'minimap-white-border',
+        data: [
+          { path: [[0, 0], [width, 0], [width, height], [0, height], [0, 0]] }
+        ],
+        getPath: (d: any) => d.path,
+        getColor: [255, 255, 255, 255],
+        getWidth: 1, 
+        widthUnits: 'pixels', 
+      });
+    }, [loader]);
+
+
   // states: image
   const [channelVisibility, setChannelVisibility] = useState<Record<number, boolean>>({});
   const [channelContrast, setChannelContrast] = useState<Record<number, [number, number]>>({});
@@ -1188,6 +1210,7 @@ if (!loader || !autoProps || !viewState) return null;
               
               // The Red Rectangle
               boundingBoxLayer,
+              minimapBorderLayer, // the white border around the minimap
 
               // Other Layers (Polygons, Transcripts)
               ...layers
@@ -1195,11 +1218,15 @@ if (!loader || !autoProps || !viewState) return null;
             layerFilter={({ layer, viewport }: { layer: any, viewport: any }) => {
               // The main screen
               if (viewport.id === 'detail') {
-                return layer.id !== 'overview-image-layer' && layer.id !== 'minimap-bounding-box';
+                return layer.id !== 'overview-image-layer' 
+                    && layer.id !== 'minimap-bounding-box' 
+                    && layer.id !== 'minimap-white-border'; // Hide border from main view
               }
-              // The minimap in the corner
+              // The minimap
               if (viewport.id === 'overview') {
-                return layer.id === 'overview-image-layer' || layer.id === 'minimap-bounding-box';
+                return layer.id === 'overview-image-layer' 
+                    || layer.id === 'minimap-bounding-box' 
+                    || layer.id === 'minimap-white-border'; // Show border on minimap
               }
               return true;
             }}
@@ -1217,7 +1244,8 @@ if (!loader || !autoProps || !viewState) return null;
                 loader: loader.data, 
                 detailHeight: window.innerHeight, 
                 detailWidth: window.innerWidth,
-                margin: 10,
+                margin: 1,
+                scale: 0.5,
                 position: 'top-right',
                 minimumWidth: 100,
                 maximumWidth: 200,

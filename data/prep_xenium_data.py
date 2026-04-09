@@ -70,13 +70,17 @@ def dencode_cell_id_to_int(cell_id_str: str) -> int:
 
 
 def add_new_labels_to_cells_zarr(data_dir: str, label_args: list):
-    
+
+    p = Path(data_dir) / "cell_info.zarr"
+    cz = zarr.open(p)
+    current_options = cz.attrs['annotation_dropdown_options']
+
     for label_arg in label_args:
         if '=' not in label_arg:
-            logger.error(f"Invalid label format: '{label_arg}'. Expected format is NAME=PATH. Skipping.")
+            logger.error(f"Invalid label format: '{label_arg}'. Expected format is NAME=PATH=BARCODES=LABELS. Skipping.")
             continue
             
-        name, path = label_arg.split('=', 1)
+        name, path, barcode_col, label_col = label_arg.split('=', 3)
         
         if ' ' in name:
             logger.error(f"Label name cannot contain spaces: '{name}'. Skipping.")
@@ -88,26 +92,48 @@ def add_new_labels_to_cells_zarr(data_dir: str, label_args: list):
             
         logger.info(f"Loading custom labels '{name}' from {path}")
 
-        df = pd.read_csv(path, dtype={'cell_id': str, 'predicted_labels': str})
+        df = pd.read_csv(path, dtype={barcode_col: str, label_col: str})
         
-        if 'predicted_labels' not in df.columns or 'cell_id' not in df.columns:
-            logger.error(f"Label file {path} must contain 'predicted_labels' and 'cell_id' columns. Skipping.")
+        if label_col not in df.columns or barcode_col not in df.columns:
+            logger.error(f"Label file {path} must contain {label_col} and {barcode_col} columns. Skipping.")
             continue
 
-        # match ids and add to zarr
-        p = Path(data_dir) / "cell_info.zarr"
-        cz = zarr.open(p)
-
-        unmatched_indices = []
-        decoded_ids = cz['obs'].cell_id[:]
-        encoded_ids = df['cell_id'].tolist()
+        existing_decoded_ids = cz['obs'].cell_id[:]
         
-        # make sure labels are in the same order
-        for i,_ in enumerate(encoded_ids):
-            if dencode_cell_id_to_int(encoded_ids[i]) != decoded_ids[i]:
-                unmatched_indices.append(i)
-        if len(unmatched_indices) > 0:
-            logger.info(f'WARNING: {len(unmatched_indices)} cell IDs could not be matched. Filling with "Unknown". ')
+        # 1. Pre-fill the entire target array with "Unknown"
+        # This automatically handles filling any unused indices at the end
+        sorted_labels_to_add = ['Unknown'] * len(existing_decoded_ids)
+        
+        # 2. Create a fast O(1) lookup dictionary mapping {existing_decoded_id: index}
+        id_to_index = {cell_id: idx for idx, cell_id in enumerate(existing_decoded_ids)}
+        
+        # 3. Extract the IDs and the actual text labels from your DataFrame
+        encoded_ids_to_add = df[barcode_col].tolist()
+        
+        # NOTE: Replace 'predicted_labels' with your actual label column name if it differs
+        labels_to_add = df[label_col].tolist() 
+        
+        unmatched_new_ids_count = 0
+        
+        # 4. Map the labels to the exact index they belong to
+        for encoded_id, label in zip(encoded_ids_to_add, labels_to_add):
+            decoded_id = dencode_cell_id_to_int(encoded_id)
+            
+            # Check if the decoded ID exists in our Zarr store
+            if decoded_id in id_to_index:
+                target_idx = id_to_index[decoded_id]
+                sorted_labels_to_add[target_idx] = label
+            else:
+                # If it's not found in the existing Zarr cells, skip it
+                unmatched_new_ids_count += 1
+                
+        # Optional: Helpful logging to see exactly what happened
+        if unmatched_new_ids_count > 0:
+            logger.info(f'WARNING: {unmatched_new_ids_count} cell IDs from the CSV could not be matched to existing cells and were skipped.')
+            
+        unknown_count = sorted_labels_to_add.count('Unknown')
+        if unknown_count > 0:
+            logger.info(f'INFO: {unknown_count} existing cells did not receive a label from the CSV. Filled with "Unknown".')
         
         if name in cz['obs']:
             logger.info(f"Overwriting existing group '{name}' in Zarr.")
@@ -116,11 +142,16 @@ def add_new_labels_to_cells_zarr(data_dir: str, label_args: list):
         new_group = cz['obs'].create_group(name)
 
         # encode data for zarr
-        categories, codes = np.unique(df['predicted_labels'].values, return_inverse=True)
+        categories, codes = np.unique(df[label_col].values, return_inverse=True)
         codes_uint8 = codes.astype(np.uint8)
         new_group.create_dataset('codes', data=codes_uint8, chunks=(100000,))
         new_group.attrs['categories'] = categories.tolist()
+        cz.attrs['annotation_dropdown_options'].append(name)
 
+        current_options.append(name)
+    
+    # update attrs with new options
+    cz.attrs['annotation_dropdown_options'] = current_options
 
 def copy_local_xenium_files(input_dir: str, target_dir: str):
     """Copies required Xenium files from a local input directory to target_dir."""
@@ -433,6 +464,7 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
             tz = zarr.open(transcripts_zarr_zip, mode='r')
             # Copy top level attrs
             zarr_root.attrs.update(tz.attrs)
+            zarr_root.attrs["number_genes"] = num_genes # update gene counts after filtering unassigned and controlled
             
             # Optional: Copy density/gene group if it exists
             if 'density' in tz and 'gene' in tz['density']:
@@ -474,10 +506,10 @@ def convert_ome_tiff(target_dir: str):
     conda activate /home/workspace/bioformats/
     
     echo "Running bioformats2raw..."
-    bioformats2raw {target_file} output.zarr --resolutions 6 --tile_width 256 --tile_height 256
+    bioformats2raw {target_file} output.zarr --target-min-size 128 --tile_width 256 --tile_height 256 --compression blosc --compression-properties cname=zstd --compression-properties clevel=3 -p
     
     echo "Running raw2ometiff..."
-    raw2ometiff output.zarr/ morphology_focus_bioformats.ome.tif --compression uncompressed
+    raw2ometiff output.zarr/ morphology_focus_bioformats.ome.tif --compression zlib --tile_width 256 --tile_height 256 -p
     """
 
     try:
@@ -568,7 +600,7 @@ def main():
         "-l", "--labels", 
         nargs="*", 
         default=[], 
-        help="Optional label CSV files in NAME=PATH format (e.g., labels=/path.csv). Names cannot contain spaces."
+        help="Optional label CSV files in NAME=PATH=BARCODE_COL=LABEL=COL format (e.g., labels=/path.csv=Barcodes=Celltype). Names cannot contain spaces."
     )
     
     args = parser.parse_args()

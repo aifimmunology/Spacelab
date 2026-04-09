@@ -190,7 +190,7 @@ def copy_local_xenium_files(input_dir: str, target_dir: str, tiff_path: str):
         shutil.copy2(tiff_path, target_dir)
         logger.info(f"Copied: {tiff_path}")
 
-        
+
 def download_interaction_data(target_dir: str):
     """Downloads CellPhoneDB interaction input csv."""
     logger.info("Downloading interaction_input.csv from CellPhoneDB...")
@@ -568,10 +568,10 @@ def convert_ome_tiff(target_dir: str, source_file_path: str = None):
     conda activate /home/workspace/bioformats/
     
     echo "Running bioformats2raw..."
-    bioformats2raw {target_file} output.zarr --max-workers 8 --tile_width 256 --tile_height 256
+    bioformats2raw {target_file} morphology_focus_bioformats.zarr --max-workers 8 --tile_width 512 --tile_height 512 -p
     
     echo "Running raw2ometiff..."
-    raw2ometiff output.zarr/ morphology_focus_bioformats.ome.tif --compression uncompressed
+    raw2ometiff morphology_focus_bioformats.zarr morphology_focus_bioformats.ome.tif --compression zlib -p
     """
 
     try:

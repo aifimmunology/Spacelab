@@ -1244,8 +1244,8 @@ if (!loader || !autoProps || !viewState) return null;
                 loader: loader.data, 
                 detailHeight: window.innerHeight, 
                 detailWidth: window.innerWidth,
-                margin: 1,
-                scale: 0.5,
+                margin: 10,
+                scale: 2,
                 position: 'top-right',
                 minimumWidth: 100,
                 maximumWidth: 200,
@@ -1265,7 +1265,7 @@ if (!loader || !autoProps || !viewState) return null;
                 const legend = document.getElementById('size-legend-text');
                 if (legend) {
                   const currentZoom = newViewState.zoom ?? 0;
-                  const convertedDistance = 300 / Math.pow(2, currentZoom);
+                  const convertedDistance = omeTiffConfig["physical_size_x"] * 300 / Math.pow(2, currentZoom);
                   legend.textContent = `${convertedDistance.toFixed(0)} μm`;
                 }
               }

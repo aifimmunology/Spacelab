@@ -30,6 +30,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 import tifffile
+import xml.etree.ElementTree as ET
 from ome_types import from_xml
 
 # Configure robust logging
@@ -513,10 +514,20 @@ def convert_ome_tiff(target_dir: str, source_file_path: str = None):
 
     logger.info(f"Extracting channel metadata from {target_file}...")
     try:
+
         with tifffile.TiffFile(source_file_path) as tif:
             ome_xml_data = tif.ome_metadata
         
         if ome_xml_data:
+
+            root = ET.fromstring(ome_xml_data)
+            namespace = {'ome': 'http://www.openmicroscopy.org/Schemas/OME/2016-06'}
+            pixels_elem = root.find('.//ome:Pixels', namespace)
+            
+            if pixels_elem is not None:
+                physical_size_x = pixels_elem.get('PhysicalSizeX')
+                size_as_float = float(physical_size_x) 
+    
             ome = from_xml(ome_xml_data)
             channels_info = []
             
@@ -545,7 +556,7 @@ def convert_ome_tiff(target_dir: str, source_file_path: str = None):
             # Write to config.json in the target directory
             config_path = os.path.join(target_dir, "tiff_config.json")
             with open(config_path, "w") as config_file:
-                json.dump({"channels": channels_info}, config_file, indent=4)
+                json.dump({"physical_size_x": size_as_float,"channels": channels_info}, config_file, indent=4)
                 
             logger.info(f"Successfully wrote channel metadata to {config_path}")
         else:

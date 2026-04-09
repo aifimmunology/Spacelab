@@ -425,7 +425,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
                           <span>{countsInfoText}</span>
 
                           {info?.isDownsampled && (
-                            <Tooltip title="Downsampled for performance." arrow placement="right">
+                            <Tooltip title="Downsampled for performance. Click to view heatmap." arrow placement="right">
                               <IconifyIcon
                                 icon="material-symbols-light:info-outline-rounded"
                                 width={20} height={20}

@@ -1265,7 +1265,7 @@ if (!loader || !autoProps || !viewState) return null;
                 const legend = document.getElementById('size-legend-text');
                 if (legend) {
                   const currentZoom = newViewState.zoom ?? 0;
-                  const convertedDistance = omeTiffConfig["physical_size_x"] * 300 / Math.pow(2, currentZoom); 
+                  const convertedDistance = 0.21249222 * 300 / Math.pow(2, currentZoom); 
                   legend.textContent = `${convertedDistance.toFixed(0)} μm`;
                 }
               }

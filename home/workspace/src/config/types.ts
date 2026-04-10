@@ -66,7 +66,6 @@ export interface Channel {
 
 export interface TiffConfig {
     channels: Channel[];
-    physical_size_x: number;
 }
 
 // yes yes, needs work :( 

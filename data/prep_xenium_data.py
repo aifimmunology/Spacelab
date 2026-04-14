@@ -47,7 +47,7 @@ if not hasattr(np, 'product'):
     np.product = np.prod
 
 
-def dencode_cell_id_to_int(cell_id_str: str) -> int:
+def decode_cell_id_to_int(cell_id_str: str) -> int:
     """
     Decodes a Xenium-style cell ID string of the form 'abcdefgh-1'
     back into the original cell ID prefix as an integer.
@@ -74,6 +74,38 @@ def dencode_cell_id_to_int(cell_id_str: str) -> int:
         return int(hex_str, 16)
     except ValueError:
         return cell_id_str
+
+
+def encode_int_to_cell_id(cell_id_int: int, suffix: str = "-1") -> str:
+    """
+    Encodes an integer back into a Xenium-style cell ID string 
+    of the form 'abcdefgh-1'.
+
+    The hex digits '0' through 'f' are mapped forward to characters 'a' through 'p'.
+    """
+    # 1. Convert integer to hex string and remove the '0x' prefix
+    try:
+        hex_str = hex(cell_id_int)[2:]
+    except TypeError:
+        return str(cell_id_int)
+        
+    # 2. Pad the hex string to 8 characters with leading zeros
+    # (Xenium cell IDs typically have an 8-character prefix)
+    hex_str = hex_str.zfill(8)
+
+    # 3. Map forward from hex [0-9a-f] to shifted characters [a-p]
+    hex_to_shifted = {
+        '0': 'a', '1': 'b', '2': 'c', '3': 'd',
+        '4': 'e', '5': 'f', '6': 'g', '7': 'h',
+        '8': 'i', '9': 'j', 'a': 'k', 'b': 'l',
+        'c': 'm', 'd': 'n', 'e': 'o', 'f': 'p'
+    }
+    
+    shifted_str = ''.join(hex_to_shifted.get(c, c) for c in hex_str)
+
+    # 4. Append the standard suffix
+    return f"{shifted_str}-{suffix}"
+    
 
 
 def add_new_labels_to_cells_zarr(data_dir: str, label_args: list):
@@ -124,7 +156,7 @@ def add_new_labels_to_cells_zarr(data_dir: str, label_args: list):
         
         # 4. Map the labels to the exact index they belong to
         for encoded_id, label in zip(encoded_ids_to_add, labels_to_add):
-            decoded_id = dencode_cell_id_to_int(encoded_id)
+            decoded_id = decode_cell_id_to_int(encoded_id)
             
             # Check if the decoded ID exists in our Zarr store
             if decoded_id in id_to_index:
@@ -270,7 +302,7 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
 
         # Helper to decode hex CSV string IDs into ints matching the Zarr array
         def standardize_cell_ids(ids):
-            return [str(dencode_cell_id_to_int(i)) for i in ids]
+            return [str(decode_cell_id_to_int(i)) for i in ids]
 
         # 1. Process base CellTypist predicted labels if present
         labels_files = glob.glob(os.path.join(target_dir, "*_predicted_labels.csv"))
@@ -356,7 +388,7 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
 
         # Write to Zarr
         logger.info(f"Writing anndata to {os.path.basename(out_zarr_path)}")
-        adata.write_zarr(out_zarr_path, chunks=(adata.shape[0], 10))
+        adata.write_zarr(out_zarr_path, chunks=(adata.shape[0], 5))
 
         # Update Zarr attributes for Javascript front-end
         z_out = zarr.open(out_zarr_path, mode='a')
@@ -368,6 +400,9 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
         z_out.attrs['polygon_offset'] = polygon_offset
         z_out.attrs['obs_groups'] = list(adata.obs_keys())
         z_out.attrs['n_unique_obs'] = n_unique_obs
+
+        if h5ad_files:
+            dropdown_options.append('cluster_cellcharter')
         z_out.attrs['annotation_dropdown_options'] = dropdown_options
 
         for obs in z_out.attrs['obs_groups']:
@@ -833,8 +868,12 @@ def main():
     logger.info("=== Pipeline Completed ===")
 
 if __name__ == "__main__":
-    assert dencode_cell_id_to_int('ffkpbaba-1') == 1437536272, '''
-    dencode_cell_id_to_int() has changed and fails test. 
+    assert decode_cell_id_to_int('ffkpbaba-1') == 1437536272, '''
+    decode_cell_id_to_int() has changed and fails test. 
+    See https://www.10xgenomics.com/support/software/xenium-onboard-analysis/latest/advanced/xoa-output-zarr#cellID
+    '''
+    assert encode_int_to_cell_id(1437536272, 1) == 'ffkpbaba-1', '''
+    encode_int_to_cell_id() has changed and fails test. 
     See https://www.10xgenomics.com/support/software/xenium-onboard-analysis/latest/advanced/xoa-output-zarr#cellID
     '''
     main()

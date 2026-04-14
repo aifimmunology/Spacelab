@@ -246,12 +246,37 @@ def download_interaction_data(target_dir: str):
     except requests.exceptions.RequestException as e:
         logger.error(f"Failed to download interaction data: {e}")
 
+
+def match_cell_labs_based_on_id(id_to_lab_hash: dict, lab_key: str, zarr_ids: np.ndarray, indices_to_drop: list=[]) -> list[str]:
+    output_labels = []
+    
+    for i, num in enumerate(zarr_ids):
+        zarr_num = num[0]
+        dataset = num[1]
+        zarr_str = encode_int_to_cell_id(zarr_num, dataset)
+        
+        label = id_to_lab_hash.get(zarr_str)
+        
+        if label is not None:
+            output_labels.append(label)
+        else:
+            if i not in indices_to_drop:
+                indices_to_drop.append(i)
+
+    return output_labels, indices_to_drop
+
+
 def generate_cell_info_zarr(target_dir: str, label_args: list):
     """Generates cell_info.zarr from cells.zarr.zip and h5ad (if available), applying custom labels."""
     logger.info("Generating cell_info.zarr...")
     cells_zarr_path = os.path.join(target_dir, "cells.zarr.zip")
     h5ad_files = glob.glob(os.path.join(target_dir, "*_cellcharter.h5ad"))
     out_zarr_path = os.path.join(target_dir, "cell_info.zarr")
+
+    cell_id_to_lab_hash = {}
+    annotation_options = []
+    
+    indices_to_drop = []
     
     if not os.path.exists(cells_zarr_path):
         logger.warning(f"Missing {cells_zarr_path}. Skipping cell_info.zarr generation.")
@@ -270,6 +295,10 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
             
         cell_boundaries_data = z_cells.polygon_sets[cell_seg_index].vertices[:]
 
+        # cell id from zarr
+        if 'cell_id' in z_cells:
+            zarr_cell_ids = z_cells['cell_id'][:]
+
         # Process AnnData
         if h5ad_files:
             h5ad_path = h5ad_files[0]
@@ -277,6 +306,17 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
             adata = sc.read_h5ad(h5ad_path)
             if isinstance(adata.X, np.matrix) or hasattr(adata.X, "todense"):
                 adata.X = adata.X.todense()
+
+            # extract cellcharter labs
+            try:
+                adata_dict = adata.obs[['cell_id','cluster_cellcharter']].set_index('cell_id')['cluster_cellcharter'].to_dict()
+                cell_id_to_lab_hash['cluster_cellcharter'] = adata_dict
+
+                annotation_options.append('cluster_cellcharter')
+                
+            
+            except KeyError:
+                logger.warning(f'cell_id and/or cluster_cellcharter not found in {h5ad_path}, skipping')
         else:
             logger.info("No h5ad found. Creating baseline AnnData object with cell boundaries.")
             n_cells = cell_boundaries_data.shape[0]
@@ -298,36 +338,21 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
                 adata.obs.index = np.arange(n_cells).astype(str)
                 adata.obs['cell_id'] = adata.obs.index
 
-        annotation_options = []
-
-        # Helper to decode hex CSV string IDs into ints matching the Zarr array
-        def standardize_cell_ids(ids):
-            return [str(decode_cell_id_to_int(i)) for i in ids]
 
         # 1. Process base CellTypist predicted labels if present
         labels_files = glob.glob(os.path.join(target_dir, "*_predicted_labels.csv"))
         if labels_files:
             df_base = pd.read_csv(labels_files[0])
             if 'predicted_labels' in df_base.columns:
-                if len(df_base) == adata.shape[0]:
-                    adata.obs['CellTypist_predicted_labels'] = df_base['predicted_labels'].astype(str).tolist()
-                    adata.obs['CellTypist_predicted_labels'] = adata.obs['CellTypist_predicted_labels'].astype('category')
-                    annotation_options.append('CellTypist_predicted_labels')
-                elif 'cell_id' in df_base.columns:
-                    # Safely decode CSV strings into integers to match zarr output
-                    df_base['cell_id'] = standardize_cell_ids(df_base['cell_id'])
-                    group_map = df_base.set_index('cell_id')['predicted_labels']
-                    
-                    if 'cell_id' in adata.obs.columns:
-                        mapped_groups = adata.obs['cell_id'].astype(str).map(group_map)
-                    else:
-                        mapped_groups = adata.obs.index.astype(str).map(group_map)
-                        
-                    mapped_groups = mapped_groups.fillna('Unknown').astype('category')
-                    adata.obs['CellTypist_predicted_labels'] = mapped_groups
-                    annotation_options.append('CellTypist_predicted_labels')
-                else:
-                    logger.warning("Length of predicted_labels.csv does not match cells and 'cell_id' is missing. Skipping.")
+                lab_key = 'CellTypist_predicted_labels'
+                cell_id_to_lab_hash[lab_key] = df_base.set_index('cell_id')['predicted_labels'].to_dict()
+                
+                matched_celltypist_labels, indices_to_drop = match_cell_labs_based_on_id(
+                    cell_id_to_lab_hash[lab_key], lab_key, zarr_cell_ids, indices_to_drop)
+
+                adata.obs[lab_key] = matched_celltypist_labels
+                annotation_options.append(lab_key)
+                
 
         # 2. Process dynamically supplied user labels
         if label_args:
@@ -354,31 +379,27 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
                         logger.error(f"Label file {path} must contain {label_col} and {barcode_col} columns. Skipping.")
                         continue
                         
-                    # Standardize IDs
-                    df[barcode_col] = standardize_cell_ids(df[barcode_col])
-                    df = df.drop_duplicates(subset=[barcode_col])
-                    group_map = df.set_index(barcode_col)[label_col]
+                    cell_id_to_lab_hash[name] = df.set_index(barcode_col)[label_col].to_dict()
                     
-                    if barcode_col in adata.obs.columns:
-                        mapped_groups = adata.obs[barcode_col].astype(str).map(group_map)
-                    else:
-                        mapped_groups = adata.obs.index.astype(str).map(group_map)
-                        
-                    mapped_groups = mapped_groups.fillna('Unknown').astype('category')
-                    adata.obs[name] = mapped_groups
+                    matched_lab_labels, indices_to_drop = match_cell_labs_based_on_id(
+                        cell_id_to_lab_hash[name], name, zarr_cell_ids, indices_to_drop)
+    
+                    adata.obs[name] = matched_lab_labels
                     annotation_options.append(name)
                     
                 except Exception as e:
                     logger.error(f"Failed to process custom label file {path}: {e}")
 
         # Ensure 'None' acts as an explicit column so JS can correctly fetch `cells_info.zarr/obs/None` 
-        adata.obs['None'] = '0'
-        adata.obs['None'] = adata.obs['None'].astype('category')
-        dropdown_options = ['None'] + annotation_options
+        adata.obs['All cells'] = '0'
+        adata.obs['All cells'] = adata.obs['All cells'].astype('category')
             
         polygon_offset = int(cell_boundaries_data[0].shape[0])
         adata.uns['polygon_offset'] = polygon_offset
-        adata.uns['polygon_vertices'] = cell_boundaries_data.flatten()
+
+        # remove polygons that don't have labels
+        trimmed_cell_boundaries_data = np.delete(cell_boundaries_data, indices_to_drop, axis=0)
+        adata.uns['polygon_vertices'] = trimmed_cell_boundaries_data.flatten()
         
         n_unique_obs = [len(pd.unique(adata.obs[obs])) for obs in adata.obs_keys()]
 
@@ -400,10 +421,8 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
         z_out.attrs['polygon_offset'] = polygon_offset
         z_out.attrs['obs_groups'] = list(adata.obs_keys())
         z_out.attrs['n_unique_obs'] = n_unique_obs
-
-        if h5ad_files:
-            dropdown_options.append('cluster_cellcharter')
-        z_out.attrs['annotation_dropdown_options'] = dropdown_options
+        
+        z_out.attrs['annotation_dropdown_options'] = ['All cells'] + annotation_options
 
         for obs in z_out.attrs['obs_groups']:
             try:
@@ -416,6 +435,7 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
 
     except Exception as e:
         logger.error(f"Error generating cell_info.zarr: {e}", exc_info=True)
+        
 
 
 def process_gene_worker(gene_idx, pos_data, qv_data, positions_group, q_scores_group, compressor):

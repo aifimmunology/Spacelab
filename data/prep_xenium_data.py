@@ -824,7 +824,6 @@ def main():
 
     # fail early if missing packages
     bash_script = f"""
-    cd "{target_dir}"
     eval "$(conda shell.bash hook)"
     
     echo "checking for bioformats2raw..."

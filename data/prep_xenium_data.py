@@ -788,7 +788,7 @@ def run_tissue_pipeline(tissue_dir: str, args: argparse.Namespace):
         reformat_and_update_transcripts(tissue_dir, max_workers=args.threads)
 
     if not args.skip_tiff:
-        convert_ome_tiff(tissue_dir)
+        convert_ome_tiff(tissue_dir, args.tiff)
 
     if not args.keep_intermediates:
         cleanup_intermediate_files(tissue_dir)

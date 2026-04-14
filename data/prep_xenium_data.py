@@ -266,7 +266,7 @@ def match_cell_labs_based_on_id(id_to_lab_hash: dict, lab_key: str, zarr_ids: np
     return output_labels, indices_to_drop
 
 
-def generate_cell_info_zarr(target_dir: str, label_args: list):
+def generate_cell_info_zarr(target_dir: str, args, label_args: list):
     """Generates cell_info.zarr from cells.zarr.zip and h5ad (if available), applying custom labels."""
     logger.info("Generating cell_info.zarr...")
     cells_zarr_path = os.path.join(target_dir, "cells.zarr.zip")
@@ -356,6 +356,11 @@ def generate_cell_info_zarr(target_dir: str, label_args: list):
 
         # 2. Process dynamically supplied user labels
         if label_args:
+            if label_args == ['default']:
+                # use default clustering from xenium
+                d_path = f'{args.d}/analysis/clustering'
+                label_args = [f'{folder}={d_path}/{folder}/clusters.csv=Barcode=Cluster' for folder in os.listdir(d_path)]
+                
             for label_arg in label_args:
                 if '=' not in label_arg:
                     logger.error(f"Invalid label format: '{label_arg}'. Expected format is NAME=PATH. Skipping.")
@@ -782,13 +787,13 @@ def run_tissue_pipeline(tissue_dir: str, args: argparse.Namespace):
             logger.debug(f"Could not read cell count from {cells_zarr_path}: {e}")
 
     download_interaction_data(tissue_dir)
-    generate_cell_info_zarr(tissue_dir, args.labels)
+    generate_cell_info_zarr(tissue_dir, args, args.labels)
 
     if not args.skip_genes:
         reformat_and_update_transcripts(tissue_dir, max_workers=args.threads)
 
     if not args.skip_tiff:
-        convert_ome_tiff(tissue_dir, args.tiff)
+        convert_ome_tiff(tissue_dir, args, args.tiff)
 
     if not args.keep_intermediates:
         cleanup_intermediate_files(tissue_dir)
@@ -817,7 +822,8 @@ def main():
         "-l", "--labels", 
         nargs="*", 
         default=[], 
-        help="Optional label CSV files in NAME=PATH=BARCODE_COL=LABEL=COL format (e.g., labels=/path.csv=Barcodes=Celltype). Names cannot contain spaces."
+        help="""Optional label CSV files in NAME=PATH=BARCODE_COL=LABEL=COL format (e.g., labels=/path.csv=Barcodes=Celltype). Names cannot contain spaces.
+        can also just use `default` to include default xenium clustering. """
     )
     
     args = parser.parse_args()

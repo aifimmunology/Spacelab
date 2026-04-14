@@ -53,6 +53,9 @@ def dencode_cell_id_to_int(cell_id_str: str) -> int:
     back into the original cell ID prefix as an integer.
 
     The characters 'a' through 'p' are mapped back to hex digits '0' through 'f'.
+
+    see:
+    https://www.10xgenomics.com/support/software/xenium-onboard-analysis/latest/advanced/xoa-output-zarr#cellID 
     """
     # extract the shifted hex part before the dash
     shifted_str = str(cell_id_str).split('-')[0]
@@ -484,6 +487,7 @@ def reformat_and_update_transcripts(target_dir: str, max_workers: int = 8):
     logger.info("Transcripts transformation completed successfully.")
 
 
+
 def convert_ome_tiff(target_dir: str, source_file_path: str = None):
     """Executes the bash commands to convert OME-TIFF files and extracts channel metadata."""
     
@@ -494,6 +498,22 @@ def convert_ome_tiff(target_dir: str, source_file_path: str = None):
         [252, 3, 198],
         [255, 255, 0],
     ]
+
+    # Helper function to map text colors to RGB arrays
+    def resolve_color(color_name):
+        cmap = {
+            "blue": [0, 0, 255], "red": [255, 0, 0], "green": [0, 255, 0],
+            "yellow": [255, 255, 0], "cyan": [0, 255, 255], "magenta": [255, 0, 255],
+            "white": [255, 255, 255], "orange": [255, 165, 0], "purple": [128, 0, 128],
+            "pink": [255, 192, 203], "gray": [128, 128, 128],
+            "dapi": [0, 26, 255], "fitc": [7, 245, 59], "tritc": [252, 3, 198]
+        }
+        if color_name:
+            c = str(color_name).lower().strip()
+            for k, v in cmap.items():
+                if k in c:
+                    return v
+        return None
 
     if not source_file_path:
         # Find any ome.tiff file containing '0000' in its name
@@ -519,14 +539,18 @@ def convert_ome_tiff(target_dir: str, source_file_path: str = None):
             ome_xml_data = tif.ome_metadata
         
         if ome_xml_data:
-
             root = ET.fromstring(ome_xml_data)
             namespace = {'ome': 'http://www.openmicroscopy.org/Schemas/OME/2016-06'}
             pixels_elem = root.find('.//ome:Pixels', namespace)
             
+            size_as_float = 1.0 # Safe default
             if pixels_elem is not None:
                 physical_size_x = pixels_elem.get('PhysicalSizeX')
-                size_as_float = float(physical_size_x) 
+                if physical_size_x:
+                    try:
+                        size_as_float = float(physical_size_x) 
+                    except ValueError:
+                        pass
     
             ome = from_xml(ome_xml_data)
             channels_info = []
@@ -535,28 +559,89 @@ def convert_ome_tiff(target_dir: str, source_file_path: str = None):
             if ome.images and ome.images[0].pixels.channels:
                 for idx, channel in enumerate(ome.images[0].pixels.channels):
                     
-                    # Determine color: use hardcoded if available, otherwise random RGB
-                    if idx < len(DEFAULT_COLORS):
+                    # 1. Build a dictionary of ALL custom key-value pairs for this channel
+                    channel_kv = {}
+                    
+                    # 1A. Check linked MapAnnotations (Standard OME-XML way)
+                    if hasattr(ome, 'structured_annotations') and ome.structured_annotations:
+                        for ref in getattr(channel, 'annotation_refs', []):
+                            for ann in ome.structured_annotations:
+                                if getattr(ann, 'id', None) == ref.id:
+                                    val = getattr(ann, 'value', None)
+                                    if hasattr(val, 'm'):  # ome-types MapAnnotation
+                                        for m_item in val.m:
+                                            channel_kv[m_item.k] = m_item.value
+                                    elif isinstance(val, dict):
+                                        channel_kv.update(val)
+                                        
+                    # 1B. Check direct XML attributes & XMLAnnotation Key-Value tags
+                    channel_elem = root.find(f'.//ome:Channel[@ID="{channel.id}"]', namespace)
+                    if channel_elem is not None:
+                        channel_kv.update(channel_elem.attrib)
+                        for child in channel_elem.iter():
+                            k = child.attrib.get('Key')
+                            v = child.attrib.get('Value')
+                            if k and v:
+                                channel_kv[k] = v
+                            
+                            # Catch generic tags like <Purpose>Nuclear</Purpose>
+                            tag_name = child.tag.split('}')[-1]
+                            if child.text and child.text.strip():
+                                channel_kv[tag_name] = child.text.strip()
+
+                    # 2. Extract values based on the keys you provided
+                    long_name = channel_kv.get("Long name", "")
+                    purpose = channel_kv.get("Purpose", "")
+                    
+                    if long_name and purpose:
+                        final_channel_name = f"{long_name}: {purpose}"
+                    else:
+                        final_channel_name = long_name or purpose or channel.name or f"Channel_{idx}"
+
+                    # Helper to safely parse strings into ints
+                    def safe_int(key, default_val):
+                        val = channel_kv.get(key)
+                        if val is not None:
+                            try:
+                                return int(float(val))
+                            except (ValueError, TypeError):
+                                pass
+                        return default_val
+
+                    # 3. Pull Contrast Limits
+                    c_min = safe_int("Observed min", 0)
+                    c_max = safe_int("Observed max", 15000)
+                    c_default_lower = safe_int("Suggested LUT min", 100)
+                    c_default_upper = safe_int("Suggested LUT max", 7000)
+
+                    # 4. Determine color mapping
+                    color_str = channel_kv.get("Channel", "")
+                    mapped_color = resolve_color(color_str)
+                    
+                    if mapped_color:
+                        channel_color = mapped_color
+                    elif idx < len(DEFAULT_COLORS):
                         channel_color = DEFAULT_COLORS[idx]
                     else:
                         channel_color = [random.randint(0, 255), random.randint(0, 255), random.randint(0, 255)]
 
+                    # 5. Append to the final JSON structure
                     channels_info.append({
                         "channel_number": idx,
-                        "channel_name": channel.name or f"Channel_{idx}", # Fallback if name is empty
+                        "channel_name": final_channel_name,
                         "color": channel_color,
                         "contrast": {
-                            "min": 0,
-                            "max": 15000,
-                            "defaultLower": 100,
-                            "defaultUpper": 7000
+                            "min": c_min,
+                            "max": c_max,
+                            "defaultLower": c_default_lower,
+                            "defaultUpper": c_default_upper
                         }
                     })
             
             # Write to config.json in the target directory
             config_path = os.path.join(target_dir, "tiff_config.json")
             with open(config_path, "w") as config_file:
-                json.dump({"physical_size_x": size_as_float,"channels": channels_info}, config_file, indent=4)
+                json.dump({"physical_size_x": size_as_float, "channels": channels_info}, config_file, indent=4)
                 
             logger.info(f"Successfully wrote channel metadata to {config_path}")
         else:
@@ -585,6 +670,7 @@ def convert_ome_tiff(target_dir: str, source_file_path: str = None):
         logger.info("OME-TIFF conversion completed successfully.")
     except subprocess.CalledProcessError as e:
         logger.error(f"OME-TIFF conversion script failed with exit code {e.returncode}.")
+        
 
 
 
@@ -601,7 +687,9 @@ def cleanup_intermediate_files(target_dir: str):
         "morphology.ome.tif",
         "morphology.ome.tiff",
         "cells.zarr.zip",
-        "analysis.zarr.zip"
+        "analysis.zarr.zip",
+        "morphology_focus_bioformats.zarr",
+        
     ]
     
     # Add files matching *0000*.ome.tif, *0001*.ome.tif, *0002*.ome.tif, *0003*.ome.tif
@@ -745,4 +833,8 @@ def main():
     logger.info("=== Pipeline Completed ===")
 
 if __name__ == "__main__":
+    assert dencode_cell_id_to_int('ffkpbaba-1') == 1437536272, '''
+    dencode_cell_id_to_int() has changed and fails test. 
+    See https://www.10xgenomics.com/support/software/xenium-onboard-analysis/latest/advanced/xoa-output-zarr#cellID
+    '''
     main()

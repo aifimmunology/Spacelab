@@ -795,6 +795,9 @@ def run_tissue_pipeline(tissue_dir: str, args: argparse.Namespace):
     else:
         logger.info("Skipping intermediate file cleanup as requested.")
 
+    # copy dataset config
+    shutil.copy('../dataset_config.json', tissue_dir)
+
 def main():
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI")
     

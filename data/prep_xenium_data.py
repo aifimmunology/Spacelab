@@ -711,7 +711,6 @@ def convert_ome_tiff(target_dir: str, source_file_path: str = None):
     bash_script = f"""
     cd "{target_dir}"
     eval "$(conda shell.bash hook)"
-    conda activate /home/workspace/bioformats/
     
     echo "Running bioformats2raw..."
     bioformats2raw {target_file} morphology_focus_bioformats.zarr --max-workers 8 --tile_width 512 --tile_height 512 -p
@@ -819,6 +818,24 @@ def main():
     )
     
     args = parser.parse_args()
+
+    # fail early if missing packages
+    bash_script = f"""
+    cd "{target_dir}"
+    eval "$(conda shell.bash hook)"
+    
+    echo "checking for bioformats2raw..."
+    bioformats2raw --help
+    
+    echo "checking for raw2ometiff..."
+    raw2ometiff --help
+    """
+
+    try:
+        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
+        logger.info("bioformats2raw and raw2ometiff are installed and located. Nice.")
+    except subprocess.CalledProcessError as e:
+        logger.error(f"Need to install bioformats2raw and raw2ometiff {e.returncode}. \n run `$ conda install -c ome bioformats2raw raw2ometiff`")
 
     if args.dir and args.labels and not args.output_dir:
         # add new labels to cell_info.zarr

@@ -665,9 +665,9 @@ def convert_ome_tiff(target_dir: str, source_file_path: str = None):
 
                     # 3. Pull Contrast Limits
                     c_min = safe_int("Observed min", 0)
-                    c_max = safe_int("Observed max", 15000)
-                    c_default_lower = safe_int("Suggested LUT min", 100)
-                    c_default_upper = safe_int("Suggested LUT max", 7000)
+                    c_max = safe_int("Observed max", 40000)
+                    c_default_lower = safe_int("Suggested LUT min", 15000)
+                    c_default_upper = safe_int("Suggested LUT max", 33000)
 
                     # 4. Determine color mapping
                     color_str = channel_kv.get("Channel", "")

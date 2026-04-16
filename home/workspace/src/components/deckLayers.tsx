@@ -162,7 +162,7 @@ useEffect(() => {
           const defaultViewState = getDefaultInitialViewState(loader.data, { height: window.innerHeight, width: window.innerWidth }, 0.5) as any;
           setViewState({
             detail: { ...defaultViewState, id: 'detail' },
-            overview: { ...defaultViewState, id: 'overview', zoom: defaultViewState.zoom - 3 }
+            overview: { ...defaultViewState, id: 'overview', zoom: defaultViewState.zoom - 1.5 }
           });
         }
       })

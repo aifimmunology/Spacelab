@@ -266,7 +266,7 @@ def match_cell_labs_based_on_id(id_to_lab_hash: dict, lab_key: str, zarr_ids: np
     return output_labels, indices_to_drop
 
 
-def generate_cell_info_zarr(target_dir: str, args, label_args: list):
+def generate_cell_info_zarr(target_dir: str, label_args: list):
     """Generates cell_info.zarr from cells.zarr.zip and h5ad (if available), applying custom labels."""
     logger.info("Generating cell_info.zarr...")
     cells_zarr_path = os.path.join(target_dir, "cells.zarr.zip")
@@ -300,7 +300,7 @@ def generate_cell_info_zarr(target_dir: str, args, label_args: list):
             zarr_cell_ids = z_cells['cell_id'][:]
 
         # Process AnnData
-        if h5ad_files:
+        if h5ad_files and len(label_args)==0:
             h5ad_path = h5ad_files[0]
             logger.info(f"Processing AnnData from {os.path.basename(h5ad_path)}")
             adata = sc.read_h5ad(h5ad_path)
@@ -340,27 +340,23 @@ def generate_cell_info_zarr(target_dir: str, args, label_args: list):
 
 
         # 1. Process base CellTypist predicted labels if present
-        labels_files = glob.glob(os.path.join(target_dir, "*_predicted_labels.csv"))
-        if labels_files:
-            df_base = pd.read_csv(labels_files[0])
-            if 'predicted_labels' in df_base.columns:
-                lab_key = 'CellTypist_predicted_labels'
-                cell_id_to_lab_hash[lab_key] = df_base.set_index('cell_id')['predicted_labels'].to_dict()
-                
-                matched_celltypist_labels, indices_to_drop = match_cell_labs_based_on_id(
-                    cell_id_to_lab_hash[lab_key], lab_key, zarr_cell_ids, indices_to_drop)
-
-                adata.obs[lab_key] = matched_celltypist_labels
-                annotation_options.append(lab_key)
+        if len(label_args)==0:
+            labels_files = glob.glob(os.path.join(target_dir, "*_predicted_labels.csv"))
+            if labels_files:
+                df_base = pd.read_csv(labels_files[0])
+                if 'predicted_labels' in df_base.columns:
+                    lab_key = 'CellTypist_predicted_labels'
+                    cell_id_to_lab_hash[lab_key] = df_base.set_index('cell_id')['predicted_labels'].to_dict()
+                    
+                    matched_celltypist_labels, indices_to_drop = match_cell_labs_based_on_id(
+                        cell_id_to_lab_hash[lab_key], lab_key, zarr_cell_ids, indices_to_drop)
+    
+                    adata.obs[lab_key] = matched_celltypist_labels
+                    annotation_options.append(lab_key)
                 
 
         # 2. Process dynamically supplied user labels
         if label_args:
-            if label_args == ['default']:
-                # use default clustering from xenium
-                d_path = f'{args.d}/analysis/clustering'
-                label_args = [f'{folder}={d_path}/{folder}/clusters.csv=Barcode=Cluster' for folder in os.listdir(d_path)]
-                
             for label_arg in label_args:
                 if '=' not in label_arg:
                     logger.error(f"Invalid label format: '{label_arg}'. Expected format is NAME=PATH. Skipping.")
@@ -787,7 +783,7 @@ def run_tissue_pipeline(tissue_dir: str, args: argparse.Namespace):
             logger.debug(f"Could not read cell count from {cells_zarr_path}: {e}")
 
     download_interaction_data(tissue_dir)
-    generate_cell_info_zarr(tissue_dir, args, args.labels)
+    generate_cell_info_zarr(tissue_dir, args.labels)
 
     if not args.skip_genes:
         reformat_and_update_transcripts(tissue_dir, max_workers=args.threads)
@@ -822,8 +818,7 @@ def main():
         "-l", "--labels", 
         nargs="*", 
         default=[], 
-        help="""Optional label CSV files in NAME=PATH=BARCODE_COL=LABEL=COL format (e.g., labels=/path.csv=Barcodes=Celltype). Names cannot contain spaces.
-        can also just use `default` to include default xenium clustering. """
+        help="Optional label CSV files in NAME=PATH=BARCODE_COL=LABEL=COL format (e.g., labels=/path.csv=Barcodes=Celltype). Names cannot contain spaces."
     )
     
     args = parser.parse_args()

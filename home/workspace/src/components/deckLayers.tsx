@@ -305,6 +305,7 @@ useEffect(() => {
   const [cellAnnotationsCodes, setCellAnnotationsCodes] = useState<Uint8Array>(new Uint8Array); // Actual annotation data
   const [cellAnnotationsCats, setCellAnnotationsCats] = useState<string[]>([]); // Actual annotation data
   const [cellAnnotationsColorMap, setCellAnnotationsColorMap] = useState<CellAnnotationsColorMapType>({})
+  const [celltypeHierarchy, setCelltypeHierarchy]= useState<Record<string, string>>({});
 
   // combine cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats to avoid state cascading effects
   const [cellsDataState, setCellsDataState] = useState<CellsDataStateType>({
@@ -339,6 +340,7 @@ useEffect(() => {
         const attrs = await obsAttrs.attrs.asObject();
         console.log("Zarr attributes for cell_info:", attrs); // Debug log to check available attributes
         const options = attrs['annotation_dropdown_options'] || [];
+        const hierarchy = attrs['celltype_hierarchy'] || {};
 
         if (isMounted) {
           // Map the raw string categories to your CellAnnotationOptionType shape
@@ -348,10 +350,11 @@ useEffect(() => {
           }));
 
           setCellAnnotationDropdownOptions(formattedOptions);
+          setCelltypeHierarchy(hierarchy);
         }
       } catch (error) {
         console.error("Failed to load cell annotations from Zarr:", error);
-        if (isMounted) setCellAnnotationDropdownOptions([]);
+        if (isMounted) setCellAnnotationDropdownOptions([]) ; 
       } finally {
         if (isMounted) setIsLoadingAnnotations(false);
       }
@@ -1071,16 +1074,25 @@ if (!loader || !autoProps || !viewState) return null;
                         overflowY: 'auto',
                         paddingRight: '8px',
                       }}>
-                        {
-                          cellsDataState.cellAnnotationsCats.map((celltype, idx) => {
+                      {(() => {
+
+                          const hierarchyLevels: any = celltypeHierarchy.celltype_hierarchy_levels || [];
+                          const hierarchyKeys = celltypeHierarchy.keys || {};
+                          const l1Keys = Object.keys(hierarchyKeys);
+
+                          const selectionValue = cellsDataState.cellAnnotationsSelection?.value;
+                          const isHierarchyLevelSelected = selectionValue ? hierarchyLevels.includes(selectionValue) : false;
+                          const isPlottingLevel1 = cellsDataState.cellAnnotationsCats.every((cat: string) => l1Keys.includes(cat));
+                          const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
+
+                          const renderLegendItem = (celltype: string, idx: number) => {
                             const color = cellAnnotationsColorMap[idx] || [128, 128, 128, 200];
-                            const name = celltype;
                             const positions = cellsDataState.cellAnnotationsCodes[idx];
-                            const count = positions.length;
+                            const count = positions ? positions.length : 0;
                             const isVisible = layerVisibility[idx] !== false;
 
                             return (
-                              <Box key={name} sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                              <Box key={celltype} sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
                                 <Checkbox
                                   checked={isVisible}
                                   onChange={(e) => handleCellLayerVisibilityChange(idx, e.target.checked)}
@@ -1098,14 +1110,67 @@ if (!loader || !autoProps || !viewState) return null;
                                     opacity: isVisible ? 1 : 0.5,
                                   }}
                                 />
-                                <Typography
-                                  variant="body2"
-                                  sx={{ opacity: isVisible ? 1 : 0.5 }}
-                                >{name} ({count.toLocaleString()})
+                                <Typography variant="body2" sx={{ opacity: isVisible ? 1 : 0.5 }}>
+                                  {celltype} ({count.toLocaleString()})
                                 </Typography>
                               </Box>
                             );
-                          })}
+                          };
+
+                          // 4. Render flat list if grouping conditions aren't met
+                          if (!shouldGroup) {
+                            return cellsDataState.cellAnnotationsCats.map((celltype: string, idx: number) => renderLegendItem(celltype, idx));
+                          }
+
+                          // build groups for Level 2/3
+                          const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
+                          
+                          type HierarchyLevel = {
+                            label_L2?: string[];
+                            label_L3?: string[];
+                          };
+
+                          const getParentL1 = (catName: string) => {
+                            for (const [l1, levels] of Object.entries(hierarchyKeys as Record<string, HierarchyLevel>)) {
+                              if (levels.label_L2?.includes(catName) || levels.label_L3?.includes(catName)) {
+                                return l1;
+                              }
+                            }
+                            return catName; // Fallback if not found in hierarchy
+                          };
+
+                          cellsDataState.cellAnnotationsCats.forEach((celltype: string, idx: number) => {
+                            const parent = getParentL1(celltype);
+                            if (!groupedItems[parent]) {
+                              groupedItems[parent] = [];
+                            }
+                            groupedItems[parent].push({ celltype, idx });
+                          });
+
+                          // render grouped list
+                          return Object.keys(groupedItems)
+                            .sort((a, b) => {
+                              const aIdx = l1Keys.indexOf(a);
+                              const bIdx = l1Keys.indexOf(b);
+                              if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
+                              if (aIdx !== -1) return -1;
+                              if (bIdx !== -1) return 1;
+                              return a.localeCompare(b);
+                            })
+                            .map((parentKey) => (
+                              <Box key={parentKey} sx={{ mb: 1.5 }}>
+                                {/* Group Header */}
+                                <Typography variant="subtitle2" sx={{ fontWeight: 'bold', mt: 1 }}>
+                                  {parentKey}
+                                </Typography>
+                                <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 1 }} />
+                                
+                                {/* Render children under this parent */}
+                                {groupedItems[parentKey].map(({ celltype, idx }) => renderLegendItem(celltype, idx))}
+                              </Box>
+                            ));
+                        })()}
+
                       </Box>
 
                       <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>

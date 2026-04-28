@@ -302,7 +302,20 @@ def generate_cell_info_zarr(cells_zarr_path: str, target_dir: str, label_arg: st
             if isinstance(matched_lab_labels[0], int):
                 str_convert = [str(i) for i in matched_lab_labels]
                 matched_lab_labels = str_convert
-                
+
+            # save binning code for now, but skip to test out performance of default plotting of scalars
+            # elif not isinstance(matched_lab_labels[0], str): # could be float, np16/32/64 float, etc.
+            #     arr = np.array(matched_lab_labels)
+            #     max_val = np.max(arr)
+            #     min_val = 0
+
+            #     # min-max feature scaling for plotting as layers
+            #     binned_values = np.round(((arr - np.min(arr)) / (np.max(arr) - np.min(arr))) * 10).astype(np.int8)
+            #     matched_lab_labels = binned_values # keep as ints 
+
+                # need to store min/max value somewhere the app can access...
+                # also need a color map for this
+            
             # add to anndata and update metadata for zarr
             adata.obs[label_col] = matched_lab_labels
             annotation_options.append(label_col)

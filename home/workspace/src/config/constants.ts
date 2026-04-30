@@ -1,7 +1,7 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 import { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
 
-export const APP_VERSION = '0.9.2';
+export const APP_VERSION = '0.9.3';
 
 // ui
 export const ICON_HEIGHT: number = 25;
@@ -75,16 +75,16 @@ export const polygonResolutionOptions = {
 
 // plotting colors
 export const TRANSCRIPT_COLORS = [
-  [255, 99, 132],   // Red
-  [54, 162, 235],   // Blue
+  [153, 102, 255],  // Purple
   [255, 205, 86],   // Yellow
   [75, 192, 192],   // Teal
-  [153, 102, 255],  // Purple
   [255, 159, 64],   // Orange
-  [199, 199, 199],  // Gray
+  [255, 99, 132],   // Red
+  [54, 162, 235],   // Blue
   [83, 102, 255],   // Indigo
   [255, 99, 255],   // Pink
   [99, 255, 132],   // Green
+  [199, 199, 199],  // Gray
 ];
 
 
@@ -104,7 +104,7 @@ export const ANNOTATION_COLORS: [number, number, number][] = [
   [69, 224, 148],
   [91, 75, 189],
   [250, 171, 211],
-  [129, 198, 13],
+  [99, 36, 0],
   [214, 167, 25],
   [237, 15, 52],
   [8, 192, 213],
@@ -112,8 +112,7 @@ export const ANNOTATION_COLORS: [number, number, number][] = [
   [84, 128, 163],
   [100, 100, 100],
   [66, 66, 66],
-  [99, 36, 0],
-
+  [101, 224, 67], 
   // here on are IH atlas colors
   [84, 128, 163],
   [183, 82, 40],

@@ -42,6 +42,9 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.9.3
+- Overhaul code to get data, convert, and deploy app
+ 
 ### 0.9.2
 - Dynamically update OME-Tiff layer ui and data based on config
 

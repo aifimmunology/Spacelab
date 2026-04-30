@@ -1,6 +1,6 @@
 {
   "name": "deck.gl-visualization-app",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "deck.gl Docker demo with Vite frontend and Express backend, powered by Bun",
   "private": true,
   "type": "module",

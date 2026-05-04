@@ -1,68 +1,58 @@
 # React + DeckGL visualization app for Xenium data
 Visualize Xenium data in an interactive app using React, DeckGL, and Viv. 
 
-![App screenshot](./public/xenium-viz-app-screenshot.png)
+![App screenshot](./home/workspace/public/xenium-viz-app-screenshot.png)
 
-
-
-## Get things set up
-
-Install node from: https://nodejs.org/
-
-Optional: Update `npm` with: `npm install -g npm`      
+  
 
 ## Clone the repo
 
 ```
 git clone https://github.com/aifimmunology/data-apps-vis.git
+cd data-apps-vis/apps/spatial-react
 ```
 
-```
-cd apps/spatial-react
-```
-
-## Install app dependencies   
-
-```
-npm install
+## Get data
+**Option 1**: For development or a quick test, simply run the following from a HISE IDE in the Internal account:
+```bash
+python ./data/prep_xenium_data.py -u 0257fb54-962e-4bfe-a9d7-cda4e1552ecf -o /home/workspace/xenium_pipeline_small_test/ 
 ```
 
-## Convert data
-Use `data/prep_xenium_data_for_viz.ipynb` to get Xenium data from HISE by Batch ID and convert everything so that it works with the app. When finished, download the entire Xenium directory locally to run with the app.   
+**Option 2**: Follow `data/get_data_for_spatial_viewer.ipynb` to get the data from HISE and convert it. 
 
-## Fill out `dataset_config.json` and add to DATA_DIR
+**Next:**       
+Download the data locally and untar it.
+
+## Fill out `dataset_config.json` and add to the data directory
 It will still work if you don't fill this out, but it's recommended to do so. This will include additional information in the app's info tab, links, study information, etc. 
 
-## Set the data path
-Update `server/server.js` to point to the data directory that was generated in the previous step. 
+## Build Docker image  
 
-Run the data server with:
-``` 
-cd server
+```bash
+docker build -t spatial-app .
 ```
 
-```
-node server.js
-```
-
-The app will look for the data at `http://localhost:8000/`.
-
-## Run the app
-```
-cd ../
+```bash
+docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 -v /path/to/data/dir:/spatial_data_dir spatial-app
 ```
 
-```
-npm start
-```
+The app and data will be running at `http://localhost:3000/`
 
-The app will be running on `http://localhost:3000/`.
 
 
 ## Versions   
 
-### 0.8.3
-- Add transcript blended heatmap feature. 
+### 0.9.3
+- Overhaul code to get data, convert, and deploy app
+ 
+### 0.9.2
+- Dynamically update OME-Tiff layer ui and data based on config
+
+### 0.9.1
+- Data conversion script overhaul and updates to data_config.json
+
+### 0.9.0
+- Updates to deploy in HISE 
 
 ### 0.8.2
 - Use HeatmapLayer for transcripts to address deckgl v9 issues with gridlayer. 

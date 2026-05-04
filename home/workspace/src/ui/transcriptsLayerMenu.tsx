@@ -9,7 +9,6 @@ import {
   TextField,
   Tooltip
 } from '@mui/material';
-import { Icon } from '@iconify/react';
 import Alert from '@mui/material/Alert';
 
 // some types. TODO: move to types.ts
@@ -77,10 +76,12 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
 
         {/* colorbar and labs container */}
         <Box
-          display="flex"
-          flexDirection="column"
-          alignItems="center"
-          sx={{ width: width + 10 }} // leave room for labels
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            width: width + 10 // leave room for labels
+          }}
         >
           <Box
             sx={{
@@ -205,8 +206,9 @@ export default function ViewTranscriptsAsToggle({
           aria-label="Platform"
           size="small"
         >
-          <ToggleButton value="points">Points</ToggleButton>
-          <ToggleButton value="heatmap">Heatmap</ToggleButton>
+          <ToggleButton value="points" sx={{ fontSize: '0.75rem' }}>Points</ToggleButton>
+          <ToggleButton value="heatmap" sx={{ fontSize: '0.75rem' }}>Heatmap</ToggleButton>
+          <ToggleButton value="paired" sx={{ fontSize: '0.75rem' }}>Paired heatmap</ToggleButton>
         </ToggleButtonGroup>
       </Box>
 

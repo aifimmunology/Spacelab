@@ -16,7 +16,7 @@ import CssBaseline from '@mui/material/CssBaseline';
 import { SolidPolygonLayer, PathLayer } from '@deck.gl/layers';
 import type { Deck } from "@deck.gl/core";
 import PictureInPictureViewer from './customViv'
-import { getChannelStats, loadOmeTiff, loadOmeZarr} from '@hms-dbmi/viv';
+import { getChannelStats, loadOmeTiff, loadOmeZarr } from '@hms-dbmi/viv';
 import { openArray, openGroup } from 'zarr';
 
 import { OrthographicViewport } from "@deck.gl/core";
@@ -40,6 +40,8 @@ import DatasetInfoDisplay from './info'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import { getPolygonTooltip } from '../utils/functions'
 import { handleImageDownload } from './imageSaver'
+
+import { makeBlendedHeatmapPolygons } from './blendedHeatmap'
 
 import DeckGL from '@deck.gl/react';
 import {
@@ -149,14 +151,14 @@ const App: React.FC<AppProps> = ({ }) => {
   // Memoize Viv extensions
   const extensions = useMemo(() => [new ColorPaletteExtension()], []);
 
-useEffect(() => {
+  useEffect(() => {
     let mounted = true;
     loadOmeTiff(ROOT_URL + '/morphology_focus_bioformats.ome.tif')
       .then((loader: OmeTiffDataType) => {
         if (!mounted) return;
         setLoader(loader);
         console.log('OME-TIFF loaded successfully:', loader);
-        
+
         // Initialize DeckGL ViewState
         if (loader && loader.data) {
           const defaultViewState = getDefaultInitialViewState(loader.data, { height: window.innerHeight, width: window.innerWidth }, 0.5) as any;
@@ -220,43 +222,43 @@ useEffect(() => {
   }, [viewState]);
 
 
-    // outline for minimap
-    const minimapBorderLayer = useMemo(() => {
-      if (!loader?.data?.[0]?.shape) return null;
+  // outline for minimap
+  const minimapBorderLayer = useMemo(() => {
+    if (!loader?.data?.[0]?.shape) return null;
 
-      const shape = loader.data[0].shape;
-      const width = shape[shape.length - 1]; 
-      const height = shape[shape.length - 2]; 
+    const shape = loader.data[0].shape;
+    const width = shape[shape.length - 1];
+    const height = shape[shape.length - 2];
 
-      return new PathLayer({
-        id: 'minimap-white-border',
-        data: [
-          { path: [[0, 0], [width, 0], [width, height], [0, height], [0, 0]] }
-        ],
-        getPath: (d: any) => d.path,
-        getColor: [255, 255, 255, 255],
-        getWidth: 1, 
-        widthUnits: 'pixels', 
-      });
-    }, [loader]);
+    return new PathLayer({
+      id: 'minimap-white-border',
+      data: [
+        { path: [[0, 0], [width, 0], [width, height], [0, height], [0, 0]] }
+      ],
+      getPath: (d: any) => d.path,
+      getColor: [255, 255, 255, 255],
+      getWidth: 1,
+      widthUnits: 'pixels',
+    });
+  }, [loader]);
 
 
   // states: image
   const [channelVisibility, setChannelVisibility] = useState<Record<number, boolean>>({});
   const [channelContrast, setChannelContrast] = useState<Record<number, [number, number]>>({});
 
-  const {omeTiffConfig} = useOMETiffConfig(ROOT_URL);
+  const { omeTiffConfig } = useOMETiffConfig(ROOT_URL);
 
   useEffect(() => {
     if (omeTiffConfig?.channels) {
       const initialVis: Record<number, boolean> = {};
       const initialContrast: Record<number, [number, number]> = {};
-      
+
       omeTiffConfig.channels.forEach((ch: Channel) => {
         initialVis[ch.channel_number] = true; // Default all to visible
         initialContrast[ch.channel_number] = [ch.contrast.defaultLower, ch.contrast.defaultUpper];
       });
-      
+
       setChannelVisibility(initialVis);
       setChannelContrast(initialContrast);
     }
@@ -277,22 +279,22 @@ useEffect(() => {
 
     return {
       // Maps each channel to a selection object {z: 0, t: 0, c: 0}, {z: 0, t: 0, c: 1}, etc.
-      selections: omeTiffConfig?.channels?.map((ch: Channel) => ({ 
-        z: 0, 
-        t: 0, 
-        c: ch.channel_number 
+      selections: omeTiffConfig?.channels?.map((ch: Channel) => ({
+        z: 0,
+        t: 0,
+        c: ch.channel_number
       })),
 
       // Extracts the [r, g, b] array for each channel
       colors: omeTiffConfig?.channels?.map((ch: Channel) => ch.color),
 
       // Pulls contrast from state, falling back to config defaults if state isn't ready
-      contrastLimits: omeTiffConfig?.channels?.map((ch: Channel) => 
+      contrastLimits: omeTiffConfig?.channels?.map((ch: Channel) =>
         channelContrast[ch.channel_number] || [ch.contrast.defaultLower, ch.contrast.defaultUpper]
       ),
 
       // Pulls visibility from state, defaulting to true
-      channelsVisible: omeTiffConfig?.channels?.map((ch: Channel) => 
+      channelsVisible: omeTiffConfig?.channels?.map((ch: Channel) =>
         channelVisibility[ch.channel_number] ?? true
       ),
     };
@@ -305,7 +307,7 @@ useEffect(() => {
   const [cellAnnotationsCodes, setCellAnnotationsCodes] = useState<Uint8Array>(new Uint8Array); // Actual annotation data
   const [cellAnnotationsCats, setCellAnnotationsCats] = useState<string[]>([]); // Actual annotation data
   const [cellAnnotationsColorMap, setCellAnnotationsColorMap] = useState<CellAnnotationsColorMapType>({})
-  const [celltypeHierarchy, setCelltypeHierarchy]= useState<Record<string, string>>({});
+  const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
 
   // combine cellAnnotations, cellAnnotationsCodes, cellAnnotationsCats to avoid state cascading effects
   const [cellsDataState, setCellsDataState] = useState<CellsDataStateType>({
@@ -354,7 +356,7 @@ useEffect(() => {
         }
       } catch (error) {
         console.error("Failed to load cell annotations from Zarr:", error);
-        if (isMounted) setCellAnnotationDropdownOptions([]) ; 
+        if (isMounted) setCellAnnotationDropdownOptions([]);
       } finally {
         if (isMounted) setIsLoadingAnnotations(false);
       }
@@ -696,7 +698,7 @@ useEffect(() => {
     );
   }
 
-if (!loader || !autoProps || !viewState) return null;
+  if (!loader || !autoProps || !viewState) return null;
 
 
 
@@ -930,79 +932,79 @@ if (!loader || !autoProps || !viewState) return null;
                   <Box sx={{ mb: 1 }}>
                     <Box>
 
-                    {omeTiffConfig?.channels?.map((channel: Channel) => {
-                      // Fallback to true if state hasn't initialized yet
-                      const isVisible = channelVisibility[channel.channel_number] ?? true; 
-                      
-                      // Fallback to config defaults if state hasn't initialized yet
-                      const contrastRange = channelContrast[channel.channel_number] ?? [
-                        channel.contrast.defaultLower, 
-                        channel.contrast.defaultUpper
-                      ];
+                      {omeTiffConfig?.channels?.map((channel: Channel) => {
+                        // Fallback to true if state hasn't initialized yet
+                        const isVisible = channelVisibility[channel.channel_number] ?? true;
 
-                      return (
-                        <Box key={channel.channel_number} sx={{ mb: 2 }}>
-                          
-                          {/* Channel Header (Color Swatch + Name) */}
-                          <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-                            <Box
-                              sx={{
-                                width: 16,
-                                height: 16,
-                                borderRadius: '50%',
-                                // Join the RGB array directly into a valid CSS string
-                                backgroundColor: `rgb(${channel.color.join(', ')})`,
-                                mr: 1,
-                                opacity: 1
-                              }}
-                            />
-                            <Typography variant="body1" sx={{ opacity: 1 }}>
-                              {channel.channel_name}
-                            </Typography>
-                          </Box>
+                        // Fallback to config defaults if state hasn't initialized yet
+                        const contrastRange = channelContrast[channel.channel_number] ?? [
+                          channel.contrast.defaultLower,
+                          channel.contrast.defaultUpper
+                        ];
 
-                          {/* Channel Controls (Checkbox + Slider) */}
-                          <Box sx={{ ml: 2, mb: 1 }}>
-                            <FormControlLabel 
-                              label="Channel visible" 
-                              control={
-                                <Checkbox
-                                  checked={isVisible}
-                                  onChange={(e) => 
-                                    setChannelVisibility(prev => ({
-                                      ...prev, 
-                                      [channel.channel_number]: e.target.checked 
-                                    }))
-                                  }
-                                  size="small"
-                                  sx={{ p: 0.5, mr: 0.5 }}
-                                />
-                              } 
-                            />
-                            
-                            <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
-                              <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-                                Contrast limits:
-                              </Typography>
-                              <Slider
-                                value={contrastRange}
-                                onChange={(_event, value) => { 
-                                  setChannelContrast(prev => ({
-                                    ...prev, 
-                                    [channel.channel_number]: value as [number, number]
-                                  })) 
+                        return (
+                          <Box key={channel.channel_number} sx={{ mb: 2 }}>
+
+                            {/* Channel Header (Color Swatch + Name) */}
+                            <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
+                              <Box
+                                sx={{
+                                  width: 16,
+                                  height: 16,
+                                  borderRadius: '50%',
+                                  // Join the RGB array directly into a valid CSS string
+                                  backgroundColor: `rgb(${channel.color.join(', ')})`,
+                                  mr: 1,
+                                  opacity: 1
                                 }}
-                                valueLabelDisplay="auto"
-                                min={channel.contrast.min}
-                                max={channel.contrast.max}
-                                sx={{ flexGrow: 1 }}
                               />
+                              <Typography variant="body1" sx={{ opacity: 1 }}>
+                                {channel.channel_name}
+                              </Typography>
                             </Box>
+
+                            {/* Channel Controls (Checkbox + Slider) */}
+                            <Box sx={{ ml: 2, mb: 1 }}>
+                              <FormControlLabel
+                                label="Channel visible"
+                                control={
+                                  <Checkbox
+                                    checked={isVisible}
+                                    onChange={(e) =>
+                                      setChannelVisibility(prev => ({
+                                        ...prev,
+                                        [channel.channel_number]: e.target.checked
+                                      }))
+                                    }
+                                    size="small"
+                                    sx={{ p: 0.5, mr: 0.5 }}
+                                  />
+                                }
+                              />
+
+                              <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                                <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                                  Contrast limits:
+                                </Typography>
+                                <Slider
+                                  value={contrastRange}
+                                  onChange={(_event, value) => {
+                                    setChannelContrast(prev => ({
+                                      ...prev,
+                                      [channel.channel_number]: value as [number, number]
+                                    }))
+                                  }}
+                                  valueLabelDisplay="auto"
+                                  min={channel.contrast.min}
+                                  max={channel.contrast.max}
+                                  sx={{ flexGrow: 1 }}
+                                />
+                              </Box>
+                            </Box>
+
                           </Box>
-                          
-                        </Box>
-                      );
-                    })}
+                        );
+                      })}
 
                     </Box>
                   </Box>
@@ -1074,7 +1076,7 @@ if (!loader || !autoProps || !viewState) return null;
                         overflowY: 'auto',
                         paddingRight: '8px',
                       }}>
-                      {(() => {
+                        {(() => {
 
                           const hierarchyLevels: any = celltypeHierarchy.celltype_hierarchy_levels || [];
                           const hierarchyKeys = celltypeHierarchy.keys || {};
@@ -1124,7 +1126,7 @@ if (!loader || !autoProps || !viewState) return null;
 
                           // build groups for Level 2/3
                           const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
-                          
+
                           type HierarchyLevel = {
                             label_L2?: string[];
                             label_L3?: string[];
@@ -1164,7 +1166,7 @@ if (!loader || !autoProps || !viewState) return null;
                                   {parentKey}
                                 </Typography>
                                 <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 1 }} />
-                                
+
                                 {/* Render children under this parent */}
                                 {groupedItems[parentKey].map(({ celltype, idx }) => renderLegendItem(celltype, idx))}
                               </Box>
@@ -1260,7 +1262,7 @@ if (!loader || !autoProps || !viewState) return null;
                 opacity: tissueLayerVisible ? 1 : 0,
                 extensions: extensions,
               } as any),
-              
+
               // Overview Image Layer (Minimap View)
               new MultiscaleImageLayer({
                 id: 'overview-image-layer',
@@ -1272,7 +1274,7 @@ if (!loader || !autoProps || !viewState) return null;
                 extensions: extensions,
                 visible: true,
               } as any),
-              
+
               // The Red Rectangle
               boundingBoxLayer,
               // minimapBorderLayer, // the white border around the minimap
@@ -1283,38 +1285,38 @@ if (!loader || !autoProps || !viewState) return null;
             layerFilter={({ layer, viewport }: { layer: any, viewport: any }) => {
               // The main screen
               if (viewport.id === 'detail') {
-                return layer.id !== 'overview-image-layer' 
-                    && layer.id !== 'minimap-bounding-box' 
-                    && layer.id !== 'minimap-white-border'; // Hide border from main view
+                return layer.id !== 'overview-image-layer'
+                  && layer.id !== 'minimap-bounding-box'
+                  && layer.id !== 'minimap-white-border'; // Hide border from main view
               }
               // The minimap
               if (viewport.id === 'overview') {
-                return layer.id === 'overview-image-layer' 
-                    || layer.id === 'minimap-bounding-box' 
-                    || layer.id === 'minimap-white-border'; // Show border on minimap
+                return layer.id === 'overview-image-layer'
+                  || layer.id === 'minimap-bounding-box'
+                  || layer.id === 'minimap-white-border'; // Show border on minimap
               }
               return true;
             }}
             views={[
-              new DetailView({ 
-                id: 'detail', 
-                height: '100%', 
-                width: '100%', 
-                controller: true 
+              new DetailView({
+                id: 'detail',
+                height: '100%',
+                width: '100%',
+                controller: true
               } as any).getDeckGlView(),
-              
+
               // the minimap
-              new OverviewView({ 
-                id: 'overview', 
-                loader: loader.data, 
-                detailHeight: window.innerHeight, 
+              new OverviewView({
+                id: 'overview',
+                loader: loader.data,
+                detailHeight: window.innerHeight,
                 detailWidth: window.innerWidth,
                 margin: 10,
                 scale: 2,
                 position: 'top-right',
                 minimumWidth: 100,
                 maximumWidth: 200,
-                controller: false 
+                controller: false
               } as any).getDeckGlView()
             ]}
             viewState={viewState}
@@ -1330,7 +1332,7 @@ if (!loader || !autoProps || !viewState) return null;
                 const legend = document.getElementById('size-legend-text');
                 if (legend) {
                   const currentZoom = newViewState.zoom ?? 0;
-                  const convertedDistance = 0.21249222 * 300 / Math.pow(2, currentZoom); 
+                  const convertedDistance = 0.21249222 * 300 / Math.pow(2, currentZoom);
                   legend.textContent = `${convertedDistance.toFixed(0)} μm`;
                 }
               }

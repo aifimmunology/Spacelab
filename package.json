@@ -20,7 +20,8 @@
     "@emotion/styled": "^11.14.1",
     "@mui/material": "^9.0.0",
     "concurrently": "^8.2.2",
-    "express": "^4.18.2"
+    "express": "^4.18.2",
+    "zarrita": "^0.7.3"
   },
   "devDependencies": {
     "@types/file-saver": "^2.0.7",

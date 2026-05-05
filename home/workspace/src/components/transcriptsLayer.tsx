@@ -9,7 +9,7 @@ import {
   Checkbox,
   Alert
 } from '@mui/material';
-import { ScatterplotLayer } from '@deck.gl/layers';
+import { ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 
 import {
@@ -22,7 +22,8 @@ import {
   omeTiffScaleFactor
 } from '../config/constants';
 
-import { useTranscriptsData } from './dataLoaders';
+// Imported your updated function that returns both { polygons, counts }
+import { useTranscriptsData, getTranscriptCounts } from './dataLoaders';
 import CustomLoadingCircle from '../ui/loading';
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu';
 import { Icon as IconifyIcon } from '@iconify/react';
@@ -110,7 +111,13 @@ export const useTranscriptsLayer = (visible: boolean) => {
   const [qScoreThreshold, setQScoreThreshold] = useState<number>(30);
   const [menuAlignment, setMenuAlignment] = useState('points');
   const [focusedTranscript, setFocusedTranscript] = useState<string | null>(null);
+
+  // Paired Mode State
   const [pairedTranscripts, setPairedTranscripts] = useState<string[]>([]);
+
+  // Combined state to hold both polygons and counts 
+  const [pairedData, setPairedData] = useState<Record<string, { polygons: Uint32Array, counts: Uint32Array }>>({});
+  const [fetchingData, setFetchingData] = useState<Record<string, boolean>>({});
 
   // Update focusedTranscript when selection changes
   useEffect(() => {
@@ -119,24 +126,51 @@ export const useTranscriptsLayer = (visible: boolean) => {
     }
   }, [selection, focusedTranscript]);
 
-
-  // Add this effect to keep pairedTranscripts in sync with selection
+  // Keep pairedTranscripts in sync with selection, and clean up cached data
   useEffect(() => {
-    // Create a set of currently available gene names for O(1) lookup
     const currentSelectionNames = new Set(selection.map(s => s.label));
 
     setPairedTranscripts((prev) => {
-      // Filter the paired list: keep only names that still exist in the main selection
       const validPaired = prev.filter(name => currentSelectionNames.has(name));
-
-      // Only update state if the length actually changed to prevent infinite loops
-      if (validPaired.length !== prev.length) {
-        return validPaired;
-      }
+      if (validPaired.length !== prev.length) return validPaired;
       return prev;
+    });
+
+    // Cleanup unselected paired data to save memory
+    setPairedData((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      Object.keys(next).forEach(k => {
+        if (!currentSelectionNames.has(k)) {
+          delete next[k];
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
     });
   }, [selection]);
 
+  // --- BACKGROUND FETCH EFFECT FOR POLYGONS & COUNTS ---
+  useEffect(() => {
+    if (viewType !== 'paired') return;
+
+    pairedTranscripts.forEach((geneName) => {
+      if (!pairedData[geneName] && !fetchingData[geneName]) {
+        setFetchingData(prev => ({ ...prev, [geneName]: true }));
+
+        getTranscriptCounts(ROOT_URL, geneName)
+          .then(({ polygons, counts }) => {
+            setPairedData(prev => ({ ...prev, [geneName]: { polygons, counts } }));
+          })
+          .catch((err) => {
+            console.error(`Failed to load CSR data for ${geneName}:`, err);
+          })
+          .finally(() => {
+            setFetchingData(prev => ({ ...prev, [geneName]: false }));
+          });
+      }
+    });
+  }, [viewType, pairedTranscripts, pairedData, fetchingData]);
 
   const { transcriptsData, loading: dataLoading } = useTranscriptsData(
     ROOT_URL,
@@ -150,32 +184,24 @@ export const useTranscriptsLayer = (visible: boolean) => {
 
   // --- HANDLERS ---
 
-  // Handle Paired Mode Toggles
   const handlePairedTranscriptToggle = useCallback((transcriptName: string) => {
     setPairedTranscripts((prev) => {
-      // If already selected, remove it
       if (prev.includes(transcriptName)) {
         return prev.filter((name) => name !== transcriptName);
       }
-      // If not selected and we have less than 2, add it
       if (prev.length < 2) {
         return [...prev, transcriptName];
       }
-      // If 2 are already selected, do nothing
       return prev;
     });
   }, []);
 
-  // Handle Row Clicks
   const handleTranscriptClick = useCallback((clickedName: string) => {
-    // 1. Paired Mode Logic
     if (viewType === 'paired') {
-      // Allow clicking the row to toggle the checkbox, but respect the limit logic
       handlePairedTranscriptToggle(clickedName);
       return;
     }
 
-    // 2. Standard Heatmap Logic
     if (focusedTranscript === clickedName && viewType === 'heatmap') {
       setViewType('points');
       setMenuAlignment('points');
@@ -186,7 +212,6 @@ export const useTranscriptsLayer = (visible: boolean) => {
     }
   }, [focusedTranscript, viewType, handlePairedTranscriptToggle]);
 
-  // Handle Menu Changes
   const handleMenuChange = useCallback((event: React.MouseEvent<HTMLElement>, newAlignment: string) => {
     if (newAlignment !== null) {
       setMenuAlignment(newAlignment);
@@ -196,9 +221,10 @@ export const useTranscriptsLayer = (visible: boolean) => {
 
   // --- LAYERS ---
   const layers = useMemo(() => {
-    if (!isAvailable || !visible || !transcriptsData || Object.keys(transcriptsData).length === 0) return [];
+    if (!isAvailable || !visible) return [];
 
     if (viewType === 'heatmap') {
+      if (!transcriptsData || Object.keys(transcriptsData).length === 0) return [];
       const primaryGene = focusedTranscript || selection[0]?.label;
       if (!primaryGene || !transcriptsData[primaryGene]) return [];
 
@@ -233,8 +259,50 @@ export const useTranscriptsLayer = (visible: boolean) => {
           },
         })
       ];
+    } else if (viewType === 'paired') {
+      // PAIRED POLYGON LAYER MAPPING
+      return pairedTranscripts.map((name) => {
+        const geneData = pairedData[name];
+        if (!geneData) return null;
+
+        // Unpack both arrays here! 
+        const { polygons: polygonFlatArray, counts: countArray } = geneData;
+
+        const color = colorMap[name] || [128, 128, 128];
+        const numPolygons = polygonFlatArray.length / 10;
+
+        const startIndices = new Uint32Array(numPolygons);
+        for (let i = 0; i < numPolygons; i++) {
+          startIndices[i] = i * 10;
+        }
+
+        return new SolidPolygonLayer({
+          id: `paired-polygon-${name}`,
+          data: {
+            length: numPolygons,
+            startIndices: startIndices,
+            attributes: {
+              getPolygon: { value: polygonFlatArray, size: 2 }
+            }
+          },
+          _normalize: false,
+
+          // Currently rendering solid colors, but you now have `countArray` ready 
+          // to map into a buffer for dynamic density coloring when you need it!
+          getFillColor: [...color, Math.round(255 * heatmapOpacity)] as [number, number, number, number],
+          extruded: false,
+          filled: true,
+          pickable: false,
+          updateTriggers: {
+            getFillColor: [color, heatmapOpacity],
+          }
+        });
+      }).filter(Boolean);
+
     } else {
-      // Scatterplot (standard or paired - layers don't change, just UI)
+      // POINTS LAYER
+      if (!transcriptsData || Object.keys(transcriptsData).length === 0) return [];
+
       return selection.map((item) => {
         const name = item.label;
         const info = transcriptsData[name];
@@ -269,10 +337,10 @@ export const useTranscriptsLayer = (visible: boolean) => {
     }
   }, [
     isAvailable, visible, transcriptsData, selection, viewType,
-    heatmapGridSize, heatmapOpacity, pointSize, colorMap, focusedTranscript
+    heatmapGridSize, heatmapOpacity, pointSize, colorMap, focusedTranscript,
+    pairedTranscripts, pairedData
   ]);
 
-  // --- RENDER CONTROLS ---
   // --- RENDER CONTROLS ---
   const renderControls = () => {
     if (!isAvailable) return null;
@@ -283,7 +351,6 @@ export const useTranscriptsLayer = (visible: boolean) => {
 
     return (
       <Box sx={{ p: 1 }}>
-        {/* Dropdown - Always Visible */}
         <Box sx={{ mb: 2 }}>
           <FormControl fullWidth size="small">
             <Autocomplete
@@ -309,7 +376,6 @@ export const useTranscriptsLayer = (visible: boolean) => {
           </FormControl>
         </Box>
 
-        {/* Empty State Prompt */}
         {!hasSelection ? (
           <Box sx={{
             display: 'flex',
@@ -325,9 +391,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
             </Typography>
           </Box>
         ) : (
-          /* Active UI - Only rendered if selections exist */
           <>
-            {/* Paired Mode Alert */}
             {isPairedMode && (
               <Box sx={{ mb: 1.5 }}>
                 <Alert
@@ -341,31 +405,32 @@ export const useTranscriptsLayer = (visible: boolean) => {
               </Box>
             )}
 
-            {/* Legend */}
             <Box sx={{ mb: 2 }}>
               {selection.map((selected) => {
                 const name = selected.label;
-                const info = transcriptsData[name];
-                const isLoading = !info;
+                const info = transcriptsData?.[name];
+
+                // Check pairedData loading state
+                const isPolygonLoading = isPairedMode && pairedTranscripts.includes(name) && !pairedData[name];
+                const isPointLoading = !isPairedMode && !info;
+                const isLoading = isPolygonLoading || isPointLoading;
+
                 const color = colorMap[name] || [128, 128, 128];
 
                 const isHeatmapMode = viewType === 'heatmap';
                 const isFocused = focusedTranscript === name;
 
-                // Paired Mode Logic
                 const isSelectedInPair = pairedTranscripts.includes(name);
                 const isPairDisabled = isPairedMode && pairCount >= 2 && !isSelectedInPair;
 
-                // Determine if greyed out
                 let isGreyedOut = false;
                 if (isHeatmapMode) {
                   isGreyedOut = !isFocused;
                 } else if (isPairedMode) {
-                  // In paired mode, grey out if we have 2 selected and this isn't one of them
                   isGreyedOut = isPairDisabled;
                 }
 
-                const countsInfoText = isLoading
+                const countsInfoText = !info
                   ? name
                   : info.isDownsampled
                     ? `${name} (${info.nDownsampledTranscripts.toLocaleString()} / ${info.nTotalTranscripts.toLocaleString()})`
@@ -388,7 +453,6 @@ export const useTranscriptsLayer = (visible: boolean) => {
                       },
                     }}
                   >
-                    {/* Legend Circle */}
                     <Box
                       sx={{
                         width: 16,
@@ -403,7 +467,6 @@ export const useTranscriptsLayer = (visible: boolean) => {
                       }}
                     />
 
-                    {/* Label Text */}
                     <Typography
                       variant="body2"
                       sx={{
@@ -434,7 +497,6 @@ export const useTranscriptsLayer = (visible: boolean) => {
                             </Tooltip>
                           )}
 
-                          {/* Heatmap Label */}
                           {isHeatmapMode && isFocused && (
                             <Typography
                               component="span"
@@ -449,7 +511,6 @@ export const useTranscriptsLayer = (visible: boolean) => {
                             </Typography>
                           )}
 
-                          {/* Paired Mode Checkbox */}
                           {isPairedMode && (
                             <Checkbox
                               size="small"
@@ -470,7 +531,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
               <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
                 <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
                   Total transcripts: {selection.reduce((sum, sel) => {
-                    const info = transcriptsData[sel.label];
+                    const info = transcriptsData?.[sel.label];
                     return sum + (info ? info.transcriptPositions.length / 2 : 0);
                   }, 0).toLocaleString()}
                 </Typography>
@@ -508,6 +569,6 @@ export const useTranscriptsLayer = (visible: boolean) => {
     viewType,
     colorMap,
     isLoading: namesLoading || dataLoading,
-    pairedTranscripts // Exported in case needed by parent
+    pairedTranscripts
   };
 };

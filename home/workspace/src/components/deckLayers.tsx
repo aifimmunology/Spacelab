@@ -41,8 +41,6 @@ import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import { getPolygonTooltip } from '../utils/functions'
 import { handleImageDownload } from './imageSaver'
 
-import { makeBlendedHeatmapPolygons } from './blendedHeatmap'
-
 import DeckGL from '@deck.gl/react';
 import {
   MultiscaleImageLayer,

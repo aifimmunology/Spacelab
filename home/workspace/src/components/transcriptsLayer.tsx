@@ -19,11 +19,14 @@ import {
 import {
   ROOT_URL,
   TRANSCRIPT_COLORS,
-  omeTiffScaleFactor
+  omeTiffScaleFactor,
+  greenGradient,
+  purpleGradient
 } from '../config/constants';
 
 // Imported your updated function that returns both { polygons, counts }
-import { useTranscriptsData, getTranscriptCounts } from './dataLoaders';
+import { useTranscriptsData } from './dataLoaders';
+import { makeBlendedHeatmapPolygons, normalizeCountsToBins, generateBlendedHeatmapColors, getTranscriptCounts } from './blendedHeatmap';
 import CustomLoadingCircle from '../ui/loading';
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu';
 import { Icon as IconifyIcon } from '@iconify/react';
@@ -114,10 +117,16 @@ export const useTranscriptsLayer = (visible: boolean) => {
 
   // Paired Mode State
   const [pairedTranscripts, setPairedTranscripts] = useState<string[]>([]);
+  const [blendedHeatmapColors, setBlendedHeatmapColors] = useState<Uint8Array>(new Uint8Array());
 
   // Combined state to hold both polygons and counts 
-  const [pairedData, setPairedData] = useState<Record<string, { polygons: Uint32Array, counts: Uint32Array }>>({});
+  const [pairedData, setPairedData] = useState<Record<string, { polygons: Uint32Array, counts: Uint8Array }>>({});
   const [fetchingData, setFetchingData] = useState<Record<string, boolean>>({});
+
+  // generate the blended heatmap colors
+  useEffect(() => {
+    setBlendedHeatmapColors(generateBlendedHeatmapColors(25, 25));
+  }, []);
 
   // Update focusedTranscript when selection changes
   useEffect(() => {
@@ -158,8 +167,13 @@ export const useTranscriptsLayer = (visible: boolean) => {
       if (!pairedData[geneName] && !fetchingData[geneName]) {
         setFetchingData(prev => ({ ...prev, [geneName]: true }));
 
-        getTranscriptCounts(ROOT_URL, geneName)
-          .then(({ polygons, counts }) => {
+        // Fire both the polygon math AND the counts fetching at the same time
+        Promise.all([
+          makeBlendedHeatmapPolygons(ROOT_URL, geneName, heatmapGridSize),
+          getTranscriptCounts(ROOT_URL, geneName, heatmapGridSize)
+        ])
+          .then(([polygons, counts]) => {
+            // Combine the arrays returned from both functions into your state
             setPairedData(prev => ({ ...prev, [geneName]: { polygons, counts } }));
           })
           .catch((err) => {
@@ -170,7 +184,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
           });
       }
     });
-  }, [viewType, pairedTranscripts, pairedData, fetchingData]);
+  }, [viewType, pairedTranscripts, pairedData, fetchingData, heatmapGridSize]);
 
   const { transcriptsData, loading: dataLoading } = useTranscriptsData(
     ROOT_URL,
@@ -260,44 +274,99 @@ export const useTranscriptsLayer = (visible: boolean) => {
         })
       ];
     } else if (viewType === 'paired') {
-      // PAIRED POLYGON LAYER MAPPING
-      return pairedTranscripts.map((name) => {
-        const geneData = pairedData[name];
-        if (!geneData) return null;
+      // Must have exactly 2 transcripts selected to blend
+      if (pairedTranscripts.length !== 2) return [];
 
-        // Unpack both arrays here! 
-        const { polygons: polygonFlatArray, counts: countArray } = geneData;
+      const sortedNames = [...pairedTranscripts].sort();
+      const name1 = sortedNames[0];
+      const name2 = sortedNames[1];
 
-        const color = colorMap[name] || [128, 128, 128];
-        const numPolygons = polygonFlatArray.length / 10;
+      const data1 = pairedData[name1];
+      const data2 = pairedData[name2];
 
-        const startIndices = new Uint32Array(numPolygons);
-        for (let i = 0; i < numPolygons; i++) {
-          startIndices[i] = i * 10;
+      if (!data1 || !data2) return [];
+
+      const count1 = data1.counts;
+      const count2 = data2.counts;
+      const poly1 = data1.polygons;
+      const poly2 = data2.polygons;
+
+      const blendedHeatmapColors = generateBlendedHeatmapColors(25, 25);
+      const opacity = Math.round(255 * heatmapOpacity);
+
+      const mergedPolygons = [];
+      const instanceColors: any[] = [];
+
+      let p1 = 0;
+      let p2 = 0;
+      let mergedIndex = 0;
+
+      // Iterate through the dense grid arrays at the same time
+      for (let i = 0; i < count1.length; i++) {
+        const rawC1 = count1[i];
+        const rawC2 = count2[i];
+
+        // 0 means no polygon. Anything > 0 means a polygon exists!
+        if (rawC1 > 0 || rawC2 > 0) {
+
+          // Advance pointers safely
+          let polyChunk;
+          if (rawC1 > 0) {
+            polyChunk = poly1.slice(p1 * 10, p1 * 10 + 10);
+            p1++;
+            // If feature 2 also shares this tile, we must advance its pointer too
+            if (rawC2 > 0) p2++;
+          } else {
+            polyChunk = poly2.slice(p2 * 10, p2 * 10 + 10);
+            p2++;
+          }
+
+          mergedPolygons.push(...Array.from(polyChunk));
+
+          // Subtract 1 to get the true normalized count for your color lookup
+          const c1 = rawC1 > 0 ? rawC1 - 1 : 0;
+          const c2 = rawC2 > 0 ? rawC2 - 1 : 0;
+
+          const clampedX = Math.min(24, Math.max(0, c1));
+          const clampedY = Math.min(24, Math.max(0, c2));
+          const colorIdx = (clampedY * 25 + clampedX) * 3;
+
+          instanceColors.push([
+            blendedHeatmapColors[colorIdx],
+            blendedHeatmapColors[colorIdx + 1],
+            blendedHeatmapColors[colorIdx + 2],
+            opacity
+          ]);
+          mergedIndex++;
         }
+      }
 
-        return new SolidPolygonLayer({
-          id: `paired-polygon-${name}`,
+      const numPolygons = mergedIndex;
+      const startIndices = new Uint32Array(numPolygons);
+      for (let i = 0; i < numPolygons; i++) {
+        startIndices[i] = i * 5;
+      }
+
+      return [
+        new SolidPolygonLayer({
+          id: `paired-polygon-blended`,
           data: {
             length: numPolygons,
             startIndices: startIndices,
             attributes: {
-              getPolygon: { value: polygonFlatArray, size: 2 }
-            }
+              getPolygon: { value: new Float32Array(mergedPolygons), size: 2 }
+            },
           },
+          getFillColor: (_, { index }) => instanceColors[index],
           _normalize: false,
-
-          // Currently rendering solid colors, but you now have `countArray` ready 
-          // to map into a buffer for dynamic density coloring when you need it!
-          getFillColor: [...color, Math.round(255 * heatmapOpacity)] as [number, number, number, number],
           extruded: false,
           filled: true,
           pickable: false,
           updateTriggers: {
-            getFillColor: [color, heatmapOpacity],
+            getFillColor: [heatmapOpacity, pairedTranscripts],
           }
-        });
-      }).filter(Boolean);
+        })
+      ];
 
     } else {
       // POINTS LAYER

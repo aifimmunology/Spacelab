@@ -16,8 +16,7 @@ interface DensityGeneAttrs {
 /**
  * Fetches CSR data from a Zarr store and generates flat polygon coordinates for Deck.gl
  */
-export async function makeBlendedHeatmapPolygons(ROOT_URL: string, feature: string): Promise<Uint32Array> {
-    const grid_size = 10;
+export async function makeBlendedHeatmapPolygons(ROOT_URL: string, feature: string, heatmapGridSize: number = 30): Promise<Uint32Array> {
     const basePath = `${ROOT_URL}/transformed_transcripts.zarr/density/gene`;
 
     // 1. Fetch Attributes
@@ -29,6 +28,11 @@ export async function makeBlendedHeatmapPolygons(ROOT_URL: string, feature: stri
     const origin_y = attrs.origin.y;
     const n_grid_rows = attrs.rows;
     const n_grid_cols = attrs.cols;
+
+    // Calculate grid multiplier for aggregation
+    const multiplier = heatmapGridSize / 10;
+    const new_rows = Math.ceil(n_grid_rows / multiplier);
+    const new_cols = Math.ceil(n_grid_cols / multiplier);
 
     // 2. Find Gene Index & Row Boundaries
     const gene_index = attrs.gene_names.indexOf(feature);
@@ -45,7 +49,6 @@ export async function makeBlendedHeatmapPolygons(ROOT_URL: string, feature: stri
     const indptrStore = new zarr.FetchStore(`${basePath}/indptr`);
     const indptrArr = await zarr.open(indptrStore, { kind: 'array' });
 
-    // Use zarr.slice to only download the chunk for this gene
     const indptrChunk = await zarr.get(indptrArr, [zarr.slice(start_row, end_row + 1)]);
     const indptr_for_this_gene = indptrChunk.data as Int32Array;
 
@@ -62,57 +65,51 @@ export async function makeBlendedHeatmapPolygons(ROOT_URL: string, feature: stri
     const indices_for_this_gene = indicesChunk.data as Int32Array;
 
     // ---------------------------------------------------------
-    // 5. Build the Flat Typed Array (ROTATED 90° CLOCKWISE)
+    // 5. Aggregate Active Cells
     // ---------------------------------------------------------
-
-    const num_polygons = indices_for_this_gene.length;
-    const polygon_dims = new Uint32Array(num_polygons * 10);
-    let offset = 0;
+    const activeCells = new Uint8Array(new_rows * new_cols);
 
     for (let row = 0; row < n_grid_rows; row++) {
         const start_idx = indptr_for_this_gene[row];
         const end_idx = indptr_for_this_gene[row + 1];
 
         if (start_idx !== end_idx) {
-
-            // --- Y CALCULATION (Moved outside inner loop for performance) ---
-            // Assuming Y points DOWN (Orthographic / standard screen coordinates)
-            const y1 = Math.floor(row * grid_size + origin_y) * omeTiffScaleFactor;
-            const y2 = y1 + grid_size * omeTiffScaleFactor;
-
-            /* * If your Deck.gl Y-axis points UP (like Web Mercator / MapView), 
-             * comment out the Y above and use this instead:
-             * const y1 = Math.floor((n_grid_rows - 1 - row) * grid_size + origin_y);
-             * const y2 = y1 + grid_size;
-             */
-
             for (let data_idx = start_idx; data_idx < end_idx; data_idx++) {
                 const local_idx = data_idx - global_start_idx;
-                const current_col = indices_for_this_gene[local_idx];
+                const col = indices_for_this_gene[local_idx];
 
-                // --- X CALCULATION (Moved inside inner loop) ---
-                // Assuming Y points DOWN, X must be inverted and shifted to rotate 90° CW
-                const x1 = Math.floor(current_col * grid_size + origin_x) * omeTiffScaleFactor;
-                const x2 = x1 + grid_size * omeTiffScaleFactor;
+                const new_row = Math.floor(row / multiplier);
+                const new_col = Math.floor(col / multiplier);
 
-                /* * If your Deck.gl Y-axis points UP, comment out the X above and use:
-                 * const x1 = Math.floor(current_col * grid_size + origin_x);
-                 * const x2 = x1 + grid_size;
-                 */
-
-                // Write the 10 coordinates starting at the current offset
-                polygon_dims.set([x1, y1, x2, y1, x2, y2, x1, y2, x1, y1], offset);
-                offset += 10;
+                // Mark this scaled tile as having at least one transcript
+                activeCells[new_row * new_cols + new_col] = 1;
             }
         }
     }
 
-    return polygon_dims;
+    // ---------------------------------------------------------
+    // 6. Build the Flat Typed Array in strict grid order
+    // ---------------------------------------------------------
+    const polygon_dims = [];
+
+    for (let r = 0; r < new_rows; r++) {
+        const y1 = Math.floor(r * heatmapGridSize + origin_y) * omeTiffScaleFactor;
+        const y2 = y1 + heatmapGridSize * omeTiffScaleFactor;
+
+        for (let c = 0; c < new_cols; c++) {
+            if (activeCells[r * new_cols + c] === 1) {
+                const x1 = Math.floor(c * heatmapGridSize + origin_x) * omeTiffScaleFactor;
+                const x2 = x1 + heatmapGridSize * omeTiffScaleFactor;
+
+                polygon_dims.push(x1, y1, x2, y1, x2, y2, x1, y2, x1, y1);
+            }
+        }
+    }
+
+    return new Uint32Array(polygon_dims);
 }
 
-
-
-export async function getTranscriptCounts(ROOT_URL: string, feature: string = 'ACTA2'): Promise<Uint32Array> {
+export async function getTranscriptCounts(ROOT_URL: string, feature: string, capMax?: number, targetMax: number = 10, heatmapGridSize: number = 30): Promise<Uint8Array> {
     const basePath = `${ROOT_URL}/transformed_transcripts.zarr/density/gene`;
 
     // 1. Fetch Attributes
@@ -121,6 +118,12 @@ export async function getTranscriptCounts(ROOT_URL: string, feature: string = 'A
     const attrs: DensityGeneAttrs = await attrsResponse.json();
 
     const n_grid_rows = attrs.rows;
+    const n_grid_cols = attrs.cols;
+
+    // Calculate grid multiplier for aggregation
+    const multiplier = heatmapGridSize / 10;
+    const new_rows = Math.ceil(n_grid_rows / multiplier);
+    const new_cols = Math.ceil(n_grid_cols / multiplier);
 
     // 2. Find Gene Index & Row Boundaries
     const gene_index = attrs.gene_names.indexOf(feature);
@@ -141,17 +144,156 @@ export async function getTranscriptCounts(ROOT_URL: string, feature: string = 'A
     const indptr_for_this_gene = indptrChunk.data as Int32Array;
 
     // ---------------------------------------------------------
-    // 4. FETCH EXACT SLICE OF `data`
+    // 4. FETCH EXACT SLICE OF `data` AND `indices`
     // ---------------------------------------------------------
     const global_start_idx = indptr_for_this_gene[0];
     const global_end_idx = indptr_for_this_gene[indptr_for_this_gene.length - 1];
 
     const dataStore = new zarr.FetchStore(`${basePath}/data`);
     const dataArr = await zarr.open(dataStore, { kind: 'array' });
-
-    // Only download the subset of counts relevant to this gene
     const dataChunk = await zarr.get(dataArr, [zarr.slice(global_start_idx, global_end_idx)]);
 
-    // Cast to Uint32Array (or Float32Array, depending on how your counts are stored)
-    return dataChunk.data as Uint32Array;
+    const indicesStore = new zarr.FetchStore(`${basePath}/indices`);
+    const indicesArr = await zarr.open(indicesStore, { kind: 'array' });
+    const indicesChunk = await zarr.get(indicesArr, [zarr.slice(global_start_idx, global_end_idx)]);
+    const indices_for_this_gene = indicesChunk.data as Int32Array;
+
+    // ---------------------------------------------------------
+    // 5. Aggregate Raw Counts into New Grid
+    // ---------------------------------------------------------
+    const denseRawCounts = new Uint32Array(new_rows * new_cols);
+
+    for (let row = 0; row < n_grid_rows; row++) {
+        const start_idx = indptr_for_this_gene[row];
+        const end_idx = indptr_for_this_gene[row + 1];
+
+        if (start_idx !== end_idx) {
+            for (let data_idx = start_idx; data_idx < end_idx; data_idx++) {
+                const local_idx = data_idx - global_start_idx;
+                const col = indices_for_this_gene[local_idx];
+
+                // @ts-ignore - TypeScript doesn't know the array type
+                const count = dataChunk.data[local_idx];
+
+                const new_row = Math.floor(row / multiplier);
+                const new_col = Math.floor(col / multiplier);
+
+                // Sum the counts into the aggregated grid cell
+                denseRawCounts[new_row * new_cols + new_col] += count;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------
+    // 6. Normalize non-zero aggregated counts
+    // ---------------------------------------------------------
+    const sparseRawCounts = [];
+    for (let i = 0; i < denseRawCounts.length; i++) {
+        if (denseRawCounts[i] > 0) {
+            sparseRawCounts.push(denseRawCounts[i]);
+        }
+    }
+
+    const normalizedSparse = normalizeCountsToBins(new Uint32Array(sparseRawCounts), targetMax, capMax);
+
+    // ---------------------------------------------------------
+    // 7. Reconstruct Final Dense Array (+1 shift for valid tiles)
+    // ---------------------------------------------------------
+    const denseCounts = new Uint8Array(new_rows * new_cols);
+    let sparseIdx = 0;
+
+    for (let i = 0; i < denseRawCounts.length; i++) {
+        if (denseRawCounts[i] > 0) {
+            denseCounts[i] = normalizedSparse[sparseIdx] + 1;
+            sparseIdx++;
+        }
+    }
+
+    return denseCounts;
+}
+
+/**
+ * Normalizes an array of raw counts into discrete integer bins [0 to targetMax].
+ * * @param counts The raw density counts (from getTranscriptCounts)
+ * @param targetMax The maximum bin value (e.g., 10)
+ * @param capMax (Optional) A hard cutoff for the maximum count to prevent outliers from washing out the data.
+ */
+export function normalizeCountsToBins(
+    counts: Uint32Array,
+    targetMax: number = 25,
+    capMax?: number
+): Uint8Array {
+    const length = counts.length;
+    const binned = new Uint8Array(length);
+
+    if (length === 0) return binned;
+
+    // 1. Safely find the min and max (avoids call stack overflow on huge arrays)
+    let min = counts[0];
+    let max = counts[0];
+
+    for (let i = 1; i < length; i++) {
+        const val = counts[i];
+        if (val < min) min = val;
+        if (val > max) max = val;
+    }
+
+    // Override max if a custom cap is provided (great for ignoring extreme outliers)
+    if (capMax !== undefined && capMax < max) {
+        max = capMax;
+    }
+
+    // Edge case: if min and max are the same, everything is the same value
+    if (max === min) {
+        binned.fill(0);
+        return binned;
+    }
+
+    // 2. Scale and bin the data
+    for (let i = 0; i < length; i++) {
+        // Clamp the value to the max if it exceeds our custom capMax
+        let val = counts[i];
+        if (val > max) val = max;
+
+        // Min-Max normalization formula, scaled to targetMax
+        const normalizedFloat = ((val - min) / (max - min)) * targetMax;
+
+        // Round to the nearest integer to create discrete bins
+        binned[i] = Math.round(normalizedFloat);
+    }
+
+    return binned;
+}
+
+export function generateBlendedHeatmapColors(rows: number = 25, cols: number = 25): Uint8Array {
+    // Define colors to use at each corner of the grid
+    const topLeft: [number, number, number] = [0, 0, 0];           // dark grey
+    const topRight: [number, number, number] = [153, 102, 255];     // purple
+    const bottomLeft: [number, number, number] = [0, 255, 0];      // green
+    const bottomRight: [number, number, number] = [255, 205, 86];   // yellow
+    // Allocate a flat Uint8Array for the grid (rows * cols * 3 channels)
+    const gradient = new Uint8Array(rows * cols * 3);
+
+    // Generate a bilinear interpolation for each cell of the grid
+    for (let i = 0; i < rows; i++) {
+        for (let j = 0; j < cols; j++) {
+            const u = j / (cols - 1);
+            const v = i / (rows - 1);
+
+            // Calculate the base index in the flat array for this [i, j] pixel
+            const pixelIndex = (i * cols + j) * 3;
+
+            // Apply bilinear interpolation to each channel: R=0, G=1, B=2
+            for (let c = 0; c < 3; c++) {
+                const topBlend = (1 - u) * topLeft[c] + u * topRight[c];
+                const bottomBlend = (1 - u) * bottomLeft[c] + u * bottomRight[c];
+                const color = (1 - v) * topBlend + v * bottomBlend;
+
+                // Math.round replicates numpy's astype(np.uint8) casting behavior
+                gradient[pixelIndex + c] = Math.round(color);
+            }
+        }
+    }
+
+    return gradient;
 }

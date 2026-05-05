@@ -32,6 +32,7 @@ interface ViewTranscriptsAsToggleProps {
 
 interface TranscriptHeatmapColorBarProps {
   transcriptHeatmapCountRange: [number, number];
+  transcriptsMenuAlignment: string;
   height?: number;
   width?: number;
 }
@@ -40,6 +41,7 @@ interface TranscriptHeatmapColorBarProps {
 // The color bar for the heatmap and an alert explaining the heatmap
 const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
   transcriptHeatmapCountRange,
+  transcriptsMenuAlignment = 'points',
   height = 30,
   width = 175,
 }) => {
@@ -62,9 +64,10 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
 
   const heatmapAlert = React.useMemo(() => (
     <Alert severity="info">
-      Note: The heatmap counts are binned and aggregated in real-time to show local transcript density based on the current view.
+      {transcriptsMenuAlignment === 'paired' ? 'The paired heatmap counts are binned and normalized to show co-localization of the two transcripts with relative abundance.'
+        : 'The heatmap counts are binned and aggregated in real-time to show local transcript density based on the current view.'}
     </Alert>
-  ), []);
+  ), [transcriptsMenuAlignment]);
 
   return (
     <Box>
@@ -266,7 +269,7 @@ export default function ViewTranscriptsAsToggle({
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb: 1 }}>
             <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-              Heatmap bin size (pixels)
+              Heatmap bin size ({transcriptsMenuAlignment === 'paired' ? 'μm' : 'pixels'})
             </Typography>
             <Slider
               value={heatmapGridSize}
@@ -281,6 +284,7 @@ export default function ViewTranscriptsAsToggle({
 
           <TranscriptHeatmapColorBar
             transcriptHeatmapCountRange={transcriptHeatmapCountRange}
+            transcriptsMenuAlignment={transcriptsMenuAlignment}
           />
         </Box>
 

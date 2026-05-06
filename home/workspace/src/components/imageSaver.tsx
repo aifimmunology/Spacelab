@@ -14,7 +14,8 @@ export const handleImageDownload = async (
   transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][],
-  layerVisibility: Record<string, boolean>
+  layerVisibility: Record<string, boolean>,
+  pairedTranscripts: string[] // <-- ADDED THIS
 ) => {
   const deckComponent = deckRef.current;
   if (!deckComponent) {
@@ -27,8 +28,8 @@ export const handleImageDownload = async (
 
   // Safely extract the canvas 
   const canvas = (
-    typeof deckInstance.getCanvas === 'function' 
-      ? deckInstance.getCanvas() 
+    typeof deckInstance.getCanvas === 'function'
+      ? deckInstance.getCanvas()
       : deckInstance.canvas
   ) as HTMLCanvasElement;
 
@@ -64,7 +65,7 @@ export const handleImageDownload = async (
   await drawLegendsPanel(ctx, canvas,
     cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
-    layerVisibility);
+    layerVisibility, pairedTranscripts); // <-- PASSED IT HERE
 
   // generate filename
   const now = new Date();
@@ -122,9 +123,9 @@ const drawLegendsPanel = async (
   transcriptsViewType: string,
   transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
-  TRANSCRIPT_COLORS: number[][]
-  ,
-  layerVisibility: Record<string, boolean>
+  TRANSCRIPT_COLORS: number[][],
+  layerVisibility: Record<string, boolean>,
+  pairedTranscripts: string[] // <-- ADDED THIS
 ) => {
   // only draw panel if there are legends to show
   if (cellAnnotationsCats.length === 0 && transcriptSelection.length === 0) {
@@ -169,7 +170,7 @@ const drawLegendsPanel = async (
   if (transcriptSelection.length > 0) {
     drawSectionTitle(ctx, "Transcripts", 15, currentY);
     currentY += 30; // Space below title
-    drawTranscriptItems(ctx, transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, 20, currentY);
+    drawTranscriptItems(ctx, transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, 20, currentY, pairedTranscripts);
   }
 };
 
@@ -221,10 +222,93 @@ const drawTranscriptItems = (
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][],
   startX: number,
-  startY: number
+  startY: number,
+  pairedTranscripts: string[] // <-- ADDED THIS
 ) => {
-  if (transcriptsViewType === 'heatmap') {
-    // Draw heatmap color bar (vertical)
+  if (transcriptsViewType === 'paired') {
+    // --- 2D PAIRED HEATMAP LEGEND ---
+    const sortedNames = [...pairedTranscripts].sort();
+    const name1 = sortedNames[0] || 'Transcript 1';
+    const name2 = sortedNames[1] || 'Transcript 2';
+
+    const boxSize = 120;
+    const gridX = startX + 25; // Leave room for Y-axis text
+    const gridY = startY + 45; // Leave room for title & X-axis text
+
+    // Title
+    ctx.fillStyle = "white";
+    ctx.font = "14px sans-serif";
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
+    ctx.fillText("Paired Transcript Density", startX, startY);
+
+    // --- HORIZONTAL TEXT (X-AXIS) ---
+    ctx.font = "10px sans-serif";
+    ctx.fillText("Low", gridX, gridY - 15);
+    ctx.textAlign = "center";
+    ctx.fillText(name1, gridX + boxSize / 2, gridY - 15);
+    ctx.textAlign = "right";
+    ctx.fillText("High", gridX + boxSize, gridY - 15);
+
+    // --- VERTICAL TEXT (Y-AXIS) ---
+    ctx.save();
+    ctx.translate(startX + 10, gridY + boxSize);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "left";
+    ctx.fillText("Low", 0, 0);
+    ctx.textAlign = "center";
+    ctx.fillText(name2, boxSize / 2, 0);
+    ctx.textAlign = "right";
+    ctx.fillText("High", boxSize, 0);
+    ctx.restore();
+
+    // Reset text alignment for future draws
+    ctx.textAlign = "left";
+
+    // --- DRAW THE GRID BACKGROUND ---
+    ctx.fillStyle = "black";
+    ctx.beginPath();
+    ctx.roundRect(gridX, gridY, boxSize, boxSize, 4);
+    ctx.fill();
+
+    // --- DRAW THE BLENDED RADIAL GRADIENTS ---
+    // Change blend mode to 'screen' to combine colors geometrically
+    ctx.globalCompositeOperation = "screen";
+    const diag = Math.sqrt(boxSize * boxSize + boxSize * boxSize);
+    const radius = diag * 0.7; // Farthest corner * 70%
+
+    // 1. Yellow (Bottom Right - 100% 100%)
+    const gradYellow = ctx.createRadialGradient(gridX + boxSize, gridY + boxSize, 0, gridX + boxSize, gridY + boxSize, radius);
+    gradYellow.addColorStop(0, "rgba(255, 255, 0, 1)");
+    gradYellow.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = gradYellow;
+    ctx.beginPath();
+    ctx.roundRect(gridX, gridY, boxSize, boxSize, 4);
+    ctx.fill();
+
+    // 2. Green (Bottom Left - 0% 100%)
+    const gradGreen = ctx.createRadialGradient(gridX, gridY + boxSize, 0, gridX, gridY + boxSize, radius);
+    gradGreen.addColorStop(0, "rgba(0, 255, 0, 1)");
+    gradGreen.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = gradGreen;
+    ctx.beginPath();
+    ctx.roundRect(gridX, gridY, boxSize, boxSize, 4);
+    ctx.fill();
+
+    // 3. Purple (Top Right - 100% 0%)
+    const gradPurple = ctx.createRadialGradient(gridX + boxSize, gridY, 0, gridX + boxSize, gridY, radius);
+    gradPurple.addColorStop(0, "rgba(106, 0, 255, 1)");
+    gradPurple.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = gradPurple;
+    ctx.beginPath();
+    ctx.roundRect(gridX, gridY, boxSize, boxSize, 4);
+    ctx.fill();
+
+    // Restore standard draw mode!
+    ctx.globalCompositeOperation = "source-over";
+
+  } else if (transcriptsViewType === 'heatmap') {
+    // --- 1D HEATMAP LEGEND ---
     const colorRange = [
       [224, 227, 30],   // Top (high values)
       [39, 176, 105],
@@ -268,7 +352,7 @@ const drawTranscriptItems = (
     ctx.fillText("Low", startX + barWidth + 8, startY + 45 + barHeight);
 
   } else {
-    // Draw individual transcript color dots
+    // --- POINTS LEGEND ---
     const boxSize = 15;
     const itemSpacing = 30;
 

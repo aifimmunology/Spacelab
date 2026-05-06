@@ -641,7 +641,8 @@ const App: React.FC<AppProps> = ({ }) => {
     colorMap: transcriptColorMap, // for Download
     viewType: transcriptsViewType, // for Download
     countRange: transcriptHeatmapCountRange, // for Download
-    isLoading: transcriptsLoading
+    isLoading: transcriptsLoading,
+    pairedTranscripts: pairedTranscripts
   } = useTranscriptsLayer(dataVisibility.transcripts);
 
 
@@ -812,12 +813,12 @@ const App: React.FC<AppProps> = ({ }) => {
           <Box sx={{ flexGrow: 1 }} />
 
           {/* Download current view as image button */}
-          <Tooltip title="Download current view as image " placement="right" arrow>
+          <Tooltip title="Download current view as image with legends" placement="right" arrow>
             <IconButton
               onClick={() => handleImageDownload(
                 deckRef, datasetGenePanelInfo,
                 cellsDataState.cellAnnotationsSelection?.label ?? null, cellsDataState.cellAnnotationsCats, cellAnnotationsColorMap,
-                transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, layerVisibility)}
+                transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, layerVisibility, pairedTranscripts)}
               sx={{
                 width: HEADER_HEIGHT,
                 height: 48,

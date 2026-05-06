@@ -29,6 +29,7 @@ interface ViewTranscriptsAsToggleProps {
   setTranscriptQualityScoreThreshold: React.Dispatch<React.SetStateAction<number>>;
   blendedHeatmapUpperBound: number;
   handleBlendedHeatmapUpperBoundChange: (event: Event | React.SyntheticEvent<Element, Event>, value: number | number[]) => void;
+  pairedTranscripts: string[];
 }
 
 
@@ -39,6 +40,7 @@ interface TranscriptHeatmapColorBarProps {
   handleBlendedHeatmapUpperBoundChange?: (event: Event | React.SyntheticEvent<Element, Event>, newValue: number | number[]) => void;
   height?: number;
   width?: number;
+  pairedTranscripts: string[];
 }
 
 // The color bar for the heatmap and an alert explaining the heatmap
@@ -49,7 +51,14 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
   handleBlendedHeatmapUpperBoundChange,
   height = 30,
   width = 175,
+  pairedTranscripts = [],
 }) => {
+
+  // Sort alphabetically to perfectly match the deterministic X/Y axes in your WebGL layer
+  const sortedNames = [...pairedTranscripts].sort();
+  const name1 = sortedNames[0] || '';
+  const name2 = sortedNames[1] || '';
+
   // 1D Gradient Setup
   const colorRange = [
     [68, 1, 84],
@@ -66,9 +75,9 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
 
   // 2D Blended Gradient Setup (Mimics the bilinear interpolation)
   const blendedGradient = `
-    radial-gradient(farthest-corner at 100% 100%, rgb(255, 255, 0) 0%, transparent 100%),
-    radial-gradient(farthest-corner at 0% 100%, rgb(0, 255, 0) 0%, transparent 100%),
-    radial-gradient(farthest-corner at 100% 0%, rgb(177, 74, 255) 0%, transparent 100%),
+    radial-gradient(farthest-corner at 100% 100%, rgba(255, 255, 0, 1) 0%, rgba(255, 255, 255, 0) 70%),
+    radial-gradient(farthest-corner at 0% 100%, rgba(0, 255, 0, 1) 0%, rgba(255, 255, 255, 0) 70%),
+    radial-gradient(farthest-corner at 100% 0%, rgba(106, 0, 255, 1) 0%, rgba(255, 255, 255, 0) 70%),
     rgb(0, 0, 0)
   `;
 
@@ -89,7 +98,7 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
   return (
     <Box>
       {transcriptsMenuAlignment === 'paired' ? (
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0, width: '100%' }}>
           <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
             Blended Heatmap Upper Bound
           </Typography>
@@ -104,7 +113,8 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
             sx={{ width: '100%' }}
           />
         </Box>
-      ) : (<div></div>)}
+      ) : (null)}
+
       {heatmapAlert}
       <Box sx={{ display: 'flex', alignItems: 'flex-start', mt: 2, gap: 1, flexDirection: 'column' }}>
         <Typography variant="body2" sx={{ whiteSpace: 'nowrap', mb: 1 }}>
@@ -112,39 +122,48 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
         </Typography>
 
         {transcriptsMenuAlignment === 'paired' ? (
-          // --- 2D PAIRED BLENDED LEGEND ---
-          <Box sx={{ display: 'flex', mt: 1, ml: 1 }}>
-            {/* Y-axis container (Feature 2) */}
-            <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', mr: 1, pb: 2.5, height: 100 }}>
-              <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1 }}>Low</Typography>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ writingMode: 'vertical-rl', textAlign: 'center', flexGrow: 1, transform: 'rotate(180deg)' }}
-              >
-                Transcript 2
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1 }}>High</Typography>
-            </Box>
+          <>
+            {/* --- 2D PAIRED BLENDED LEGEND --- */}
+            <Box sx={{ display: 'flex', mt: 1, ml: 1 }}>
 
-            {/* Grid and X-axis container (Feature 1) */}
-            <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-              <Box
-                sx={{
-                  width: 100,
-                  height: 100,
-                  borderRadius: 1,
-                  background: blendedGradient,
-                  boxShadow: 1,
-                }}
-              />
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.5, width: 100 }}>
-                <Typography variant="caption" color="text.secondary">Low</Typography>
-                <Typography variant="caption" color="text.secondary">Transcript 1</Typography>
-                <Typography variant="caption" color="text.secondary">High</Typography>
+              {/* Y-axis container (Feature 2) */}
+              <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', mr: 1, height: 120, mt: 'auto' }}>
+                <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1, fontSize: '10px' }}>Low</Typography>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ writingMode: 'vertical-rl', textAlign: 'center', flexGrow: 1, transform: 'rotate(180deg)' }}
+                >
+                  {name2} {/* <-- Dynamic Y-axis name */}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1, fontSize: '10px' }}>High</Typography>
               </Box>
+
+              {/* Grid and X-axis container (Feature 1) */}
+              <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+
+                {/* horizontal text (Now placed ABOVE the grid) */}
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5, width: 120 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>Low</Typography>
+                  <Typography variant="caption" color="text.secondary">{name1}</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>High</Typography>
+                </Box>
+
+                {/* The Blended Grid */}
+                <Box
+                  sx={{
+                    width: 120,
+                    height: 120,
+                    borderRadius: 1,
+                    background: blendedGradient,
+                    backgroundBlendMode: 'screen',
+                    boxShadow: 1,
+                  }}
+                />
+              </Box>
+
             </Box>
-          </Box>
+          </>
         ) : (
           // --- 1D STANDARD LEGEND ---
           <Box
@@ -204,7 +223,8 @@ export default function ViewTranscriptsAsToggle({
   transcriptQualityScoreThreshold,
   setTranscriptQualityScoreThreshold,
   blendedHeatmapUpperBound,
-  handleBlendedHeatmapUpperBoundChange
+  handleBlendedHeatmapUpperBoundChange,
+  pairedTranscripts
 }: ViewTranscriptsAsToggleProps) {
 
 
@@ -357,6 +377,7 @@ export default function ViewTranscriptsAsToggle({
             transcriptsMenuAlignment={transcriptsMenuAlignment}
             blendedHeatmapUpperBound={blendedHeatmapUpperBound}
             handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
+            pairedTranscripts={pairedTranscripts}
           />
         </Box>
 

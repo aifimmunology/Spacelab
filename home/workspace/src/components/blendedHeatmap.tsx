@@ -278,7 +278,7 @@ export function normalizeCountsToBins(
 export function generateBlendedHeatmapColors(rows: number = 25, cols: number = 25): Uint8Array {
     // Define colors to use at each corner of the grid
     const topLeft: [number, number, number] = [0, 0, 0];           // dark grey
-    const topRight: [number, number, number] = [177, 74, 255];     // purple
+    const topRight: [number, number, number] = [106, 0, 255];     // purple
     const bottomLeft: [number, number, number] = [0, 255, 0];      // green
     const bottomRight: [number, number, number] = [255, 255, 0];   // yellow
     // Allocate a flat Uint8Array for the grid (rows * cols * 3 channels)

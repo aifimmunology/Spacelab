@@ -643,6 +643,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
               setTranscriptQualityScoreThreshold={setQScoreThreshold}
               blendedHeatmapUpperBound={blendedHeatmapUpperBound}
               handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
+              pairedTranscripts={pairedTranscripts}
             />
           </>
         )}

@@ -42,6 +42,10 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.10.0
+- Added working blended heatmap for paired transcripts.  
+- Updated image download to include legends
+
 ### 0.9.3
 - Overhaul code to get data, convert, and deploy app
  

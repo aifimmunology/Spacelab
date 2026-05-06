@@ -1,7 +1,7 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 import { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
 
-export const APP_VERSION = '0.9.3';
+export const APP_VERSION = '0.10.0';
 
 // ui
 export const ICON_HEIGHT: number = 25;
@@ -31,28 +31,30 @@ export const contrastSliderMin = 0
 export const contrastSliderMax = 10000
 
 export const DefaultTiffConfig = {
-    "channels": [
-        {
-            "channel_number": 0,
-            "channel_name": "Brightfield",
-            "color": [0, 26, 255],
-            "contrast": {"min": 100,
-                        "max": 10000,
-                        "defaultLower": 100,
-                        "defaultUpper": 10000
-            }
-        },
-        {
-            "channel_number": 1,
-            "channel_name": "DAPI",
-            "color": [7, 245, 59],
-            "contrast": {"min": 100,
-                        "max": 10000,
-                        "defaultLower": 100,
-                        "defaultUpper": 10000
-            }
-        }
-    ]
+  "channels": [
+    {
+      "channel_number": 0,
+      "channel_name": "Brightfield",
+      "color": [0, 26, 255],
+      "contrast": {
+        "min": 100,
+        "max": 10000,
+        "defaultLower": 100,
+        "defaultUpper": 10000
+      }
+    },
+    {
+      "channel_number": 1,
+      "channel_name": "DAPI",
+      "color": [7, 245, 59],
+      "contrast": {
+        "min": 100,
+        "max": 10000,
+        "defaultLower": 100,
+        "defaultUpper": 10000
+      }
+    }
+  ]
 }
 
 // deckgl config
@@ -112,7 +114,7 @@ export const ANNOTATION_COLORS: [number, number, number][] = [
   [84, 128, 163],
   [100, 100, 100],
   [66, 66, 66],
-  [101, 224, 67], 
+  [101, 224, 67],
   // here on are IH atlas colors
   [84, 128, 163],
   [183, 82, 40],

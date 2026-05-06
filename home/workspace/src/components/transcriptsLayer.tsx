@@ -20,13 +20,11 @@ import {
   ROOT_URL,
   TRANSCRIPT_COLORS,
   omeTiffScaleFactor,
-  greenGradient,
-  purpleGradient
 } from '../config/constants';
 
 // Imported your updated function that returns both { polygons, counts }
 import { useTranscriptsData } from './dataLoaders';
-import { makeBlendedHeatmapPolygons, normalizeCountsToBins, generateBlendedHeatmapColors, getTranscriptCounts } from './blendedHeatmap';
+import { makeBlendedHeatmapPolygons, generateBlendedHeatmapColors, getTranscriptCounts } from './blendedHeatmap';
 import CustomLoadingCircle from '../ui/loading';
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu';
 import { Icon as IconifyIcon } from '@iconify/react';

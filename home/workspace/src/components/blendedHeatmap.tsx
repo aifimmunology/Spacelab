@@ -109,7 +109,9 @@ export async function makeBlendedHeatmapPolygons(ROOT_URL: string, feature: stri
     return new Uint32Array(polygon_dims);
 }
 
-export async function getTranscriptCounts(ROOT_URL: string, feature: string, capMax?: number, targetMax: number = 10, heatmapGridSize: number = 30): Promise<Uint8Array> {
+export async function getTranscriptCounts(
+    ROOT_URL: string, feature: string, capMax?: number, targetMax: number = 10, heatmapGridSize: number = 30,
+): Promise<Uint8Array> {
     const basePath = `${ROOT_URL}/transformed_transcripts.zarr/density/gene`;
 
     // 1. Fetch Attributes
@@ -214,33 +216,42 @@ export async function getTranscriptCounts(ROOT_URL: string, feature: string, cap
 
 /**
  * Normalizes an array of raw counts into discrete integer bins [0 to targetMax].
- * * @param counts The raw density counts (from getTranscriptCounts)
- * @param targetMax The maximum bin value (e.g., 10)
+ * @param counts The raw density counts (from getTranscriptCounts)
+ * @param targetMax The maximum bin value (e.g., 25)
  * @param capMax (Optional) A hard cutoff for the maximum count to prevent outliers from washing out the data.
+ * @param useLog (Optional) Applies a log1p transformation to handle zero-inflated, highly skewed distributions.
  */
 export function normalizeCountsToBins(
     counts: Uint32Array,
     targetMax: number = 25,
-    capMax?: number
+    capMax?: number,
+    useLog: boolean = true
 ): Uint8Array {
     const length = counts.length;
     const binned = new Uint8Array(length);
 
     if (length === 0) return binned;
 
-    // 1. Safely find the min and max (avoids call stack overflow on huge arrays)
-    let min = counts[0];
-    let max = counts[0];
+    // Use a Float64Array to store intermediate transformed values
+    const transformed = new Float64Array(length);
 
-    for (let i = 1; i < length; i++) {
-        const val = counts[i];
-        if (val < min) min = val;
-        if (val > max) max = val;
-    }
+    let min = Infinity;
+    let max = -Infinity;
 
-    // Override max if a custom cap is provided (great for ignoring extreme outliers)
-    if (capMax !== undefined && capMax < max) {
-        max = capMax;
+    for (let i = 0; i < length; i++) {
+        let val = counts[i];
+
+        // Clamp the raw value first if a cap is provided
+        if (capMax !== undefined && val > capMax) {
+            val = capMax;
+        }
+
+        // Apply log1p transformation: Math.log(val + 1)
+        const transformedVal = useLog ? Math.log1p(val) : val;
+        transformed[i] = transformedVal;
+
+        if (transformedVal < min) min = transformedVal;
+        if (transformedVal > max) max = transformedVal;
     }
 
     // Edge case: if min and max are the same, everything is the same value
@@ -249,11 +260,9 @@ export function normalizeCountsToBins(
         return binned;
     }
 
-    // 2. Scale and bin the data
+    // 2. Scale and bin the transformed data
     for (let i = 0; i < length; i++) {
-        // Clamp the value to the max if it exceeds our custom capMax
-        let val = counts[i];
-        if (val > max) val = max;
+        const val = transformed[i];
 
         // Min-Max normalization formula, scaled to targetMax
         const normalizedFloat = ((val - min) / (max - min)) * targetMax;
@@ -265,12 +274,13 @@ export function normalizeCountsToBins(
     return binned;
 }
 
+
 export function generateBlendedHeatmapColors(rows: number = 25, cols: number = 25): Uint8Array {
     // Define colors to use at each corner of the grid
     const topLeft: [number, number, number] = [0, 0, 0];           // dark grey
-    const topRight: [number, number, number] = [153, 102, 255];     // purple
+    const topRight: [number, number, number] = [177, 74, 255];     // purple
     const bottomLeft: [number, number, number] = [0, 255, 0];      // green
-    const bottomRight: [number, number, number] = [255, 205, 86];   // yellow
+    const bottomRight: [number, number, number] = [255, 255, 0];   // yellow
     // Allocate a flat Uint8Array for the grid (rows * cols * 3 channels)
     const gradient = new Uint8Array(rows * cols * 3);
 

@@ -118,6 +118,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
   // Paired Mode State
   const [pairedTranscripts, setPairedTranscripts] = useState<string[]>([]);
   const [blendedHeatmapColors, setBlendedHeatmapColors] = useState<Uint8Array>(new Uint8Array());
+  const [blendedHeatmapUpperBound, setBlendedHeatmapUpperBound] = useState<number>(100);
 
   // Combined state to hold both polygons and counts 
   const [pairedData, setPairedData] = useState<Record<string, { polygons: Uint32Array, counts: Uint8Array }>>({});
@@ -159,6 +160,15 @@ export const useTranscriptsLayer = (visible: boolean) => {
     });
   }, [selection]);
 
+  // clear paired heatmap cache
+  // When grid size or upper bound changes, clear the paired data cache 
+  // so the background fetch effect is forced to re-run and recalculate.
+  useEffect(() => {
+    setPairedData({});
+    setFetchingData({});
+  }, [heatmapGridSize, blendedHeatmapUpperBound]);
+
+
   // --- BACKGROUND FETCH EFFECT FOR POLYGONS & COUNTS ---
   useEffect(() => {
     if (viewType !== 'paired') return;
@@ -170,7 +180,8 @@ export const useTranscriptsLayer = (visible: boolean) => {
         // Fire both the polygon math AND the counts fetching at the same time
         Promise.all([
           makeBlendedHeatmapPolygons(ROOT_URL, geneName, heatmapGridSize),
-          getTranscriptCounts(ROOT_URL, geneName, heatmapGridSize)
+          // FIX: Pass 24 as the 4th argument (targetMax) and heatmapGridSize as the 5th
+          getTranscriptCounts(ROOT_URL, geneName, blendedHeatmapUpperBound, 24, heatmapGridSize)
         ])
           .then(([polygons, counts]) => {
             // Combine the arrays returned from both functions into your state
@@ -184,7 +195,8 @@ export const useTranscriptsLayer = (visible: boolean) => {
           });
       }
     });
-  }, [viewType, pairedTranscripts, pairedData, fetchingData, heatmapGridSize]);
+  }, [viewType, pairedTranscripts, pairedData, fetchingData, heatmapGridSize, blendedHeatmapUpperBound]);
+
 
   const { transcriptsData, loading: dataLoading } = useTranscriptsData(
     ROOT_URL,
@@ -209,6 +221,13 @@ export const useTranscriptsLayer = (visible: boolean) => {
       return prev;
     });
   }, []);
+
+  const handleBlendedHeatmapUpperBoundChange = React.useCallback(
+    (event: Event | React.SyntheticEvent<Element, Event>, value: number | number[]) => {
+      setBlendedHeatmapUpperBound(Array.isArray(value) ? value[0] : value);
+    },
+    [setBlendedHeatmapUpperBound]
+  );
 
   const handleTranscriptClick = useCallback((clickedName: string) => {
     if (viewType === 'paired') {
@@ -407,7 +426,7 @@ export const useTranscriptsLayer = (visible: boolean) => {
   }, [
     isAvailable, visible, transcriptsData, selection, viewType,
     heatmapGridSize, heatmapOpacity, pointSize, colorMap, focusedTranscript,
-    pairedTranscripts, pairedData
+    pairedTranscripts, pairedData, blendedHeatmapUpperBound
   ]);
 
   // --- RENDER CONTROLS ---
@@ -622,6 +641,8 @@ export const useTranscriptsLayer = (visible: boolean) => {
               handleTranscriptsMenuTypeChange={handleMenuChange}
               transcriptQualityScoreThreshold={qScoreThreshold}
               setTranscriptQualityScoreThreshold={setQScoreThreshold}
+              blendedHeatmapUpperBound={blendedHeatmapUpperBound}
+              handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
             />
           </>
         )}

@@ -27,92 +27,160 @@ interface ViewTranscriptsAsToggleProps {
   handleTranscriptsMenuTypeChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
   transcriptQualityScoreThreshold: number;
   setTranscriptQualityScoreThreshold: React.Dispatch<React.SetStateAction<number>>;
+  blendedHeatmapUpperBound: number;
+  handleBlendedHeatmapUpperBoundChange: (event: Event | React.SyntheticEvent<Element, Event>, value: number | number[]) => void;
 }
 
 
 interface TranscriptHeatmapColorBarProps {
   transcriptHeatmapCountRange: [number, number];
   transcriptsMenuAlignment: string;
+  blendedHeatmapUpperBound?: number;
+  handleBlendedHeatmapUpperBoundChange?: (event: Event | React.SyntheticEvent<Element, Event>, newValue: number | number[]) => void;
   height?: number;
   width?: number;
 }
-
 
 // The color bar for the heatmap and an alert explaining the heatmap
 const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
   transcriptHeatmapCountRange,
   transcriptsMenuAlignment = 'points',
+  blendedHeatmapUpperBound,
+  handleBlendedHeatmapUpperBoundChange,
   height = 30,
   width = 175,
 }) => {
+  // 1D Gradient Setup
   const colorRange = [
     [68, 1, 84],
     [62, 74, 137],
     [38, 130, 142],
     [39, 176, 105],
     [224, 227, 30]
-
   ];
-  // convert to CSS rgba() strings with smooth gradient
-  const rgbaColors = colorRange.map(
-    ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, 255)`
-  );
-  const gradient = React.useMemo(() => {
+
+  const linearGradient = React.useMemo(() => {
     const rgbaColors = colorRange.map(([r, g, b]) => `rgba(${r}, ${g}, ${b}, 1)`);
     return `linear-gradient(to right, ${rgbaColors.join(', ')})`;
   }, []);
 
+  // 2D Blended Gradient Setup (Mimics the bilinear interpolation)
+  const blendedGradient = `
+    radial-gradient(farthest-corner at 100% 100%, rgb(255, 255, 0) 0%, transparent 100%),
+    radial-gradient(farthest-corner at 0% 100%, rgb(0, 255, 0) 0%, transparent 100%),
+    radial-gradient(farthest-corner at 100% 0%, rgb(177, 74, 255) 0%, transparent 100%),
+    rgb(0, 0, 0)
+  `;
+
+  const blendedHeatmapAlertText: string = `
+    Paired heatmap counts are binned and normalized for each gene independently to 
+    show co-localization. Increasing the bin size or decreasing the upper bound may
+    help visualize weaker signals.
+  `;
+
   const heatmapAlert = React.useMemo(() => (
     <Alert severity="info">
-      {transcriptsMenuAlignment === 'paired' ? 'The paired heatmap counts are binned and normalized to show co-localization of the two transcripts with relative abundance.'
+      {transcriptsMenuAlignment === 'paired'
+        ? blendedHeatmapAlertText
         : 'The heatmap counts are binned and aggregated in real-time to show local transcript density based on the current view.'}
     </Alert>
   ), [transcriptsMenuAlignment]);
 
   return (
     <Box>
+      {transcriptsMenuAlignment === 'paired' ? (
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>
+          <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
+            Blended Heatmap Upper Bound
+          </Typography>
+          <Slider
+            value={blendedHeatmapUpperBound}
+            onChangeCommitted={handleBlendedHeatmapUpperBoundChange}
+            aria-label="Blended heatmap upper bound"
+            valueLabelDisplay="auto"
+            step={1}
+            min={1}
+            max={100}
+            sx={{ width: '100%' }}
+          />
+        </Box>
+      ) : (<div></div>)}
       {heatmapAlert}
-      <Box sx={{ display: 'flex', alignItems: 'center', mt: 2, gap: 1 }}>
-        <Typography variant="body2" sx={{ whiteSpace: 'nowrap', mb: 3 }}>
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', mt: 2, gap: 1, flexDirection: 'column' }}>
+        <Typography variant="body2" sx={{ whiteSpace: 'nowrap', mb: 1 }}>
           Transcript density
         </Typography>
 
-        {/* colorbar and labs container */}
-        <Box
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            width: width + 10 // leave room for labels
-          }}
-        >
+        {transcriptsMenuAlignment === 'paired' ? (
+          // --- 2D PAIRED BLENDED LEGEND ---
+          <Box sx={{ display: 'flex', mt: 1, ml: 1 }}>
+            {/* Y-axis container (Feature 2) */}
+            <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', mr: 1, pb: 2.5, height: 100 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1 }}>Low</Typography>
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ writingMode: 'vertical-rl', textAlign: 'center', flexGrow: 1, transform: 'rotate(180deg)' }}
+              >
+                Transcript 2
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1 }}>High</Typography>
+            </Box>
+
+            {/* Grid and X-axis container (Feature 1) */}
+            <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+              <Box
+                sx={{
+                  width: 100,
+                  height: 100,
+                  borderRadius: 1,
+                  background: blendedGradient,
+                  boxShadow: 1,
+                }}
+              />
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.5, width: 100 }}>
+                <Typography variant="caption" color="text.secondary">Low</Typography>
+                <Typography variant="caption" color="text.secondary">Transcript 1</Typography>
+                <Typography variant="caption" color="text.secondary">High</Typography>
+              </Box>
+            </Box>
+          </Box>
+        ) : (
+          // --- 1D STANDARD LEGEND ---
           <Box
             sx={{
-              width,
-              height,
-              borderRadius: 1,
-              background: gradient,
-              boxShadow: 1,
-            }}
-          />
-          <Box
-            sx={{
-              width,
               display: 'flex',
-              justifyContent: 'space-between',
-              mt: 0.5,
+              flexDirection: 'column',
+              alignItems: 'center',
+              width: width + 10 // leave room for labels
             }}
           >
-            <Typography variant="caption" color="text.secondary">
-              Low
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              High
-            </Typography>
+            <Box
+              sx={{
+                width,
+                height,
+                borderRadius: 1,
+                background: linearGradient,
+                boxShadow: 1,
+              }}
+            />
+            <Box
+              sx={{
+                width,
+                display: 'flex',
+                justifyContent: 'space-between',
+                mt: 0.5,
+              }}
+            >
+              <Typography variant="caption" color="text.secondary">
+                Low
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                High
+              </Typography>
+            </Box>
           </Box>
-        </Box>
-
-
+        )}
       </Box>
     </Box>
   );
@@ -134,7 +202,9 @@ export default function ViewTranscriptsAsToggle({
   transcriptsMenuAlignment = 'points',
   handleTranscriptsMenuTypeChange,
   transcriptQualityScoreThreshold,
-  setTranscriptQualityScoreThreshold
+  setTranscriptQualityScoreThreshold,
+  blendedHeatmapUpperBound,
+  handleBlendedHeatmapUpperBoundChange
 }: ViewTranscriptsAsToggleProps) {
 
 
@@ -160,7 +230,7 @@ export default function ViewTranscriptsAsToggle({
   );
 
   const handleGridSizeChange = React.useCallback(
-    (event: Event, newValue: number | number[]) => {
+    (event: Event | React.SyntheticEvent<Element, Event>, newValue: number | number[]) => {
       setHeatmapGridSize(Array.isArray(newValue) ? newValue[0] : newValue);
     },
     [setHeatmapGridSize]
@@ -273,7 +343,7 @@ export default function ViewTranscriptsAsToggle({
             </Typography>
             <Slider
               value={heatmapGridSize}
-              onChange={handleGridSizeChange}
+              onChangeCommitted={handleGridSizeChange}
               min={10}
               max={100}
               step={5}
@@ -285,6 +355,8 @@ export default function ViewTranscriptsAsToggle({
           <TranscriptHeatmapColorBar
             transcriptHeatmapCountRange={transcriptHeatmapCountRange}
             transcriptsMenuAlignment={transcriptsMenuAlignment}
+            blendedHeatmapUpperBound={blendedHeatmapUpperBound}
+            handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
           />
         </Box>
 

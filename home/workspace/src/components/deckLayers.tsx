@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Box, Typography, Slider, CircularProgress, Alert, Autocomplete, TextField,
   Checkbox, Button, IconButton, Tooltip, Badge, FormControlLabel, ToggleButtonGroup, ToggleButton,
-  Divider, Card, CardContent, CardActions, Skeleton
+  Divider, Card, CardContent, CardActions, Skeleton, Chip
 } from '@mui/material';
 import CloseIcon from "@mui/icons-material/Close";
 import { Icon } from '@iconify/react';
@@ -61,6 +61,7 @@ interface TissueSet {
     tissueType: string;
     chemistry: string;
     description: string;
+    nCells?: string; // Add the string nCells key
   }
 }
 
@@ -139,6 +140,10 @@ const App: React.FC<AppProps> = ({ }) => {
   const [availableTissues, setAvailableTissues] = useState<TissueSet | null>(null);
   const [selectedDatasetUUID, setSelectedDatasetUUID] = useState<string | null>(null);
 
+  // Filter states
+  const [activeTissueFilter, setActiveTissueFilter] = useState<string | null>(null);
+  const [activeChemistryFilter, setActiveChemistryFilter] = useState<string | null>(null);
+
   // Fetch the tissue-set.json on mount
   useEffect(() => {
     fetch(`${ROOT_URL}/tissue-set.json`)
@@ -146,6 +151,28 @@ const App: React.FC<AppProps> = ({ }) => {
       .then(data => setAvailableTissues(data))
       .catch(err => console.error("Failed to load tissue-set.json", err));
   }, []);
+
+  // Compute unique filters dynamically
+  const uniqueTissueTypes = useMemo(() => {
+    if (!availableTissues) return [];
+    return Array.from(new Set(Object.values(availableTissues).map(t => t.tissueType))).sort();
+  }, [availableTissues]);
+
+  const uniqueChemistries = useMemo(() => {
+    if (!availableTissues) return [];
+    return Array.from(new Set(Object.values(availableTissues).map(t => t.chemistry))).sort();
+  }, [availableTissues]);
+
+  // Filter the actual tissues list to display
+  const filteredTissues = useMemo(() => {
+    if (!availableTissues) return [];
+    return Object.entries(availableTissues).filter(([, tissue]) => {
+      const matchTissue = activeTissueFilter ? tissue.tissueType === activeTissueFilter : true;
+      const matchChemistry = activeChemistryFilter ? tissue.chemistry === activeChemistryFilter : true;
+      return matchTissue && matchChemistry;
+    });
+  }, [availableTissues, activeTissueFilter, activeChemistryFilter]);
+
 
   // ui theme based on system preference and/or darkmode toggle
   const getSystemTheme = () =>
@@ -642,46 +669,116 @@ const App: React.FC<AppProps> = ({ }) => {
           height: `calc(100vh - ${HEADER_HEIGHT}px)`,
           backgroundColor: theme.palette.background.default,
           color: theme.palette.text.primary,
-          overflowY: 'auto',
-          pt: 10,
-          pb: 10
+          overflow: 'hidden' // Stop the entire page from scrolling
         }}>
-          <Typography variant="h6" color="text.secondary" sx={{ mb: 6, maxWidth: 600, textAlign: 'center' }}>
-            Welcome! Select a tissue from below to get started.
-          </Typography>
 
-          {!availableTissues ? (
-            <CircularProgress />
-          ) : (
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center', maxWidth: 1200, px: 2 }}>
-              {Object.entries(availableTissues).map(([uuid, tissue]) => (
-                <Card key={uuid} sx={{ width: 320, display: 'flex', flexDirection: 'column', boxShadow: 3 }}>
+          {/* STATIC HEADER & FILTERS */}
+          <Box sx={{
+            pt: 8,
+            pb: 2,
+            width: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            flexShrink: 0
+          }}>
+            <Typography variant="h6" color="text.secondary" sx={{ mb: 4, maxWidth: 600, textAlign: 'center' }}>
+              Welcome! Select a tissue from below to get started.
+            </Typography>
 
-                  {/* Dynamic Thumbnail Rendered via Viv DeckGL Component */}
-                  <TissueThumbnail uuid={uuid} mode={mode} />
+            {!availableTissues ? (
+              <CircularProgress />
+            ) : (
+              <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+                <Typography variant="body2" color="text.secondary" sx={{ mr: 1, textTransform: 'uppercase', letterSpacing: 1 }}>Filter by Tissue:</Typography>
+                {uniqueTissueTypes.map(type => (
+                  <Chip
+                    key={type}
+                    label={type}
+                    onClick={() => setActiveTissueFilter(activeTissueFilter === type ? null : type)}
+                    color={activeTissueFilter === type ? "primary" : "default"}
+                    variant={activeTissueFilter === type ? "filled" : "outlined"}
+                  />
+                ))}
 
-                  <CardContent sx={{ flexGrow: 1 }}>
-                    <Typography variant="h5" component="div" gutterBottom fontWeight="medium">
-                      {tissue.tissueID}
-                    </Typography>
-                    <Typography sx={{ mb: 1.5 }} color="text.secondary">
-                      {tissue.tissueType} • {tissue.chemistry}
-                    </Typography>
-                    <Typography variant="body2">
-                      {tissue.description}
-                    </Typography>
-                  </CardContent>
-                  <CardActions sx={{ p: 2, pt: 0 }}>
-                    <Button
-                      variant="contained"
-                      fullWidth
-                      onClick={() => setSelectedDatasetUUID(uuid)}
-                    >
-                      Load Tissue
-                    </Button>
-                  </CardActions>
-                </Card>
-              ))}
+                {uniqueChemistries.length > 0 && (
+                  <>
+                    <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />
+                    <Typography variant="body2" color="text.secondary" sx={{ mr: 1, textTransform: 'uppercase', letterSpacing: 1 }}>Platform:</Typography>
+                    {uniqueChemistries.map(chem => (
+                      <Chip
+                        key={chem}
+                        label={chem}
+                        onClick={() => setActiveChemistryFilter(activeChemistryFilter === chem ? null : chem)}
+                        color={activeChemistryFilter === chem ? "secondary" : "default"}
+                        variant={activeChemistryFilter === chem ? "filled" : "outlined"}
+                      />
+                    ))}
+                  </>
+                )}
+              </Box>
+            )}
+          </Box>
+
+          {/* SCROLLABLE TISSUE CARDS */}
+          {availableTissues && (
+            <Box sx={{
+              flexGrow: 1,
+              width: '100%',
+              overflowY: 'auto',
+              pb: 10,
+              px: 2,
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'flex-start' // prevent cards from stretching vertically
+            }}>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center', maxWidth: 1200 }}>
+                {filteredTissues.map(([uuid, tissue]) => (
+                  <Card key={uuid} sx={{ width: 320, display: 'flex', flexDirection: 'column', boxShadow: 3 }}>
+
+                    {/* Dynamic Thumbnail Rendered via Viv DeckGL Component */}
+                    <TissueThumbnail uuid={uuid} mode={mode} />
+
+                    <CardContent sx={{ flexGrow: 1 }}>
+                      <Typography variant="h5" component="div" gutterBottom fontWeight="medium">
+                        {tissue.tissueID}
+                      </Typography>
+
+                      {/* CARD METADATA CHIPS */}
+                      <Box sx={{ mb: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                        <Chip label={tissue.tissueType} size="small" />
+                        <Chip label={tissue.chemistry} size="small" />
+                        {tissue.nCells && (
+                          <Chip
+                            label={`${tissue.nCells} Cells`}
+                            size="small"
+                            variant="outlined"
+                          />
+                        )}
+                      </Box>
+
+                      <Typography variant="body2" color="text.secondary">
+                        {tissue.description}
+                      </Typography>
+                    </CardContent>
+                    <CardActions sx={{ p: 2, pt: 0 }}>
+                      <Button
+                        variant="contained"
+                        fullWidth
+                        onClick={() => setSelectedDatasetUUID(uuid)}
+                      >
+                        Load Tissue
+                      </Button>
+                    </CardActions>
+                  </Card>
+                ))}
+
+                {filteredTissues.length === 0 && (
+                  <Typography color="text.secondary" sx={{ mt: 4 }}>
+                    No datasets match your selected filters.
+                  </Typography>
+                )}
+              </Box>
             </Box>
           )}
         </Box>
@@ -845,7 +942,7 @@ const App: React.FC<AppProps> = ({ }) => {
               backgroundColor: theme.palette.background.paper,
               borderRadius: 0,
               boxShadow: 3,
-              width: '26vw',
+              width: '25vw',
               minWidth: '300px',
               maxWidth: '400px',
               height: '100vh',

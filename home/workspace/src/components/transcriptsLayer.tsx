@@ -51,7 +51,7 @@ const usePersistentTranscriptColors = (
 };
 
 // --- Helper: Check Availability & Get Names ---
-const useTranscriptAvailability = () => {
+const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
   const [names, setNames] = useState<string[]>([]);
   const [isAvailable, setIsAvailable] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
@@ -61,7 +61,7 @@ const useTranscriptAvailability = () => {
     let isMounted = true;
     const checkAvailability = async () => {
       try {
-        const response = await fetch(`${ROOT_URL}/transformed_transcripts.zarr/positions/.zattrs`);
+        const response = await fetch(`${ROOT_URL}/${selectedDatasetUUID}_transformed_transcripts.zarr/positions/.zattrs`);
 
         if (response.status === 404) {
           if (isMounted) {
@@ -93,14 +93,14 @@ const useTranscriptAvailability = () => {
 
     checkAvailability();
     return () => { isMounted = false; };
-  }, []);
+  }, [selectedDatasetUUID]);
 
-  return { names, isAvailable, loading, error };
+  return { names, isAvailable, loading, error, selectedDatasetUUID };
 };
 
 // main hook for the transcripts layer
 export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: string | null) => {
-  const { names: transcriptNames, isAvailable, loading: namesLoading } = useTranscriptAvailability();
+  const { names: transcriptNames, isAvailable, loading: namesLoading } = useTranscriptAvailability(selectedDatasetUUID);
 
   const [selection, setSelection] = useState<TranscriptsDropdownSelectionType>([]);
   const [pointSize, setPointSize] = useState<number>(1);
@@ -169,7 +169,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
 
   // --- BACKGROUND FETCH EFFECT FOR POLYGONS & COUNTS ---
   useEffect(() => {
-    if (viewType !== 'paired') return;
+    if (viewType !== 'paired' || !selectedDatasetUUID) return; // Add safety check here
 
     pairedTranscripts.forEach((geneName) => {
       if (!pairedData[geneName] && !fetchingData[geneName]) {
@@ -177,12 +177,11 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
 
         // Fire both the polygon math AND the counts fetching at the same time
         Promise.all([
-          makeBlendedHeatmapPolygons(ROOT_URL, geneName, heatmapGridSize),
-          // FIX: Pass 24 as the 4th argument (targetMax) and heatmapGridSize as the 5th
-          getTranscriptCounts(ROOT_URL, geneName, blendedHeatmapUpperBound, 24, heatmapGridSize)
+          // Pass selectedDatasetUUID to both functions!
+          makeBlendedHeatmapPolygons(ROOT_URL, geneName, heatmapGridSize, selectedDatasetUUID),
+          getTranscriptCounts(ROOT_URL, geneName, blendedHeatmapUpperBound, 24, heatmapGridSize, selectedDatasetUUID)
         ])
           .then(([polygons, counts]) => {
-            // Combine the arrays returned from both functions into your state
             setPairedData(prev => ({ ...prev, [geneName]: { polygons, counts } }));
           })
           .catch((err) => {
@@ -193,7 +192,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
           });
       }
     });
-  }, [viewType, pairedTranscripts, pairedData, fetchingData, heatmapGridSize, blendedHeatmapUpperBound]);
+  }, [viewType, pairedTranscripts, pairedData, fetchingData, heatmapGridSize, blendedHeatmapUpperBound, selectedDatasetUUID]);
 
 
   const { transcriptsData, loading: dataLoading } = useTranscriptsData(

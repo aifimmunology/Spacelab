@@ -646,11 +646,8 @@ const App: React.FC<AppProps> = ({ }) => {
           pt: 10,
           pb: 10
         }}>
-          <Typography variant="h3" gutterBottom fontWeight="bold">
-            Spatial Viewer
-          </Typography>
           <Typography variant="h6" color="text.secondary" sx={{ mb: 6, maxWidth: 600, textAlign: 'center' }}>
-            Select a tissue dataset below to explore high-resolution spatial biology data with interactive tissue, cell, and transcript overlays.
+            Welcome! Select a tissue from below to get started.
           </Typography>
 
           {!availableTissues ? (
@@ -848,7 +845,7 @@ const App: React.FC<AppProps> = ({ }) => {
               backgroundColor: theme.palette.background.paper,
               borderRadius: 0,
               boxShadow: 3,
-              width: '25vw',
+              width: '26vw',
               minWidth: '300px',
               maxWidth: '400px',
               height: '100vh',

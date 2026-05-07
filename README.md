@@ -42,6 +42,9 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.11.0
+- Add support for multiple datasets (by adding the UUID to the dataset configuration).     
+
 ### 0.10.0
 - Added working blended heatmap for paired transcripts.  
 - Updated image download to include legends

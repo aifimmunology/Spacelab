@@ -2,43 +2,39 @@ import { useEffect, useState, useRef, } from 'react';
 import { openArray, openGroup } from 'zarr';
 import { ROOT_URL } from '../config/constants';
 
-
-import { DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType, 
-  TiffConfig, TranscriptsData, DatasetConfig } from '../config/types';
-import { omeTiffScaleFactor, nObsCutoff, DefaultTiffConfig} from '../config/constants';
+import {
+  DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType,
+  TiffConfig, TranscriptsData, DatasetConfig
+} from '../config/types';
+import { omeTiffScaleFactor, nObsCutoff, DefaultTiffConfig } from '../config/constants';
 import {
   TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION,
   CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION
 } from '../config/supportedXeniumVersions';
 
-// import { GridDims } from '../types/transcripts';
-
-// import { File as H5File } from 'jsfive';
-
-
-// get data set info from zarr attrs to display in (!) info tab
-export const useDatssetInfo = () => {
+export const useDatssetInfo = (uuid: string | null) => {
   const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({ major_version: 0, minor_version: 0, number_cells: 0, spatial_units: 'N/A' });
   const [datasetTranscriptsInfo, setDatasetTranscriptsInfo] = useState<DataSetTranscriptsInfo>({ major_version: 0, minor_version: 0, name: '', number_genes: 0, number_rnas: 0, spatial_units: 'N/A' });
   const [datasetGenePanelInfo, setDatasetGenePanelInfo] = useState<Record<string, string | number>>({});
   const [datasetConfig, setDatasetConfig] = useState<DatasetConfig>({ app_title: 'Spatial Transcriptomics Viewer', study_overview: '', authors: [], citation: "", citation_link: "", description: '', additional_links: [], contact_email: '', segmentation_method: '' });
 
   useEffect(() => {
+    if (!uuid) return;
+
     // get cells.zarr attrs 
     const fetchCellAttrs = async () => {
-      const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
+      const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}_cell_info.zarr/`);
       const attrs = await attrsGroup.attrs.asObject();
       setDatasetInfo(attrs as DataSetInfo);
     }
     const fetchTranscriptAttrs = async () => {
-      const attrsGroup = await openGroup(`${ROOT_URL}/transformed_transcripts.zarr/`);
+      const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}_transformed_transcripts.zarr/`);
       const attrs = await attrsGroup.attrs.asObject();
       setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
-
     }
 
     const fetchGenePanelInfo = async () => {
-      const response = await fetch(`${ROOT_URL}/gene_panel.json`);
+      const response = await fetch(`${ROOT_URL}/${uuid}_gene_panel.json`);
       const data = await response.json();
       const panelInfo = {
         'Species': data.payload.panel.species,
@@ -47,19 +43,18 @@ export const useDatssetInfo = () => {
         'Panel size': data.payload.panel.num_gene_targets,
       }
       setDatasetGenePanelInfo(panelInfo);
-
     }
 
     const fetchDatasetConfig = async () => {
       try {
-        const response = await fetch(`${ROOT_URL}/dataset_config.json`);
+        const response = await fetch(`${ROOT_URL}/${uuid}_dataset_config.json`);
         if (response.ok) {
           const config = await response.json();
           setDatasetConfig(config);
         } else {
-          console.warn('Remote dataset_config.json not found, attempting fallback to local...');
+          console.warn(`Remote ${uuid}_dataset_config.json not found, attempting fallback to local...`);
           try {
-            const localResponse = await fetch('dataset_config.json');
+            const localResponse = await fetch(`${uuid}_dataset_config.json`);
             if (localResponse.ok) {
               const localConfig = await localResponse.json();
               setDatasetConfig(localConfig);
@@ -75,37 +70,39 @@ export const useDatssetInfo = () => {
       }
     };
 
-    // validate data versions (should minor version be validated too??? 10x says only major version changes will break things...)
-    if (!CELLS_ZARR_MAJOR_VERSION.includes(datasetInfo.major_version) && datasetInfo.major_version !== 0) {
-      throw new Error(`Unsupported cells.zarr major version ${datasetInfo.major_version}. Supported major versions: ${CELLS_ZARR_MAJOR_VERSION.join(', ')}`);
-    }
-    if (!TRANSCRIPTS_ZARR_MAJOR_VERSION.includes(datasetTranscriptsInfo.major_version) && datasetTranscriptsInfo.major_version !== 0) {
-      throw new Error(`Unsupported transcripts.zarr major version ${datasetTranscriptsInfo.major_version}. Supported major versions: ${TRANSCRIPTS_ZARR_MAJOR_VERSION.join(', ')}`);
-    }
+    fetchCellAttrs().then(() => {
+      // validate data versions
+      if (!CELLS_ZARR_MAJOR_VERSION.includes(datasetInfo.major_version) && datasetInfo.major_version !== 0) {
+        console.warn(`Unsupported cells.zarr major version ${datasetInfo.major_version}. Supported major versions: ${CELLS_ZARR_MAJOR_VERSION.join(', ')}`);
+      }
+    });
 
-    fetchCellAttrs();
-    fetchTranscriptAttrs();
+    fetchTranscriptAttrs().then(() => {
+      if (!TRANSCRIPTS_ZARR_MAJOR_VERSION.includes(datasetTranscriptsInfo.major_version) && datasetTranscriptsInfo.major_version !== 0) {
+        console.warn(`Unsupported transcripts.zarr major version ${datasetTranscriptsInfo.major_version}. Supported major versions: ${TRANSCRIPTS_ZARR_MAJOR_VERSION.join(', ')}`);
+      }
+    });
+
     fetchGenePanelInfo();
     fetchDatasetConfig();
 
-    return () => {
-    };
-  }, []);
+  }, [uuid]);
+
   return { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig };
 }
 
-
-export const useDZIMetadata = () => {
+export const useDZIMetadata = (uuid: string | null) => {
   const [dimensions, setDimensions] = useState<TilelayerDimensions>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
 
   useEffect(() => {
+    if (!uuid) return;
     let isMounted = true;
 
     const fetchMetadata = async () => {
       try {
-        const dziSource = `${ROOT_URL}/morphology_focus_0000.dzi`;
+        const dziSource = `${ROOT_URL}/${uuid}_morphology_focus_0000.dzi`;
         const response = await fetch(dziSource);
 
         if (!response.ok) {
@@ -127,21 +124,7 @@ export const useDZIMetadata = () => {
           console.warn('Overlap parameter is nonzero and should be 0');
         }
 
-        // const scaler = 1.1765 // this is for 1.5 mil ln
-        const scaler = 2.3529; // 300k ln
-        //const size = 4.706; // this is for colon // <<<< adjusting tiles in this way may have a performance impact? 
-
-        // neet to get number of cells to calcultate scale of image
-        // const group = await openGroup(`${ROOT_URL}/cells.zarr/` as any);
-        // const attrs = await group.attrs.asObject();
-        // let numCells: number;
-        // if ('number_cells' in attrs) {
-        //   numCells = attrs.number_cells;
-        // } else { numCells = 300000; }
-        // const scaler = Math.sqrt(1854100/numCells);
-        // console.log('numCells', numCells);
-        // console.log('scaler', scaler);
-        // let scaler = 0.2125; // default to 1, can be adjusted later if needed
+        const scaler = 2.3529;
 
         if (isMounted) {
           setDimensions({
@@ -161,49 +144,43 @@ export const useDZIMetadata = () => {
       }
     };
 
-    // fetchMetadata();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+    return () => { isMounted = false; };
+  }, [uuid]);
 
   return { dimensions, loading, error };
 };
 
-
-export const usePolygonData = (ROOT_URL: string) => {
+export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
   const [obsKeysForPlottingAnnotations, setObsKeysForPlottingAnnotations] = useState<string[]>([]);
   const [polygonOffset, setPolygonOffset] = useState<number>(0);
   const [polygonCoords, setPolygonCoords] = useState<Float32Array>(new Float32Array());
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false); // start false so welcome screen doesn't get stuck
   const [error, setError] = useState<string>();
 
   useEffect(() => {
+    if (!uuid) return;
+
     let isMounted = true;
+    setLoading(true);
 
     const loadZarr = async () => {
       try {
-        // read ploygon coordinates from Zarr store
         const z = await openArray({
-          store: `${ROOT_URL}/cell_info.zarr/uns/polygon_vertices/`
+          store: `${ROOT_URL}/${uuid}_cell_info.zarr/uns/polygon_vertices/`
         });
 
         let arr = await z.get(null) as { data: Float32Array };
 
-        // scale vertex coords to match ome-tiff
         const rawData = arr.data;
         for (let i = 0; i < rawData.length; i++) {
           rawData[i] = rawData[i] * omeTiffScaleFactor;
         }
 
-        // get polygon offset attrs -- length of each polygon in the flat vertex coordinate array
-        const attrsGroup = await openGroup(`${ROOT_URL}/cell_info.zarr/`);
+        const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}_cell_info.zarr/`);
         const attrs = await attrsGroup.attrs.asObject();
         const polygonOffset = attrs['polygon_offset'];
 
-        // get obs keys to be plotted as polygon annotaitons, limiting them when too many unique values
         const obsGroups: string[] = attrs['obs_groups'] || [];
         const nUniqueObs: number[] = attrs['n_unique_obs'] || [];
         const obsKeysForPlottingAnnotations = obsGroups.filter(
@@ -230,23 +207,18 @@ export const usePolygonData = (ROOT_URL: string) => {
     loadZarr();
 
     return () => { isMounted = false; };
-  }, [ROOT_URL]);
+  }, [ROOT_URL, uuid]);
 
   return { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading, error };
 };
 
-
-
-// Assumes you are using a bundler like Vite/Webpack that supports this syntax
-// If using Create React App, you might need: new Worker(new URL('./transcripts.worker.ts', import.meta.url));
-// NOTE will need to update for Vite:
-// import TranscriptsWorker from './transcripts.worker?worker'; 
 export const useTranscriptsData = (
   ROOT_URL: string,
   transcriptSelection: TranscriptsDropdownSelectionType,
   transcriptQualityScoreThreshold: number,
   maxPointsPerTranscript: number,
   omeTiffScaleFactor: number,
+  uuid: string | null
 ) => {
   const [transcriptsData, setTranscriptsData] = useState<TranscriptsData>({});
   const [loading, setLoading] = useState(false);
@@ -256,8 +228,9 @@ export const useTranscriptsData = (
   const pendingFetchesRef = useRef<Set<string>>(new Set());
 
   // worker Lifecycle & Cache Reset
-  // if global settings change (like omeTiffScaleFactor), we must recreate the worker AND clear data.
   useEffect(() => {
+    if (!uuid) return;
+
     setTranscriptsData({});
     pendingFetchesRef.current.clear();
 
@@ -271,8 +244,6 @@ export const useTranscriptsData = (
 
       if (type === 'SUCCESS') {
         setTranscriptsData((prev) => ({ ...prev, ...payload }));
-
-        // remove fetched items from pending list
         Object.keys(payload).forEach(key => pendingFetchesRef.current.delete(key));
         setLoading(false);
       } else if (type === 'ERROR') {
@@ -292,14 +263,13 @@ export const useTranscriptsData = (
       workerRef.current = null;
       pendingFetchesRef.current.clear();
     };
-  }, [ROOT_URL, transcriptQualityScoreThreshold, maxPointsPerTranscript, omeTiffScaleFactor]);
+  }, [ROOT_URL, transcriptQualityScoreThreshold, maxPointsPerTranscript, omeTiffScaleFactor, uuid]);
 
 
   // fetching logic (diffing)
   useEffect(() => {
-    if (!workerRef.current) return;
+    if (!workerRef.current || !uuid) return;
 
-    // remove deselected items from state to save memory
     const currentSelectionLabels = new Set(transcriptSelection.map(s => s.label));
 
     setTranscriptsData(prevData => {
@@ -314,12 +284,9 @@ export const useTranscriptsData = (
       return hasChanges ? nextData : prevData;
     });
 
-    // B. Fetch: Identify items that are selected BUT not in data AND not currently being fetched
     const itemsToFetch = transcriptSelection.filter(item => {
       const isAlreadyLoaded = !!transcriptsData[item.label];
       const isBeingFetched = pendingFetchesRef.current.has(item.label);
-
-      // If data is missing (or cleared by Effect 1), this will now be true
       return !isAlreadyLoaded && !isBeingFetched;
     });
 
@@ -329,6 +296,7 @@ export const useTranscriptsData = (
 
       workerRef.current.postMessage({
         ROOT_URL,
+        uuid, // Pass uuid down to the worker so it knows what to fetch
         transcriptSelection: itemsToFetch,
         transcriptQualityScoreThreshold,
         maxPointsPerTranscript,
@@ -341,20 +309,21 @@ export const useTranscriptsData = (
     ROOT_URL,
     transcriptQualityScoreThreshold,
     maxPointsPerTranscript,
-    omeTiffScaleFactor
+    omeTiffScaleFactor,
+    uuid
   ]);
 
   return { transcriptsData, loading, error };
 };
 
-
-
-export const useOMETiffConfig = (ROOT_URL: string) => {
+export const useOMETiffConfig = (ROOT_URL: string, uuid: string | null) => {
   const [tiffMetadata, setTiffMetadata] = useState<TiffConfig>();
   useEffect(() => {
+    if (!uuid) return;
+
     const fetchTiffConfig = async () => {
       try {
-        const response = await fetch(`${ROOT_URL}/tiff_config.json`);
+        const response = await fetch(`${ROOT_URL}/${uuid}_tiff_config.json`);
         if (!response.ok) {
           throw new Error(`Failed to fetch TIFF config: ${response.statusText}`);
         }
@@ -362,92 +331,11 @@ export const useOMETiffConfig = (ROOT_URL: string) => {
         setTiffMetadata(config as TiffConfig);
       } catch (err) {
         console.error('Error fetching TIFF config:', err);
-        // default to default
         setTiffMetadata(DefaultTiffConfig);
       }
     };
 
     fetchTiffConfig();
-  }, [ROOT_URL]);
+  }, [ROOT_URL, uuid]);
   return { omeTiffConfig: tiffMetadata };
 }
-
-// /**
-//  * Generate dimensions for transcript density heatmap tiles.
-//  */
-// export async function generateTranscriptDensityGrid(
-//   dataDir: string,
-//   gridSize: number
-// ): Promise<GridDims> {
-
-//   // Open the group to access attributes
-//   const z = await openGroup(`${dataDir}/transcripts.zarr/density/gene/`);
-//   const attrs = await z.attrs.asObject();
-
-//   // tiles are 10um x 10um so this won't change (as per Python comments)
-//   const gridSizeMultiplier = gridSize / 10;
-
-//   // get dims and origin from attrs
-//   // Note: We cast to Number to ensure safety, assuming valid Zarr attrs
-//   const n_cols = Math.floor((attrs['cols'] as number) / gridSizeMultiplier);
-//   const n_rows = Math.floor((attrs['rows'] as number) / gridSizeMultiplier);
-//   const grid_size_x = gridSize;
-//   const grid_size_y = gridSize;
-
-//   const origin = attrs['origin'] as { x: number, y: number };
-//   const origin_x = origin.x;
-//   const origin_y = origin.y;
-
-//   return {
-//     nCols: n_cols, nRows: n_rows,
-//     originX: origin_x, originY: origin_y,
-//     gridSizeX: grid_size_x, gridSizeY: grid_size_y,
-//     gridSizeMultiplier: gridSizeMultiplier
-//   };
-// }
-
-
-// not currently needed, but hang on to it for now since it works
-// export const useH5adData = (ROOT_URL: string) => {
-//   const [h5adData, setH5adData] = useState<any>(null);
-//   const [loading, setLoading] = useState(true);
-//   const [error, setError] = useState<string>();
-
-//   useEffect(() => {
-//     let isMounted = true;
-
-//     const loadH5ad = async () => {
-//       try {
-//         const response = await fetch(`${ROOT_URL}/xenium_TIS02790-001_adata_scvi_cellcharter.h5ad`);
-//         const buffer = await response.arrayBuffer();
-
-//         const f = new H5File(buffer);
-
-//         const cellIdDataset = f.get('obs/cell_id');
-
-//         const cellIdsRaw = cellIdDataset?.value;
-//         const cellIds = Array.from(cellIdsRaw, x => String(x));
-
-//         if (isMounted) {
-//           setH5adData(cellIds);
-//         }
-//       } catch (err) {
-//         console.error('Failed to load H5AD:', err);
-//         if (isMounted) {
-//           setError('Failed to load .h5ad — check CORS, path, and file format');
-//         }
-//       } finally {
-//         if (isMounted) {
-//           setLoading(false);
-//         }
-//       }
-//     };
-
-//     loadH5ad();
-//     return () => {
-//       isMounted = false;
-//     };
-//   }, [ROOT_URL]);
-
-//   return { h5adData, loading, error };
-// };

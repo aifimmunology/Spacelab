@@ -99,7 +99,7 @@ const useTranscriptAvailability = () => {
 };
 
 // main hook for the transcripts layer
-export const useTranscriptsLayer = (visible: boolean) => {
+export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: string | null) => {
   const { names: transcriptNames, isAvailable, loading: namesLoading } = useTranscriptAvailability();
 
   const [selection, setSelection] = useState<TranscriptsDropdownSelectionType>([]);
@@ -201,7 +201,8 @@ export const useTranscriptsLayer = (visible: boolean) => {
     selection,
     qScoreThreshold,
     maxPoints,
-    omeTiffScaleFactor
+    omeTiffScaleFactor,
+    selectedDatasetUUID
   );
 
   const colorMap = usePersistentTranscriptColors(selection, TRANSCRIPT_COLORS);

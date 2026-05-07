@@ -14,21 +14,22 @@ ctx.onmessage = async (e: MessageEvent) => {
     transcriptSelection,
     transcriptQualityScoreThreshold,
     maxPointsPerTranscript,
-    omeTiffScaleFactor, 
+    omeTiffScaleFactor,
+    uuid,
   } = e.data;
 
   try {
     // promoses from zarr includes positions and quality scores
     const loadPromises = transcriptSelection.map(async (sel: any) => {
       const [positionsZ, qScoresZ] = await Promise.all([
-        openArray({ store: `${ROOT_URL}`, path: `transformed_transcripts.zarr/positions/${sel.value}/` }),
-        openArray({ store: `${ROOT_URL}`, path: `transformed_transcripts.zarr/q_scores/${sel.value}/` }),
+        openArray({ store: `${ROOT_URL}/${uuid}_transformed_transcripts.zarr/positions/${sel.value}/` }),
+        openArray({ store: `${ROOT_URL}/${uuid}_transformed_transcripts.zarr/q_scores/${sel.value}/` }),
       ]);
 
       const [positions, qScores] = (await Promise.all([
         positionsZ.get(null),
         qScoresZ.get(null),
-      ])) as [NestedArray<Float32Array>, NestedArray<Uint8Array>]; 
+      ])) as [NestedArray<Float32Array>, NestedArray<Uint8Array>];
 
       return {
         transcriptName: sel.label,
@@ -40,15 +41,15 @@ ctx.onmessage = async (e: MessageEvent) => {
 
     const allData = await Promise.all(loadPromises);
     const out: any = {};
-    const transferList: ArrayBuffer[] = []; 
+    const transferList: ArrayBuffer[] = [];
 
     // process each transcript's data
     for (const item of allData) {
       const { transcriptName, transcriptIndex, positions, qScores } = item;
       const totalPoints = positions.length;
       const k = maxPointsPerTranscript;
-      
-      const scale = omeTiffScaleFactor; 
+
+      const scale = omeTiffScaleFactor;
 
       const maxOut = Math.min(totalPoints, k);
       const posOut = new Float32Array(maxOut * 2);
@@ -63,13 +64,13 @@ ctx.onmessage = async (e: MessageEvent) => {
         // check quality scores first
         const score = qScores[i];
         if (score < transcriptQualityScoreThreshold) continue;
-        nTranscriptsPassingQuality++; 
-        
+        nTranscriptsPassingQuality++;
+
         // then downsample using reservoir sampling if needed
         if (count < k) {
           const p = positions[i];
-          posOut[count * 2] = p[0] * scale;     
-          posOut[count * 2 + 1] = p[1] * scale; 
+          posOut[count * 2] = p[0] * scale;
+          posOut[count * 2 + 1] = p[1] * scale;
           qOut[count] = score;
         } else {
           const r = Math.floor(Math.random() * (count + 1));
@@ -99,7 +100,7 @@ ctx.onmessage = async (e: MessageEvent) => {
         isDownsampled: count > k, // whether downsampling was applied
       };
     }
-    
+
     ctx.postMessage({ type: 'SUCCESS', payload: out }, { transfer: transferList });
 
   } catch (err) {

@@ -11,6 +11,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import { Icon } from '@iconify/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
+import { keyframes } from '@mui/system';
 
 // data layer imports
 import { SolidPolygonLayer, PathLayer } from '@deck.gl/layers';
@@ -64,6 +65,18 @@ interface TissueSet {
     nCells?: string; // Add the string nCells key
   }
 }
+
+// animation for tissue cards on welcome page
+const fadeInUp = keyframes`
+  0% {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+`;
 
 // --- THUMBNAIL COMPONENT ---
 // Renders a fully zoomed-out standalone Viv view for the welcome cards
@@ -733,8 +746,28 @@ const App: React.FC<AppProps> = ({ }) => {
               alignItems: 'flex-start' // prevent cards from stretching vertically
             }}>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center', maxWidth: 1200 }}>
-                {filteredTissues.map(([uuid, tissue]) => (
-                  <Card key={uuid} sx={{ width: 320, display: 'flex', flexDirection: 'column', boxShadow: 3 }}>
+                {filteredTissues.map(([uuid, tissue], index) => (
+                  <Card key={uuid}
+                    sx={{
+                      width: 320,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      boxShadow: 3,
+                      // animation
+                      opacity: 0,
+                      animation: `${fadeInUp} 0.6s cubic-bezier(0.25, 0.8, 0.25, 1) forwards`,
+                      animationDelay: `${index * 0.08}s`,
+                      // hover effect 
+                      transition: 'transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease',
+                      border: '1px solid transparent',
+                      '&:hover': {
+                        transform: 'translateY(-6px)',
+                        boxShadow: mode === 'dark'
+                          ? '0 12px 28px rgba(144, 202, 249, 0.15)'
+                          : '0 12px 28px rgba(0, 0, 0, 0.15)',
+                        borderColor: theme.palette.primary.main,
+                      }
+                    }}>
 
                     {/* Dynamic Thumbnail Rendered via Viv DeckGL Component */}
                     <TissueThumbnail uuid={uuid} mode={mode} />

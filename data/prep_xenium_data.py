@@ -2,16 +2,7 @@
 
 """
 Usage:
-
-Targeted mode (run specific steps via explicit files):
-python prep_xenium_data.py -o /path/to/output/dir --cells /path/to/cells.zarr.zip
-python prep_xenium_data.py -o /path/to/output/dir --transcripts /path/to/transcripts.parquet
-
-Local directory mode (auto-discovers inputs):
-python prep_xenium_data.py -d /path/to/input -o /path/to/output
-
-Hisepy UUID mode (single zipped directory):
-python prep_xenium_data.py -u SINGLE_UUID_STRING -o /path/to/output
+python prep_xenium_data.py --config /path/to/config.json
 """
 
 import os
@@ -24,17 +15,18 @@ import logging
 import argparse
 import requests
 import subprocess
-import tempfile
 import numpy as np
 import pandas as pd
 import scanpy as sc
 import numcodecs
+import imagecodecs
 import scipy.sparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 import tifffile
 import xml.etree.ElementTree as ET
 from ome_types import from_xml
+from PIL import Image
 
 # Configure robust logging
 logging.basicConfig(
@@ -87,82 +79,6 @@ def encode_int_to_cell_id(cell_id_int: int, suffix: str = "-1") -> str:
     }
     shifted_str = ''.join(hex_to_shifted.get(c, c) for c in hex_str)
     return f"{shifted_str}-{suffix}"
-
-
-def add_new_labels_to_cells_zarr(out_dir: str, label_args: list):
-    """Adds dynamically provided labels to an existing cell_info.zarr."""
-    p = Path(out_dir) / "cell_info.zarr"
-    if not p.exists():
-        logger.error(f"Cannot add labels. {p} does not exist.")
-        return
-        
-    cz = zarr.open(p)
-    current_options = cz.attrs.get('annotation_dropdown_options', [])
-
-    for label_arg in label_args:
-        parts = label_arg.split('=', 1)
-        if len(parts) != 2:
-            logger.error(f"Invalid label format: '{label_arg}'. Expected format is PATH=BARCODE_COL. Skipping.")
-            continue
-            
-        path, barcode_col = parts
-        
-        if not os.path.exists(path):
-            logger.error(f"Label file not found: {path}. Skipping.")
-            continue
-            
-        logger.info(f"Loading custom labels from {path}")
-
-        df = pd.read_csv(path, dtype=str)
-        
-        if barcode_col not in df.columns:
-            logger.error(f"Label file {path} must contain a '{barcode_col}' column. Skipping.")
-            continue
-
-        label_cols = [col for col in df.columns if col != barcode_col]
-        if not label_cols:
-            logger.warning(f"No additional label columns found in {path} besides '{barcode_col}'. Skipping.")
-            continue
-
-        existing_decoded_ids = cz['obs'].cell_id[:]
-        id_to_index = {cell_id: idx for idx, cell_id in enumerate(existing_decoded_ids)}
-        encoded_ids_to_add = df[barcode_col].tolist()
-
-        for label_col in label_cols:
-            obs_name = label_col.strip()
-            if ' ' in obs_name:
-                logger.warning(f"Label column '{label_col}' contains spaces. Replacing with underscores.")
-                obs_name = obs_name.replace(' ', '_')
-
-            sorted_labels_to_add = ['Unknown'] * len(existing_decoded_ids)
-            labels_to_add = df[label_col].tolist() 
-            
-            unmatched_new_ids_count = 0
-            for encoded_id, label in zip(encoded_ids_to_add, labels_to_add):
-                decoded_id = decode_cell_id_to_int(encoded_id)
-                if decoded_id in id_to_index:
-                    target_idx = id_to_index[decoded_id]
-                    sorted_labels_to_add[target_idx] = "Unknown" if pd.isna(label) else str(label)
-                else:
-                    unmatched_new_ids_count += 1
-                    
-            if unmatched_new_ids_count > 0:
-                logger.info(f'WARNING: {unmatched_new_ids_count} cell IDs from the CSV could not be matched for label "{obs_name}".')
-                
-            if obs_name in cz['obs']:
-                logger.info(f"Overwriting existing group '{obs_name}' in Zarr.")
-                del cz['obs'][obs_name]
-                
-            new_group = cz['obs'].create_group(obs_name)
-            categories, codes = np.unique(sorted_labels_to_add, return_inverse=True)
-            codes_uint8 = codes.astype(np.uint8)
-            new_group.create_dataset('codes', data=codes_uint8, chunks=(100000,))
-            new_group.attrs['categories'] = categories.tolist()
-            
-            if obs_name not in current_options:
-                current_options.append(obs_name)
-    
-    cz.attrs['annotation_dropdown_options'] = current_options
 
 
 def download_interaction_data(target_dir: str):
@@ -234,21 +150,20 @@ def build_celltype_hierarchy(data_obj: sc.AnnData, level_cols: list[str]) -> dic
     return hierarchy
     
 
-def generate_cell_info_zarr(cells_zarr_path: str, target_dir: str, label_arg: str = None, hierarchy_levels: list | None = None) -> None:
-    """Generates cell_info.zarr from explicit source files, applying custom labels."""
-    logger.info("Generating cell_info.zarr...")
-    out_zarr_path = os.path.join(target_dir, "cell_info.zarr")
+def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, target_dir: str, label_arg: str = None, hierarchy_levels: list | None = None) -> int:
+    """Generates {uuid}_cell_info.zarr from explicit source files, applying custom labels, and returning the total cell count."""
+    logger.info(f"[{uuid}] Generating cell_info.zarr...")
+    out_zarr_path = os.path.join(target_dir, f"{uuid}_cell_info.zarr")
     
     if not cells_zarr_path or not os.path.exists(cells_zarr_path):
         logger.error(f"Missing {cells_zarr_path}. Cannot generate cell_info.zarr.")
-        return
+        return 0
 
     cell_id_to_lab_hash = {}
     annotation_options = []
     indices_to_drop = []
 
-
-    logger.info(f"Extracting cell boundaries from {cells_zarr_path}")
+    logger.info(f"[{uuid}] Extracting cell boundaries from {cells_zarr_path}")
     z_cells = zarr.open(cells_zarr_path, mode='r')
     
     if 'polygon_set_display_names' in z_cells.attrs and 'Cell boundaries' in z_cells.attrs['polygon_set_display_names']:
@@ -258,9 +173,10 @@ def generate_cell_info_zarr(cells_zarr_path: str, target_dir: str, label_arg: st
         
     cell_boundaries_data = z_cells.polygon_sets[cell_seg_index].vertices[:]
 
+    n_cells = 0
     if 'cell_id' in z_cells:
         zarr_cell_ids = z_cells['cell_id'][:]
-
+        n_cells = len(zarr_cell_ids)
 
     if label_arg:
         if '=' not in label_arg:
@@ -271,8 +187,7 @@ def generate_cell_info_zarr(cells_zarr_path: str, target_dir: str, label_arg: st
         if not os.path.exists(path):
             logger.error(f"Label file not found: {path}. Skipping.")
             
-        logger.info(f"Loading custom labels from {path}")
-
+        logger.info(f"[{uuid}] Loading custom labels from {path}")
         df = pd.read_csv(path)
         
         if barcode_col not in df.columns:
@@ -280,45 +195,26 @@ def generate_cell_info_zarr(cells_zarr_path: str, target_dir: str, label_arg: st
 
         labels_to_add = [col for col in df.columns if col != barcode_col]
 
-        # initialize anndata
-        n_cells = df.shape[0]
         adata = sc.AnnData(X=scipy.sparse.csr_matrix((n_cells, 1), dtype=np.float32))
         adata.obs.index = df[barcode_col]
-        # adata.obs['cell_id'] = df[barcode_col]      
 
-        # iterate over cols and add labels to zarr
         for label_col in labels_to_add:
-            if label_col == 'Unnamed: 0':
-                continue
+            if label_col == 'Unnamed: 0': continue
 
             cell_id_to_lab_hash[label_col] = df.set_index(barcode_col)[label_col].to_dict()
 
-            # match up barcodes in data with barcodes from csv. 
             matched_lab_labels, indices_to_drop = match_cell_labs_based_on_id(
                 cell_id_to_lab_hash[label_col], label_col, zarr_cell_ids, indices_to_drop)
 
-            # if ints, likely clusters
-            print(matched_lab_labels[0], type(matched_lab_labels[0]))
-            if isinstance(matched_lab_labels[0], int):
-                str_convert = [str(i) for i in matched_lab_labels]
-                matched_lab_labels = str_convert
-
-            # save binning code for now, but skip to test out performance of default plotting of scalars
-            # elif not isinstance(matched_lab_labels[0], str): # could be float, np16/32/64 float, etc.
-            #     arr = np.array(matched_lab_labels)
-            #     max_val = np.max(arr)
-            #     min_val = 0
-
-            #     # min-max feature scaling for plotting as layers
-            #     binned_values = np.round(((arr - np.min(arr)) / (np.max(arr) - np.min(arr))) * 10).astype(np.int8)
-            #     matched_lab_labels = binned_values # keep as ints 
-
-                # need to store min/max value somewhere the app can access...
-                # also need a color map for this
+            if matched_lab_labels and isinstance(matched_lab_labels[0], int):
+                matched_lab_labels = [str(i) for i in matched_lab_labels]
             
-            # add to anndata and update metadata for zarr
             adata.obs[label_col] = matched_lab_labels
             annotation_options.append(label_col)
+
+    else:
+        # Fallback empty anndata if no labels provided
+        adata = sc.AnnData(X=scipy.sparse.csr_matrix((n_cells, 1), dtype=np.float32))
 
     adata.obs['None'] = 'All cells'
     adata.obs['None'] = adata.obs['None'].astype('category')
@@ -332,14 +228,13 @@ def generate_cell_info_zarr(cells_zarr_path: str, target_dir: str, label_arg: st
     n_unique_obs = [len(pd.unique(adata.obs[obs])) for obs in adata.obs.columns.tolist()]
 
     if os.path.exists(out_zarr_path):
-        logger.info(f"Removing existing {out_zarr_path} to write updated Zarr.")
+        logger.info(f"[{uuid}] Removing existing {out_zarr_path} to write updated Zarr.")
         shutil.rmtree(out_zarr_path)
 
-    logger.info(f"Writing anndata to {os.path.basename(out_zarr_path)}")
+    logger.info(f"[{uuid}] Writing anndata to {os.path.basename(out_zarr_path)}")
     adata.write_zarr(out_zarr_path, chunks=(adata.shape[0], 5))
 
     z_out = zarr.open(out_zarr_path, mode='a')
-    logger.info("Copying root attributes from cells.zarr.zip to cell_info.zarr...")
     z_out.attrs.update(z_cells.attrs)
     
     z_out.attrs['polygon_offset'] = polygon_offset
@@ -354,14 +249,14 @@ def generate_cell_info_zarr(cells_zarr_path: str, target_dir: str, label_arg: st
         except AttributeError:
             pass 
 
-    # generate cell type hierarchy
     if hierarchy_levels:
         celltype_hierarchy = build_celltype_hierarchy(adata, hierarchy_levels)
         z_out.attrs['celltype_hierarchy'] = {'celltype_hierarchy_levels': hierarchy_levels, 'keys': celltype_hierarchy}
     else:
         z_out.attrs['celltype_hierarchy'] = {'celltype_hierarchy_levels': [], 'keys': {}}
     
-    logger.info("Successfully generated cell_info.zarr")
+    logger.info(f"[{uuid}] Successfully generated cell_info.zarr")
+    return n_cells
 
 
 def process_gene_worker(gene_idx, pos_data, qv_data, positions_group, q_scores_group, compressor):
@@ -370,18 +265,17 @@ def process_gene_worker(gene_idx, pos_data, qv_data, positions_group, q_scores_g
     q_scores_group.create_dataset(str(gene_idx), data=qv_data, chunks=True, compressor=compressor)
 
 
-def reformat_and_update_transcripts(transcripts_parquet: str, transcripts_zarr_zip: str, target_dir: str, max_workers: int = 8):
-    """Transforms explicit transcripts.parquet to a highly optimized Zarr format."""
-    transcripts_transformed = os.path.join(target_dir, "transformed_transcripts.zarr")
+def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcripts_zarr_zip: str, target_dir: str, max_workers: int = 8):
+    """Transforms explicit transcripts.parquet to a highly optimized Zarr format prefixed with uuid."""
+    transcripts_transformed = os.path.join(target_dir, f"{uuid}_transformed_transcripts.zarr")
 
     if not transcripts_parquet or not os.path.exists(transcripts_parquet):
-        logger.warning(f"Original transcripts not found at {transcripts_parquet}. Skipping formatting.")
+        logger.warning(f"[{uuid}] Transcripts not found at {transcripts_parquet}. Skipping formatting.")
         return
 
-    logger.info("Starting transcripts transformation from Parquet (Parallelized)...")
+    logger.info(f"[{uuid}] Starting transcripts transformation from Parquet (Parallelized)...")
 
     if os.path.exists(transcripts_transformed):
-        logger.info(f"Removing existing {transcripts_transformed} to overwrite.")
         shutil.rmtree(transcripts_transformed)
 
     store = zarr.DirectoryStore(transcripts_transformed)
@@ -389,16 +283,13 @@ def reformat_and_update_transcripts(transcripts_parquet: str, transcripts_zarr_z
     positions_group = zarr_root.create_group('positions')
     q_scores_group = zarr_root.create_group('q_scores')
 
-    logger.info("Reading transcripts.parquet...")
     df = pd.read_parquet(transcripts_parquet, columns=['feature_name', 'x_location', 'y_location', 'qv'])
 
     all_genes = sorted(df['feature_name'].dropna().unique().tolist())
     gene_names = [g for g in all_genes if not (g.lower().startswith('negcontrol') or g.lower().startswith('unassignedcodeword'))]
     num_genes = len(gene_names)
 
-    logger.info(f"Found {num_genes} valid target genes. Grouping coordinates and Q-scores...")
     compressor = numcodecs.Blosc(cname='zstd', clevel=3, shuffle=numcodecs.Blosc.BITSHUFFLE)
-
     grouped = df.groupby('feature_name')
     processed_count = 0
     
@@ -425,17 +316,15 @@ def reformat_and_update_transcripts(transcripts_parquet: str, transcripts_zarr_z
             future.result()
             processed_count += 1
             if processed_count % 100 == 0 or processed_count == num_genes:
-                logger.info(f"Created optimized zarr datasets for {processed_count}/{num_genes} genes")
+                logger.info(f"[{uuid}] Created zarr datasets for {processed_count}/{num_genes} genes")
 
-    logger.info("Appending gene annotations to transformed_transcripts.zarr...")
     positions_group.attrs.update({
         'gene_names': gene_names, 
-        'info': 'z.positions[i] contains flat array of x,y transcript coordinates, where i is the index of a gene in z.positions.attrs["gene_name"]'
+        'info': 'z.positions[i] contains flat array of x,y coordinates'
     })
     q_scores_group.attrs.update({'gene_names': gene_names})
 
     if transcripts_zarr_zip and os.path.exists(transcripts_zarr_zip):
-        logger.info(f"Copying root attributes from {transcripts_zarr_zip} to transformed_transcripts.zarr...")
         try:
             tz = zarr.open(transcripts_zarr_zip, mode='r')
             zarr_root.attrs.update(tz.attrs)
@@ -445,22 +334,23 @@ def reformat_and_update_transcripts(transcripts_parquet: str, transcripts_zarr_z
                 if 'density' not in zarr_root:
                     zarr_root.create_group('density')
                 zarr.copy(tz['density/gene'], zarr_root['density'], name='gene', if_exists='replace')
-                logger.info("Successfully copied 'density/gene'.")
         except Exception as e:
-            logger.error(f"Failed to copy from {transcripts_zarr_zip}: {e}")
-    else:
-        logger.warning(f"Could not find transcripts_zarr_zip to copy root attributes.")
-
-    logger.info("Transcripts transformation completed successfully.")
+            logger.error(f"[{uuid}] Failed to copy from {transcripts_zarr_zip}: {e}")
+            
+    logger.info(f"[{uuid}] Transcripts transformation completed.")
 
 
-def convert_ome_tiff(source_file_path: str, target_dir: str):
-    """Converts a specific OME-TIFF file and extracts channel metadata to target_dir."""
+
+def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str):
+    """
+    Extracts actual arrays from the lowest resolution TIFF level to generate
+    accurate contrast mappings and a PNG thumbnail, then executes the bioformats conversion.
+    """
     if not source_file_path or not os.path.exists(source_file_path):
-        logger.error(f"OME-TIFF source path missing or not found: {source_file_path}")
+        logger.error(f"[{uuid}] OME-TIFF source path missing: {source_file_path}")
         return
 
-    DEFAULT_COLORS = [[0, 26, 255], [7, 245, 59], [252, 3, 198], [255, 255, 0]]
+    DEFAULT_COLORS = [[0, 26, 255], [7, 245, 59], [252, 3, 198], [255, 255, 0], [0, 255, 255], [255, 0, 255]]
 
     def resolve_color(color_name):
         cmap = {
@@ -476,28 +366,65 @@ def convert_ome_tiff(source_file_path: str, target_dir: str):
                 if k in c: return v
         return None
 
-    target_file = os.path.basename(source_file_path)
-    logger.info(f"Extracting channel metadata from {target_file}...")
-    
+    # 1. Safely extract OME-XML
+    ome_xml_data = None
     try:
         with tifffile.TiffFile(source_file_path) as tif:
             ome_xml_data = tif.ome_metadata
-        
-        if ome_xml_data:
+    except Exception as e:
+        logger.warning(f"[{uuid}] Failed to read OME metadata: {e}")
+
+    # 2. Safely attempt to extract actual pixel data
+    lowest_res = None
+    try:
+        logger.info(f"[{uuid}] Extracting true pixel intensities and generating thumbnail...")
+        with tifffile.TiffFile(source_file_path) as tif:
+            series = tif.series[0]
+            lr = series.levels[-1].asarray()
+            
+            # Normalize shape to strictly (Channels, Y, X)
+            if lr.ndim == 2:
+                lr = lr[np.newaxis, :, :]
+            elif lr.ndim == 3:
+                if lr.shape[-1] <= min(lr.shape[0], lr.shape[1]) and lr.shape[-1] <= 10:
+                    lr = np.moveaxis(lr, -1, 0)
+            
+            lowest_res = lr
+            logger.info(f"[{uuid}] Detected {lowest_res.shape[0]} physical channels in image array.")
+
+            # Generate PNG Thumbnail
+            thumb_img_data = lowest_res[0].astype(np.float32)
+            vmax = np.percentile(thumb_img_data, 99.5)
+            if vmax > 0:
+                thumb_img_data = np.clip(thumb_img_data / vmax, 0, 1) * 255
+            else:
+                thumb_img_data = thumb_img_data * 0
+                
+            thumb_img = Image.fromarray(thumb_img_data.astype(np.uint8))
+            thumb_path = os.path.join(target_dir, f"{uuid}_thumbnail.png")
+            thumb_img.save(thumb_path)
+            logger.info(f"[{uuid}] Saved fast static thumbnail to {uuid}_thumbnail.png")
+
+    except Exception as e:
+        logger.warning(f"[{uuid}] Failed to extract pixels (often due to missing 'imagecodecs' package or J2K compression): {e}")
+        logger.warning(f"[{uuid}] Skipping thumbnail; falling back to XML metadata for config.")
+
+    # 3. Parse OME-XML for Names and Colors
+    ome_channels_parsed = []
+    size_as_float = 1.0
+    if ome_xml_data:
+        try:
             root = ET.fromstring(ome_xml_data)
             namespace = {'ome': 'http://www.openmicroscopy.org/Schemas/OME/2016-06'}
             pixels_elem = root.find('.//ome:Pixels', namespace)
             
-            size_as_float = 1.0
             if pixels_elem is not None:
-                physical_size_x = pixels_elem.get('PhysicalSizeX')
-                if physical_size_x:
-                    try: size_as_float = float(physical_size_x) 
+                px = pixels_elem.get('PhysicalSizeX')
+                if px:
+                    try: size_as_float = float(px)
                     except ValueError: pass
-    
+                    
             ome = from_xml(ome_xml_data)
-            channels_info = []
-            
             if ome.images and ome.images[0].pixels.channels:
                 for idx, channel in enumerate(ome.images[0].pixels.channels):
                     channel_kv = {}
@@ -506,10 +433,13 @@ def convert_ome_tiff(source_file_path: str, target_dir: str):
                             for ann in ome.structured_annotations:
                                 if getattr(ann, 'id', None) == ref.id:
                                     val = getattr(ann, 'value', None)
-                                    if hasattr(val, 'm'):
-                                        for m_item in val.m: channel_kv[m_item.k] = m_item.value
-                                    elif isinstance(val, dict):
-                                        channel_kv.update(val)
+                                    if val is not None:
+                                        ms_list = getattr(val, 'ms', getattr(val, 'm', None))
+                                        if ms_list is not None:
+                                            for m_item in ms_list: 
+                                                channel_kv[m_item.k] = m_item.value
+                                        elif isinstance(val, dict):
+                                            channel_kv.update(val)
                                         
                     channel_elem = root.find(f'.//ome:Channel[@ID="{channel.id}"]', namespace)
                     if channel_elem is not None:
@@ -519,230 +449,252 @@ def convert_ome_tiff(source_file_path: str, target_dir: str):
                             if k and v: channel_kv[k] = v
                             tag_name = child.tag.split('}')[-1]
                             if child.text and child.text.strip(): channel_kv[tag_name] = child.text.strip()
-
-                    long_name = channel_kv.get("Long name", "")
-                    purpose = channel_kv.get("Purpose", "")
-                    final_channel_name = f"{long_name}: {purpose}" if long_name and purpose else (long_name or purpose or channel.name or f"Channel_{idx}")
-
-                    def safe_int(key, default_val):
-                        val = channel_kv.get(key)
-                        if val is not None:
-                            try: return int(float(val))
-                            except (ValueError, TypeError): pass
-                        return default_val
-
-                    c_min, c_max = safe_int("Observed min", 0), safe_int("Observed max", 40000)
-                    c_default_lower, c_default_upper = safe_int("Suggested LUT min", 15000), safe_int("Suggested LUT max", 33000)
-
-                    mapped_color = resolve_color(channel_kv.get("Channel", ""))
-                    if mapped_color: channel_color = mapped_color
-                    elif idx < len(DEFAULT_COLORS): channel_color = DEFAULT_COLORS[idx]
-                    else: channel_color = [random.randint(0, 255), random.randint(0, 255), random.randint(0, 255)]
-
-                    channels_info.append({
-                        "channel_number": idx, "channel_name": final_channel_name, "color": channel_color,
-                        "contrast": {"min": c_min, "max": c_max, "defaultLower": c_default_lower, "defaultUpper": c_default_upper}
+                    
+                    ome_channels_parsed.append({
+                        "name": channel.name,
+                        "kv": channel_kv
                     })
-            
-            config_path = os.path.join(target_dir, "tiff_config.json")
-            with open(config_path, "w") as config_file:
-                json.dump({"physical_size_x": size_as_float, "channels": channels_info}, config_file, indent=4)
-            logger.info(f"Successfully wrote channel metadata to {config_path}")
+        except Exception as parse_e:
+            logger.warning(f"[{uuid}] Failed to parse OME-XML properly: {parse_e}")
+
+    # 4. Build Exact Channel Mappings
+    channels_info = []
+    num_channels_to_process = lowest_res.shape[0] if lowest_res is not None else len(ome_channels_parsed)
+    if num_channels_to_process == 0:
+        num_channels_to_process = 1  # Failsafe minimum
+
+    for idx in range(num_channels_to_process):
+        actual_min, actual_max, p99 = 0, 40000, 33000
+        
+        # A. If we successfully loaded pixels, calculate exact limits
+        if lowest_res is not None and idx < lowest_res.shape[0]:
+            c_data = lowest_res[idx]
+            actual_min = int(np.min(c_data))
+            actual_max = int(np.max(c_data))
+            p99 = int(np.percentile(c_data, 99.9))
+            if p99 <= actual_min:
+                p99 = actual_max if actual_max > actual_min else actual_min + 1
+
+        final_channel_name = f"Channel {idx}"
+        if num_channels_to_process == 1:
+            channel_color = [255, 255, 255] # White
+        elif idx < len(DEFAULT_COLORS):
+            channel_color = DEFAULT_COLORS[idx]
         else:
-            logger.warning(f"No OME-XML metadata found in {target_file}.")
+            channel_color = [random.randint(0, 255), random.randint(0, 255), random.randint(0, 255)]
+
+        # B. Override names/colors (and limits if pixels failed) using OME-XML
+        if idx < len(ome_channels_parsed):
+            meta = ome_channels_parsed[idx]
+            long_name = meta["kv"].get("Long name", "")
+            purpose = meta["kv"].get("Purpose", "")
             
+            if long_name and purpose:
+                final_channel_name = f"{long_name}: {purpose}"
+            else:
+                final_channel_name = long_name or purpose or meta["name"] or f"Channel {idx}"
+                
+            mapped_color = resolve_color(meta["kv"].get("Channel", ""))
+            if mapped_color:
+                channel_color = mapped_color
+
+            # If pixel loading failed, try to recover limits from XML
+            if lowest_res is None:
+                def safe_int(key, default_val):
+                    val = meta["kv"].get(key)
+                    if val is not None:
+                        try: return int(float(val))
+                        except: pass
+                    return default_val
+                    
+                actual_min = safe_int("Observed min", 0)
+                actual_max = safe_int("Observed max", 40000)
+                p99 = safe_int("Suggested LUT max", 33000)
+
+        channels_info.append({
+            "channel_number": idx,
+            "channel_name": final_channel_name,
+            "color": channel_color,
+            "contrast": {
+                "min": actual_min,
+                "max": actual_max,
+                "defaultLower": actual_min,
+                "defaultUpper": p99
+            }
+        })
+
+    config_path = os.path.join(target_dir, f"{uuid}_tiff_config.json")
+    try:
+        with open(config_path, "w") as config_file:
+            json.dump({"physical_size_x": size_as_float, "channels": channels_info}, config_file, indent=4)
+        logger.info(f"[{uuid}] Wrote verified channel stats to {uuid}_tiff_config.json")
     except Exception as e:
-        logger.error(f"Failed to extract OME-TIFF metadata: {e}")
+        logger.error(f"[{uuid}] Failed to write config: {e}")
+        
+    # 5. Execute bioformats conversion script
+    logger.info(f"[{uuid}] Starting OME-TIFF conversion with bioformats...")
+    zarr_out = f"{uuid}_morphology_focus_bioformats.zarr"
+    tiff_out = f"{uuid}_morphology_focus_bioformats.ome.tif"
+    zarr_out_path = os.path.join(target_dir, zarr_out)
+    tiff_out_path = os.path.join(target_dir, tiff_out)
 
-    logger.info(f"Starting OME-TIFF conversion with bioformats on {target_file}...")
+    if os.path.exists(zarr_out_path):
+        logger.info(f"[{uuid}] Purging old intermediate zarr: {zarr_out}")
+        shutil.rmtree(zarr_out_path)
+    if os.path.exists(tiff_out_path):
+        logger.info(f"[{uuid}] Purging old output tiff: {tiff_out}")
+        os.remove(tiff_out_path)
 
-    # Initialize conda environment and execute bioformats commands
     bash_script = f"""
     cd "{target_dir}"
     eval "$(conda shell.bash hook)"
     
     echo "Running bioformats2raw..."
-    bioformats2raw "{source_file_path}" morphology_focus_bioformats.zarr --max-workers 8 --tile_width 512 --tile_height 512 -p
+    bioformats2raw "{source_file_path}" {zarr_out} --max-workers 8 --tile_width 512 --tile_height 512 -p
     
     echo "Running raw2ometiff..."
-    raw2ometiff morphology_focus_bioformats.zarr morphology_focus_bioformats.ome.tif --compression zlib -p
+    raw2ometiff {zarr_out} {tiff_out} --compression zlib -p
     """
 
     try:
         subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
-        logger.info("OME-TIFF conversion completed successfully.")
+        logger.info(f"[{uuid}] OME-TIFF conversion completed successfully.")
     except subprocess.CalledProcessError as e:
-        logger.error(f"OME-TIFF conversion script failed with exit code {e.returncode}.")
+        logger.error(f"[{uuid}] OME-TIFF conversion script failed with exit code {e.returncode}.")
 
 
-def cleanup_intermediate_files(target_dir: str):
+
+
+def cleanup_intermediate_files(uuid: str, target_dir: str):
     """Deletes intermediary files generated strictly inside the output directory."""
-    logger.info("Cleaning up intermediate zarr from bioformats...")
+    logger.info(f"[{uuid}] Cleaning up intermediate zarr from bioformats...")
+    target_path = os.path.join(target_dir, f"{uuid}_morphology_focus_bioformats.zarr")
     
-    targets = [
-        "morphology_focus_bioformats.zarr",
-    ]
-    
-    for item in set(targets):
-        target_path = os.path.join(target_dir, item)
-        if os.path.exists(target_path):
-            try:
-                if os.path.isdir(target_path):
-                    shutil.rmtree(target_path)
-                else:
-                    os.remove(target_path)
-                logger.info(f"Deleted: {item}")
-            except Exception as e:
-                logger.warning(f"Failed to delete {item}: {e}")
+    if os.path.exists(target_path):
+        try:
+            if os.path.isdir(target_path):
+                shutil.rmtree(target_path)
+            else:
+                os.remove(target_path)
+        except Exception as e:
+            logger.warning(f"[{uuid}] Failed to delete intermediate files: {e}")
 
 
-def run_pipeline(args, base_dir=None):
-    """Coordinates which tasks to run based on the files provided."""
-    logger.info(f"Preparing pipeline deployment to: {args.output_dir}")
-    os.makedirs(args.output_dir, exist_ok=True)
+def main():
+    parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI")
+    parser.add_argument("-c", "--config", required=True, help="Path to processing configuration JSON file")
+    args = parser.parse_args()
+
+    # Fail early if missing required packages
+    bash_script = """
+    eval "$(conda shell.bash hook)"
+    bioformats2raw --help >/dev/null
+    raw2ometiff --help >/dev/null
+    """
+    try:
+        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
+        logger.info("bioformats2raw and raw2ometiff are installed and located.")
+    except subprocess.CalledProcessError:
+        logger.error("Need to install bioformats2raw and raw2ometiff. \n Run `$ conda install -c ome bioformats2raw raw2ometiff`")
+        return
+
+    # Load configuration
+    try:
+        with open(args.config, 'r') as f:
+            config = json.load(f)
+    except Exception as e:
+        logger.error(f"Failed to load config file: {e}")
+        return
+
+    output_dir = config.get("output_dir", "./output")
+    os.makedirs(output_dir, exist_ok=True)
+    threads = config.get("threads", 8)
+    tissues = config.get("tissues", [])
+
+    if not tissues:
+        logger.warning("No tissues found in config file.")
+        return
+
+    logger.info(f"=== Starting Data Prep Pipeline for {len(tissues)} tissue(s) ===")
+    
+    download_interaction_data(output_dir)
+
+    tissue_set_metadata = {}
 
     def find_file(base, pattern):
         if not base or not os.path.exists(base): return None
         matches = glob.glob(os.path.join(base, "**", pattern), recursive=True)
         return matches[0] if matches else None
 
-    # Auto-fill omitted inputs if a base_dir is supplied
-    if base_dir:
-        logger.info(f"Auto-discovering missing files inside: {base_dir}")
-        if not args.cells: args.cells = find_file(base_dir, "cells.zarr.zip")
-        if not args.h5ad: args.h5ad = find_file(base_dir, "*_cellcharter.h5ad")
-        if not args.celltypist_labels: args.celltypist_labels = find_file(base_dir, "*_predicted_labels.csv")
-        if not args.transcripts: args.transcripts = find_file(base_dir, "transcripts.parquet")
-        if not args.transcripts_zarr: args.transcripts_zarr = find_file(base_dir, "transcripts.zarr.zip")
-        if not args.ome_tiff: args.ome_tiff = find_file(base_dir, "*0000*.ome.tif*")
-        if not args.gene_panel: args.gene_panel = find_file(base_dir, "gene_panel.json")
-
-    # Determine execution mode (targeted vs full)
-    targeted_mode = bool(args.cells or args.transcripts or args.ome_tiff)
-    
-    run_cells = (args.cells is not None) if targeted_mode else True
-    run_transcripts = (args.transcripts is not None) if targeted_mode else True
-    run_tiff = (args.ome_tiff is not None) if targeted_mode else True
-
-    # Run processes
-    download_interaction_data(args.output_dir)
-
-    # Copy gene panel if found
-    if args.gene_panel and os.path.exists(args.gene_panel):
-        dest = os.path.join(args.output_dir, os.path.basename(args.gene_panel))
-        if os.path.abspath(args.gene_panel) != os.path.abspath(dest):
-            shutil.copy2(args.gene_panel, dest)
-            logger.info(f"Copied: {args.gene_panel}")
-
-    if run_cells and args.cells:
-        generate_cell_info_zarr(args.cells, args.output_dir, args.labels, args.cell_levels)
-        
-    if run_transcripts and args.transcripts:
-        reformat_and_update_transcripts(args.transcripts, args.transcripts_zarr, args.output_dir, args.threads)
-
-    if run_tiff and args.ome_tiff:
-        convert_ome_tiff(args.ome_tiff, args.output_dir)
-
-    cleanup_intermediate_files(args.output_dir)
-    
-    dataset_config = '../dataset_config.json'
-    if os.path.exists(dataset_config):
-        shutil.copy(dataset_config, args.output_dir)
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI")
-    
-    # Optional input source directors (used to auto-fill file args)
-    parser.add_argument("-d", "--dir", help="Local base directory to recursively auto-discover Xenium files")
-    parser.add_argument("-u", "--uuid", type=str, help="Single UUID string for hisepy pointing to a zipped directory")
-
-    # Core execution requirements
-    parser.add_argument("-o", "--output-dir", required=True, help="Workspace destination directory for the generated files")
-    parser.add_argument("-t", "--threads", type=int, default=8, help="Number of threads for parallel processing (default: 8)")
-    
-    # Explicit file inputs (triggers targeted execution if any are specified)
-    parser.add_argument("--cells", type=str, help="Explicit path to cells.zarr.zip")
-    parser.add_argument("--transcripts", type=str, help="Explicit path to transcripts.parquet")
-    parser.add_argument("--transcripts-zarr", type=str, help="Explicit path to transcripts.zarr.zip")
-    parser.add_argument("--h5ad", type=str, help="Explicit path to *_cellcharter.h5ad")
-    parser.add_argument("--celltypist-labels", type=str, help="Explicit path to *_predicted_labels.csv")
-    parser.add_argument("--ome-tiff", type=str, help="Explicit path to OME-TIFF file")
-    parser.add_argument("--gene-panel", type=str, help="Explicit path to gene_panel.json")
-    
-    parser.add_argument(
-        "-l", "--labels",  
-        help="Optional label CSV file in PATH=BARCODE_COL format. All columns besides the barcode col will be added as labels using their column names. (e.g., /path.csv=Barcodes)"
-    )
-    parser.add_argument(
-        "--cell-levels",  
-        nargs="*", 
-        default=None,
-        help="Optional label CSV file in PATH=BARCODE_COL format. All columns besides the barcode col will be added as labels using their column names. (e.g., /path.csv=Barcodes)"
-    )
-    
-    args = parser.parse_args()
-
-    print(args.cell_levels)
-    print('--------------------------')
-
-    # Fail early if missing packages
-    bash_script = """
-    eval "$(conda shell.bash hook)"
-    echo "checking for bioformats2raw..."
-    bioformats2raw --help >/dev/null
-    echo "checking for raw2ometiff..."
-    raw2ometiff --help >/dev/null
-    """
-
-    try:
-        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
-        logger.info("bioformats2raw and raw2ometiff are installed and located. Nice.")
-    except subprocess.CalledProcessError as e:
-        logger.error(f"Need to install bioformats2raw and raw2ometiff. \n run `$ conda install -c ome bioformats2raw raw2ometiff`")
-
-    # Targeted execution strictly to append labels to an existing output zarr
-    if args.dir and args.labels and not (args.cells or args.transcripts or args.ome_tiff):
-        logger.info("=== Adding cell labels to existing cell_info.zarr ===")
-        add_new_labels_to_cells_zarr(args.output_dir, args.labels)
-        return
-
-    logger.info("=== Starting Xenium Data Prep Pipeline ===")
-    
-    if args.uuid:
-        logger.info(f"Mode: hisepy UUID ({args.uuid})")
-        try:
-            import hisepy as hp
-        except ImportError:
-            logger.error("The 'hisepy' package is required for -u/--uuid but was not found.")
-            return
-
-        logger.info("Caching zipped directory via hisepy...")
-        paths = hp.cache_files([args.uuid])
-        
-        if not paths:
-            logger.error(f"Failed to cache files for UUID: {args.uuid}")
-            return
+    # Loop through all defined tissues
+    for tissue in tissues:
+        uuid = tissue.get("uuid")
+        if not uuid:
+            logger.error("Tissue configuration missing 'uuid'. Skipping.")
+            continue
             
-        cached_zip_path = paths if isinstance(paths, str) else paths[0]
+        logger.info(f"--- Processing Tissue: {uuid} ---")
         
-        if not os.path.exists(cached_zip_path):
-            logger.error(f"Cached path does not exist: {cached_zip_path}")
-            return
-            
-        with tempfile.TemporaryDirectory() as temp_dir:
-            logger.info("Unzipping downloaded bundle to temporary directory...")
+        input_dir = tissue.get("input_dir")
+
+        # Auto-discover or use explicit files
+        cells_zarr = tissue.get("cells_zarr") or find_file(input_dir, "cells.zarr.zip")
+        transcripts_pq = tissue.get("transcripts_parquet") or find_file(input_dir, "transcripts.parquet")
+        transcripts_zarr = tissue.get("transcripts_zarr_zip") or find_file(input_dir, "transcripts.zarr.zip")
+        ome_tiff = tissue.get("ome_tiff") or find_file(input_dir, "*0000*.ome.tif*")
+        gene_panel = tissue.get("gene_panel") or find_file(input_dir, "gene_panel.json")
+        dataset_config = tissue.get("dataset_config") or find_file(input_dir, "dataset_config.json")
+        
+        labels_arg = tissue.get("labels")
+        cell_levels = tissue.get("cell_levels")
+
+        n_cells = 0
+
+        if cells_zarr:
+            n_cells = generate_cell_info_zarr(uuid, cells_zarr, output_dir, labels_arg, cell_levels)
+
+        if transcripts_pq:
+            reformat_and_update_transcripts(uuid, transcripts_pq, transcripts_zarr, output_dir, threads)
+
+        if ome_tiff:
+            # Replaces the old sequence; builds JSON, PNG thumbnail, and outputs bioformats TIFF.
+            process_image_and_metadata(uuid, ome_tiff, output_dir)
+            cleanup_intermediate_files(uuid, output_dir)
+
+        # Parse species and panel tissue directly from the gene panel if it exists
+        species = "Unknown"
+        
+        if gene_panel and os.path.exists(gene_panel):
+            shutil.copy2(gene_panel, os.path.join(output_dir, f"{uuid}_gene_panel.json"))
             try:
-                shutil.unpack_archive(cached_zip_path, temp_dir)
-                run_pipeline(args, base_dir=temp_dir)
+                with open(gene_panel, 'r') as f:
+                    gp_data = json.load(f)
+                    panel_info = gp_data.get("payload", {}).get("panel", {})
+                    species = panel_info.get("species", "Unknown")
             except Exception as e:
-                logger.error(f"Failed to unzip and run pipeline on {cached_zip_path}: {e}")
-                return
-    else:
-        # Defaults to None unless -d is passed
-        run_pipeline(args, base_dir=args.dir)
+                logger.warning(f"[{uuid}] Failed to parse species from {gene_panel}: {e}")
+                
+        if dataset_config and os.path.exists(dataset_config):
+            shutil.copy2(dataset_config, os.path.join(output_dir, f"{uuid}_dataset_config.json"))
 
+        # Save metadata for tissue-set.json
+        tissue_set_metadata[uuid] = {
+            "tissueID": tissue.get("tissueID", "Unknown Tissue"),
+            "tissueType": tissue.get("tissueType", "Unknown Type"),
+            "chemistry": tissue.get("chemistry", "Unknown Platform"),
+            "description": tissue.get("description", ""),
+            "nCells": str(n_cells),
+            "species": species
+        }
+
+    # Write final tissue-set.json
+    tissue_set_path = os.path.join(output_dir, "tissue-set.json")
+    with open(tissue_set_path, "w") as ts_file:
+        json.dump(tissue_set_metadata, ts_file, indent=4)
+        
+    logger.info(f"Generated map file: {tissue_set_path}")
     logger.info("=== Pipeline Completed ===")
+
 
 if __name__ == "__main__":
     assert decode_cell_id_to_int('ffkpbaba-1') == 1437536272, '''

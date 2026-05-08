@@ -64,7 +64,7 @@ interface TissueSet {
     description: string;
     nCells?: string;
     species?: string;
-    panelTissue?: string;
+
   }
 }
 

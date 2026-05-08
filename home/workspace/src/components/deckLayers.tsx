@@ -62,7 +62,9 @@ interface TissueSet {
     tissueType: string;
     chemistry: string;
     description: string;
-    nCells?: string; // Add the string nCells key
+    nCells?: string;
+    species?: string;
+    panelTissue?: string;
   }
 }
 
@@ -156,6 +158,7 @@ const App: React.FC<AppProps> = ({ }) => {
   // Filter states
   const [activeTissueFilter, setActiveTissueFilter] = useState<string | null>(null);
   const [activeChemistryFilter, setActiveChemistryFilter] = useState<string | null>(null);
+  const [activeSpeciesFilter, setActiveSpeciesFilter] = useState<string | null>(null);
 
   // Fetch the tissue-set.json on mount
   useEffect(() => {
@@ -165,7 +168,8 @@ const App: React.FC<AppProps> = ({ }) => {
       .catch(err => console.error("Failed to load tissue-set.json", err));
   }, []);
 
-  // Compute unique filters dynamically
+
+  // compute unique filters dynamically
   const uniqueTissueTypes = useMemo(() => {
     if (!availableTissues) return [];
     return Array.from(new Set(Object.values(availableTissues).map(t => t.tissueType))).sort();
@@ -176,15 +180,26 @@ const App: React.FC<AppProps> = ({ }) => {
     return Array.from(new Set(Object.values(availableTissues).map(t => t.chemistry))).sort();
   }, [availableTissues]);
 
+  const uniqueSpecies = useMemo(() => {
+    if (!availableTissues) return [];
+    // Filter out undefined or "Unknown" species from the filter list
+    return Array.from(new Set(Object.values(availableTissues)
+      .map(t => t.species)
+      .filter(s => s && s !== "Unknown")
+    )).sort() as string[];
+  }, [availableTissues]); // <-- Add this
+
   // Filter the actual tissues list to display
   const filteredTissues = useMemo(() => {
     if (!availableTissues) return [];
     return Object.entries(availableTissues).filter(([, tissue]) => {
       const matchTissue = activeTissueFilter ? tissue.tissueType === activeTissueFilter : true;
       const matchChemistry = activeChemistryFilter ? tissue.chemistry === activeChemistryFilter : true;
-      return matchTissue && matchChemistry;
+      const matchSpecies = activeSpeciesFilter ? tissue.species === activeSpeciesFilter : true; // <-- Add this
+
+      return matchTissue && matchChemistry && matchSpecies;
     });
-  }, [availableTissues, activeTissueFilter, activeChemistryFilter]);
+  }, [availableTissues, activeTissueFilter, activeChemistryFilter, activeSpeciesFilter]);
 
 
   // ui theme based on system preference and/or darkmode toggle
@@ -703,7 +718,25 @@ const App: React.FC<AppProps> = ({ }) => {
               <CircularProgress />
             ) : (
               <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
-                <Typography variant="body2" color="text.secondary" sx={{ mr: 1, textTransform: 'uppercase', letterSpacing: 1 }}>Filter by Tissue:</Typography>
+
+                {/* SPECIES FILTER */}
+                {uniqueSpecies.length > 0 && (
+                  <>
+                    <Typography variant="body2" color="text.secondary" sx={{ mr: 1, textTransform: 'uppercase', letterSpacing: 1 }}>Species:</Typography>
+                    {uniqueSpecies.map(species => (
+                      <Chip
+                        key={species}
+                        label={species}
+                        onClick={() => setActiveSpeciesFilter(activeSpeciesFilter === species ? null : species)}
+                        color={activeSpeciesFilter === species ? "success" : "default"}
+                        variant={activeSpeciesFilter === species ? "filled" : "outlined"}
+                      />
+                    ))}
+                    <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />
+                  </>
+                )}
+
+                <Typography variant="body2" color="text.secondary" sx={{ mr: 1, textTransform: 'uppercase', letterSpacing: 1 }}>Tissue:</Typography>
                 {uniqueTissueTypes.map(type => (
                   <Chip
                     key={type}
@@ -743,31 +776,11 @@ const App: React.FC<AppProps> = ({ }) => {
               px: 2,
               display: 'flex',
               justifyContent: 'center',
-              alignItems: 'flex-start' // prevent cards from stretching vertically
+              alignItems: 'flex-start'
             }}>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center', maxWidth: 1200 }}>
-                {filteredTissues.map(([uuid, tissue], index) => (
-                  <Card key={uuid}
-                    sx={{
-                      width: 320,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      boxShadow: 3,
-                      // animation
-                      opacity: 0,
-                      animation: `${fadeInUp} 0.6s cubic-bezier(0.25, 0.8, 0.25, 1) forwards`,
-                      animationDelay: `${index * 0.08}s`,
-                      // hover effect 
-                      transition: 'transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease',
-                      border: '1px solid transparent',
-                      '&:hover': {
-                        transform: 'translateY(-6px)',
-                        boxShadow: mode === 'dark'
-                          ? '0 12px 28px rgba(144, 202, 249, 0.15)'
-                          : '0 12px 28px rgba(0, 0, 0, 0.15)',
-                        borderColor: theme.palette.primary.main,
-                      }
-                    }}>
+                {filteredTissues.map(([uuid, tissue]) => (
+                  <Card key={uuid} sx={{ width: 320, display: 'flex', flexDirection: 'column', boxShadow: 3 }}>
 
                     {/* Dynamic Thumbnail Rendered via Viv DeckGL Component */}
                     <TissueThumbnail uuid={uuid} mode={mode} />
@@ -781,11 +794,19 @@ const App: React.FC<AppProps> = ({ }) => {
                       <Box sx={{ mb: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                         <Chip label={tissue.tissueType} size="small" />
                         <Chip label={tissue.chemistry} size="small" />
+
+                        {/* SPECIES CHIP */}
+                        {tissue.species && tissue.species !== "Unknown" && (
+                          <Chip
+                            label={tissue.species}
+                            size="small"
+                          />
+                        )}
+
                         {tissue.nCells && (
                           <Chip
                             label={`${tissue.nCells} Cells`}
                             size="small"
-                            variant="outlined"
                           />
                         )}
                       </Box>

@@ -16,32 +16,9 @@ import { keyframes } from '@mui/system';
 // data layer imports
 import { SolidPolygonLayer, PathLayer } from '@deck.gl/layers';
 import type { Deck } from "@deck.gl/core";
-import PictureInPictureViewer from './customViv'
-import { getChannelStats, loadOmeTiff, loadOmeZarr } from '@hms-dbmi/viv';
+import { getChannelStats, loadOmeTiff } from '@hms-dbmi/viv';
 import { openArray, openGroup } from 'zarr';
-
 import { OrthographicViewport } from "@deck.gl/core";
-
-// local imports
-import type {
-  AppProps, TiffConfig, Channel, Contrast, CellAnnotationsColorMapType, CellsDataStateType, PolygonResolutionLevelType,
-  binaryPolygonDataType, ActiveSelectionType, OmeTiffDataType, ChannelStateType, CellAnnotationOptionType,
-  PolygonPickingInfo
-} from '../config/types';
-import { useDatssetInfo, useOMETiffConfig, usePolygonData } from './dataLoaders';
-import { useTranscriptsLayer } from './transcriptsLayer';
-import {
-  APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH,
-  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions, omeTiffScaleFactor
-} from '../config/constants';
-import { separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr } from '../utils/functions';
-import HeaderBar from '../ui/header';
-import CustomLoadingCircle from '../ui/loading'
-import DatasetInfoDisplay from './info'
-import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
-import { getPolygonTooltip } from '../utils/functions'
-import { handleImageDownload } from './imageSaver'
-
 import DeckGL from '@deck.gl/react';
 import {
   MultiscaleImageLayer,
@@ -50,6 +27,28 @@ import {
   getDefaultInitialViewState,
   ColorPaletteExtension
 } from '@hms-dbmi/viv';
+
+// local imports
+import type {
+  AppProps, Channel, CellAnnotationsColorMapType, CellsDataStateType, PolygonResolutionLevelType,
+  binaryPolygonDataType, ActiveSelectionType, OmeTiffDataType, ChannelStateType, CellAnnotationOptionType,
+  PolygonPickingInfo
+} from '../config/types';
+import { useDatssetInfo, useOMETiffConfig, usePolygonData } from './dataLoaders';
+import { useTranscriptsLayer } from './transcriptsLayer';
+import {
+  APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH,
+  TRANSCRIPT_COLORS, ANNOTATION_COLORS, polygonResolutionOptions
+} from '../config/constants';
+import { separateGroups, sumCellCountsOfVisibleGroups } from '../utils/functions';
+import HeaderBar from '../ui/header';
+import CustomLoadingCircle from '../ui/loading'
+import DatasetInfoDisplay from './info'
+import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
+import { getPolygonTooltip } from '../utils/functions'
+import { handleImageDownload } from './imageSaver'
+
+
 
 // initialize polygon worker
 const polygonWorker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {

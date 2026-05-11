@@ -29,6 +29,27 @@ import CustomLoadingCircle from '../ui/loading';
 import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu';
 import { Icon as IconifyIcon } from '@iconify/react';
 
+
+// --- CUSTOM HOOK: Persists state automatically by dataset UUID ---
+function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
+  const [stateMap, setStateMap] = useState<Record<string, T>>({});
+  const initRef = useRef(initialValue); // Cache initial value to prevent reference loops
+
+  // Get current value from map, or fallback to the initial value
+  const value = (uuid && stateMap[uuid] !== undefined) ? stateMap[uuid] : initRef.current;
+
+  const setValue = useCallback((action: T | ((prev: T) => T)) => {
+    if (!uuid) return;
+    setStateMap(prevMap => {
+      const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
+      const nextVal = typeof action === 'function' ? (action as Function)(prevVal) : action;
+      return { ...prevMap, [uuid]: nextVal };
+    });
+  }, [uuid]);
+
+  return [value, setValue] as const;
+}
+
 // --- Helper: Persistent Colors ---
 const usePersistentTranscriptColors = (
   selection: TranscriptsDropdownSelectionType,
@@ -54,11 +75,20 @@ const usePersistentTranscriptColors = (
 const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
   const [names, setNames] = useState<string[]>([]);
   const [isAvailable, setIsAvailable] = useState<boolean>(false);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // If no dataset is selected yet, reset and abort
+    if (!selectedDatasetUUID) {
+      setIsAvailable(false);
+      setNames([]);
+      return;
+    }
+
     let isMounted = true;
+    setLoading(true);
+
     const checkAvailability = async () => {
       try {
         const response = await fetch(`${ROOT_URL}/${selectedDatasetUUID}_transformed_transcripts.zarr/positions/.zattrs`);
@@ -92,6 +122,7 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
     };
 
     checkAvailability();
+
     return () => { isMounted = false; };
   }, [selectedDatasetUUID]);
 
@@ -102,25 +133,27 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
 export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: string | null) => {
   const { names: transcriptNames, isAvailable, loading: namesLoading } = useTranscriptAvailability(selectedDatasetUUID);
 
-  const [selection, setSelection] = useState<TranscriptsDropdownSelectionType>([]);
-  const [pointSize, setPointSize] = useState<number>(1);
-  const [maxPoints, setMaxPoints] = useState<number>(1000000);
-  const [viewType, setViewType] = useState<string>('points');
-  const [heatmapOpacity, setHeatmapOpacity] = useState<number>(0.8);
-  const [heatmapGridSize, setHeatmapGridSize] = useState<number>(30);
-  const [heatmapCountRange, setHeatmapCountRange] = useState<[number, number]>([0, 1]);
-  const [qScoreThreshold, setQScoreThreshold] = useState<number>(30);
-  const [menuAlignment, setMenuAlignment] = useState('points');
-  const [focusedTranscript, setFocusedTranscript] = useState<string | null>(null);
+  // --- CHANGED: Apply the per-dataset state hook ---
+  const [selection, setSelection] = usePerDatasetState<TranscriptsDropdownSelectionType>(selectedDatasetUUID, []);
+  const [pointSize, setPointSize] = usePerDatasetState<number>(selectedDatasetUUID, 1);
+  const [maxPoints, setMaxPoints] = usePerDatasetState<number>(selectedDatasetUUID, 1000000);
+  const [viewType, setViewType] = usePerDatasetState<string>(selectedDatasetUUID, 'points');
+  const [heatmapOpacity, setHeatmapOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.8);
+  const [heatmapGridSize, setHeatmapGridSize] = usePerDatasetState<number>(selectedDatasetUUID, 30);
+  const [heatmapCountRange, setHeatmapCountRange] = usePerDatasetState<[number, number]>(selectedDatasetUUID, [0, 1]);
+  const [qScoreThreshold, setQScoreThreshold] = usePerDatasetState<number>(selectedDatasetUUID, 30);
+  const [menuAlignment, setMenuAlignment] = usePerDatasetState<string>(selectedDatasetUUID, 'points');
+  const [focusedTranscript, setFocusedTranscript] = usePerDatasetState<string | null>(selectedDatasetUUID, null);
 
   // Paired Mode State
-  const [pairedTranscripts, setPairedTranscripts] = useState<string[]>([]);
-  const [blendedHeatmapColors, setBlendedHeatmapColors] = useState<Uint8Array>(new Uint8Array());
-  const [blendedHeatmapUpperBound, setBlendedHeatmapUpperBound] = useState<number>(100);
+  const [pairedTranscripts, setPairedTranscripts] = usePerDatasetState<string[]>(selectedDatasetUUID, []);
+  const [blendedHeatmapUpperBound, setBlendedHeatmapUpperBound] = usePerDatasetState<number>(selectedDatasetUUID, 100);
 
-  // Combined state to hold both polygons and counts 
-  const [pairedData, setPairedData] = useState<Record<string, { polygons: Uint32Array, counts: Uint8Array }>>({});
-  const [fetchingData, setFetchingData] = useState<Record<string, boolean>>({});
+  // Combined state to hold both polygons and counts (Cached specifically per dataset!)
+  const [pairedData, setPairedData] = usePerDatasetState<Record<string, { polygons: Uint32Array, counts: Uint8Array }>>(selectedDatasetUUID, {});
+  const [fetchingData, setFetchingData] = usePerDatasetState<Record<string, boolean>>(selectedDatasetUUID, {});
+
+  const [blendedHeatmapColors, setBlendedHeatmapColors] = useState<Uint8Array>(new Uint8Array());
 
   // generate the blended heatmap colors
   useEffect(() => {
@@ -132,7 +165,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     if (selection.length > 0 && (!focusedTranscript || !selection.find(s => s.label === focusedTranscript))) {
       setFocusedTranscript(selection[0].label);
     }
-  }, [selection, focusedTranscript]);
+  }, [selection, focusedTranscript, setFocusedTranscript]);
 
   // Keep pairedTranscripts in sync with selection, and clean up cached data
   useEffect(() => {
@@ -156,7 +189,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       });
       return changed ? next : prev;
     });
-  }, [selection]);
+  }, [selection, setPairedTranscripts, setPairedData]);
 
   // clear paired heatmap cache
   // When grid size or upper bound changes, clear the paired data cache 
@@ -164,12 +197,12 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   useEffect(() => {
     setPairedData({});
     setFetchingData({});
-  }, [heatmapGridSize, blendedHeatmapUpperBound]);
+  }, [heatmapGridSize, blendedHeatmapUpperBound, setPairedData, setFetchingData]);
 
 
   // --- BACKGROUND FETCH EFFECT FOR POLYGONS & COUNTS ---
   useEffect(() => {
-    if (viewType !== 'paired' || !selectedDatasetUUID) return; // Add safety check here
+    if (viewType !== 'paired' || !selectedDatasetUUID) return;
 
     pairedTranscripts.forEach((geneName) => {
       if (!pairedData[geneName] && !fetchingData[geneName]) {
@@ -177,7 +210,6 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
 
         // Fire both the polygon math AND the counts fetching at the same time
         Promise.all([
-          // Pass selectedDatasetUUID to both functions!
           makeBlendedHeatmapPolygons(ROOT_URL, geneName, heatmapGridSize, selectedDatasetUUID),
           getTranscriptCounts(ROOT_URL, geneName, blendedHeatmapUpperBound, 24, heatmapGridSize, selectedDatasetUUID)
         ])
@@ -192,7 +224,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
           });
       }
     });
-  }, [viewType, pairedTranscripts, pairedData, fetchingData, heatmapGridSize, blendedHeatmapUpperBound, selectedDatasetUUID]);
+  }, [viewType, pairedTranscripts, pairedData, fetchingData, heatmapGridSize, blendedHeatmapUpperBound, selectedDatasetUUID, setFetchingData, setPairedData]);
 
 
   const { transcriptsData, loading: dataLoading } = useTranscriptsData(
@@ -218,7 +250,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       }
       return prev;
     });
-  }, []);
+  }, [setPairedTranscripts]);
 
   const handleBlendedHeatmapUpperBoundChange = React.useCallback(
     (event: Event | React.SyntheticEvent<Element, Event>, value: number | number[]) => {
@@ -241,14 +273,14 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       setViewType('heatmap');
       setMenuAlignment('heatmap');
     }
-  }, [focusedTranscript, viewType, handlePairedTranscriptToggle]);
+  }, [focusedTranscript, viewType, handlePairedTranscriptToggle, setViewType, setMenuAlignment, setFocusedTranscript]);
 
   const handleMenuChange = useCallback((event: React.MouseEvent<HTMLElement>, newAlignment: string) => {
     if (newAlignment !== null) {
       setMenuAlignment(newAlignment);
       setViewType(newAlignment);
     }
-  }, []);
+  }, [setMenuAlignment, setViewType]);
 
   // --- LAYERS ---
   const layers = useMemo(() => {
@@ -308,7 +340,6 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       const poly1 = data1.polygons;
       const poly2 = data2.polygons;
 
-      const blendedHeatmapColors = generateBlendedHeatmapColors(25, 25);
       const opacity = Math.round(255 * heatmapOpacity);
 
       const mergedPolygons = [];
@@ -424,7 +455,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   }, [
     isAvailable, visible, transcriptsData, selection, viewType,
     heatmapGridSize, heatmapOpacity, pointSize, colorMap, focusedTranscript,
-    pairedTranscripts, pairedData, blendedHeatmapUpperBound
+    pairedTranscripts, pairedData, blendedHeatmapUpperBound, blendedHeatmapColors
   ]);
 
   // --- RENDER CONTROLS ---

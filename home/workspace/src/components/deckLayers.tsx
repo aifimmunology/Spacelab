@@ -392,9 +392,6 @@ const App: React.FC<AppProps> = ({ }) => {
 
   // states: polygons
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
-  const [cellAnnotations, setCellAnnotations] = useState<string>();
-  const [cellAnnotationsCodes, setCellAnnotationsCodes] = useState<Uint8Array>(new Uint8Array);
-  const [cellAnnotationsCats, setCellAnnotationsCats] = useState<string[]>([]);
   const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
 
   const [cellAnnotationsColorMap, setCellAnnotationsColorMap] = usePerDatasetState<CellAnnotationsColorMapType>(selectedDatasetUUID, {});
@@ -415,6 +412,8 @@ const App: React.FC<AppProps> = ({ }) => {
 
   const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<CellAnnotationOptionType[]>([]);
   const [isLoadingAnnotations, setIsLoadingAnnotations] = useState<boolean>(false);
+
+  const [cellColorOverrides, setCellColorOverrides] = usePerDatasetState<Record<string, [number, number, number]>>(selectedDatasetUUID, {});
 
   useEffect(() => {
     if (!selectedDatasetUUID) return;
@@ -516,7 +515,7 @@ const App: React.FC<AppProps> = ({ }) => {
       const cellKeys = Object.keys(separatedCellAnnotationsCodes) as string[]
       let i = 0;
       for (const key of cellKeys) {
-        cellColorMap[key] = ANNOTATION_COLORS[i];
+        cellColorMap[cats[i]] = ANNOTATION_COLORS[i];
         i++;
       }
       setCellAnnotationsColorMap(cellColorMap)
@@ -589,7 +588,7 @@ const App: React.FC<AppProps> = ({ }) => {
       if (layerVisibility[keyInt] === false) continue;
 
       const annotationValue = cellAnnotationsCats[keyInt]
-      const fillColor = cellAnnotationsColorMap[keyInt];
+      const fillColor = cellColorOverrides[annotationValue] || cellAnnotationsColorMap[annotationValue] || [128, 128, 128];
       const dataKey = key as keyof typeof binaryPolygonData
       const { positions, startIndices, length } = binaryPolygonData[dataKey];
 
@@ -644,7 +643,7 @@ const App: React.FC<AppProps> = ({ }) => {
     }
 
     return layers;
-  }, [binaryPolygonData, layerVisibility, polygonOpacity, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap]);
+  }, [binaryPolygonData, layerVisibility, polygonOpacity, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides]);
 
   // --- TRANSCRIPTS HOOK ---
   const {
@@ -1240,7 +1239,7 @@ const App: React.FC<AppProps> = ({ }) => {
                             const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
 
                             const renderLegendItem = (celltype: string, idx: number) => {
-                              const color = cellAnnotationsColorMap[idx] || [128, 128, 128, 200];
+                              const color = cellColorOverrides[celltype] || cellAnnotationsColorMap[celltype] || [128, 128, 128];
                               const positions = cellsDataState.cellAnnotationsCodes[idx];
                               const count = positions ? positions.length : 0;
                               const isVisible = layerVisibility[idx] !== false;
@@ -1253,17 +1252,19 @@ const App: React.FC<AppProps> = ({ }) => {
                                     size="small"
                                     sx={{ p: 0.5, mr: 0.5 }}
                                   />
-                                  <Box
-                                    sx={{
-                                      width: 16,
-                                      height: 16,
-                                      borderRadius: '50%',
-                                      backgroundColor: `rgba(${color.join(',')})`,
-                                      border: '1px solid #333',
-                                      mr: 1,
-                                      opacity: isVisible ? 1 : 0.5,
-                                    }}
-                                  />
+
+                                  <Box sx={{ display: 'flex', alignItems: 'center', mr: 1 }}>
+                                    <ColorSwatchPicker
+                                      color={color}
+                                      disabled={!isVisible}
+                                      onColorChange={(newRgb) => {
+                                        setCellColorOverrides(prev => ({
+                                          ...prev,
+                                          [celltype]: newRgb
+                                        }));
+                                      }}
+                                    />
+                                  </Box>
                                   <Typography variant="body2" sx={{ opacity: isVisible ? 1 : 0.5 }}>
                                     {celltype} ({count.toLocaleString()})
                                   </Typography>
@@ -1363,7 +1364,7 @@ const App: React.FC<AppProps> = ({ }) => {
                       handleCellsMenuTypeChange={handleCellsMenuTypeChange}
                     />
 
-                    {/* Polygon resolution slider */}
+                    {/* Polygon resolution buttons */}
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
                       <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
                         Resolution

@@ -49,6 +49,7 @@ import {
   getDefaultInitialViewState,
   ColorPaletteExtension
 } from '@hms-dbmi/viv';
+import { ColorSwatchPicker } from './ColorSwatchPicker';
 
 // initialize polygon worker
 const polygonWorker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
@@ -65,6 +66,7 @@ interface TissueSet {
     species?: string;
   }
 }
+
 
 // --- custom hook to persist state automatically by dataset UUID ---
 function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
@@ -222,6 +224,10 @@ const App: React.FC<AppProps> = ({ }) => {
   const [tissueLayerVisible, setTissueLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
   const [cellsLayerVisible, setCellsLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
 
+  // for tiff channels color picker 
+  const [channelColorOverrides, setChannelColorOverrides] = usePerDatasetState<Record<number, [number, number, number]>>(selectedDatasetUUID, {});
+
+
   const handleDataVisibility = useCallback((key: string, checked: boolean) => {
     if (key === 'tissue') {
       setTissueLayerVisible(checked);
@@ -240,6 +246,7 @@ const App: React.FC<AppProps> = ({ }) => {
 
   // Memoize Viv extensions
   const extensions = useMemo(() => [new ColorPaletteExtension()], []);
+
 
   useEffect(() => {
     // Wait until user selects a dataset
@@ -357,6 +364,8 @@ const App: React.FC<AppProps> = ({ }) => {
     }
   }, [omeTiffConfig, setChannelVisibility, setChannelContrast]);
 
+
+
   const imageChannelProps = useMemo(() => {
     if (!omeTiffConfig?.channels) {
       return { selections: [], colors: [], contrastLimits: [], channelsVisible: [] };
@@ -366,7 +375,10 @@ const App: React.FC<AppProps> = ({ }) => {
       selections: omeTiffConfig?.channels?.map((ch: Channel) => ({
         z: 0, t: 0, c: ch.channel_number
       })),
-      colors: omeTiffConfig?.channels?.map((ch: Channel) => ch.color),
+      // --- CHANGED: Check override first, fallback to original ---
+      colors: omeTiffConfig?.channels?.map((ch: Channel) =>
+        channelColorOverrides[ch.channel_number] || ch.color
+      ),
       contrastLimits: omeTiffConfig?.channels?.map((ch: Channel) =>
         channelContrast[ch.channel_number] || [ch.contrast.defaultLower, ch.contrast.defaultUpper]
       ),
@@ -374,7 +386,9 @@ const App: React.FC<AppProps> = ({ }) => {
         channelVisibility[ch.channel_number] ?? true
       ),
     };
-  }, [omeTiffConfig, channelContrast, channelVisibility]);
+  }, [omeTiffConfig, channelContrast, channelVisibility, channelColorOverrides]);
+
+
 
   // states: polygons
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
@@ -1085,16 +1099,17 @@ const App: React.FC<AppProps> = ({ }) => {
 
                               {/* Channel Header (Color Swatch + Name) */}
                               <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-                                <Box
-                                  sx={{
-                                    width: 16,
-                                    height: 16,
-                                    borderRadius: '50%',
-                                    backgroundColor: `rgb(${channel.color.join(', ')})`,
-                                    mr: 1,
-                                    opacity: 1
+
+                                <ColorSwatchPicker
+                                  color={channelColorOverrides[channel.channel_number] || channel.color}
+                                  onColorChange={(newRgb) => {
+                                    setChannelColorOverrides(prev => ({
+                                      ...prev,
+                                      [channel.channel_number]: newRgb
+                                    }));
                                   }}
                                 />
+
                                 <Typography variant="body1" sx={{ opacity: 1 }}>
                                   {channel.channel_name}
                                 </Typography>

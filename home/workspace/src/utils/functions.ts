@@ -29,6 +29,16 @@ export function encodeCellIdToStr(cellIdPrefix: number, datasetSuffix: number = 
 }
 
 
+export const rgbToHex = (r: number, g: number, b: number): string => {
+  return "#" + (1 << 24 | r << 16 | g << 8 | b).toString(16).slice(1).toUpperCase();
+};
+
+export const hexToRgb = (hex: string): [number, number, number] => {
+  const bigint = parseInt(hex.replace('#', ''), 16);
+  return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255];
+};
+
+
 export function separateGroups(codes: Uint8Array): Record<number, number[]> {
   // separate array of cell codes by annotation group/label
   // codes is a int encoded label

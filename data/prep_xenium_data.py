@@ -366,11 +366,17 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
                 if k in c: return v
         return None
 
-    # 1. Safely extract OME-XML
+    # extract ome metadata. For some reason, some tifs from Xenium will have no metadata. Seems safe to populate with
+    # borrowed metadata since it really just needs to specify channels, which don't change in this case. 
+    filler_ome_metadata = '''
+    <OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openmicroscopy.org/Schemas/OME/2016-06 http://www.openmicroscopy.org/Schemas/OME/2016-06/ome.xsd" UUID="urn:uuid:2338eacc-d46d-11ef-8c1a-3cecefd61389">\n  <Plate ID="Plate:0" WellOriginX="0.0" WellOriginXUnit="µm" WellOriginY="0.0" WellOriginYUnit="µm"/>\n  <Instrument ID="Instrument:0">\n    <Microscope Manufacturer="10x Genomics" Model="Xenium"/>\n  </Instrument>\n  <Image ID="Image:0">\n    <InstrumentRef ID="Instrument:0"/>\n    <Pixels ID="Pixels:0" DimensionOrder="XYZCT" Type="uint16" SizeX="17110" SizeY="20485" SizeZ="1" SizeC="4" SizeT="1" PhysicalSizeX="0.2125" PhysicalSizeXUnit="µm" PhysicalSizeY="0.2125" PhysicalSizeYUnit="µm">\n      <Channel ID="Channel:0" Name="DAPI" SamplesPerPixel="1">\n        <AnnotationRef ID="Annotation:0"/>\n      </Channel>\n      <Channel ID="Channel:1" Name="ATP1A1/CD45/E-Cadherin" SamplesPerPixel="1">\n        <AnnotationRef ID="Annotation:1"/>\n      </Channel>\n      <Channel ID="Channel:2" Name="18S" SamplesPerPixel="1">\n        <AnnotationRef ID="Annotation:2"/>\n      </Channel>\n      <Channel ID="Channel:3" Name="alphaSMA/Vimentin" SamplesPerPixel="1">\n        <AnnotationRef ID="Annotation:3"/>\n      </Channel>\n      <TiffData FirstZ="0" FirstT="0" FirstC="0" PlaneCount="1">\n        <UUID FileName="morphology_focus_0000.ome.tif">urn:uuid:2338e702-d46d-11ef-8c1a-3cecefd61389</UUID>\n      </TiffData>\n      <TiffData FirstZ="0" FirstT="0" FirstC="1" PlaneCount="1">\n        <UUID FileName="morphology_focus_0001.ome.tif">urn:uuid:2338ea2c-d46d-11ef-8c1a-3cecefd61389</UUID>\n      </TiffData>\n      <TiffData FirstZ="0" FirstT="0" FirstC="2" PlaneCount="1">\n        <UUID FileName="morphology_focus_0002.ome.tif">urn:uuid:2338eacc-d46d-11ef-8c1a-3cecefd61389</UUID>\n      </TiffData>\n      <TiffData FirstZ="0" FirstT="0" FirstC="3" PlaneCount="1">\n        <UUID FileName="morphology_focus_0003.ome.tif">urn:uuid:2338eb3a-d46d-11ef-8c1a-3cecefd61389</UUID>\n      </TiffData>\n    </Pixels>\n    <AnnotationRef ID="Annotation:0"/>\n    <AnnotationRef ID="Annotation:1"/>\n    <AnnotationRef ID="Annotation:2"/>\n    <AnnotationRef ID="Annotation:3"/>\n  </Image>\n  <StructuredAnnotations>\n    <MapAnnotation ID="Annotation:0">\n      <Value>\n        <M K="Purpose">Nuclear</M>\n      </Value>\n    </MapAnnotation>\n    <MapAnnotation ID="Annotation:1">\n      <Value>\n        <M K="Purpose">Boundary</M>\n      </Value>\n    </MapAnnotation>\n    <MapAnnotation ID="Annotation:2">\n      <Value>\n        <M K="Purpose">Interior - RNA</M>\n      </Value>\n    </MapAnnotation>\n    <MapAnnotation ID="Annotation:3">\n      <Value>\n        <M K="Purpose">Interior - Protein</M>\n      </Value>\n    </MapAnnotation>\n  </StructuredAnnotations>\n</OME>'
+    '''
     ome_xml_data = None
     try:
         with tifffile.TiffFile(source_file_path) as tif:
             ome_xml_data = tif.ome_metadata
+            if not ome_xml_data:
+                ome_xml_data = filler_ome_metadata
     except Exception as e:
         logger.warning(f"[{uuid}] Failed to read OME metadata: {e}")
 
@@ -677,7 +683,7 @@ def main():
         if dataset_config and os.path.exists(dataset_config):
             shutil.copy2(dataset_config, os.path.join(output_dir, f"{uuid}_dataset_config.json"))
 
-        # Save metadata for tissue-set.json
+        # Save metadata for tissue-set-manifest.json
         tissue_set_metadata[uuid] = {
             "tissueID": tissue.get("tissueID", "Unknown Tissue"),
             "tissueType": tissue.get("tissueType", "Unknown Type"),
@@ -687,8 +693,8 @@ def main():
             "species": species
         }
 
-    # Write final tissue-set.json
-    tissue_set_path = os.path.join(output_dir, "tissue-set.json")
+    # Write final tissue-set-manifest.json
+    tissue_set_path = os.path.join(output_dir, "tissue-set-manifest.json")
     with open(tissue_set_path, "w") as ts_file:
         json.dump(tissue_set_metadata, ts_file, indent=4)
         

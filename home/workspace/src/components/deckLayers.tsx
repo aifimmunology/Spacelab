@@ -138,10 +138,10 @@ const App: React.FC<AppProps> = ({ }) => {
 
   // Fetch the tissue-set.json on mount
   useEffect(() => {
-    fetch(`${ROOT_URL}/tissue-set.json`)
+    fetch(`${ROOT_URL}/tissue-set-manifest.json`)
       .then(res => res.json())
       .then(data => setAvailableTissues(data))
-      .catch(err => console.error("Failed to load tissue-set.json", err));
+      .catch(err => console.error("Failed to load tissue-set-manifest.json", err));
   }, []);
 
   // Compute unique filters dynamically
@@ -990,7 +990,7 @@ const App: React.FC<AppProps> = ({ }) => {
               backgroundColor: theme.palette.background.paper,
               borderRadius: 0,
               boxShadow: 3,
-              width: '25vw',
+              width: '28vw',
               minWidth: '300px',
               maxWidth: '400px',
               height: '100vh',

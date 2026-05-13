@@ -860,6 +860,33 @@ const App: React.FC<AppProps> = ({ }) => {
             gap: 0,
           }}>
 
+            {/* change data set button */}
+            <Tooltip title="Return to tissue selection screen" placement="right" arrow>
+              <IconButton
+                onClick={() => {
+                  // Clear the current session to drop the user back to the welcome screen
+                  setSelectedDatasetUUID(null);
+                  setActiveSection(null);
+                  setLoader(null);
+                  setViewState(null);
+                  setBinaryPolygonData(null); // Clear loaded polygons explicitly!
+                }}
+                sx={{
+                  width: HEADER_HEIGHT,
+                  height: 48,
+                  borderRadius: 0,
+                  backgroundColor: "transparent",
+                  color: theme.palette.text.primary,
+                  '&:hover': {
+                    backgroundColor: theme.palette.action.hover,
+                    color: theme.palette.text.primary,
+                  },
+                }}
+              >
+                <Icon icon="material-symbols-light:keyboard-return-rounded" width={ICON_WIDTH} height={ICON_HEIGHT} />
+              </IconButton>
+            </Tooltip>
+
             {/* Dataset info Button */}
             <Tooltip title="Data info" placement="right" arrow>
               <IconButton
@@ -1057,23 +1084,6 @@ const App: React.FC<AppProps> = ({ }) => {
                 {/* Dataset info Content */}
                 {activeSection === 'dataset-info' && (
                   <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                    <Box sx={{ pt: 2, pb: 1, px: 1 }}>
-                      <Button
-                        variant="contained"
-                        color="primary"
-                        fullWidth
-                        onClick={() => {
-                          // Clear the current session to drop the user back to the welcome screen
-                          setSelectedDatasetUUID(null);
-                          setActiveSection(null);
-                          setLoader(null);
-                          setViewState(null);
-                          setBinaryPolygonData(null); // Clear loaded polygons explicitly!
-                        }}
-                      >
-                        Change Data Set
-                      </Button>
-                    </Box>
                     <Box sx={{ flexGrow: 1, overflowY: 'auto', px: 1 }}>
                       {DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig }) as React.ReactNode}
                     </Box>

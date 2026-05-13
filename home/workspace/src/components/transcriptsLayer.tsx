@@ -136,7 +136,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   // --- CHANGED: Apply the per-dataset state hook ---
   const [selection, setSelection] = usePerDatasetState<TranscriptsDropdownSelectionType>(selectedDatasetUUID, []);
   const [pointSize, setPointSize] = usePerDatasetState<number>(selectedDatasetUUID, 1);
-  const [maxPoints, setMaxPoints] = usePerDatasetState<number>(selectedDatasetUUID, 1000000);
+  const [maxPoints, setMaxPoints] = usePerDatasetState<number>(selectedDatasetUUID, 800000);
   const [viewType, setViewType] = usePerDatasetState<string>(selectedDatasetUUID, 'points');
   const [heatmapOpacity, setHeatmapOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.8);
   const [heatmapGridSize, setHeatmapGridSize] = usePerDatasetState<number>(selectedDatasetUUID, 30);

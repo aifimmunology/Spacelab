@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 
-"""
-Usage:
-python prep_xenium_data.py --config /path/to/config.json
-"""
+'''
+Example usage:
+
+python 07_viz_app_data_conversion.py -u fa46ad71-d263-4f3f-96e1-89e89c764dd4 39886623-d525-4340-8a71-aac76adaab98
+
+'''
+
+import hisepy as hp
 
 import os
 import glob
@@ -406,6 +410,13 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
 
             final_uint8 = (np.clip(base_rgb, 0, 1) * 255).astype(np.uint8)
             thumb_img = Image.fromarray(final_uint8)
+            
+            thumb_img.thumbnail((800, 800), Image.Resampling.LANCZOS)
+            
+            logger.info(f"[{uuid}] Thumbnail resized safely to {thumb_img.size}")
+
+    except Exception as e:
+        logger.warning(f"[{uuid}] Failed to extract pixels for colorful thumbnail: {e}")
 
     except Exception as e:
         logger.warning(f"[{uuid}] Failed to extract pixels for colorful thumbnail: {e}")
@@ -585,8 +596,145 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
 
 def main():
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI")
-    parser.add_argument("-c", "--config", required=True, help="Path to processing configuration JSON file")
+    parser.add_argument("-u", "--uuids", nargs='+', required=True, help="list of uuids to xenium run output directories")
     args = parser.parse_args()
+    
+    project_dir = 'spatial-viz-tmp' # No / at the end!!
+    uuids = args.uuids
+
+    if not os.path.exists('/home/workspace/spatial-viz-tmp/') or len(os.listdir('/home/workspace/spatial-viz-tmp/')) == 0:
+        paths = hp.cache_files(uuids)
+        
+        
+        def move_files(project_dir: str, uuids: list[str], paths: list[str]) -> str:  
+            """
+            Untar and prep data
+            """
+            target_dir = f"/home/workspace/{project_dir}"
+            os.makedirs(target_dir, exist_ok=True)
+            tissue_ids = []
+            
+            for i, path in enumerate(paths):
+                splitpath = path.split('__')
+                tissue_id = [i for i in splitpath if i.startswith('TIS') or i.startswith('CP')][0]
+                tissue_ids.append(tissue_id)
+                os.makedirs(f"{target_dir}/{uuids[i]}", exist_ok=True)
+                print(f'---------- {tissue_id} ----------')
+                if path.endswith('.tar.gz'):
+                    subprocess.run(f'tar -xzf {path} -C {target_dir}/{uuids[i]} --strip-components=1', shell=True, check=True, executable='/bin/bash')
+                elif path.endswith('.tar'):
+                    subprocess.run(f'tar -xf {path} -C {target_dir}/{uuids[i]} --strip-components=1', shell=True, check=True, executable='/bin/bash')
+                else:
+                    print(f'{path.split("/")[-1]} must be .tar or .tar.gz')
+        
+            return tissue_ids
+        
+        
+        tissue_ids = move_files(project_dir, uuids, paths)
+        tis_to_uuid = dict(zip(tissue_ids, uuids))
+        
+        
+        additional_files = ['xenium-cellcharter-h5ad', 'xenium-gene-panel-json', 'xenium-celltypist-predicted-labels-csv']
+        
+        additional_files_results = hp.get_file_descriptors(query_dict={'fileType': additional_files, 'batchID':tissue_ids})
+        additional_files_tissue_ids = additional_files_results['descriptors']['file.batchID'].tolist()
+        additional_files_uuids = additional_files_results['descriptors']['file.id'].tolist()
+        
+        
+        additional_files_paths = hp.cache_files(additional_files_uuids)
+        
+        adatas = {}
+        # { 'uuid1': [df_from_h5ad, df_from_csv], 'uuid2': [...] }
+        obs_dfs = {}
+        
+        for i, path in enumerate(additional_files_paths):
+            file = path.split('/')[-1]
+            # tis_id = additional_files_tissue_ids[i] # Unused in this snippet, but kept for context
+            tis = additional_files_tissue_ids[i]
+            uuid = tis_to_uuid[tis]
+        
+            if uuid not in obs_dfs:
+                obs_dfs[uuid] = []
+                
+            if file.endswith('.h5ad'):
+                print(f"----- Reading {file} -----")
+                adata = sc.read_h5ad(path)
+                adatas[file] = adata
+                
+                if 'cluster_cellcharter' in adata.obs.columns:
+                    df_h5ad = adata.obs[['cluster_cellcharter']].copy()
+                    df_h5ad.index.name = 'cell_id' # Standardize the index name for merging
+                    obs_dfs[uuid].append(df_h5ad)
+                    
+            elif file == 'gene_panel.csv':
+                # Skip this specific file
+                pass
+                
+            elif file.endswith('.csv'):
+                print(f"----- Reading {file} -----")
+                df_csv = pd.read_csv(path)
+                
+                # We need to align these on cell_id. If cell_id is a column, make it the index.
+                if 'cell_id' in df_csv.columns:
+                    df_csv = df_csv.set_index('cell_id')
+                    
+                if 'predicted_labels' in df_csv.columns:
+                    df_csv = df_csv[['predicted_labels']].copy()
+                    df_csv.index.name = 'cell_id'
+                    obs_dfs[uuid].append(df_csv)
+        
+        # merge and save
+        for uuid, dfs_list in obs_dfs.items():
+            if not dfs_list:
+                continue # Skip if no dataframes were found for this UUID
+                
+            merged_df = dfs_list[0]
+            
+            for df in dfs_list[1:]:
+                merged_df = merged_df.join(df, how='outer') 
+                
+            out_dir = f'/home/workspace/{project_dir}/{uuid}'
+            
+            os.makedirs(out_dir, exist_ok=True)
+            
+            csv_out = os.path.join(out_dir, 'custom_labels.csv')
+            
+            merged_df.to_csv(csv_out)
+            print(f"Saved merged labels for {uuid} to {csv_out}")
+        
+        
+        base_config = {
+            "output_dir": f"/home/workspace/{project_dir}_app_ready",
+            "threads": 8,
+            "tissues": [ ]
+        }
+        
+        
+        for tis, uuid in tis_to_uuid.items():
+            base_config['tissues'].append(
+                {
+                    "uuid": uuid,
+                    "tissueID": tis,
+                    "tissueType": None, # added later
+                    "chemistry": "Xenium",
+                    "description": "A set of tissues for testing purposes.",
+                    "input_dir": f"/home/workspace/{project_dir}/{uuid}",
+                    "labels": f"/home/workspace/{project_dir}/{uuid}/custom_labels.csv=cell_id",
+                    "cell_levels": None
+                }
+            )
+        
+        
+        
+        os.makedirs(base_config['output_dir'], exist_ok=True)
+        with open(f"{base_config['output_dir']}/data-convert-config.json", 'w') as f:
+                json.dump(base_config, f, indent=4)
+        
+        # print(f"python prep_xenium_data.py --config {base_config['output_dir']}/data-convert-config.json")
+    
+    
+        ###########################
+
 
     bash_script = """
     eval "$(conda shell.bash hook)"
@@ -599,7 +747,7 @@ def main():
         return
 
     try:
-        with open(args.config, 'r') as f:
+        with open("/home/workspace/spatial-viz-tmp_app_ready/data-convert-config.json", 'r') as f:
             config = json.load(f)
     except Exception as e:
         logger.error(f"Failed to load config file: {e}")

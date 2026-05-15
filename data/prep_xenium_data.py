@@ -45,20 +45,14 @@ def format_cell_count(n: int) -> str:
     if n < 1000:
         return str(n)
     elif n < 1_000_000:
-        # Truncate to 1 decimal place (e.g., 999,999 -> 999.9k)
         val = int(n / 100) / 10.0
         return f"{val:g}k"
     else:
-        # Truncate to 1 decimal place (e.g., 2,398,005 -> 2.3M)
         val = int(n / 100000) / 10.0
         return f"{val:g}M"
 
 
 def decode_cell_id_to_int(cell_id_str: str) -> int:
-    """
-    Decodes a Xenium-style cell ID string of the form 'abcdefgh-1'
-    back into the original cell ID prefix as an integer.
-    """
     shifted_str = str(cell_id_str).split('-')[0]
     shifted_to_hex = {
         'a': '0', 'b': '1', 'c': '2', 'd': '3',
@@ -74,10 +68,6 @@ def decode_cell_id_to_int(cell_id_str: str) -> int:
 
 
 def encode_int_to_cell_id(cell_id_int: int, suffix: str = "-1") -> str:
-    """
-    Encodes an integer back into a Xenium-style cell ID string 
-    of the form 'abcdefgh-1'.
-    """
     try:
         hex_str = hex(cell_id_int)[2:]
     except TypeError:
@@ -95,7 +85,6 @@ def encode_int_to_cell_id(cell_id_int: int, suffix: str = "-1") -> str:
 
 
 def download_interaction_data(target_dir: str):
-    """Downloads CellPhoneDB interaction input csv."""
     logger.info("Downloading interaction_input.csv from CellPhoneDB...")
     url = "https://raw.githubusercontent.com/ventolab/cellphonedb-data/master/data/interaction_input.csv"
     dest = os.path.join(target_dir, "interaction_input.csv")
@@ -116,20 +105,16 @@ def download_interaction_data(target_dir: str):
 
 def match_cell_labs_based_on_id(id_to_lab_hash: dict, lab_key: str, zarr_ids: np.ndarray, indices_to_drop: list=[]) -> tuple[list[str], list[str]]:
     output_labels = []
-    
     for i, num in enumerate(zarr_ids):
         zarr_num = num[0]
         dataset = num[1]
         zarr_str = encode_int_to_cell_id(zarr_num, dataset)
-        
         label = id_to_lab_hash.get(zarr_str)
-        
         if label is not None:
             output_labels.append(label)
         else:
             if i not in indices_to_drop:
                 indices_to_drop.append(i)
-
     return output_labels, indices_to_drop
     
 
@@ -154,19 +139,18 @@ def build_celltype_hierarchy(data_obj: sc.AnnData, level_cols: list[str]) -> dic
                     if other_parent == parent:
                         continue
                     if level in hierarchy[other_parent] and l in hierarchy[other_parent][level]:
-                        raise ValueError(
-                            f"Collision: '{l}' in {level} appears under multiple parents"
-                        )
+                        raise ValueError(f"Collision: '{l}' in {level} appears under multiple parents")
               
             hierarchy[parent][level] = list(labels)
       
     return hierarchy
     
 
-def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, target_dir: str, label_arg: str = None, hierarchy_levels: list | None = None) -> int:
-    """Generates {uuid}_cell_info.zarr from explicit source files, applying custom labels, and returning the total cell count."""
-    logger.info(f"[{uuid}] Generating cell_info.zarr...")
-    out_zarr_path = os.path.join(target_dir, f"{uuid}_cell_info.zarr")
+def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: str, label_arg: str = None, hierarchy_levels: list | None = None) -> int:
+    """Generates cell_info.zarr INSIDE the master OME-Zarr directory."""
+    logger.info(f"[{uuid}] Generating cell_info.zarr inside master Zarr...")
+    
+    out_zarr_path = os.path.join(master_zarr_dir, "cell_info.zarr")
     
     if not cells_zarr_path or not os.path.exists(cells_zarr_path):
         logger.error(f"Missing {cells_zarr_path}. Cannot generate cell_info.zarr.")
@@ -226,7 +210,6 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, target_dir: str, la
             annotation_options.append(label_col)
 
     else:
-        # Fallback empty anndata if no labels provided
         adata = sc.AnnData(X=scipy.sparse.csr_matrix((n_cells, 1), dtype=np.float32))
 
     adata.obs['None'] = 'All cells'
@@ -241,10 +224,9 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, target_dir: str, la
     n_unique_obs = [len(pd.unique(adata.obs[obs])) for obs in adata.obs.columns.tolist()]
 
     if os.path.exists(out_zarr_path):
-        logger.info(f"[{uuid}] Removing existing {out_zarr_path} to write updated Zarr.")
         shutil.rmtree(out_zarr_path)
 
-    logger.info(f"[{uuid}] Writing anndata to {os.path.basename(out_zarr_path)}")
+    logger.info(f"[{uuid}] Writing anndata to {out_zarr_path}")
     adata.write_zarr(out_zarr_path, chunks=(adata.shape[0], 5))
 
     z_out = zarr.open(out_zarr_path, mode='a')
@@ -268,25 +250,23 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, target_dir: str, la
     else:
         z_out.attrs['celltype_hierarchy'] = {'celltype_hierarchy_levels': [], 'keys': {}}
     
-    logger.info(f"[{uuid}] Successfully generated cell_info.zarr")
     return n_cells
 
 
 def process_gene_worker(gene_idx, pos_data, qv_data, positions_group, q_scores_group, compressor):
-    """Worker function to write a single gene's dataset arrays to Zarr."""
     positions_group.create_dataset(str(gene_idx), data=pos_data, chunks=True, compressor=compressor)
     q_scores_group.create_dataset(str(gene_idx), data=qv_data, chunks=True, compressor=compressor)
 
 
-def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcripts_zarr_zip: str, target_dir: str, max_workers: int = 8):
-    """Transforms explicit transcripts.parquet to a highly optimized Zarr format prefixed with uuid."""
-    transcripts_transformed = os.path.join(target_dir, f"{uuid}_transformed_transcripts.zarr")
+def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcripts_zarr_zip: str, master_zarr_dir: str, max_workers: int = 8):
+    """Transforms explicit transcripts.parquet to a highly optimized Zarr format INSIDE the master OME-Zarr."""
+    logger.info(f"[{uuid}] Starting transcripts transformation from Parquet inside master Zarr...")
+    
+    transcripts_transformed = os.path.join(master_zarr_dir, "transformed_transcripts.zarr")
 
     if not transcripts_parquet or not os.path.exists(transcripts_parquet):
         logger.warning(f"[{uuid}] Transcripts not found at {transcripts_parquet}. Skipping formatting.")
         return
-
-    logger.info(f"[{uuid}] Starting transcripts transformation from Parquet (Parallelized)...")
 
     if os.path.exists(transcripts_transformed):
         shutil.rmtree(transcripts_transformed)
@@ -353,59 +333,184 @@ def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcr
     logger.info(f"[{uuid}] Transcripts transformation completed.")
 
 
-# def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str):
-#     """
-#     Process tiff image 
-#     """
-#     if not source_file_path or not os.path.exists(source_file_path):
-#         logger.error(f"[{uuid}] OME-TIFF source path missing: {source_file_path}")
-#         return
-
-#     zarr_out = f"{uuid}_morphology_focus_bioformats.zarr"
-#     tiff_out = f"{uuid}_morphology_focus_bioformats.ome.tif"
-#     zarr_out_path = os.path.join(target_dir, zarr_out)
-#     tiff_out_path = os.path.join(target_dir, tiff_out)
-
-#     if os.path.exists(zarr_out_path):
-#         logger.info(f"[{uuid}] Purging old intermediate zarr: {zarr_out}")
-#         shutil.rmtree(zarr_out_path)
-#     if os.path.exists(tiff_out_path):
-#         logger.info(f"[{uuid}] Purging old output tiff: {tiff_out}")
-#         os.remove(tiff_out_path)
-
-#     logger.info(f"[{uuid}] Starting OME-TIFF conversion Step 1 (bioformats2raw)...")
-#     bash_script_1 = f"""
-#     cd "{target_dir}"
-#     eval "$(conda shell.bash hook)"
-#     bioformats2raw "{source_file_path}" {zarr_out} --max-workers 8 -p
-#     """
-#     try:
-#         subprocess.run(bash_script_1, shell=True, check=True, executable='/bin/bash')
-#     except subprocess.CalledProcessError as e:
-#         logger.error(f"[{uuid}] bioformats2raw failed with exit code {e.returncode}.")
-#         return
-
-#     logger.info(f"[{uuid}] Starting OME-TIFF conversion Step 2 (raw2ometiff)...")
-#     bash_script_2 = f"""
-#     cd "{target_dir}"
-#     eval "$(conda shell.bash hook)"
-#     raw2ometiff {zarr_out} {tiff_out} -p
-#     """
-#     try:
-#         subprocess.run(bash_script_2, shell=True, check=True, executable='/bin/bash')
-#         logger.info(f"[{uuid}] OME-TIFF generated successfully!")
-#     except subprocess.CalledProcessError as e:
-#         logger.error(f"[{uuid}] raw2ometiff failed with exit code {e.returncode}.")
-
-
 def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str):
     """
-    Process tiff image 
+    Process TIFF image to pure NGFF OME-Zarr, generating a colored thumbnail 
+    and directly embedding display settings inside .zattrs.
     """
     if not source_file_path or not os.path.exists(source_file_path):
         logger.error(f"[{uuid}] OME-TIFF source path missing: {source_file_path}")
         return
-    zarr_out = f"{uuid}_morphology_focus.ome.zarr"
+
+    DEFAULT_COLORS = [[0, 26, 255], [7, 245, 59], [252, 3, 198], [255, 255, 0], [0, 255, 255], [255, 0, 255]]
+
+    def resolve_color(color_name):
+        cmap = {
+            "blue": [0, 0, 255], "red": [255, 0, 0], "green": [0, 255, 0],
+            "yellow": [255, 255, 0], "cyan": [0, 255, 255], "magenta": [255, 0, 255],
+            "white": [255, 255, 255], "orange": [255, 165, 0], "purple": [128, 0, 128],
+            "pink": [255, 192, 203], "gray": [128, 128, 128],
+            "dapi": [0, 26, 255], "fitc": [7, 245, 59], "tritc": [252, 3, 198]
+        }
+        if color_name:
+            c = str(color_name).lower().strip()
+            for k, v in cmap.items():
+                if k in c: return v
+        return None
+
+    ome_xml_data = None
+    try:
+        with tifffile.TiffFile(source_file_path) as tif:
+            ome_xml_data = tif.ome_metadata
+    except Exception as e:
+        logger.warning(f"[{uuid}] Failed to read OME metadata: {e}")
+
+    # Generate colorful thumbnail before bioformats2raw runs
+    lowest_res = None
+    thumb_img = None
+    try:
+        logger.info(f"[{uuid}] Extracting total tissue overview for colorful thumbnail...")
+        with tifffile.TiffFile(source_file_path) as tif:
+            series = tif.series[0]
+            lr = series.levels[-1].asarray()
+            
+            if lr.ndim == 2:
+                lr = lr[np.newaxis, :, :]
+            elif lr.ndim == 3:
+                if lr.shape[-1] <= min(lr.shape[0], lr.shape[1]) and lr.shape[-1] <= 10:
+                    lr = np.moveaxis(lr, -1, 0)
+            
+            lowest_res = lr
+            num_physical_channels = lowest_res.shape[0]
+
+            height, width = lowest_res.shape[1:]
+            base_rgb = np.zeros((height, width, 3), dtype=np.float32)
+
+            # Map up to 3 channels for a distinct color overview
+            if num_physical_channels > 0:
+                c0 = lowest_res[0].astype(np.float32)
+                vmax = np.percentile(c0, 99.9)
+                if vmax > 0: base_rgb[:, :, 2] = np.clip(c0 / vmax, 0, 1) # Blue
+
+            if num_physical_channels > 1:
+                c1 = lowest_res[1].astype(np.float32)
+                vmax = np.percentile(c1, 99.8)
+                if vmax > 0: base_rgb[:, :, 1] = np.clip(c1 / vmax, 0, 1) # Green
+
+            if num_physical_channels > 2:
+                red_sum = np.zeros((height, width), dtype=np.float32)
+                for i in range(2, num_physical_channels):
+                    red_sum += lowest_res[i].astype(np.float32)
+                vmax = np.percentile(red_sum, 99.8)
+                if vmax > 0: base_rgb[:, :, 0] = np.clip(red_sum / vmax, 0, 1) # Red
+
+            final_uint8 = (np.clip(base_rgb, 0, 1) * 255).astype(np.uint8)
+            thumb_img = Image.fromarray(final_uint8)
+
+    except Exception as e:
+        logger.warning(f"[{uuid}] Failed to extract pixels for colorful thumbnail: {e}")
+
+    # Parse OME-XML for Names and Colors
+    ome_channels_parsed = []
+    if ome_xml_data:
+        try:
+            root = ET.fromstring(ome_xml_data)
+            namespace = {'ome': 'http://www.openmicroscopy.org/Schemas/OME/2016-06'}
+            ome = from_xml(ome_xml_data)
+            if ome.images and ome.images[0].pixels.channels:
+                for idx, channel in enumerate(ome.images[0].pixels.channels):
+                    channel_kv = {}
+                    if hasattr(ome, 'structured_annotations') and ome.structured_annotations:
+                        for ref in getattr(channel, 'annotation_refs', []):
+                            for ann in ome.structured_annotations:
+                                if getattr(ann, 'id', None) == ref.id:
+                                    val = getattr(ann, 'value', None)
+                                    if val is not None:
+                                        ms_list = getattr(val, 'ms', getattr(val, 'm', None))
+                                        if ms_list is not None:
+                                            for m_item in ms_list: 
+                                                channel_kv[m_item.k] = m_item.value
+                                        elif isinstance(val, dict):
+                                            channel_kv.update(val)
+                                        
+                    channel_elem = root.find(f'.//ome:Channel[@ID="{channel.id}"]', namespace)
+                    if channel_elem is not None:
+                        channel_kv.update(channel_elem.attrib)
+                        for child in channel_elem.iter():
+                            k, v = child.attrib.get('Key'), child.attrib.get('Value')
+                            if k and v: channel_kv[k] = v
+                            tag_name = child.tag.split('}')[-1]
+                            if child.text and child.text.strip(): channel_kv[tag_name] = child.text.strip()
+                    
+                    ome_channels_parsed.append({
+                        "name": channel.name,
+                        "kv": channel_kv
+                    })
+        except Exception as parse_e:
+            logger.warning(f"[{uuid}] Failed to parse OME-XML properly: {parse_e}")
+
+    channels_info = []
+    num_channels_to_process = lowest_res.shape[0] if lowest_res is not None else len(ome_channels_parsed)
+    if num_channels_to_process == 0:
+        num_channels_to_process = 1
+
+    for idx in range(num_channels_to_process):
+        actual_min, actual_max, p99 = 0, 65535, 30000
+        
+        if lowest_res is not None and idx < lowest_res.shape[0]:
+            c_data = lowest_res[idx]
+            actual_min = int(np.min(c_data))
+            actual_max = int(np.max(c_data))
+            p99 = int(np.percentile(c_data, 99.9))
+            if p99 <= actual_min:
+                p99 = actual_max if actual_max > actual_min else actual_min + 1
+
+        final_channel_name = f"Channel {idx}"
+        if num_channels_to_process == 1:
+            channel_color = [255, 255, 255]
+        elif idx < len(DEFAULT_COLORS):
+            channel_color = DEFAULT_COLORS[idx]
+        else:
+            channel_color = [random.randint(0, 255), random.randint(0, 255), random.randint(0, 255)]
+
+        if idx < len(ome_channels_parsed):
+            meta = ome_channels_parsed[idx]
+            long_name = meta["kv"].get("Long name", "")
+            purpose = meta["kv"].get("Purpose", "")
+            
+            if long_name and purpose:
+                final_channel_name = f"{long_name}: {purpose}"
+            else:
+                final_channel_name = long_name or purpose or meta["name"] or f"Channel {idx}"
+                
+            mapped_color = resolve_color(meta["kv"].get("Channel", ""))
+            if mapped_color:
+                channel_color = mapped_color
+
+            if lowest_res is None:
+                def safe_int(key, default_val):
+                    val = meta["kv"].get(key)
+                    if val is not None:
+                        try: return int(float(val))
+                        except: pass
+                    return default_val
+                    
+                actual_min = safe_int("Observed min", 0)
+                actual_max = safe_int("Observed max", 65535)
+                p99 = safe_int("Suggested LUT max", 30000)
+
+        channels_info.append({
+            "channel_number": idx,
+            "channel_name": final_channel_name,
+            "color": channel_color,
+            "contrast": {
+                "defaultLower": actual_min,
+                "defaultUpper": p99
+            }
+        })
+
+    # The Master Zarr Path
+    zarr_out = f"{uuid}-spatial-viz.zarr"
     zarr_out_path = os.path.join(target_dir, zarr_out)
 
     if os.path.exists(zarr_out_path):
@@ -416,7 +521,7 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
     bash_script_1 = f"""
     cd "{target_dir}"
     eval "$(conda shell.bash hook)"
-    bioformats2raw "{source_file_path}" {zarr_out} --max-workers 8 --tile_width 512 --tile_height 512 -p
+    bioformats2raw "{source_file_path}" {zarr_out} --max-workers 8 -p
     """
     try:
         subprocess.run(bash_script_1, shell=True, check=True, executable='/bin/bash')
@@ -424,7 +529,7 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
         logger.error(f"[{uuid}] bioformats2raw failed with exit code {e.returncode}.")
         return
 
-    # --- THE MAGIC FIX: INJECT NGFF "OMERO" METADATA ---
+    # INJECT NGFF "OMERO" METADATA AND THUMBNAIL
     logger.info(f"[{uuid}] Injecting NGFF display settings into .zattrs...")
     zattrs_path = os.path.join(zarr_out_path, "0", ".zattrs")
     
@@ -435,7 +540,6 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
             
             omero_channels = []
             for ch in channels_info:
-                # NGFF requires hex colors without the hashtag (e.g., "FF0000")
                 hex_color = f"{ch['color'][0]:02x}{ch['color'][1]:02x}{ch['color'][2]:02x}".upper()
                 
                 omero_channels.append({
@@ -447,13 +551,12 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
                     "label": ch["channel_name"],
                     "window": {
                         "min": 0,
-                        "max": 65535,
+                        "max": int(ch["contrast"]["defaultUpper"]*1.5),
                         "start": ch["contrast"]["defaultLower"],
                         "end": ch["contrast"]["defaultUpper"]
                     }
                 })
             
-            # Append the standard Omero display config to the multiscale zarr
             zattrs["omero"] = {
                 "version": "0.4",
                 "name": "Tissue Image",
@@ -464,24 +567,20 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
                 json.dump(zattrs, f, indent=4)
                 
             logger.info(f"[{uuid}] Successfully embedded pure OME-NGFF omero metadata.")
+            
+            # Save thumbnail cleanly inside the root of the new Zarr
+            if thumb_img is not None:
+                thumb_path = os.path.join(zarr_out_path, "thumbnail.png")
+                thumb_img.save(thumb_path)
+                logger.info(f"[{uuid}] Packaged thumbnail.png inside the master Zarr.")
+
+            ome_dir = os.path.join(zarr_out_path, "OME")
+            if os.path.exists(ome_dir):
+                shutil.rmtree(ome_dir)
+                logger.info(f"[{uuid}] Cleaned up obsolete bioformats OME metadata directory.")
+
         except Exception as e:
-            logger.error(f"[{uuid}] Failed to inject .zattrs metadata: {e}")
-
-
-
-def cleanup_intermediate_files(uuid: str, target_dir: str):
-    """Deletes intermediary files generated strictly inside the output directory."""
-    logger.info(f"[{uuid}] Cleaning up intermediate zarr from bioformats...")
-    target_path = os.path.join(target_dir, f"{uuid}_morphology_focus_bioformats.zarr")
-    
-    if os.path.exists(target_path):
-        try:
-            if os.path.isdir(target_path):
-                shutil.rmtree(target_path)
-            else:
-                os.remove(target_path)
-        except Exception as e:
-            logger.warning(f"[{uuid}] Failed to delete intermediate files: {e}")
+            logger.error(f"[{uuid}] Failed to inject .zattrs metadata or thumbnail: {e}")
 
 
 def main():
@@ -489,20 +588,16 @@ def main():
     parser.add_argument("-c", "--config", required=True, help="Path to processing configuration JSON file")
     args = parser.parse_args()
 
-    # Fail early if missing required packages
     bash_script = """
     eval "$(conda shell.bash hook)"
     bioformats2raw --help >/dev/null
-    raw2ometiff --help >/dev/null
     """
     try:
         subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
-        logger.info("bioformats2raw and raw2ometiff are installed and located.")
     except subprocess.CalledProcessError:
-        logger.error("Need to install bioformats2raw and raw2ometiff. \n Run `$ conda install -c ome bioformats2raw raw2ometiff`")
+        logger.error("Need to install bioformats2raw. Run `$ conda install -c ome bioformats2raw`")
         return
 
-    # Load configuration
     try:
         with open(args.config, 'r') as f:
             config = json.load(f)
@@ -520,8 +615,7 @@ def main():
         return
 
     logger.info(f"=== Starting Data Prep Pipeline for {len(tissues)} tissue(s) ===")
-    
-    download_interaction_data(output_dir)
+    # download_interaction_data(output_dir)
 
     tissue_set_metadata = {}
 
@@ -530,7 +624,16 @@ def main():
         matches = glob.glob(os.path.join(base, "**", pattern), recursive=True)
         return matches[0] if matches else None
 
-    # Loop through all defined tissues
+    # --- GLOBAL CLEANUP ---
+    # Optional: Delete old _bioformats.zarr folders or .ome.tif files left in the output dir
+    # from previous script iterations to save drive space
+    for old_file in glob.glob(os.path.join(output_dir, "*_bioformats.zarr")) + glob.glob(os.path.join(output_dir, "*.ome.tif")):
+        logger.info(f"Cleaning up legacy output artifact: {old_file}")
+        if os.path.isdir(old_file):
+            shutil.rmtree(old_file)
+        else:
+            os.remove(old_file)
+
     for tissue in tissues:
         uuid = tissue.get("uuid")
         if not uuid:
@@ -541,7 +644,6 @@ def main():
         
         input_dir = tissue.get("input_dir")
 
-        # Auto-discover or use explicit files
         cells_zarr = tissue.get("cells_zarr") or find_file(input_dir, "cells.zarr.zip")
         transcripts_pq = tissue.get("transcripts_parquet") or find_file(input_dir, "transcripts.parquet")
         transcripts_zarr = tissue.get("transcripts_zarr_zip") or find_file(input_dir, "transcripts.zarr.zip")
@@ -552,37 +654,47 @@ def main():
         labels_arg = tissue.get("labels")
         cell_levels = tissue.get("cell_levels")
 
+        # process image first to create the master directory
+        master_zarr_dir = os.path.join(output_dir, f"{uuid}-spatial-viz.zarr")
+        
+        if ome_tiff:
+            process_image_and_metadata(uuid, ome_tiff, output_dir)
+        else:
+            # Failsafe: if there is no image, create the directory so cells/transcripts don't crash
+            os.makedirs(master_zarr_dir, exist_ok=True)
+
         n_cells = 0
 
+        # cells and transcripts inside the new master directory
         if cells_zarr:
-            n_cells = generate_cell_info_zarr(uuid, cells_zarr, output_dir, labels_arg, cell_levels)
+            n_cells = generate_cell_info_zarr(uuid, cells_zarr, master_zarr_dir, labels_arg, cell_levels)
 
         if transcripts_pq:
-            reformat_and_update_transcripts(uuid, transcripts_pq, transcripts_zarr, output_dir, threads)
+            reformat_and_update_transcripts(uuid, transcripts_pq, transcripts_zarr, master_zarr_dir, threads)
 
-        if ome_tiff:
-            # Replaces the old sequence; builds JSON, PNG thumbnail, and outputs bioformats TIFF.
-            process_image_and_metadata(uuid, ome_tiff, output_dir)
-            cleanup_intermediate_files(uuid, output_dir)
-
-        # Parse species directly from the gene panel if it exists
+        # configs in master zarr
         species = "Unknown"
+        tissue_type = tissue.get("tissueType", "Unknown Type")
         
         if gene_panel and os.path.exists(gene_panel):
-            shutil.copy2(gene_panel, os.path.join(output_dir, f"{uuid}_gene_panel.json"))
+            # Target is directly inside the `.ome.zarr` directory
+            target_gene_panel = os.path.join(master_zarr_dir, "gene_panel.json")
+            shutil.copy2(gene_panel, target_gene_panel)
             try:
-                with open(gene_panel, 'r') as f:
+                with open(target_gene_panel, 'r') as f:
                     gp_data = json.load(f)
                     panel_info = gp_data.get("payload", {}).get("panel", {})
                     species = panel_info.get("species", "Unknown")
-                    tissue_type = panel_info.get("tissue", "Unknown")
+                    if "tissue" in panel_info:
+                        tissue_type = panel_info["tissue"]
             except Exception as e:
                 logger.warning(f"[{uuid}] Failed to parse species from {gene_panel}: {e}")
                 
         if dataset_config and os.path.exists(dataset_config):
-            shutil.copy2(dataset_config, os.path.join(output_dir, f"{uuid}_dataset_config.json"))
+            # Target is directly inside the `.ome.zarr` directory
+            target_dataset_config = os.path.join(master_zarr_dir, "dataset_config.json")
+            shutil.copy2(dataset_config, target_dataset_config)
 
-        # Save metadata for tissue-set-manifest.json
         formatted_n_cells = format_cell_count(n_cells)
         tissue_set_metadata[uuid] = {
             "tissueID": tissue.get("tissueID", "Unknown Tissue"),
@@ -593,14 +705,12 @@ def main():
             "species": species
         }
 
-    # Write final tissue-set-manifest.json
     tissue_set_path = os.path.join(output_dir, "tissue-set-manifest.json")
     with open(tissue_set_path, "w") as ts_file:
         json.dump(tissue_set_metadata, ts_file, indent=4)
         
     logger.info(f"Generated map file: {tissue_set_path}")
     logger.info("=== Pipeline Completed ===")
-
 
 if __name__ == "__main__":
     assert decode_cell_id_to_int('ffkpbaba-1') == 1437536272, '''

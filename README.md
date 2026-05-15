@@ -44,7 +44,9 @@ The app and data will be running at `http://localhost:3000/`
 
 ### 0.11.0
 - Add support for multiple datasets (by adding the UUID to the dataset configuration).   
-- Store app state components based on data set uuid to enable saved state between data set changes  
+- Store app state components based on data set uuid to enable saved state between data set changes.  
+- Add OME-Zarr support for tissue images. 
+- One Zarr to rule them all.
 
 ### 0.10.0
 - Added working blended heatmap for paired transcripts.  

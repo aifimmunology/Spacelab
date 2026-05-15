@@ -292,12 +292,12 @@ const App: React.FC<AppProps> = ({ }) => {
         const channelNumber = selections[index].c;
         const current = updatedContrast[channelNumber];
         const defaultConfig = omeTiffConfig?.channels.find(c => c.channel_number === channelNumber);
-        
+
         // We overwrite if it's unset, or if it exactly matches the initialized default 
         // from omeTiffConfig (meaning the user hasn't manually adjusted it yet).
-        const isDefault = current && defaultConfig && 
-                          current[0] === defaultConfig.contrast.defaultLower && 
-                          current[1] === defaultConfig.contrast.defaultUpper;
+        const isDefault = current && defaultConfig &&
+          current[0] === defaultConfig.contrast.defaultLower &&
+          current[1] === defaultConfig.contrast.defaultUpper;
 
         if (!current || isDefault) {
           updatedContrast[channelNumber] = stat.contrastLimits as [number, number];
@@ -513,6 +513,7 @@ const App: React.FC<AppProps> = ({ }) => {
   };
 
   const handleCellAnnotationsChange = async (event: React.SyntheticEvent, selectedKey: string) => {
+    setIsLoadingPolygonAnnotations(true);
     try {
       let cats: string[] = [];
       let codeData: Uint8Array = new Uint8Array();
@@ -576,22 +577,50 @@ const App: React.FC<AppProps> = ({ }) => {
     }
   }, [cellsDataState.cellAnnotationsCats, setLayerVisibility]);
 
+
   useEffect(() => {
     polygonWorkerRef.current = polygonWorker;
 
     polygonWorker.onmessage = (event) => {
       const { type, payload } = event.data;
-      if (type === 'SUCCESS') setBinaryPolygonData(payload);
-      else if (type === 'ERROR') console.error('Polygon Worker Error:', payload);
+      if (type === 'SUCCESS') {
+        setBinaryPolygonData(payload);
+        setIsLoadingPolygonAnnotations(false);
+      }
+      else if (type === 'ERROR') {
+        console.error('Polygon Worker Error:', payload);
+        setIsLoadingPolygonAnnotations(false);
+      }
     };
 
-    polygonWorker.onerror = (err) => console.error('Polygon Worker encountered an error:', err);
+    polygonWorker.onerror = (err) => {
+      console.error('Polygon Worker encountered an error:', err);
+      setIsLoadingPolygonAnnotations(false);
+    }
 
     return () => {
       polygonWorker.terminate();
       polygonWorkerRef.current = null;
     };
   }, []);
+
+  // The effect that triggers the worker
+  useEffect(() => {
+    if (!polygonCoords || !cellsDataState?.cellAnnotationsCodes || !polygonWorkerRef.current) return;
+
+    const resolution = polygonResolutionOptions[polygonResolutionLevel];
+
+    setIsLoadingPolygonAnnotations(true);
+
+    polygonWorkerRef.current.postMessage({
+      polygonCoords,
+      polygonOffset,
+      resolutionLevel: resolution,
+      separatedCellAnnotationsCodes: cellsDataState.cellAnnotationsCodes
+    });
+
+  }, [polygonCoords, polygonOffset, polygonResolutionLevel, cellsDataState?.cellAnnotationsCodes]);
+
 
   useEffect(() => {
     if (!polygonCoords || !cellsDataState?.cellAnnotationsCodes || !polygonWorkerRef.current) return;
@@ -1222,6 +1251,7 @@ const App: React.FC<AppProps> = ({ }) => {
                               cellAnnotationsCats: [],
                             }));
                             setBinaryPolygonData(null);
+                            setIsLoadingPolygonAnnotations(false); // <-- ADD THIS
                             return;
                           }
                           handleCellAnnotationsChange(_event, newValue.value);
@@ -1247,7 +1277,7 @@ const App: React.FC<AppProps> = ({ }) => {
                         size="small"
                         isOptionEqualToValue={(option, value) => option.value === value.value}
                       />
-                      {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells'}></CustomLoadingCircle>)}
+                      {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells...'}></CustomLoadingCircle>)}
                     </Box>
 
                     {/* Cell annotations controls */}

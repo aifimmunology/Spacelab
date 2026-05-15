@@ -598,7 +598,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                     >
                       {isLoading ? (
                         <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                          {name} (<CustomLoadingCircle size={12} text="Loading" />)
+                          {name} (<CustomLoadingCircle size={12} text="Loading..." />)
                         </Box>
                       ) : (
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, width: '100%' }}>

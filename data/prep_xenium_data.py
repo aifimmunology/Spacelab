@@ -19,7 +19,6 @@ import numpy as np
 import pandas as pd
 import scanpy as sc
 import numcodecs
-import imagecodecs
 import scipy.sparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -39,6 +38,20 @@ logger = logging.getLogger(__name__)
 # Fixes compatibility between NumPy 2.0+ and older zarr/anndata versions
 if not hasattr(np, 'product'):
     np.product = np.prod
+
+
+def format_cell_count(n: int) -> str:
+    """Formats cell counts to a clean string, e.g., 103, 1k, 999.9k, 2.3M."""
+    if n < 1000:
+        return str(n)
+    elif n < 1_000_000:
+        # Truncate to 1 decimal place (e.g., 999,999 -> 999.9k)
+        val = int(n / 100) / 10.0
+        return f"{val:g}k"
+    else:
+        # Truncate to 1 decimal place (e.g., 2,398,005 -> 2.3M)
+        val = int(n / 100000) / 10.0
+        return f"{val:g}M"
 
 
 def decode_cell_id_to_int(cell_id_str: str) -> int:
@@ -340,11 +353,11 @@ def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcr
     logger.info(f"[{uuid}] Transcripts transformation completed.")
 
 
-
 def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str):
     """
-    Extracts actual arrays from the lowest resolution TIFF level to generate
-    accurate contrast mappings and a PNG thumbnail, then executes the bioformats conversion.
+    Extracts actual arrays from the lowest resolution TIFF level (fully zoomed out),
+    merges channels to generate a distinct COLOR PNG thumbnail, injects settings into the 
+    OME-XML, and executes the bioformats conversion.
     """
     if not source_file_path or not os.path.exists(source_file_path):
         logger.error(f"[{uuid}] OME-TIFF source path missing: {source_file_path}")
@@ -366,26 +379,21 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
                 if k in c: return v
         return None
 
-    # extract ome metadata. For some reason, some tifs from Xenium will have no metadata. Seems safe to populate with
-    # borrowed metadata since it really just needs to specify channels, which don't change in this case. 
-    filler_ome_metadata = '''
-    <OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openmicroscopy.org/Schemas/OME/2016-06 http://www.openmicroscopy.org/Schemas/OME/2016-06/ome.xsd" UUID="urn:uuid:2338eacc-d46d-11ef-8c1a-3cecefd61389">\n  <Plate ID="Plate:0" WellOriginX="0.0" WellOriginXUnit="µm" WellOriginY="0.0" WellOriginYUnit="µm"/>\n  <Instrument ID="Instrument:0">\n    <Microscope Manufacturer="10x Genomics" Model="Xenium"/>\n  </Instrument>\n  <Image ID="Image:0">\n    <InstrumentRef ID="Instrument:0"/>\n    <Pixels ID="Pixels:0" DimensionOrder="XYZCT" Type="uint16" SizeX="17110" SizeY="20485" SizeZ="1" SizeC="4" SizeT="1" PhysicalSizeX="0.2125" PhysicalSizeXUnit="µm" PhysicalSizeY="0.2125" PhysicalSizeYUnit="µm">\n      <Channel ID="Channel:0" Name="DAPI" SamplesPerPixel="1">\n        <AnnotationRef ID="Annotation:0"/>\n      </Channel>\n      <Channel ID="Channel:1" Name="ATP1A1/CD45/E-Cadherin" SamplesPerPixel="1">\n        <AnnotationRef ID="Annotation:1"/>\n      </Channel>\n      <Channel ID="Channel:2" Name="18S" SamplesPerPixel="1">\n        <AnnotationRef ID="Annotation:2"/>\n      </Channel>\n      <Channel ID="Channel:3" Name="alphaSMA/Vimentin" SamplesPerPixel="1">\n        <AnnotationRef ID="Annotation:3"/>\n      </Channel>\n      <TiffData FirstZ="0" FirstT="0" FirstC="0" PlaneCount="1">\n        <UUID FileName="morphology_focus_0000.ome.tif">urn:uuid:2338e702-d46d-11ef-8c1a-3cecefd61389</UUID>\n      </TiffData>\n      <TiffData FirstZ="0" FirstT="0" FirstC="1" PlaneCount="1">\n        <UUID FileName="morphology_focus_0001.ome.tif">urn:uuid:2338ea2c-d46d-11ef-8c1a-3cecefd61389</UUID>\n      </TiffData>\n      <TiffData FirstZ="0" FirstT="0" FirstC="2" PlaneCount="1">\n        <UUID FileName="morphology_focus_0002.ome.tif">urn:uuid:2338eacc-d46d-11ef-8c1a-3cecefd61389</UUID>\n      </TiffData>\n      <TiffData FirstZ="0" FirstT="0" FirstC="3" PlaneCount="1">\n        <UUID FileName="morphology_focus_0003.ome.tif">urn:uuid:2338eb3a-d46d-11ef-8c1a-3cecefd61389</UUID>\n      </TiffData>\n    </Pixels>\n    <AnnotationRef ID="Annotation:0"/>\n    <AnnotationRef ID="Annotation:1"/>\n    <AnnotationRef ID="Annotation:2"/>\n    <AnnotationRef ID="Annotation:3"/>\n  </Image>\n  <StructuredAnnotations>\n    <MapAnnotation ID="Annotation:0">\n      <Value>\n        <M K="Purpose">Nuclear</M>\n      </Value>\n    </MapAnnotation>\n    <MapAnnotation ID="Annotation:1">\n      <Value>\n        <M K="Purpose">Boundary</M>\n      </Value>\n    </MapAnnotation>\n    <MapAnnotation ID="Annotation:2">\n      <Value>\n        <M K="Purpose">Interior - RNA</M>\n      </Value>\n    </MapAnnotation>\n    <MapAnnotation ID="Annotation:3">\n      <Value>\n        <M K="Purpose">Interior - Protein</M>\n      </Value>\n    </MapAnnotation>\n  </StructuredAnnotations>\n</OME>'
-    '''
+    # 1. Safely extract OME-XML
     ome_xml_data = None
     try:
         with tifffile.TiffFile(source_file_path) as tif:
             ome_xml_data = tif.ome_metadata
-            if not ome_xml_data:
-                ome_xml_data = filler_ome_metadata
     except Exception as e:
         logger.warning(f"[{uuid}] Failed to read OME metadata: {e}")
 
     # 2. Safely attempt to extract actual pixel data
     lowest_res = None
     try:
-        logger.info(f"[{uuid}] Extracting true pixel intensities and generating thumbnail...")
+        logger.info(f"[{uuid}] Extracting total tissue overview for colorful thumbnail...")
         with tifffile.TiffFile(source_file_path) as tif:
             series = tif.series[0]
+            # Ensure we get the actual fully zoomed-out level of the pyramid
             lr = series.levels[-1].asarray()
             
             # Normalize shape to strictly (Channels, Y, X)
@@ -396,26 +404,55 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
                     lr = np.moveaxis(lr, -1, 0)
             
             lowest_res = lr
-            logger.info(f"[{uuid}] Detected {lowest_res.shape[0]} physical channels in image array.")
+            num_physical_channels = lowest_res.shape[0]
+            logger.info(f"[{uuid}] Detected {num_physical_channels} channels for thumbnail merge.")
 
-            # Generate PNG Thumbnail
-            thumb_img_data = lowest_res[0].astype(np.float32)
-            vmax = np.percentile(thumb_img_data, 99.5)
-            if vmax > 0:
-                thumb_img_data = np.clip(thumb_img_data / vmax, 0, 1) * 255
-            else:
-                thumb_img_data = thumb_img_data * 0
-                
-            thumb_img = Image.fromarray(thumb_img_data.astype(np.uint8))
+            # Generate Colorful PNG Thumbnail (Merging up to first 3 channels)
+            height, width = lowest_res.shape[1:]
+            
+            # Initialize separate RGB floats to prevent early clipping
+            base_rgb = np.zeros((height, width, 3), dtype=np.float32)
+
+            # 1. Map typical Blue channel (C0, usually DAPI/Nuclear)
+            if num_physical_channels > 0:
+                c0 = lowest_res[0].astype(np.float32)
+                vmax = np.percentile(c0, 99.9) # DAPI often needs high percentile to see sparse nuclei
+                if vmax > 0:
+                    base_rgb[:, :, 2] = np.clip(c0 / vmax, 0, 1) # Blue
+
+            # 2. Map typical Green channel (C1, often Boundary marker)
+            if num_physical_channels > 1:
+                c1 = lowest_res[1].astype(np.float32)
+                vmax = np.percentile(c1, 99.8)
+                if vmax > 0:
+                    base_rgb[:, :, 1] = np.clip(c1 / vmax, 0, 1) # Green
+
+            # 3. Map typical Red channel (C2/3, often Interior protein/RNA)
+            if num_physical_channels > 2:
+                # If 3 or 4 channels exist, merge remaining to Red for distinct overview
+                red_sum = np.zeros((height, width), dtype=np.float32)
+                for i in range(2, num_physical_channels):
+                    red_sum += lowest_res[i].astype(np.float32)
+                vmax = np.percentile(red_sum, 99.8)
+                if vmax > 0:
+                    base_rgb[:, :, 0] = np.clip(red_sum / vmax, 0, 1) # Red
+
+            # Convert to unit8 (0-255) for PIL
+            final_uint8 = (np.clip(base_rgb, 0, 1) * 255).astype(np.uint8)
+            thumb_img = Image.fromarray(final_uint8)
+            
             thumb_path = os.path.join(target_dir, f"{uuid}_thumbnail.png")
             thumb_img.save(thumb_path)
-            logger.info(f"[{uuid}] Saved fast static thumbnail to {uuid}_thumbnail.png")
+            logger.info(f"[{uuid}] Saved colorful static thumbnail to {uuid}_thumbnail.png")
 
     except Exception as e:
-        logger.warning(f"[{uuid}] Failed to extract pixels (often due to missing 'imagecodecs' package or J2K compression): {e}")
+        logger.warning(f"[{uuid}] Failed to extract pixels for colorful thumbnail: {e}")
         logger.warning(f"[{uuid}] Skipping thumbnail; falling back to XML metadata for config.")
 
     # 3. Parse OME-XML for Names and Colors
+    # ... (rest of function remains identical to previous Turn 2 implementation) ...
+    # (Restoring Turn 2 logic below to maintain injection functionality)
+    
     ome_channels_parsed = []
     size_as_float = 1.0
     if ome_xml_data:
@@ -504,7 +541,6 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
             if mapped_color:
                 channel_color = mapped_color
 
-            # If pixel loading failed, try to recover limits from XML
             if lowest_res is None:
                 def safe_int(key, default_val):
                     val = meta["kv"].get(key)
@@ -529,16 +565,13 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
             }
         })
 
-    config_path = os.path.join(target_dir, f"{uuid}_tiff_config.json")
-    try:
-        with open(config_path, "w") as config_file:
-            json.dump({"physical_size_x": size_as_float, "channels": channels_info}, config_file, indent=4)
-        logger.info(f"[{uuid}] Wrote verified channel stats to {uuid}_tiff_config.json")
-    except Exception as e:
-        logger.error(f"[{uuid}] Failed to write config: {e}")
+    # Pack into our standard JSON dictionary object
+    custom_config_data = {
+        "physical_size_x": size_as_float, 
+        "channels": channels_info
+    }
         
-    # 5. Execute bioformats conversion script
-    logger.info(f"[{uuid}] Starting OME-TIFF conversion with bioformats...")
+    # 5. Execute bioformats conversion script IN TWO STEPS
     zarr_out = f"{uuid}_morphology_focus_bioformats.zarr"
     tiff_out = f"{uuid}_morphology_focus_bioformats.ome.tif"
     zarr_out_path = os.path.join(target_dir, zarr_out)
@@ -551,24 +584,72 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
         logger.info(f"[{uuid}] Purging old output tiff: {tiff_out}")
         os.remove(tiff_out_path)
 
-    bash_script = f"""
+    # --- STEP 1: Generate the intermediate Zarr ---
+    logger.info(f"[{uuid}] Starting OME-TIFF conversion Step 1 (bioformats2raw)...")
+    bash_script_1 = f"""
     cd "{target_dir}"
     eval "$(conda shell.bash hook)"
-    
-    echo "Running bioformats2raw..."
     bioformats2raw "{source_file_path}" {zarr_out} --max-workers 8 --tile_width 512 --tile_height 512 -p
+    """
+    try:
+        subprocess.run(bash_script_1, shell=True, check=True, executable='/bin/bash')
+    except subprocess.CalledProcessError as e:
+        logger.error(f"[{uuid}] bioformats2raw failed with exit code {e.returncode}.")
+        return
+
     
-    echo "Running raw2ometiff..."
+    # --- STEP 2: INJECT OUR METADATA INTO THE ZARR ---
+    logger.info(f"[{uuid}] Injecting custom display settings into OME-XML...")
+    zarr_metadata_path = os.path.join(zarr_out_path, "OME", "METADATA.ome.xml")
+    if os.path.exists(zarr_metadata_path):
+        try:
+            ET.register_namespace('', 'http://www.openmicroscopy.org/Schemas/OME/2016-06')
+            tree = ET.parse(zarr_metadata_path)
+            root = tree.getroot()
+            ns = {'ome': 'http://www.openmicroscopy.org/Schemas/OME/2016-06'}
+            
+            image = root.find('.//ome:Image', ns)
+            if image is not None:
+                # NEW: Embed our JSON payload directly into the Image Description!
+                desc = image.find('ome:Description', ns)
+                if desc is None:
+                    desc = ET.SubElement(image, '{http://www.openmicroscopy.org/Schemas/OME/2016-06}Description')
+                desc.text = json.dumps(custom_config_data)
+
+            # Update the native Channel Tags so standard viewers (Fiji/QuPath) also see the right colors/names
+            pixels = root.find('.//ome:Pixels', ns)
+            if pixels is not None:
+                channels = pixels.findall('ome:Channel', ns)
+                for idx, ch_info in enumerate(channels_info):
+                    if idx < len(channels):
+                        channel_elem = channels[idx]
+                        channel_elem.set('Name', ch_info['channel_name'])
+                        
+                        # Convert RGB to signed 32-bit int for OME-XML
+                        r, g, b = ch_info['color']
+                        rgba_int = (r << 24) + (g << 16) + (b << 8) + 255
+                        if rgba_int > 2147483647:
+                            rgba_int -= 4294967296
+                        channel_elem.set('Color', str(rgba_int))
+
+            tree.write(zarr_metadata_path, encoding='utf-8', xml_declaration=True)
+            logger.info(f"[{uuid}] Successfully embedded custom config into OME-XML Description.")
+        except Exception as e:
+            logger.error(f"[{uuid}] Failed to inject XML metadata: {e}")
+
+    
+    # --- STEP 3: Bake the modified XML into the final TIFF ---
+    logger.info(f"[{uuid}] Starting OME-TIFF conversion Step 2 (raw2ometiff)...")
+    bash_script_2 = f"""
+    cd "{target_dir}"
+    eval "$(conda shell.bash hook)"
     raw2ometiff {zarr_out} {tiff_out} --compression zlib -p
     """
-
     try:
-        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
-        logger.info(f"[{uuid}] OME-TIFF conversion completed successfully.")
+        subprocess.run(bash_script_2, shell=True, check=True, executable='/bin/bash')
+        logger.info(f"[{uuid}] OME-TIFF generated successfully!")
     except subprocess.CalledProcessError as e:
-        logger.error(f"[{uuid}] OME-TIFF conversion script failed with exit code {e.returncode}.")
-
-
+        logger.error(f"[{uuid}] raw2ometiff failed with exit code {e.returncode}.")
 
 
 def cleanup_intermediate_files(uuid: str, target_dir: str):
@@ -667,7 +748,7 @@ def main():
             process_image_and_metadata(uuid, ome_tiff, output_dir)
             cleanup_intermediate_files(uuid, output_dir)
 
-        # Parse species and panel tissue directly from the gene panel if it exists
+        # Parse species directly from the gene panel if it exists
         species = "Unknown"
         
         if gene_panel and os.path.exists(gene_panel):
@@ -684,12 +765,13 @@ def main():
             shutil.copy2(dataset_config, os.path.join(output_dir, f"{uuid}_dataset_config.json"))
 
         # Save metadata for tissue-set-manifest.json
+        formatted_n_cells = format_cell_count(n_cells)
         tissue_set_metadata[uuid] = {
             "tissueID": tissue.get("tissueID", "Unknown Tissue"),
-            "tissueType": tissue.get("tissueType", "Unknown Type"),
+            "tissueType": gene_panel['payload']['panel']['tissue'],
             "chemistry": tissue.get("chemistry", "Unknown Platform"),
             "description": tissue.get("description", ""),
-            "nCells": str(n_cells),
+            "nCells": formatted_n_cells,
             "species": species
         }
 

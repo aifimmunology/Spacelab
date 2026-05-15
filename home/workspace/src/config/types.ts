@@ -51,21 +51,22 @@ export interface DatasetConfig {
 
 // image layer
 export interface Contrast {
-    min: number;
-    max: number;
-    defaultLower: number;
-    defaultUpper: number;
+  min: number;
+  max: number;
+  defaultLower: number;
+  defaultUpper: number;
 }
 
 export interface Channel {
-    channel_number: number;
-    channel_name: string;
-    color: number[];
-    contrast: Contrast;
+  channel_number: number;
+  channel_name: string;
+  color: number[];
+  contrast: Contrast;
 }
 
 export interface TiffConfig {
-    channels: Channel[];
+  physical_size_x: number;
+  channels: Channel[];
 }
 
 // yes yes, needs work :( 

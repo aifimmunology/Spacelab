@@ -4,7 +4,7 @@ import { ROOT_URL } from '../config/constants';
 
 import {
   DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType,
-  TiffConfig, TranscriptsData, DatasetConfig
+  TiffConfig, TranscriptsData, DatasetConfig, OmeTiffDataType
 } from '../config/types';
 import { omeTiffScaleFactor, nObsCutoff, DefaultTiffConfig } from '../config/constants';
 import {
@@ -316,26 +316,93 @@ export const useTranscriptsData = (
   return { transcriptsData, loading, error };
 };
 
-export const useOMETiffConfig = (ROOT_URL: string, uuid: string | null) => {
-  const [tiffMetadata, setTiffMetadata] = useState<TiffConfig>();
+
+// Fallback colors just in case a channel lacks a color tag
+const DEFAULT_COLORS: [number, number, number][] = [
+  [0, 26, 255],   // DAPI / Blue
+  [7, 245, 59],   // FITC / Green
+  [252, 3, 198],  // TRITC / Magenta
+  [255, 255, 0],  // Yellow
+  [0, 255, 255],  // Cyan
+  [255, 0, 255]   // Magenta
+];
+
+export const useOMETiffConfig = (loader: OmeTiffDataType | null) => {
+  const [tiffMetadata, setTiffMetadata] = useState<TiffConfig | undefined>();
+
   useEffect(() => {
-    if (!uuid) return;
+    // Wait until Viv successfully parses the native OME-TIFF headers
+    if (!loader || !loader.metadata || !loader.metadata.Pixels) return;
 
-    const fetchTiffConfig = async () => {
-      try {
-        const response = await fetch(`${ROOT_URL}/${uuid}_tiff_config.json`);
-        if (!response.ok) {
-          throw new Error(`Failed to fetch TIFF config: ${response.statusText}`);
+    try {
+      // 1. Attempt to parse custom metadata injected by prep_xenium_data.py
+      if (loader.metadata.Description) {
+        try {
+          const embeddedConfig = JSON.parse(loader.metadata.Description);
+          if (embeddedConfig && embeddedConfig.channels) {
+            // Update max to be 50% more than defaultUpper for embedded config
+            embeddedConfig.channels.forEach((ch: any) => {
+              if (ch.contrast && ch.contrast.defaultUpper) {
+                ch.contrast.max = ch.contrast.defaultUpper * 1.5;
+              }
+            });
+            console.log("Successfully mapped embedded OME-TIFF metadata to config:", embeddedConfig);
+            setTiffMetadata(embeddedConfig);
+            return;
+          }
+        } catch (err) {
+          console.warn('No valid JSON found in Description tag, falling back to parsed pixels.');
         }
-        const config = await response.json() as TiffConfig;
-        setTiffMetadata(config as TiffConfig);
-      } catch (err) {
-        console.error('Error fetching TIFF config:', err);
-        setTiffMetadata(DefaultTiffConfig);
       }
-    };
 
-    fetchTiffConfig();
-  }, [ROOT_URL, uuid]);
+      const pixels = loader.metadata.Pixels;
+
+      // 2. Extract physical pixel size
+      const physical_size_x = pixels.PhysicalSizeX || 1.0;
+
+      // 3. Map Viv's parsed Channels into your App's config format
+      const channels = pixels.Channels || [];
+      const parsedChannels = channels.map((ch: any, idx: number) => {
+
+        // Extract Name (Fallback to 'Channel N' if missing)
+        const name = ch.Name || `Channel ${idx}`;
+
+        // Extract Color (Viv returns RGBA like [255, 0, 0, 255], we just need RGB)
+        let color: [number, number, number];
+        if (ch.Color && ch.Color.length >= 3) {
+          color = [ch.Color[0], ch.Color[1], ch.Color[2]];
+        } else {
+          color = DEFAULT_COLORS[idx % DEFAULT_COLORS.length];
+        }
+
+        // Standard 16-bit OME-TIFF defaults for contrast
+        // You can adjust these if your images generally run darker or brighter
+        const defaultUpper = 7000;
+        return {
+          channel_number: idx,
+          channel_name: name,
+          color: color,
+          contrast: {
+            min: 1,
+            max: defaultUpper * 1.5,
+            defaultLower: 1,
+            defaultUpper: defaultUpper
+          }
+        };
+      });
+
+      const config: TiffConfig = {
+        physical_size_x,
+        channels: parsedChannels
+      };
+
+      console.log("Successfully mapped native OME-TIFF metadata to config:", config);
+      setTiffMetadata(config);
+
+    } catch (err) {
+      console.error('Error parsing native TIFF metadata:', err);
+    }
+  }, [loader]);
+
   return { omeTiffConfig: tiffMetadata };
-}
+};

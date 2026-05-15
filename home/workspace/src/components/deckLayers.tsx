@@ -27,7 +27,7 @@ import type {
   binaryPolygonDataType, ActiveSelectionType, OmeTiffDataType, ChannelStateType, CellAnnotationOptionType,
   PolygonPickingInfo
 } from '../config/types';
-import { useDatssetInfo, useOMETiffConfig, usePolygonData } from './dataLoaders';
+import { useDatssetInfo, useOMEZarrConfig, usePolygonData } from './dataLoaders';
 import { useTranscriptsLayer } from './transcriptsLayer';
 import {
   APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH,
@@ -241,7 +241,7 @@ const App: React.FC<AppProps> = ({ }) => {
   // don't preserve tiff info so they unmount cleanly. performance impact if stored
   const [loader, setLoader] = useState<OmeTiffDataType | null>(null);
   const [autoProps, setAutoProps] = useState<ChannelStateType>(null);
-  const { omeTiffConfig } = useOMETiffConfig(loader);
+  const { omeTiffConfig } = useOMEZarrConfig(loader);
 
   // View state management for DeckGL
   const [viewState, setViewState] = useState<any>(null);
@@ -250,17 +250,20 @@ const App: React.FC<AppProps> = ({ }) => {
   const extensions = useMemo(() => [new ColorPaletteExtension()], []);
 
 
+
+
   useEffect(() => {
-    // Wait until user selects a dataset
     if (!selectedDatasetUUID) return;
-
     let mounted = true;
-    loadOmeTiff(`${ROOT_URL}/${selectedDatasetUUID}_morphology_focus_bioformats.ome.tif`)
-      .then((loader: OmeTiffDataType) => {
-        setLoader(loader);
-        console.log('OME-TIFF loaded successfully:', loader);
 
-        // Initialize DeckGL ViewState
+    // Crucial: The Zarr URL must end in /0/ so Zarrita knows it's a directory
+    const zarrUrl = `${ROOT_URL}/${selectedDatasetUUID}_morphology_focus.ome.zarr/0/`;
+
+    loadOmeZarr(zarrUrl, { type: 'multiscales' })
+      .then((loader: any) => {
+        if (!mounted) return;
+        setLoader(loader);
+
         if (loader && loader.data) {
           const defaultViewState = getDefaultInitialViewState(loader.data, { height: window.innerHeight, width: window.innerWidth }, 0.5) as any;
           setViewState({
@@ -269,10 +272,11 @@ const App: React.FC<AppProps> = ({ }) => {
           });
         }
       })
-      .catch((err: any) => console.error('OME-TIFF load error:', err));
+      .catch(console.error);
 
     return () => { mounted = false; };
   }, [selectedDatasetUUID]);
+
 
 
   // compute the props for the ome tiff (color, contrast, selections, etc.)

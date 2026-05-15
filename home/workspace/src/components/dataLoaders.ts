@@ -317,92 +317,48 @@ export const useTranscriptsData = (
 };
 
 
-// Fallback colors just in case a channel lacks a color tag
-const DEFAULT_COLORS: [number, number, number][] = [
-  [0, 26, 255],   // DAPI / Blue
-  [7, 245, 59],   // FITC / Green
-  [252, 3, 198],  // TRITC / Magenta
-  [255, 255, 0],  // Yellow
-  [0, 255, 255],  // Cyan
-  [255, 0, 255]   // Magenta
-];
 
-export const useOMETiffConfig = (loader: OmeTiffDataType | null) => {
-  const [tiffMetadata, setTiffMetadata] = useState<TiffConfig | undefined>();
+
+
+export const useOMEZarrConfig = (loader: any) => {
+  const [config, setConfig] = useState<TiffConfig | undefined>();
 
   useEffect(() => {
-    // Wait until Viv successfully parses the native OME-TIFF headers
-    if (!loader || !loader.metadata || !loader.metadata.Pixels) return;
+    // Wait until Viv loads the .zattrs metadata
+    if (!loader || !loader.metadata || !loader.metadata.omero) return;
 
     try {
-      // 1. Attempt to parse custom metadata injected by prep_xenium_data.py
-      if (loader.metadata.Description) {
-        try {
-          const embeddedConfig = JSON.parse(loader.metadata.Description);
-          if (embeddedConfig && embeddedConfig.channels) {
-            // Update max to be 50% more than defaultUpper for embedded config
-            embeddedConfig.channels.forEach((ch: any) => {
-              if (ch.contrast && ch.contrast.defaultUpper) {
-                ch.contrast.max = ch.contrast.defaultUpper * 1.5;
-              }
-            });
-            console.log("Successfully mapped embedded OME-TIFF metadata to config:", embeddedConfig);
-            setTiffMetadata(embeddedConfig);
-            return;
-          }
-        } catch (err) {
-          console.warn('No valid JSON found in Description tag, falling back to parsed pixels.');
-        }
-      }
+      const omero = loader.metadata.omero;
 
-      const pixels = loader.metadata.Pixels;
+      const channels = omero.channels.map((ch: any, idx: number) => {
+        // Convert the NGFF Hex "FF0000" string back to RGB [255, 0, 0] for Deck.gl
+        const hex = ch.color || "FFFFFF";
+        const r = parseInt(hex.substring(0, 2), 16);
+        const g = parseInt(hex.substring(2, 4), 16);
+        const b = parseInt(hex.substring(4, 6), 16);
 
-      // 2. Extract physical pixel size
-      const physical_size_x = pixels.PhysicalSizeX || 1.0;
-
-      // 3. Map Viv's parsed Channels into your App's config format
-      const channels = pixels.Channels || [];
-      const parsedChannels = channels.map((ch: any, idx: number) => {
-
-        // Extract Name (Fallback to 'Channel N' if missing)
-        const name = ch.Name || `Channel ${idx}`;
-
-        // Extract Color (Viv returns RGBA like [255, 0, 0, 255], we just need RGB)
-        let color: [number, number, number];
-        if (ch.Color && ch.Color.length >= 3) {
-          color = [ch.Color[0], ch.Color[1], ch.Color[2]];
-        } else {
-          color = DEFAULT_COLORS[idx % DEFAULT_COLORS.length];
-        }
-
-        // Standard 16-bit OME-TIFF defaults for contrast
-        // You can adjust these if your images generally run darker or brighter
-        const defaultUpper = 7000;
         return {
           channel_number: idx,
-          channel_name: name,
-          color: color,
+          channel_name: ch.label || `Channel ${idx}`,
+          color: [r, g, b],
           contrast: {
-            min: 1,
-            max: defaultUpper * 1.5,
-            defaultLower: 1,
-            defaultUpper: defaultUpper
+            min: ch.window?.min ?? 0,
+            max: ch.window?.max ?? 65535,
+            defaultLower: ch.window?.start ?? 0,
+            defaultUpper: ch.window?.end ?? 30000
           }
         };
       });
 
-      const config: TiffConfig = {
-        physical_size_x,
-        channels: parsedChannels
-      };
-
-      console.log("Successfully mapped native OME-TIFF metadata to config:", config);
-      setTiffMetadata(config);
+      setConfig({
+        physical_size_x: 0.2125, // Fallback Xenium size, or grab from multiscales
+        channels
+      });
 
     } catch (err) {
-      console.error('Error parsing native TIFF metadata:', err);
+      console.error('Error parsing OME-Zarr omero metadata:', err);
     }
   }, [loader]);
 
-  return { omeTiffConfig: tiffMetadata };
+  return { omeTiffConfig: config }; // Kept the return variable name so you don't have to rewrite your App.tsx variables!
 };

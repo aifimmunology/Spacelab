@@ -597,8 +597,9 @@ def main():
     parser.add_argument("-t", "--tissue-ids", nargs='+', required=True, help="list of tissue IDs (batch IDs)")
     parser.add_argument("-d", "--dirs", nargs='+', required=True, help="list of directories containing xenium run output")
     parser.add_argument("-c", "--cellcharter", nargs='+', required=True, help="list of paths to cellcharter h5ad files")
-    parser.add_argument("-l", "--celltypist", nargs='+', required=True, help="list of paths to celltypist CSV files")
+    parser.add_argument("-l", "--cell-labels", nargs='+', required=True, help="list of paths to celltypist (or custom) CSV files")
     parser.add_argument("-g", "--gene-panel", nargs='+', required=True, help="list of paths to gene panel json files")
+    parser.add_argument("--cell-levels", nargs='+', required=True, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
 
     args = parser.parse_args()
     
@@ -606,9 +607,9 @@ def main():
 
     # deploying from a HISE IDE
     if args.uuids:
-        if any([args.tissue_ids, args.dirs, args.cellcharter, args.celltypist, args.gene_panel]):
+        if any([args.tissue_ids, args.dirs, args.cellcharter, args.cell_labels, args.gene_panel]):
             logger.error("""
-                         When using --uuids, you should not provide --tissue-ids, --dirs, --cellcharter, --celltypist, or --gene-panel arguments. 
+                         When using --uuids, you should not provide --tissue-ids, --dirs, --cellcharter, --cell-labels, or --gene-panel arguments. 
                          These will be automatically retrieved based on the UUIDs provided.""")
             return
         
@@ -645,7 +646,10 @@ def main():
         tis_to_uuid = dict(zip(tissue_ids, uuids))
         
         # get additional files for each tissue
-        additional_files = ['xenium-cellcharter-h5ad', 'xenium-gene-panel-json', 'xenium-celltypist-predicted-labels-csv']
+        additional_files = ['xenium-cellcharter-h5ad', 'xenium-gene-panel-json']
+
+        if args.cell_labels:
+            additional_files.append('xenium-celltypist-predicted-labels-csv')
         
         additional_files_results = hp.get_file_descriptors(query_dict={'fileType': additional_files, 'batchID':tissue_ids})
         additional_files_tissue_ids = additional_files_results['descriptors']['file.batchID'].tolist()
@@ -653,10 +657,13 @@ def main():
         
         additional_files_paths = hp.cache_files(additional_files_uuids)
 
+        if not args.cell_labels:
+            additional_files_paths += args.cell_labels
+
     # pipeline data
     elif args.dirs:
-        if not all([args.tissue_ids, args.cellcharter, args.celltypist, args.gene_panel]):
-            logger.error("When using --dirs, you must also provide --tissue-ids, --cellcharter, --celltypist, and --gene-panel arguments.")
+        if not all([args.tissue_ids, args.cellcharter, args.cell_labels, args.gene_panel]):
+            logger.error("When using --dirs, you must also provide --tissue-ids, --cellcharter, --cell-labels, and --gene-panel arguments.")
             return
         paths = args.dirs
         uuids = [str(uuid_lib.uuid4()) for _ in paths]
@@ -704,10 +711,12 @@ def main():
             if 'cell_id' in df_csv.columns:
                 df_csv = df_csv.set_index('cell_id')
                 
-            if 'predicted_labels' in df_csv.columns:
-                df_csv = df_csv[['predicted_labels']].copy()
+            cols = [c for c in df_csv.columns if c != 'cell_id']
+            if cols:
+                df_csv = df_csv[cols].copy()
                 df_csv.index.name = 'cell_id'
                 obs_dfs[uuid].append(df_csv)
+            
     
     # merge and save
     for uuid, dfs_list in obs_dfs.items():
@@ -746,7 +755,7 @@ def main():
                 "description": "A set of tissues for testing purposes.",
                 "input_dir": f"/home/workspace/{project_dir}/{uuid}",
                 "labels": f"/home/workspace/{project_dir}/{uuid}/custom_labels.csv=cell_id",
-                "cell_levels": None
+                "cell_levels": args.cell_levels
             }
         )
     

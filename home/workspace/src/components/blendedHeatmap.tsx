@@ -17,7 +17,7 @@ interface DensityGeneAttrs {
  * Fetches CSR data from a Zarr store and generates flat polygon coordinates for Deck.gl
  */
 export async function makeBlendedHeatmapPolygons(ROOT_URL: string, feature: string, heatmapGridSize: number = 30, selectedDatasetUUID: string | null): Promise<Uint32Array> {
-    const basePath = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transformed_transcripts.zarr/density/gene`;
+    const basePath = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transcripts/density/gene`;
 
     // 1. Fetch Attributes
     const attrsResponse = await fetch(`${basePath}/.zattrs`);
@@ -112,7 +112,7 @@ export async function makeBlendedHeatmapPolygons(ROOT_URL: string, feature: stri
 export async function getTranscriptCounts(
     ROOT_URL: string, feature: string, capMax: number, targetMax: number = 10, heatmapGridSize: number = 30, selectedDatasetUUID: string | null,
 ): Promise<Uint8Array> {
-    const basePath = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transformed_transcripts.zarr/density/gene`;
+    const basePath = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transcripts/density/gene`;
 
     // 1. Fetch Attributes
     const attrsResponse = await fetch(`${basePath}/.zattrs`);

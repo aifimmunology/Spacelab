@@ -22,7 +22,7 @@ import {
   omeTiffScaleFactor,
 } from '../config/constants';
 
-// Imported your updated function that returns both { polygons, counts }
+import { ColorSwatchPicker } from './ColorSwatchPicker';
 import { useTranscriptsData } from './dataLoaders';
 import { makeBlendedHeatmapPolygons, generateBlendedHeatmapColors, getTranscriptCounts } from './blendedHeatmap';
 import CustomLoadingCircle from '../ui/loading';
@@ -91,7 +91,7 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
 
     const checkAvailability = async () => {
       try {
-        const response = await fetch(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transformed_transcripts.zarr/positions/.zattrs`);
+        const response = await fetch(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transcripts/positions/.zattrs`);
 
         if (response.status === 404) {
           if (isMounted) {
@@ -144,6 +144,9 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   const [qScoreThreshold, setQScoreThreshold] = usePerDatasetState<number>(selectedDatasetUUID, 30);
   const [menuAlignment, setMenuAlignment] = usePerDatasetState<string>(selectedDatasetUUID, 'points');
   const [focusedTranscript, setFocusedTranscript] = usePerDatasetState<string | null>(selectedDatasetUUID, null);
+
+  const [transcriptColorOverrides, setTranscriptColorOverrides] = usePerDatasetState<Record<string, [number, number, number]>>(selectedDatasetUUID, {});
+
 
   // Paired Mode State
   const [pairedTranscripts, setPairedTranscripts] = usePerDatasetState<string[]>(selectedDatasetUUID, []);
@@ -427,7 +430,9 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
 
         const { transcriptPositions } = info;
         const pointCount = transcriptPositions.length / 2;
-        const color = colorMap[name] || [128, 128, 128];
+
+        // --- CHANGED: Check override first, fallback to colorMap ---
+        const color = transcriptColorOverrides[name] || colorMap[name] || [128, 128, 128];
 
         return new ScatterplotLayer({
           id: `scatterplot-${name}`,
@@ -446,7 +451,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
           pickable: false,
           updateTriggers: {
             radiusScale: [pointSize],
-            getFillColor: [color],
+            getFillColor: [color], // Deck.gl will efficiently repaint when this changes
             getPosition: [transcriptPositions]
           }
         });
@@ -455,8 +460,10 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   }, [
     isAvailable, visible, transcriptsData, selection, viewType,
     heatmapGridSize, heatmapOpacity, pointSize, colorMap, focusedTranscript,
-    pairedTranscripts, pairedData, blendedHeatmapUpperBound, blendedHeatmapColors
+    pairedTranscripts, pairedData, blendedHeatmapUpperBound, blendedHeatmapColors,
+    transcriptColorOverrides
   ]);
+
 
   // --- RENDER CONTROLS ---
   const renderControls = () => {
@@ -532,7 +539,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                 const isPointLoading = !isPairedMode && !info;
                 const isLoading = isPolygonLoading || isPointLoading;
 
-                const color = colorMap[name] || [128, 128, 128];
+                const color = transcriptColorOverrides[name] || colorMap[name] || [128, 128, 128];
 
                 const isHeatmapMode = viewType === 'heatmap';
                 const isFocused = focusedTranscript === name;
@@ -570,19 +577,29 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                       },
                     }}
                   >
+
+                    {/* --- CHANGED: The Interactive Picker --- */}
+                    {/* I kept a wrapper Box to preserve your specific blue border focus logic from the original design */}
                     <Box
                       sx={{
-                        width: 16,
-                        height: 16,
-                        borderRadius: '50%',
-                        backgroundColor: isGreyedOut
-                          ? 'rgba(128, 128, 128, 0.3)'
-                          : `rgba(${color.join(',')})`,
-                        border: isFocused && isHeatmapMode ? '2px solid #90caf9' : '1px solid #333',
-                        mr: 1,
-                        opacity: isGreyedOut ? 0.4 : 1,
+                        display: 'flex',
+                        alignItems: 'center',
+                        border: isFocused && isHeatmapMode ? '2px solid #90caf9' : '2px solid transparent',
+                        borderRadius: '12px',
+                        pl: '2px' // slight padding to balance the border
                       }}
-                    />
+                    >
+                      <ColorSwatchPicker
+                        color={color}
+                        disabled={isGreyedOut}
+                        onColorChange={(newRgb) => {
+                          setTranscriptColorOverrides(prev => ({
+                            ...prev,
+                            [name]: newRgb
+                          }));
+                        }}
+                      />
+                    </Box>
 
                     <Typography
                       variant="body2"

@@ -11,6 +11,7 @@ import {
 } from '@mui/material';
 import Alert from '@mui/material/Alert';
 
+
 // some types. TODO: move to types.ts
 interface ViewTranscriptsAsToggleProps {
   setTranscriptsViewType: React.Dispatch<React.SetStateAction<string>>;

@@ -49,12 +49,13 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({ color, onC
                 </Tooltip>
             )}
 
-            {/* 3. The completely hidden HTML5 color input */}
+            {/* 3. The hidden HTML5 color input */}
             <input
                 ref={inputRef}
                 type="color"
                 value={rgbToHex(color[0], color[1], color[2])}
                 onChange={(e) => onColorChange(hexToRgb(e.target.value))}
+                onClick={(e) => e.stopPropagation()}
                 style={{
                     visibility: 'hidden',
                     position: 'absolute',

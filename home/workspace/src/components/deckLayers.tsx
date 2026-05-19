@@ -469,7 +469,7 @@ const App: React.FC<AppProps> = ({ }) => {
       setIsLoadingAnnotations(true);
 
       try {
-        const obsAttrs = await openGroup(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cell_info.zarr/`);
+        const obsAttrs = await openGroup(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`);
         const attrs = await obsAttrs.attrs.asObject();
         const options = attrs['annotation_dropdown_options'] || [];
         const hierarchy = attrs['celltype_hierarchy'] || {};
@@ -535,16 +535,16 @@ const App: React.FC<AppProps> = ({ }) => {
       let codeData: Uint8Array = new Uint8Array();
 
       if (selectedKey !== 'None') {
-        const obsAttrs = await openGroup(`${ROOT_URL}`, `/${selectedDatasetUUID}-spatial-viz.zarr/cell_info.zarr/obs/${selectedKey}/`);
+        const obsAttrs = await openGroup(`${ROOT_URL}`, `/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
         const attrs = await obsAttrs.attrs.asObject();
         cats = attrs['categories'];
 
-        const codeArr = await openArray({ store: `${ROOT_URL}`, path: `${selectedDatasetUUID}-spatial-viz.zarr/cell_info.zarr/obs/${selectedKey}/codes/` });
+        const codeArr = await openArray({ store: `${ROOT_URL}`, path: `${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/` });
         const codes = await codeArr.get(null) as unknown as { data: Uint8Array };
         codeData = codes.data;
 
       } else {
-        const obsAttrs = await openGroup(`${ROOT_URL}`, `${selectedDatasetUUID}-spatial-viz.zarr/cell_info.zarr/`);
+        const obsAttrs = await openGroup(`${ROOT_URL}`, `${selectedDatasetUUID}-spatial-viz.zarr/cells/`);
         const attrs = await obsAttrs.attrs.asObject();
         cats = ['All cells'];
         codeData = new Uint8Array(attrs['number_cells']);

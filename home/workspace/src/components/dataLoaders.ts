@@ -23,12 +23,12 @@ export const useDatssetInfo = (uuid: string | null) => {
 
     // get cells.zarr attrs 
     const fetchCellAttrs = async () => {
-      const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cell_info.zarr/`);
+      const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
       const attrs = await attrsGroup.attrs.asObject();
       setDatasetInfo(attrs as DataSetInfo);
     }
     const fetchTranscriptAttrs = async () => {
-      const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}-spatial-viz.zarr/transformed_transcripts.zarr/`);
+      const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts`);
       const attrs = await attrsGroup.attrs.asObject();
       setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
     }
@@ -167,7 +167,7 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
     const loadZarr = async () => {
       try {
         const z = await openArray({
-          store: `${ROOT_URL}/${uuid}-spatial-viz.zarr/cell_info.zarr/uns/polygon_vertices/`
+          store: `${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/uns/polygon_vertices/`
         });
 
         let arr = await z.get(null) as { data: Float32Array };
@@ -177,7 +177,7 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
           rawData[i] = rawData[i] * omeTiffScaleFactor;
         }
 
-        const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cell_info.zarr/`);
+        const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
         const attrs = await attrsGroup.attrs.asObject();
         const polygonOffset = attrs['polygon_offset'];
 
@@ -226,6 +226,7 @@ export const useTranscriptsData = (
 
   const workerRef = useRef<Worker | null>(null);
   const pendingFetchesRef = useRef<Set<string>>(new Set());
+
 
   // worker Lifecycle & Cache Reset
   useEffect(() => {

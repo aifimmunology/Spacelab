@@ -252,7 +252,6 @@ const App: React.FC<AppProps> = ({ }) => {
 
   // don't preserve tiff info so they unmount cleanly. performance impact if stored
   const [loader, setLoader] = useState<OmeTiffDataType | null>(null);
-  const [autoProps, setAutoProps] = useState<ChannelStateType>(null);
   const { omeTiffConfig } = useOMEZarrConfig(loader);
 
   // View state management for DeckGL
@@ -275,6 +274,7 @@ const App: React.FC<AppProps> = ({ }) => {
       .then((loader: any) => {
         if (!mounted) return;
         setLoader(loader);
+        console.log(loader)
 
         if (loader && loader.data) {
           const defaultViewState = getDefaultInitialViewState(loader.data, { height: window.innerHeight, width: window.innerWidth }, 0.5) as any;
@@ -291,50 +291,50 @@ const App: React.FC<AppProps> = ({ }) => {
 
 
 
-  // compute the props for the ome tiff (color, contrast, selections, etc.)
-  async function computeProps(loader: OmeTiffDataType, selections: any[]) {
-    if (!loader || !loader.data || selections.length === 0) return null;
-    const source = loader.data[loader.data.length - 1];
-    const stats = await Promise.all(selections.map(async selection => {
-      const raster = await source.getRaster({ selection });
-      return getChannelStats(raster.data);
-    }));
+  // // compute the props for the ome tiff (color, contrast, selections, etc.)
+  // async function computeProps(loader: OmeTiffDataType, selections: any[]) {
+  //   if (!loader || !loader.data || selections.length === 0) return null;
+  //   const source = loader.data[loader.data.length - 1];
+  //   const stats = await Promise.all(selections.map(async selection => {
+  //     const raster = await source.getRaster({ selection });
+  //     return getChannelStats(raster.data);
+  //   }));
 
-    // Update the channel contrast dynamically based on the tiff's actual pixel data
-    setChannelContrast(prev => {
-      let hasChanges = false;
-      const updatedContrast = { ...prev };
-      stats.forEach((stat, index) => {
-        const channelNumber = selections[index].c;
-        const current = updatedContrast[channelNumber];
-        const defaultConfig = omeTiffConfig?.channels.find(c => c.channel_number === channelNumber);
+  //   // Update the channel contrast dynamically based on the tiff's actual pixel data
+  //   setChannelContrast(prev => {
+  //     let hasChanges = false;
+  //     const updatedContrast = { ...prev };
+  //     stats.forEach((stat, index) => {
+  //       const channelNumber = selections[index].c;
+  //       const current = updatedContrast[channelNumber];
+  //       const defaultConfig = omeTiffConfig?.channels.find(c => c.channel_number === channelNumber);
 
-        // We overwrite if it's unset, or if it exactly matches the initialized default 
-        // from omeTiffConfig (meaning the user hasn't manually adjusted it yet).
-        const isDefault = current && defaultConfig &&
-          current[0] === defaultConfig.contrast.defaultLower &&
-          current[1] === defaultConfig.contrast.defaultUpper;
+  //       // We overwrite if it's unset, or if it exactly matches the initialized default 
+  //       // from omeTiffConfig (meaning the user hasn't manually adjusted it yet).
+  //       const isDefault = current && defaultConfig &&
+  //         current[0] === defaultConfig.contrast.defaultLower &&
+  //         current[1] === defaultConfig.contrast.defaultUpper;
 
-        if (!current || isDefault) {
-          updatedContrast[channelNumber] = stat.contrastLimits as [number, number];
-          hasChanges = true;
-        }
-      });
-      return hasChanges ? updatedContrast : prev;
-    });
+  //       if (!current || isDefault) {
+  //         updatedContrast[channelNumber] = stat.contrastLimits as [number, number];
+  //         hasChanges = true;
+  //       }
+  //     });
+  //     return hasChanges ? updatedContrast : prev;
+  //   });
 
-    console.log('Channel stats computed and updated contrast limits:', stats);
-    return imageChannelProps as ChannelStateType;
-  }
+  //   console.log('Channel stats computed and updated contrast limits:', stats);
+  //   return imageChannelProps as ChannelStateType;
+  // }
 
-  useEffect(() => {
-    if (loader && omeTiffConfig?.channels) {
-      const selections = omeTiffConfig.channels.map(ch => ({ z: 0, t: 0, c: ch.channel_number }));
-      if (selections.length > 0) {
-        computeProps(loader, selections).then(setAutoProps);
-      }
-    }
-  }, [loader, omeTiffConfig?.channels]);
+  // useEffect(() => {
+  //   if (loader && omeTiffConfig?.channels) {
+  //     const selections = omeTiffConfig.channels.map(ch => ({ z: 0, t: 0, c: ch.channel_number }));
+  //     if (selections.length > 0) {
+  //       computeProps(loader, selections).then(setAutoProps);
+  //     }
+  //   }
+  // }, [loader, omeTiffConfig?.channels]);
 
 
   // Dynamically calculate the bounding box for the minimap
@@ -905,7 +905,7 @@ const App: React.FC<AppProps> = ({ }) => {
             </Box>
           )}
         </Box>
-      ) : polygonLoading || !loader || !autoProps || !viewState ? (
+      ) : polygonLoading || !loader || !viewState ? (
         <Box sx={{
           display: 'flex',
           justifyContent: 'center',
@@ -1054,8 +1054,9 @@ const App: React.FC<AppProps> = ({ }) => {
               <IconButton
                 onClick={() => handleImageDownload(
                   deckRef, datasetGenePanelInfo,
-                  cellsDataState.cellAnnotationsSelection?.label ?? null, cellsDataState.cellAnnotationsCats, cellAnnotationsColorMap,
-                  transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, layerVisibility, pairedTranscripts)}
+                  cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, cellAnnotationsColorMap,
+                  transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, layerVisibility, pairedTranscripts,
+                  cellColorOverrides, celltypeHierarchy)}
                 sx={{
                   width: HEADER_HEIGHT,
                   height: 48,

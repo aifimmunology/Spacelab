@@ -7,7 +7,7 @@ import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMapType } fr
 export const handleImageDownload = async (
   deckRef: RefObject<any>, // Simplify to any to bypass strict type checking here
   datasetGenePanelInfo: Record<string, string | number>,
-  cellAnnotationsSelection: string | null,
+  cellAnnotationsSelection: { label: string; value: string } | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMapType,
   transcriptsViewType: string,
@@ -15,7 +15,9 @@ export const handleImageDownload = async (
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][],
   layerVisibility: Record<string, boolean>,
-  pairedTranscripts: string[] // <-- ADDED THIS
+  pairedTranscripts: string[],
+  cellColorOverrides: Record<string, [number, number, number]>,
+  celltypeHierarchy: any
 ) => {
   const deckComponent = deckRef.current;
   if (!deckComponent) {
@@ -65,7 +67,7 @@ export const handleImageDownload = async (
   await drawLegendsPanel(ctx, canvas,
     cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
-    layerVisibility, pairedTranscripts); // <-- PASSED IT HERE
+    layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy);
 
   // generate filename
   const now = new Date();
@@ -117,7 +119,7 @@ const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement
 const drawLegendsPanel = async (
   ctx: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
-  cellAnnotationsSelection: string | null,
+  cellAnnotationsSelection: { label: string; value: string } | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMapType,
   transcriptsViewType: string,
@@ -125,16 +127,125 @@ const drawLegendsPanel = async (
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][],
   layerVisibility: Record<string, boolean>,
-  pairedTranscripts: string[] // <-- ADDED THIS
+  pairedTranscripts: string[],
+  cellColorOverrides: Record<string, [number, number, number]>,
+  celltypeHierarchy: any
 ) => {
   // only draw panel if there are legends to show
-  if (cellAnnotationsCats.length === 0 && transcriptSelection.length === 0) {
+  if (!cellAnnotationsSelection && transcriptSelection.length === 0) {
     // Still draw logo even if no legends
     await drawLogos(ctx, canvas);
     return;
   }
 
-  const panelWidth = 280;
+  // Calculate space needed for transcripts section at the bottom
+  let transcriptsNeededHeight = 0;
+  if (transcriptSelection.length > 0) {
+    if (transcriptsViewType === 'paired') {
+      transcriptsNeededHeight = 200;
+    } else if (transcriptsViewType === 'heatmap') {
+      transcriptsNeededHeight = 250;
+    } else {
+      transcriptsNeededHeight = transcriptSelection.length * 30 + 60;
+    }
+  }
+
+  // Set up elements and hierarchy grouping exactly like the UI legend
+  type LegendElement =
+    | { type: 'header'; text: string }
+    | { type: 'item'; text: string; color: [number, number, number]; idx: number };
+
+  const elements: LegendElement[] = [];
+
+  if (cellAnnotationsSelection) {
+    const hierarchyLevels: any = celltypeHierarchy?.celltype_hierarchy_levels || [];
+    const hierarchyKeys = celltypeHierarchy?.keys || {};
+    const l1Keys = Object.keys(hierarchyKeys);
+
+    const selectionValue = cellAnnotationsSelection.value;
+    const isHierarchyLevelSelected = selectionValue ? hierarchyLevels.includes(selectionValue) : false;
+    const isPlottingLevel1 = cellAnnotationsCats.every((cat: string) => l1Keys.includes(cat));
+    const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
+
+    const getParentL1 = (catName: string) => {
+      for (const [l1, levels] of Object.entries(hierarchyKeys as Record<string, any>)) {
+        if (levels.label_L2?.includes(catName) || levels.label_L3?.includes(catName)) {
+          return l1;
+        }
+      }
+      return catName; // Fallback if not found in hierarchy
+    };
+
+    if (!shouldGroup) {
+      cellAnnotationsCats.forEach((celltype: string, idx: number) => {
+        if (layerVisibility[idx] !== false) {
+          const color = cellColorOverrides[celltype] || cellAnnotationsColorMap[celltype] || [128, 128, 128];
+          elements.push({ type: 'item', text: celltype, color, idx });
+        }
+      });
+    } else {
+      const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
+
+      cellAnnotationsCats.forEach((celltype: string, idx: number) => {
+        if (layerVisibility[idx] !== false) {
+          const parent = getParentL1(celltype);
+          if (!groupedItems[parent]) {
+            groupedItems[parent] = [];
+          }
+          groupedItems[parent].push({ celltype, idx });
+        }
+      });
+
+      const sortedParents = Object.keys(groupedItems).sort((a, b) => {
+        const aIdx = l1Keys.indexOf(a);
+        const bIdx = l1Keys.indexOf(b);
+        if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
+        if (aIdx !== -1) return -1;
+        if (bIdx !== -1) return 1;
+        return a.localeCompare(b);
+      });
+
+      sortedParents.forEach((parentKey) => {
+        elements.push({ type: 'header', text: parentKey });
+        groupedItems[parentKey].forEach(({ celltype, idx }) => {
+          const color = cellColorOverrides[celltype] || cellAnnotationsColorMap[celltype] || [128, 128, 128];
+          elements.push({ type: 'item', text: celltype, color, idx });
+        });
+      });
+    }
+  }
+
+  // Calculate layout coordinates for dynamic multi-column layout
+  const columnWidth = 250;
+  const startX = 20;
+  const logoHeight = 40;
+  const logoBottomMargin = 30;
+  const currentY = logoHeight + logoBottomMargin + 10;
+
+  let cellAnnotationsTitleHeight = 0;
+  if (cellAnnotationsSelection && elements.length > 0) {
+    cellAnnotationsTitleHeight = 35;
+  }
+
+  const cellLegendStartY = currentY + cellAnnotationsTitleHeight;
+  let colY = cellLegendStartY;
+  let columnIndex = 0;
+  const maxY = canvas.height - transcriptsNeededHeight - 45;
+
+  const laidOutElements = elements.map((element) => {
+    const elementHeight = element.type === 'header' ? 35 : 30;
+    if (colY > cellLegendStartY && colY + elementHeight > maxY) {
+      columnIndex += 1;
+      colY = cellLegendStartY;
+    }
+    const itemX = startX + columnIndex * columnWidth;
+    const itemY = colY;
+    colY += elementHeight;
+    return { element, x: itemX, y: itemY };
+  });
+
+  const totalColumns = elements.length > 0 ? columnIndex + 1 : 0;
+  const panelWidth = Math.max(280, startX + totalColumns * columnWidth + 10);
 
   // Background panel
   ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
@@ -143,34 +254,59 @@ const drawLegendsPanel = async (
   // Draw logo at the top
   await drawLogos(ctx, canvas);
 
-  const logoHeight = 40; // Bigger logo height
-  const logoBottomMargin = 30;
-  let currentY = logoHeight + logoBottomMargin + 10;
+  // Cell annotations section
+  if (cellAnnotationsSelection && elements.length > 0) {
+    drawSectionTitle(ctx, cellAnnotationsSelection.label, 15, currentY);
 
-  // Cell annotations section (only if there are cell annotations)
-  if (cellAnnotationsSelection) {
-    // filter items by layer visibility (treat undefined as visible)
-    const visibleIndices = cellAnnotationsCats
-      .map((_, idx) => idx)
-      .filter((idx) => layerVisibility[idx] !== false);
+    laidOutElements.forEach(({ element, x, y }) => {
+      if (element.type === 'header') {
+        ctx.fillStyle = "white";
+        ctx.font = "bold 14px sans-serif";
+        ctx.textBaseline = "top";
+        ctx.fillText(element.text, x, y + 10);
 
-    if (visibleIndices.length > 0) {
-      drawSectionTitle(ctx, cellAnnotationsSelection, 15, currentY);
-      currentY += 30; // Space below title
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, y + 28);
+        ctx.lineTo(x + columnWidth - 20, y + 28);
+        ctx.stroke();
+      } else {
+        const boxSize = 15;
+        const color = element.color;
 
-      const visibleItems = visibleIndices.map(i => cellAnnotationsCats[i]);
-      const visibleColors = visibleIndices.map(i => cellAnnotationsColorMap[i] || [128, 128, 128]);
+        ctx.fillStyle = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
+        ctx.fillRect(x, y + 5, boxSize, boxSize);
 
-      drawLegendItems(ctx, visibleItems, visibleColors, 20, currentY, false);
-      currentY += visibleItems.length * 30 + 40; // Space for items + gap to next section
-    }
+        ctx.fillStyle = "white";
+        ctx.font = "12px sans-serif";
+        ctx.textBaseline = "top";
+
+        const labelX = x + boxSize + 10;
+        const maxTextWidth = columnWidth - boxSize - 30;
+
+        let text = element.text;
+        const metrics = ctx.measureText(text);
+        if (metrics.width > maxTextWidth) {
+          for (let len = text.length - 1; len > 0; len--) {
+            const truncated = text.substring(0, len) + "...";
+            if (ctx.measureText(truncated).width <= maxTextWidth) {
+              text = truncated;
+              break;
+            }
+          }
+        }
+
+        ctx.fillText(text, labelX, y + 6);
+      }
+    });
   }
 
-  // Transcripts section (only if there are transcripts)
+  // Transcripts section (only if there are transcripts, drawn at the bottom left)
   if (transcriptSelection.length > 0) {
-    drawSectionTitle(ctx, "Transcripts", 15, currentY);
-    currentY += 30; // Space below title
-    drawTranscriptItems(ctx, transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, 20, currentY, pairedTranscripts);
+    const transcriptsStartY = canvas.height - transcriptsNeededHeight - 20;
+    drawSectionTitle(ctx, "Transcripts", 15, transcriptsStartY);
+    drawTranscriptItems(ctx, transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, 20, transcriptsStartY + 30, pairedTranscripts);
   }
 };
 

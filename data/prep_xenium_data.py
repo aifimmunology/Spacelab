@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
 
-'''
-Example usage:
-
-python 07_viz_app_data_conversion.py -u fa46ad71-d263-4f3f-96e1-89e89c764dd4 39886623-d525-4340-8a71-aac76adaab98
-
-'''
 
 import argparse
 import glob
@@ -19,6 +13,8 @@ import uuid as uuid_lib
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import dask
+import dask.array as da
 import numcodecs
 import numpy as np
 import pandas as pd
@@ -150,13 +146,13 @@ def build_celltype_hierarchy(data_obj: sc.AnnData, level_cols: list[str]) -> dic
     
 
 def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: str, label_arg: str = None, hierarchy_levels: list | None = None) -> int:
-    """Generates cell_info.zarr INSIDE the master OME-Zarr directory."""
-    logger.info(f"[{uuid}] Generating cell_info.zarr inside master Zarr...")
+    """Generates cells INSIDE the master OME-Zarr directory."""
+    logger.info(f"[{uuid}] Generating cells inside master Zarr...")
     
-    out_zarr_path = os.path.join(master_zarr_dir, "cell_info.zarr")
+    out_zarr_path = os.path.join(master_zarr_dir, "cells")
     
     if not cells_zarr_path or not os.path.exists(cells_zarr_path):
-        logger.error(f"Missing {cells_zarr_path}. Cannot generate cell_info.zarr.")
+        logger.error(f"Missing {cells_zarr_path}. Cannot generate cells.")
         return 0
 
     cell_id_to_lab_hash = {}
@@ -189,11 +185,13 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
             
         logger.info(f"[{uuid}] Loading custom labels from {path}")
         df = pd.read_csv(path)
+        print(df.columns)
         
         if barcode_col not in df.columns:
             logger.error(f"Label file {path} must contain {barcode_col} column. Skipping.")
 
         labels_to_add = [col for col in df.columns if col != barcode_col]
+        print(f'labels_to_add: {labels_to_add}')
 
         adata = sc.AnnData(X=scipy.sparse.csr_matrix((n_cells, 1), dtype=np.float32))
         adata.obs.index = df[barcode_col]
@@ -211,6 +209,7 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
             
             adata.obs[label_col] = matched_lab_labels
             annotation_options.append(label_col)
+            print(adata)
 
     else:
         adata = sc.AnnData(X=scipy.sparse.csr_matrix((n_cells, 1), dtype=np.float32))
@@ -265,7 +264,7 @@ def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcr
     """Transforms explicit transcripts.parquet to a highly optimized Zarr format INSIDE the master OME-Zarr."""
     logger.info(f"[{uuid}] Starting transcripts transformation from Parquet inside master Zarr...")
     
-    transcripts_transformed = os.path.join(master_zarr_dir, "transformed_transcripts.zarr")
+    transcripts_transformed = os.path.join(master_zarr_dir, "transcripts")
 
     if not transcripts_parquet or not os.path.exists(transcripts_parquet):
         logger.warning(f"[{uuid}] Transcripts not found at {transcripts_parquet}. Skipping formatting.")
@@ -336,218 +335,137 @@ def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcr
     logger.info(f"[{uuid}] Transcripts transformation completed.")
 
 
+
 def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str):
     """
-    Process TIFF image to pure NGFF OME-Zarr, generating a colored thumbnail 
-    and directly embedding display settings inside .zattrs.
+    Process custom merged TIFF to pure NGFF OME-Zarr using exact Dask slicing logic.
     """
+    import dask
+    import dask.array as da
+    
     if not source_file_path or not os.path.exists(source_file_path):
         logger.error(f"[{uuid}] OME-TIFF source path missing: {source_file_path}")
         return
 
-    DEFAULT_COLORS = [[0, 26, 255], [7, 245, 59], [252, 3, 198], [255, 255, 0], [0, 255, 255], [255, 0, 255]]
-
-    def resolve_color(color_name):
-        cmap = {
-            "blue": [0, 0, 255], "red": [255, 0, 0], "green": [0, 255, 0],
-            "yellow": [255, 255, 0], "cyan": [0, 255, 255], "magenta": [255, 0, 255],
-            "white": [255, 255, 255], "orange": [255, 165, 0], "purple": [128, 0, 128],
-            "pink": [255, 192, 203], "gray": [128, 128, 128],
-            "dapi": [0, 26, 255], "fitc": [7, 245, 59], "tritc": [252, 3, 198]
-        }
-        if color_name:
-            c = str(color_name).lower().strip()
-            for k, v in cmap.items():
-                if k in c: return v
-        return None
-
+    # 1. EXTRACT DATA USING EXACT MATPLOTLIB SCRIPT LOGIC
+    logger.info(f"[{uuid}] Opening {source_file_path} lazily...")
+    
+    thumbs = []
+    vmaxes = []
     ome_xml_data = None
+    
     try:
         with tifffile.TiffFile(source_file_path) as tif:
-            ome_xml_data = tif.ome_metadata
-    except Exception as e:
-        logger.warning(f"[{uuid}] Failed to read OME metadata: {e}")
-
-    # Generate colorful thumbnail before bioformats2raw runs
-    lowest_res = None
-    thumb_img = None
-    try:
-        logger.info(f"[{uuid}] Extracting total tissue overview for colorful thumbnail...")
-        with tifffile.TiffFile(source_file_path) as tif:
+            if tif.is_ome:
+                ome_xml_data = tif.ome_metadata
+                
             series = tif.series[0]
-            lr = series.levels[-1].asarray()
+            img = da.from_delayed(
+                dask.delayed(series.asarray)(),
+                shape=series.shape,
+                dtype=series.dtype
+            )
             
-            if lr.ndim == 2:
-                lr = lr[np.newaxis, :, :]
-            elif lr.ndim == 3:
-                if lr.shape[-1] <= min(lr.shape[0], lr.shape[1]) and lr.shape[-1] <= 10:
-                    lr = np.moveaxis(lr, -1, 0)
-            
-            lowest_res = lr
-            num_physical_channels = lowest_res.shape[0]
+            if img.ndim == 2:
+                img = img[None, :, :]
+            elif img.ndim == 3 and img.shape[2] < img.shape[0]:
+                img = img.transpose(2, 0, 1)
 
-            height, width = lowest_res.shape[1:]
+            num_channels = img.shape[0]
+            logger.info(f"[{uuid}] Full image shape: {img.shape}. Computing thumbnails...")
+            
+            step = 50 
+            
+            def get_vmax(thumb_array):
+                vmax = np.percentile(thumb_array, 99.5)
+                # Hard failsafe to prevent Viv WebGL from crashing via division by zero
+                if vmax <= 0: vmax = np.max(thumb_array)
+                return vmax if vmax > 0 else 1.0
+
+            for i in range(num_channels):
+                logger.info(f"[{uuid}]   Processing Channel {i}...")
+                thumb = img[i, ::step, ::step].compute()
+                thumbs.append(thumb)
+                vmaxes.append(get_vmax(thumb))
+                
+    except Exception as e:
+        logger.error(f"[{uuid}] Failed to extract pixels via Dask: {e}")
+        return
+
+    # 2. GENERATE THUMBNAIL PNG
+    thumb_img = None
+    if thumbs:
+        try:
+            height, width = thumbs[0].shape
             base_rgb = np.zeros((height, width, 3), dtype=np.float32)
 
-            # Map up to 3 channels for a distinct color overview
-            if num_physical_channels > 0:
-                c0 = lowest_res[0].astype(np.float32)
-                vmax = np.percentile(c0, 99.9)
-                if vmax > 0: base_rgb[:, :, 2] = np.clip(c0 / vmax, 0, 1) # Blue
-
-            if num_physical_channels > 1:
-                c1 = lowest_res[1].astype(np.float32)
-                vmax = np.percentile(c1, 99.8)
-                if vmax > 0: base_rgb[:, :, 1] = np.clip(c1 / vmax, 0, 1) # Green
-
-            if num_physical_channels > 2:
+            # Map the first 3 channels to RGB for the thumbnail preview
+            if len(thumbs) > 0:
+                base_rgb[:, :, 2] = np.clip(thumbs[0] / vmaxes[0], 0, 1) # Blue
+            if len(thumbs) > 1:
+                base_rgb[:, :, 1] = np.clip(thumbs[1] / vmaxes[1], 0, 1) # Green
+            if len(thumbs) > 2:
                 red_sum = np.zeros((height, width), dtype=np.float32)
-                for i in range(2, num_physical_channels):
-                    red_sum += lowest_res[i].astype(np.float32)
-                vmax = np.percentile(red_sum, 99.8)
-                if vmax > 0: base_rgb[:, :, 0] = np.clip(red_sum / vmax, 0, 1) # Red
+                red_vmax_sum = 0
+                for i in range(2, len(thumbs)):
+                    red_sum += thumbs[i]
+                    red_vmax_sum += vmaxes[i]
+                red_vmax = red_vmax_sum / (len(thumbs) - 2) if (len(thumbs) - 2) > 0 else 1
+                base_rgb[:, :, 0] = np.clip(red_sum / red_vmax, 0, 1) # Red
 
-            final_uint8 = (np.clip(base_rgb, 0, 1) * 255).astype(np.uint8)
+            final_uint8 = (base_rgb * 255).astype(np.uint8)
             thumb_img = Image.fromarray(final_uint8)
-            
-            thumb_img.thumbnail((800, 800), Image.Resampling.LANCZOS)
-            
-            logger.info(f"[{uuid}] Thumbnail resized safely to {thumb_img.size}")
+        except Exception as e:
+            logger.warning(f"[{uuid}] Failed to generate colorful thumbnail: {e}")
 
-    except Exception as e:
-        logger.warning(f"[{uuid}] Failed to extract pixels for colorful thumbnail: {e}")
-
-    # Parse OME-XML for Names and Colors
-    ome_channels_parsed = []
+    # 3. EXTRACT CHANNEL NAMES FROM MERGED XML
+    channel_names = []
     if ome_xml_data:
         try:
             root = ET.fromstring(ome_xml_data)
             namespace = {'ome': 'http://www.openmicroscopy.org/Schemas/OME/2016-06'}
-            ome = from_xml(ome_xml_data)
-            if ome.images and ome.images[0].pixels.channels:
-                for idx, channel in enumerate(ome.images[0].pixels.channels):
-                    channel_kv = {}
-                    if hasattr(ome, 'structured_annotations') and ome.structured_annotations:
-                        for ref in getattr(channel, 'annotation_refs', []):
-                            for ann in ome.structured_annotations:
-                                if getattr(ann, 'id', None) == ref.id:
-                                    val = getattr(ann, 'value', None)
-                                    if val is not None:
-                                        ms_list = getattr(val, 'ms', getattr(val, 'm', None))
-                                        if ms_list is not None:
-                                            for m_item in ms_list: 
-                                                channel_kv[m_item.k] = m_item.value
-                                        elif isinstance(val, dict):
-                                            channel_kv.update(val)
-                                        
-                    channel_elem = root.find(f'.//ome:Channel[@ID="{channel.id}"]', namespace)
-                    if channel_elem is not None:
-                        channel_kv.update(channel_elem.attrib)
-                        for child in channel_elem.iter():
-                            k, v = child.attrib.get('Key'), child.attrib.get('Value')
-                            if k and v: channel_kv[k] = v
-                            tag_name = child.tag.split('}')[-1]
-                            if child.text and child.text.strip(): channel_kv[tag_name] = child.text.strip()
-                    
-                    ome_channels_parsed.append({
-                        "name": channel.name,
-                        "kv": channel_kv
-                    })
-        except Exception as parse_e:
-            logger.warning(f"[{uuid}] Failed to parse OME-XML properly: {parse_e}")
+            channels = root.findall('.//ome:Channel', namespace)
+            for ch in channels:
+                name = ch.attrib.get('Name') or ch.attrib.get('ID')
+                channel_names.append(name)
+        except Exception as e:
+            logger.warning(f"[{uuid}] Failed to parse XML channel names: {e}")
 
-    channels_info = []
-    num_channels_to_process = lowest_res.shape[0] if lowest_res is not None else len(ome_channels_parsed)
-    if num_channels_to_process == 0:
-        num_channels_to_process = 1
-
-    for idx in range(num_channels_to_process):
-        actual_min, actual_max, p99 = 0, 65535, 30000
-        
-        if lowest_res is not None and idx < lowest_res.shape[0]:
-            c_data = lowest_res[idx]
-            actual_min = int(np.min(c_data))
-            actual_max = int(np.max(c_data))
-            p99 = int(np.percentile(c_data, 99.9))
-            if p99 <= actual_min:
-                p99 = actual_max if actual_max > actual_min else actual_min + 1
-
-        final_channel_name = f"Channel {idx}"
-        if num_channels_to_process == 1:
-            channel_color = [255, 255, 255]
-        elif idx < len(DEFAULT_COLORS):
-            channel_color = DEFAULT_COLORS[idx]
-        else:
-            channel_color = [random.randint(0, 255), random.randint(0, 255), random.randint(0, 255)]
-
-        if idx < len(ome_channels_parsed):
-            meta = ome_channels_parsed[idx]
-            long_name = meta["kv"].get("Long name", "")
-            purpose = meta["kv"].get("Purpose", "")
-            
-            if long_name and purpose:
-                final_channel_name = f"{long_name}: {purpose}"
-            else:
-                final_channel_name = long_name or purpose or meta["name"] or f"Channel {idx}"
-                
-            mapped_color = resolve_color(meta["kv"].get("Channel", ""))
-            if mapped_color:
-                channel_color = mapped_color
-
-            if lowest_res is None:
-                def safe_int(key, default_val):
-                    val = meta["kv"].get(key)
-                    if val is not None:
-                        try: return int(float(val))
-                        except: pass
-                    return default_val
-                    
-                actual_min = safe_int("Observed min", 0)
-                actual_max = safe_int("Observed max", 65535)
-                p99 = safe_int("Suggested LUT max", 30000)
-
-        channels_info.append({
-            "channel_number": idx,
-            "channel_name": final_channel_name,
-            "color": channel_color,
-            "contrast": {
-                "defaultLower": actual_min,
-                "defaultUpper": p99
-            }
-        })
-
-    # The Master Zarr Path
+    # 4. RUN BIOFORMATS2RAW TO GENERATE ZARR PYRAMIDS
     zarr_out = f"{uuid}-spatial-viz.zarr"
     zarr_out_path = os.path.join(target_dir, zarr_out)
 
     if os.path.exists(zarr_out_path):
-        logger.info(f"[{uuid}] Purging old zarr: {zarr_out}")
         shutil.rmtree(zarr_out_path)
 
-    logger.info(f"[{uuid}] Starting OME-Zarr conversion (bioformats2raw)...")
-    bash_script_1 = f"""
+    logger.info(f"[{uuid}] Starting bioformats2raw conversion...")
+    bash_script = f"""
     cd "{target_dir}"
     eval "$(conda shell.bash hook)"
     bioformats2raw "{source_file_path}" {zarr_out} --max-workers 8 -p
     """
     try:
-        subprocess.run(bash_script_1, shell=True, check=True, executable='/bin/bash')
+        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
     except subprocess.CalledProcessError as e:
-        logger.error(f"[{uuid}] bioformats2raw failed with exit code {e.returncode}.")
+        logger.error(f"[{uuid}] bioformats2raw failed: {e}")
         return
 
-    # INJECT NGFF "OMERO" METADATA AND THUMBNAIL
-    logger.info(f"[{uuid}] Injecting NGFF display settings into .zattrs...")
+    # 5. INJECT PERFECT ZATTRS & THUMBNAIL
     zattrs_path = os.path.join(zarr_out_path, "0", ".zattrs")
-    
+    DEFAULT_HEX_COLORS = ["001AFF", "00FF00", "FF0000", "FFFF00", "00FFFF", "FF00FF"]
+
     if os.path.exists(zattrs_path):
         try:
             with open(zattrs_path, "r") as f:
                 zattrs = json.load(f)
             
             omero_channels = []
-            for ch in channels_info:
-                hex_color = f"{ch['color'][0]:02x}{ch['color'][1]:02x}{ch['color'][2]:02x}".upper()
+            for i in range(len(thumbs)):
+                hex_color = DEFAULT_HEX_COLORS[i % len(DEFAULT_HEX_COLORS)]
+                ch_name = channel_names[i] if i < len(channel_names) else f"Channel {i}"
+                
+                # The holy grail: the EXACT vmax that made your plot look perfect
+                win_end = float(vmaxes[i])
                 
                 omero_channels.append({
                     "active": True,
@@ -555,12 +473,12 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
                     "color": hex_color,
                     "family": "linear",
                     "inverted": False,
-                    "label": ch["channel_name"],
+                    "label": ch_name,
                     "window": {
                         "min": 0,
-                        "max": int(ch["contrast"]["defaultUpper"]*1.5),
-                        "start": ch["contrast"]["defaultLower"],
-                        "end": ch["contrast"]["defaultUpper"]
+                        "max": 65535, # Gives you total slider freedom in React
+                        "start": 0,
+                        "end": win_end # Perfect default contrast based on your Dask math
                     }
                 })
             
@@ -573,36 +491,38 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
             with open(zattrs_path, "w") as f:
                 json.dump(zattrs, f, indent=4)
                 
-            logger.info(f"[{uuid}] Successfully embedded pure OME-NGFF omero metadata.")
+            logger.info(f"[{uuid}] Successfully injected precision .zattrs metadata.")
             
-            # Save thumbnail cleanly inside the root of the new Zarr
             if thumb_img is not None:
                 thumb_path = os.path.join(zarr_out_path, "thumbnail.png")
                 thumb_img.save(thumb_path)
-                logger.info(f"[{uuid}] Packaged thumbnail.png inside the master Zarr.")
 
             ome_dir = os.path.join(zarr_out_path, "OME")
             if os.path.exists(ome_dir):
                 shutil.rmtree(ome_dir)
-                logger.info(f"[{uuid}] Cleaned up obsolete bioformats OME metadata directory.")
 
         except Exception as e:
-            logger.error(f"[{uuid}] Failed to inject .zattrs metadata or thumbnail: {e}")
+            logger.error(f"[{uuid}] Failed to inject metadata: {e}")
+
+
+
 
 
 def main():
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI")
-    parser.add_argument("-u", "--uuids", nargs='+', required=True, help="list of uuids to xenium run output directories")
+    parser.add_argument("-u", "--uuids", nargs='+', required=False, help="list of uuids to xenium run output directories")
 
-    parser.add_argument("-t", "--tissue-ids", nargs='+', required=True, help="list of tissue IDs (batch IDs)")
-    parser.add_argument("-d", "--dirs", nargs='+', required=True, help="list of directories containing xenium run output")
-    parser.add_argument("-c", "--cellcharter", nargs='+', required=True, help="list of paths to cellcharter h5ad files")
-    parser.add_argument("-l", "--cell-labels", nargs='+', required=True, help="list of paths to celltypist (or custom) CSV files")
-    parser.add_argument("-g", "--gene-panel", nargs='+', required=True, help="list of paths to gene panel json files")
-    parser.add_argument("--cell-levels", nargs='+', required=True, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
+    parser.add_argument("-t", "--tissue-ids", nargs='+', required=False, help="list of tissue IDs (batch IDs)")
+    parser.add_argument("-d", "--dirs", nargs='+', required=False, help="list of directories containing xenium run output")
+    parser.add_argument("-c", "--cellcharter", nargs='+', required=False, help="list of paths to cellcharter h5ad files")
+    parser.add_argument("-l", "--cell-labels", required=False, help="path to celltypist (or custom) CSV file in format /path/=cell_id")
+    parser.add_argument("-g", "--gene-panel", nargs='+', required=False, help="list of paths to gene panel json files")
+    parser.add_argument("-i", "--ome-tiff-image", nargs='+', required=False, help="list of paths to custom ome-tiff images")
+    parser.add_argument("--skip-tiff-processing", action='store_true', required=False, help="skips the processing of the ome-tiff images.  use if the images have already been processed")
+    parser.add_argument("--cell-levels", nargs='+', required=False, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
 
     args = parser.parse_args()
-    
+
     project_dir = 'spatial-viz-tmp' # No / at the end!!
 
     # deploying from a HISE IDE
@@ -668,7 +588,7 @@ def main():
         paths = args.dirs
         uuids = [str(uuid_lib.uuid4()) for _ in paths]
         additional_files_tissue_ids = args.tissue_ids
-        additional_files_paths = args.cellcharter + args.celltypist + args.gene_panel
+        additional_files_paths = args.cellcharter + list(args.cell_labels.split('=')[0]) + args.gene_panel
         tis_to_uuid = dict(zip(additional_files_tissue_ids, uuids))
 
     else:
@@ -680,10 +600,13 @@ def main():
     # { 'uuid1': [df_from_h5ad, df_from_csv], 'uuid2': [...] }
     obs_dfs = {}
     
+    t = 0 # tissue looper
     for i, path in enumerate(additional_files_paths):
         file = path.split('/')[-1]
-        # tis_id = additional_files_tissue_ids[i] # Unused in this snippet, but kept for context
-        tis = additional_files_tissue_ids[i]
+        if not args.tissue_ids:
+            tis = additional_files_tissue_ids[i]
+        else:
+            tis = args.tissue_ids[t]
         uuid = tis_to_uuid[tis]
     
         if uuid not in obs_dfs:
@@ -716,6 +639,8 @@ def main():
                 df_csv = df_csv[cols].copy()
                 df_csv.index.name = 'cell_id'
                 obs_dfs[uuid].append(df_csv)
+
+            t += 1
             
     
     # merge and save
@@ -753,9 +678,10 @@ def main():
                 "tissueType": None, # added later
                 "chemistry": "Xenium",
                 "description": "A set of tissues for testing purposes.",
-                "input_dir": f"/home/workspace/{project_dir}/{uuid}",
+                "input_dir": f"/home/workspace/{project_dir}/{uuid}" if args.uuids else args.dirs[0],
                 "labels": f"/home/workspace/{project_dir}/{uuid}/custom_labels.csv=cell_id",
-                "cell_levels": args.cell_levels
+                "cell_levels": args.cell_levels,
+                "ome_tiff_image": args.ome_tiff_image if args.ome_tiff_image else None
             }
         )
     
@@ -764,11 +690,6 @@ def main():
     os.makedirs(base_config['output_dir'], exist_ok=True)
     with open(f"{base_config['output_dir']}/data-convert-config.json", 'w') as f:
             json.dump(base_config, f, indent=4)
-    
-    # print(f"python prep_xenium_data.py --config {base_config['output_dir']}/data-convert-config.json")
-
-
-    ###########################
 
 
     bash_script = """
@@ -834,13 +755,13 @@ def main():
         gene_panel = tissue.get("gene_panel") or find_file(input_dir, "gene_panel.json")
         dataset_config = tissue.get("dataset_config") or find_file(input_dir, "dataset_config.json")
         
-        labels_arg = tissue.get("labels")
+        labels_arg = tissue.get("labels") if not args.cell_labels else args.cell_labels
         cell_levels = tissue.get("cell_levels")
 
         # process image first to create the master directory
         master_zarr_dir = os.path.join(output_dir, f"{uuid}-spatial-viz.zarr")
         
-        if ome_tiff:
+        if ome_tiff and not args.skip_tiff_processing:
             process_image_and_metadata(uuid, ome_tiff, output_dir)
         else:
             # Failsafe: if there is no image, create the directory so cells/transcripts don't crash
@@ -849,6 +770,11 @@ def main():
         n_cells = 0
 
         # cells and transcripts inside the new master directory
+        print(f"cells_zarr: {cells_zarr}")
+        print(f"transcripts_pq: {transcripts_pq}")
+        print(f"transcripts_zarr: {transcripts_zarr}")
+        print(f"master_zarr_dir: {master_zarr_dir}")
+
         if cells_zarr:
             n_cells = generate_cell_info_zarr(uuid, cells_zarr, master_zarr_dir, labels_arg, cell_levels)
 

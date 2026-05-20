@@ -143,7 +143,143 @@ def build_celltype_hierarchy(data_obj: sc.AnnData, level_cols: list[str]) -> dic
             hierarchy[parent][level] = list(labels)
       
     return hierarchy
+
+
+def get_tissue_id_for_path(
+    path: str,
+    tissue_ids: list[str],
+    cellcharter_paths: list[str],
+    cell_labels_paths: list[str],
+    gene_panel_paths: list[str]
+) -> str:
+    """
+    Robustly maps a file path to its corresponding tissue ID.
+    First, it checks if any tissue ID is a substring of the path.
+    If not, it checks which list (cellcharter, cell_labels, or gene_panel) the path belongs to,
+    and maps it by index to tissue_ids.
+    If all else fails, it defaults to the first tissue ID if there's only one, or raises/logs an error.
+    """
+    if not tissue_ids:
+        raise ValueError("tissue_ids list is empty")
+        
+    filename = os.path.basename(path)
     
+    # 1. Try substring matching (case-insensitive or exact)
+    for tis in tissue_ids:
+        if tis.lower() in path.lower() or tis.lower() in filename.lower():
+            return tis
+            
+    # 2. Try index-based matching within the corresponding list
+    if cellcharter_paths and path in cellcharter_paths:
+        try:
+            idx = cellcharter_paths.index(path)
+            if idx < len(tissue_ids):
+                return tissue_ids[idx]
+        except ValueError:
+            pass
+    if cell_labels_paths and path in cell_labels_paths:
+        try:
+            idx = cell_labels_paths.index(path)
+            if idx < len(tissue_ids):
+                return tissue_ids[idx]
+        except ValueError:
+            pass
+    if gene_panel_paths and path in gene_panel_paths:
+        try:
+            idx = gene_panel_paths.index(path)
+            if idx < len(tissue_ids):
+                return tissue_ids[idx]
+        except ValueError:
+            pass
+            
+    # 3. Fallback: if only 1 tissue ID, default to it
+    if len(tissue_ids) == 1:
+        return tissue_ids[0]
+        
+    raise ValueError(f"Could not map path '{path}' to any tissue ID in {tissue_ids}")
+
+
+def run_self_tests():
+    logger.info("=== Running prep_xenium_data.py Self-Tests ===")
+    
+    # 1. Test format_cell_count
+    logger.info("Testing format_cell_count...")
+    assert format_cell_count(5) == "5"
+    assert format_cell_count(999) == "999"
+    assert format_cell_count(1000) == "1k"
+    assert format_cell_count(1500) == "1.5k"
+    assert format_cell_count(12345) == "12.3k"
+    assert format_cell_count(1000000) == "1M"
+    assert format_cell_count(2500000) == "2.5M"
+    logger.info("format_cell_count passed.")
+    
+    # 2. Test cell ID coding
+    logger.info("Testing decode_cell_id_to_int / encode_int_to_cell_id...")
+    test_id_str = 'ffkpbaba-1'
+    test_id_int = 1437536272
+    assert decode_cell_id_to_int(test_id_str) == test_id_int
+    assert encode_int_to_cell_id(test_id_int, "1") == test_id_str
+    logger.info("cell ID coding passed.")
+    
+    # 3. Test get_tissue_id_for_path
+    logger.info("Testing get_tissue_id_for_path...")
+    tis_ids = ["TIS10737-001-001", "TIS200-002"]
+    cc_paths = [
+        "/path/to/xenium_TIS10737-001-001_adata_scvi_cellcharter.h5ad",
+        "/path/to/xenium_TIS200-002_adata_scvi_cellcharter.h5ad"
+    ]
+    cl_paths = ["/path/to/adata_labels.csv"]
+    gp_paths = ["/path/to/TIS10737-001-001_gene_panel.json", "/path/to/TIS200-002_gene_panel.json"]
+    
+    # Substring matching
+    assert get_tissue_id_for_path(cc_paths[0], tis_ids, cc_paths, cl_paths, gp_paths) == "TIS10737-001-001"
+    assert get_tissue_id_for_path(gp_paths[1], tis_ids, cc_paths, cl_paths, gp_paths) == "TIS200-002"
+    
+    # Index-based fallback (no substring in cl_paths[0], maps by index 0)
+    assert get_tissue_id_for_path(cl_paths[0], tis_ids, cc_paths, cl_paths, gp_paths) == "TIS10737-001-001"
+    
+    # Fallback to single tissue
+    assert get_tissue_id_for_path("/some/random/file.csv", ["TIS_ONLY"], [], [], []) == "TIS_ONLY"
+    logger.info("get_tissue_id_for_path passed.")
+    
+    # 4. Test build_celltype_hierarchy
+    logger.info("Testing build_celltype_hierarchy...")
+    import pandas as pd
+    import scipy.sparse
+    import scanpy as sc
+    
+    obs_data = {
+        'level1': ['T-cell', 'T-cell', 'B-cell', 'B-cell'],
+        'level2': ['CD4+ T', 'CD8+ T', 'Naive B', 'Memory B']
+    }
+    df = pd.DataFrame(obs_data, index=['cell1', 'cell2', 'cell3', 'cell4'])
+    adata_test = sc.AnnData(X=scipy.sparse.csr_matrix((4, 1), dtype=np.float32), obs=df)
+    
+    hierarchy = build_celltype_hierarchy(adata_test, ['level1', 'level2'])
+    expected = {
+        'T-cell': {'level2': ['CD4+ T', 'CD8+ T']},
+        'B-cell': {'level2': ['Naive B', 'Memory B']}
+    }
+    assert hierarchy == expected
+    
+    # Test collision check
+    obs_col_data = {
+        'level1': ['T-cell', 'T-cell', 'B-cell', 'B-cell'],
+        'level2': ['CD4+ T', 'CD8+ T', 'CD4+ T', 'Memory B'] # CD4+ T under both T-cell and B-cell
+    }
+    df_col = pd.DataFrame(obs_col_data, index=['cell1', 'cell2', 'cell3', 'cell4'])
+    adata_col = sc.AnnData(X=scipy.sparse.csr_matrix((4, 1), dtype=np.float32), obs=df_col)
+    
+    try:
+        build_celltype_hierarchy(adata_col, ['level1', 'level2'])
+        collision_detected = False
+    except ValueError:
+        collision_detected = True
+    assert collision_detected, "Collision detection in hierarchy failed"
+    
+    logger.info("build_celltype_hierarchy passed.")
+    logger.info("=== All Self-Tests Passed Successfully ===")
+
 
 def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: str, label_arg: str = None, hierarchy_levels: list | None = None) -> int:
     """Generates cells INSIDE the master OME-Zarr directory."""
@@ -160,58 +296,78 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
     indices_to_drop = []
 
     logger.info(f"[{uuid}] Extracting cell boundaries from {cells_zarr_path}")
-    z_cells = zarr.open(cells_zarr_path, mode='r')
+    try:
+        z_cells = zarr.open(cells_zarr_path, mode='r')
+    except Exception as e:
+        logger.error(f"[{uuid}] Failed to open cells zarr at {cells_zarr_path}: {e}")
+        return 0
     
+    if not hasattr(z_cells, 'polygon_sets') or len(z_cells.polygon_sets) == 0:
+        logger.error(f"[{uuid}] No polygon_sets found in cells zarr {cells_zarr_path}")
+        return 0
+
     if 'polygon_set_display_names' in z_cells.attrs and 'Cell boundaries' in z_cells.attrs['polygon_set_display_names']:
         cell_seg_index = z_cells.attrs['polygon_set_display_names'].index('Cell boundaries')
     else:
         cell_seg_index = 1 if len(z_cells.polygon_sets) > 1 else 0
         
-    cell_boundaries_data = z_cells.polygon_sets[cell_seg_index].vertices[:]
+    try:
+        cell_boundaries_data = z_cells.polygon_sets[cell_seg_index].vertices[:]
+    except Exception as e:
+        logger.error(f"[{uuid}] Failed to read vertices from polygon_sets[{cell_seg_index}]: {e}")
+        return 0
 
-    n_cells = 0
-    if 'cell_id' in z_cells:
-        zarr_cell_ids = z_cells['cell_id'][:]
-        n_cells = len(zarr_cell_ids)
+    if 'cell_id' not in z_cells:
+        logger.error(f"[{uuid}] 'cell_id' not found in cells zarr. Cannot process cells.")
+        return 0
+        
+    zarr_cell_ids = z_cells['cell_id'][:]
+    n_cells = len(zarr_cell_ids)
 
     if label_arg:
         if '=' not in label_arg:
-            logger.error(f"Invalid label format: '{label_arg}'. Expected format is PATH=BARCODE_COL_NAME. Skipping.")
+            logger.error(f"Invalid label format: '{label_arg}'. Expected format is PATH=BARCODE_COL_NAME. Skipping custom labels.")
+            label_arg = None
+        else:
+            path, barcode_col = label_arg.split('=', 1)
             
-        path, barcode_col = label_arg.split('=', 1)
-            
-        if not os.path.exists(path):
-            logger.error(f"Label file not found: {path}. Skipping.")
-            
-        logger.info(f"[{uuid}] Loading custom labels from {path}")
-        df = pd.read_csv(path)
-        print(df.columns)
-        
-        if barcode_col not in df.columns:
-            logger.error(f"Label file {path} must contain {barcode_col} column. Skipping.")
+            if not os.path.exists(path):
+                logger.error(f"Label file not found: {path}. Skipping custom labels.")
+                label_arg = None
+            else:
+                logger.info(f"[{uuid}] Loading custom labels from {path}")
+                try:
+                    df = pd.read_csv(path)
+                    
+                    if barcode_col not in df.columns:
+                        logger.error(f"Label file {path} must contain '{barcode_col}' column. Skipping custom labels.")
+                        label_arg = None
+                except Exception as e:
+                    logger.error(f"[{uuid}] Failed to read label CSV file {path}: {e}. Skipping custom labels.")
+                    label_arg = None
 
-        labels_to_add = [col for col in df.columns if col != barcode_col]
-        print(f'labels_to_add: {labels_to_add}')
+        if label_arg:
+            labels_to_add = [col for col in df.columns if col != barcode_col]
+            logger.info(f'labels_to_add: {labels_to_add}')
 
-        adata = sc.AnnData(X=scipy.sparse.csr_matrix((n_cells, 1), dtype=np.float32))
-        adata.obs.index = df[barcode_col]
+            adata = sc.AnnData(X=scipy.sparse.csr_matrix((n_cells, 1), dtype=np.float32))
+            adata.obs.index = df[barcode_col]
 
-        for label_col in labels_to_add:
-            if label_col == 'Unnamed: 0': continue
+            for label_col in labels_to_add:
+                if label_col == 'Unnamed: 0': continue
 
-            cell_id_to_lab_hash[label_col] = df.set_index(barcode_col)[label_col].to_dict()
+                cell_id_to_lab_hash[label_col] = df.set_index(barcode_col)[label_col].to_dict()
 
-            matched_lab_labels, indices_to_drop = match_cell_labs_based_on_id(
-                cell_id_to_lab_hash[label_col], label_col, zarr_cell_ids, indices_to_drop)
+                matched_lab_labels, indices_to_drop = match_cell_labs_based_on_id(
+                    cell_id_to_lab_hash[label_col], label_col, zarr_cell_ids, indices_to_drop)
 
-            if matched_lab_labels and isinstance(matched_lab_labels[0], int):
-                matched_lab_labels = [str(i) for i in matched_lab_labels]
-            
-            adata.obs[label_col] = matched_lab_labels
-            annotation_options.append(label_col)
-            print(adata)
+                if matched_lab_labels and isinstance(matched_lab_labels[0], int):
+                    matched_lab_labels = [str(i) for i in matched_lab_labels]
+                
+                adata.obs[label_col] = matched_lab_labels
+                annotation_options.append(label_col)
 
-    else:
+    if not label_arg:
         adata = sc.AnnData(X=scipy.sparse.csr_matrix((n_cells, 1), dtype=np.float32))
 
     adata.obs['None'] = 'All cells'
@@ -226,31 +382,46 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
     n_unique_obs = [len(pd.unique(adata.obs[obs])) for obs in adata.obs.columns.tolist()]
 
     if os.path.exists(out_zarr_path):
-        shutil.rmtree(out_zarr_path)
+        try:
+            shutil.rmtree(out_zarr_path)
+        except Exception as e:
+            logger.warning(f"Failed to clear existing cells zarr directory {out_zarr_path}: {e}")
 
     logger.info(f"[{uuid}] Writing anndata to {out_zarr_path}")
-    adata.write_zarr(out_zarr_path, chunks=(adata.shape[0], 5))
+    try:
+        adata.write_zarr(out_zarr_path, chunks=(adata.shape[0], 5))
+    except Exception as e:
+        logger.error(f"[{uuid}] Failed to write AnnData zarr to {out_zarr_path}: {e}")
+        return 0
 
-    z_out = zarr.open(out_zarr_path, mode='a')
-    z_out.attrs.update(z_cells.attrs)
-    
-    z_out.attrs['polygon_offset'] = polygon_offset
-    z_out.attrs['obs_groups'] = adata.obs.columns.tolist()
-    z_out.attrs['n_unique_obs'] = n_unique_obs
-    z_out.attrs['annotation_dropdown_options'] = ['None'] + annotation_options
+    try:
+        z_out = zarr.open(out_zarr_path, mode='a')
+        z_out.attrs.update(z_cells.attrs)
+        
+        z_out.attrs['polygon_offset'] = polygon_offset
+        z_out.attrs['obs_groups'] = adata.obs.columns.tolist()
+        z_out.attrs['n_unique_obs'] = n_unique_obs
+        z_out.attrs['annotation_dropdown_options'] = ['None'] + annotation_options
 
-    for obs in z_out.attrs['obs_groups']:
-        try:
-            cats = z_out.obs[obs].categories[:]
-            z_out.obs[obs].attrs['categories'] = cats.tolist()
-        except AttributeError:
-            pass 
+        for obs in z_out.attrs['obs_groups']:
+            try:
+                cats = z_out.obs[obs].categories[:]
+                z_out.obs[obs].attrs['categories'] = cats.tolist()
+            except AttributeError:
+                pass 
 
-    if hierarchy_levels:
-        celltype_hierarchy = build_celltype_hierarchy(adata, hierarchy_levels)
-        z_out.attrs['celltype_hierarchy'] = {'celltype_hierarchy_levels': hierarchy_levels, 'keys': celltype_hierarchy}
-    else:
-        z_out.attrs['celltype_hierarchy'] = {'celltype_hierarchy_levels': [], 'keys': {}}
+        if hierarchy_levels:
+            try:
+                celltype_hierarchy = build_celltype_hierarchy(adata, hierarchy_levels)
+                z_out.attrs['celltype_hierarchy'] = {'celltype_hierarchy_levels': hierarchy_levels, 'keys': celltype_hierarchy}
+            except Exception as e:
+                logger.error(f"[{uuid}] Failed to build celltype hierarchy: {e}")
+                z_out.attrs['celltype_hierarchy'] = {'celltype_hierarchy_levels': [], 'keys': {}}
+        else:
+            z_out.attrs['celltype_hierarchy'] = {'celltype_hierarchy_levels': [], 'keys': {}}
+    except Exception as e:
+        logger.error(f"[{uuid}] Failed to open or update metadata on the created cells zarr: {e}")
+        return 0
     
     return n_cells
 
@@ -271,14 +442,29 @@ def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcr
         return
 
     if os.path.exists(transcripts_transformed):
-        shutil.rmtree(transcripts_transformed)
+        try:
+            shutil.rmtree(transcripts_transformed)
+        except Exception as e:
+            logger.warning(f"Failed to clear existing transcripts directory {transcripts_transformed}: {e}")
 
-    store = zarr.DirectoryStore(transcripts_transformed)
-    zarr_root = zarr.group(store=store, overwrite=True)
-    positions_group = zarr_root.create_group('positions')
-    q_scores_group = zarr_root.create_group('q_scores')
+    try:
+        store = zarr.DirectoryStore(transcripts_transformed)
+        zarr_root = zarr.group(store=store, overwrite=True)
+        positions_group = zarr_root.create_group('positions')
+        q_scores_group = zarr_root.create_group('q_scores')
+    except Exception as e:
+        logger.error(f"[{uuid}] Failed to initialize transcripts Zarr output: {e}")
+        return
 
-    df = pd.read_parquet(transcripts_parquet, columns=['feature_name', 'x_location', 'y_location', 'qv'])
+    try:
+        df = pd.read_parquet(transcripts_parquet, columns=['feature_name', 'x_location', 'y_location', 'qv'])
+    except Exception as e:
+        logger.error(f"[{uuid}] Failed to read Parquet file {transcripts_parquet}: {e}")
+        return
+
+    if df.empty or 'feature_name' not in df.columns:
+        logger.warning(f"[{uuid}] Transcripts DataFrame is empty or missing 'feature_name' column. Skipping transcripts formatting.")
+        return
 
     all_genes = sorted(df['feature_name'].dropna().unique().tolist())
     gene_names = [g for g in all_genes if not (g.lower().startswith('negcontrol') or g.lower().startswith('unassignedcodeword'))]
@@ -359,6 +545,9 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
             if tif.is_ome:
                 ome_xml_data = tif.ome_metadata
                 
+            if not tif.series:
+                logger.error(f"[{uuid}] No series found in OME-TIFF image {source_file_path}")
+                return
             series = tif.series[0]
             img = da.from_delayed(
                 dask.delayed(series.asarray)(),
@@ -377,10 +566,19 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
             step = 50 
             
             def get_vmax(thumb_array):
-                vmax = np.percentile(thumb_array, 99.5)
+                if thumb_array.size == 0:
+                    return 1.0
+                try:
+                    vmax = np.percentile(thumb_array, 99.5)
+                except Exception:
+                    vmax = 0.0
                 # Hard failsafe to prevent Viv WebGL from crashing via division by zero
-                if vmax <= 0: vmax = np.max(thumb_array)
-                return vmax if vmax > 0 else 1.0
+                if pd.isna(vmax) or vmax <= 0: 
+                    try:
+                        vmax = np.max(thumb_array)
+                    except Exception:
+                        vmax = 1.0
+                return vmax if (not pd.isna(vmax) and vmax > 0) else 1.0
 
             for i in range(num_channels):
                 logger.info(f"[{uuid}]   Processing Channel {i}...")
@@ -436,7 +634,10 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
     zarr_out_path = os.path.join(target_dir, zarr_out)
 
     if os.path.exists(zarr_out_path):
-        shutil.rmtree(zarr_out_path)
+        try:
+            shutil.rmtree(zarr_out_path)
+        except Exception as e:
+            logger.warning(f"Failed to clear existing OME-Zarr directory {zarr_out_path}: {e}")
 
     logger.info(f"[{uuid}] Starting bioformats2raw conversion...")
     bash_script = f"""
@@ -450,9 +651,22 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
         logger.error(f"[{uuid}] bioformats2raw failed: {e}")
         return
 
+    if not os.path.exists(zarr_out_path):
+        logger.error(f"[{uuid}] bioformats2raw completed but output directory {zarr_out_path} was not created!")
+        return
+
     # 5. INJECT PERFECT ZATTRS & THUMBNAIL
     zattrs_path = os.path.join(zarr_out_path, "0", ".zattrs")
     DEFAULT_HEX_COLORS = ["001AFF", "00FF00", "FF0000", "FFFF00", "00FFFF", "FF00FF"]
+
+    if not os.path.exists(zattrs_path):
+        # Fallback search for any .zattrs file in the output folder
+        matches = glob.glob(os.path.join(zarr_out_path, "**", ".zattrs"), recursive=True)
+        if matches:
+            zattrs_path = matches[0]
+        else:
+            logger.error(f"[{uuid}] Could not find .zattrs file in bioformats2raw output {zarr_out_path}")
+            return
 
     if os.path.exists(zattrs_path):
         try:
@@ -520,8 +734,13 @@ def main():
     parser.add_argument("-i", "--ome-tiff-image", nargs='+', required=False, help="list of paths to custom ome-tiff images")
     parser.add_argument("--skip-tiff-processing", action='store_true', required=False, help="skips the processing of the ome-tiff images.  use if the images have already been processed")
     parser.add_argument("--cell-levels", nargs='+', required=False, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
+    parser.add_argument("--test", action='store_true', required=False, help="Run self-tests and exit")
 
     args = parser.parse_args()
+
+    if args.test:
+        run_self_tests()
+        return
 
     project_dir = 'spatial-viz-tmp' # No / at the end!!
 
@@ -548,7 +767,7 @@ def main():
             
             for i, path in enumerate(paths):
                 splitpath = path.split('__')
-                tissue_id = [i for i in splitpath if i.startswith('TIS') or i.startswith('CP')][0]
+                tissue_id = [item for item in splitpath if item.startswith('TIS') or item.startswith('CP') or item.startswith('TSS') or item.startswith('TMA')][0]
                 tissue_ids.append(tissue_id)
                 os.makedirs(f"{target_dir}/{uuids[i]}", exist_ok=True)
                 print(f'---------- {tissue_id} ----------')
@@ -568,7 +787,7 @@ def main():
         # get additional files for each tissue
         additional_files = ['xenium-cellcharter-h5ad', 'xenium-gene-panel-json']
 
-        if args.cell_labels:
+        if not args.cell_labels:
             additional_files.append('xenium-celltypist-predicted-labels-csv')
         
         additional_files_results = hp.get_file_descriptors(query_dict={'fileType': additional_files, 'batchID':tissue_ids})
@@ -577,36 +796,76 @@ def main():
         
         additional_files_paths = hp.cache_files(additional_files_uuids)
 
-        if not args.cell_labels:
-            additional_files_paths += args.cell_labels
+        if args.cell_labels:
+            additional_files_paths += [args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels]
+
+        print(f'--------------- {additional_files_paths}')
 
     # pipeline data
     elif args.dirs:
         if not all([args.tissue_ids, args.cellcharter, args.cell_labels, args.gene_panel]):
             logger.error("When using --dirs, you must also provide --tissue-ids, --cellcharter, --cell-labels, and --gene-panel arguments.")
             return
+        
         paths = args.dirs
+        
+        # Path existence checks
+        for d in paths:
+            if not os.path.isdir(d):
+                logger.error(f"Input directory does not exist: '{d}'")
+                return
+                
+        for cc_file in args.cellcharter:
+            if not os.path.isfile(cc_file):
+                logger.error(f"Cellcharter file does not exist: '{cc_file}'")
+                return
+                
+        cell_labels_path = args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels
+        if not os.path.isfile(cell_labels_path):
+            logger.error(f"Cell labels file does not exist: '{cell_labels_path}'")
+            return
+            
+        for gp_file in args.gene_panel:
+            if not os.path.isfile(gp_file):
+                logger.error(f"Gene panel file does not exist: '{gp_file}'")
+                return
+                
+        if args.ome_tiff_image:
+            for tiff_file in args.ome_tiff_image:
+                if not os.path.isfile(tiff_file):
+                    logger.error(f"OME-TIFF image file does not exist: '{tiff_file}'")
+                    return
+        
         uuids = [str(uuid_lib.uuid4()) for _ in paths]
         additional_files_tissue_ids = args.tissue_ids
-        additional_files_paths = args.cellcharter + list(args.cell_labels.split('=')[0]) + args.gene_panel
+        additional_files_paths = args.cellcharter + [cell_labels_path] + args.gene_panel
         tis_to_uuid = dict(zip(additional_files_tissue_ids, uuids))
 
     else:
         logger.error("Must provide either --uuids or --dirs argument.")
         return
 
-    
     adatas = {}
     # { 'uuid1': [df_from_h5ad, df_from_csv], 'uuid2': [...] }
     obs_dfs = {}
     
-    t = 0 # tissue looper
     for i, path in enumerate(additional_files_paths):
         file = path.split('/')[-1]
         if not args.tissue_ids:
             tis = additional_files_tissue_ids[i]
         else:
-            tis = args.tissue_ids[t]
+            try:
+                cell_labels_path = args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels
+                tis = get_tissue_id_for_path(
+                    path=path,
+                    tissue_ids=args.tissue_ids,
+                    cellcharter_paths=args.cellcharter,
+                    cell_labels_paths=[cell_labels_path],
+                    gene_panel_paths=args.gene_panel
+                )
+            except Exception as e:
+                logger.error(f"Failed to map file '{path}' to a tissue ID: {e}")
+                continue
         uuid = tis_to_uuid[tis]
     
         if uuid not in obs_dfs:
@@ -614,13 +873,16 @@ def main():
             
         if file.endswith('.h5ad'):
             print(f"----- Reading {file} -----")
-            adata = sc.read_h5ad(path)
-            adatas[file] = adata
-            
-            if 'cluster_cellcharter' in adata.obs.columns:
-                df_h5ad = adata.obs[['cluster_cellcharter']].copy()
-                df_h5ad.index.name = 'cell_id' # Standardize the index name for merging
-                obs_dfs[uuid].append(df_h5ad)
+            try:
+                adata = sc.read_h5ad(path)
+                adatas[file] = adata
+                
+                if 'cluster_cellcharter' in adata.obs.columns:
+                    df_h5ad = adata.obs[['cluster_cellcharter']].copy()
+                    df_h5ad.index.name = 'cell_id' # Standardize the index name for merging
+                    obs_dfs[uuid].append(df_h5ad)
+            except Exception as e:
+                logger.error(f"Failed to read cellcharter h5ad file '{path}': {e}")
                 
         elif file == 'gene_panel.csv':
             # Skip this specific file
@@ -628,19 +890,20 @@ def main():
             
         elif file.endswith('.csv'):
             print(f"----- Reading {file} -----")
-            df_csv = pd.read_csv(path)
-            
-            # We need to align these on cell_id. If cell_id is a column, make it the index.
-            if 'cell_id' in df_csv.columns:
-                df_csv = df_csv.set_index('cell_id')
+            try:
+                df_csv = pd.read_csv(path)
                 
-            cols = [c for c in df_csv.columns if c != 'cell_id']
-            if cols:
-                df_csv = df_csv[cols].copy()
-                df_csv.index.name = 'cell_id'
-                obs_dfs[uuid].append(df_csv)
-
-            t += 1
+                # We need to align these on cell_id. If cell_id is a column, make it the index.
+                if 'cell_id' in df_csv.columns:
+                    df_csv = df_csv.set_index('cell_id')
+                    
+                cols = [c for c in df_csv.columns if c != 'cell_id']
+                if cols:
+                    df_csv = df_csv[cols].copy()
+                    df_csv.index.name = 'cell_id'
+                    obs_dfs[uuid].append(df_csv)
+            except Exception as e:
+                logger.error(f"Failed to read custom labels CSV file '{path}': {e}")
             
     
     # merge and save
@@ -648,19 +911,22 @@ def main():
         if not dfs_list:
             continue # Skip if no dataframes were found for this UUID
             
-        merged_df = dfs_list[0]
-        
-        for df in dfs_list[1:]:
-            merged_df = merged_df.join(df, how='outer') 
+        try:
+            merged_df = dfs_list[0]
             
-        out_dir = f'/home/workspace/{project_dir}/{uuid}'
-        
-        os.makedirs(out_dir, exist_ok=True)
-        
-        csv_out = os.path.join(out_dir, 'custom_labels.csv')
-        
-        merged_df.to_csv(csv_out)
-        print(f"Saved merged labels for {uuid} to {csv_out}")
+            for df in dfs_list[1:]:
+                merged_df = merged_df.join(df, how='outer') 
+                
+            out_dir = f'/home/workspace/{project_dir}/{uuid}'
+            
+            os.makedirs(out_dir, exist_ok=True)
+            
+            csv_out = os.path.join(out_dir, 'custom_labels.csv')
+            
+            merged_df.to_csv(csv_out)
+            print(f"Saved merged labels for {uuid} to {csv_out}")
+        except Exception as e:
+            logger.error(f"Failed to merge observations and save labels for {uuid}: {e}")
     
     
     base_config = {
@@ -692,15 +958,30 @@ def main():
             json.dump(base_config, f, indent=4)
 
 
-    bash_script = """
-    eval "$(conda shell.bash hook)"
-    bioformats2raw --help >/dev/null
-    """
-    try:
-        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
-    except subprocess.CalledProcessError:
-        logger.error("Need to install bioformats2raw. Run `$ conda install -c ome bioformats2raw`")
-        return
+    # Check if we will need bioformats2raw
+    needs_bioformats = False
+    if not args.skip_tiff_processing:
+        if args.ome_tiff_image:
+            needs_bioformats = True
+        else:
+            for tissue in base_config.get('tissues', []):
+                input_dir = tissue.get("input_dir")
+                if input_dir and os.path.exists(input_dir):
+                    matches = glob.glob(os.path.join(input_dir, "**", "*0000*.ome.tif*"), recursive=True)
+                    if matches:
+                        needs_bioformats = True
+                        break
+
+    if needs_bioformats:
+        bash_script = """
+        eval "$(conda shell.bash hook)"
+        bioformats2raw --help >/dev/null
+        """
+        try:
+            subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
+        except subprocess.CalledProcessError:
+            logger.error("Need to install bioformats2raw. Run `$ conda install -c ome bioformats2raw`")
+            return
 
     try:
         with open(f"{base_config['output_dir']}/data-convert-config.json", 'r') as f:

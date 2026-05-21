@@ -427,8 +427,8 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
 
 
 def process_gene_worker(gene_idx, pos_data, qv_data, positions_group, q_scores_group, compressor):
-    positions_group.create_dataset(str(gene_idx), data=pos_data, chunks=True, compressor=compressor)
-    q_scores_group.create_dataset(str(gene_idx), data=qv_data, chunks=True, compressor=compressor)
+    positions_group.create_array(str(gene_idx), data=pos_data, chunks=True, compressor=compressor)
+    q_scores_group.create_array(str(gene_idx), data=qv_data, chunks=True, compressor=compressor)
 
 
 def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcripts_zarr_zip: str, master_zarr_dir: str, max_workers: int = 8):

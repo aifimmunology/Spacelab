@@ -1,6 +1,5 @@
 import { RefObject } from 'react';
 import { saveAs } from "file-saver";
-import type { Deck } from "@deck.gl/core";
 
 import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMapType } from '../config/types';
 

@@ -42,6 +42,9 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.11.1
+- Replace zarr.js with zarrita
+
 ### 0.11.0
 - Add support for multiple datasets (by adding the UUID to the dataset configuration).   
 - Store app state components based on data set uuid to enable saved state between data set changes.  

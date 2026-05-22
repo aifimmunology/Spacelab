@@ -216,7 +216,13 @@ const App: React.FC<AppProps> = ({ }) => {
   }, []);
 
   // generate theme with memo
-  const theme = useMemo(() => createTheme({ palette: { mode } }), [mode]);
+  // generate theme with memo
+  const theme = useMemo(() => createTheme({
+    palette: { mode },
+    typography: {
+      fontFamily: '"AllenInstitutePlusText-Regular", "Roboto", "Helvetica", "Arial", sans-serif',
+    }
+  }), [mode]);
   const deckBgColor = mode === 'dark' ? '#000000' : '#f0f0f0';
   const iconColor = mode === 'light' ? '#000000' : '#f0f0f0';
 

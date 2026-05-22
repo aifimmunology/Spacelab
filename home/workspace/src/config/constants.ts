@@ -74,17 +74,34 @@ export const polygonResolutionOptions = {
 } as polygonResolutionOptionsType;
 
 
+export const ALLEN_COLORS = [
+  [255, 255, 255], // white
+  [130, 70, 255],  // Purple
+  [255, 235, 35], // Yellow 
+  [0, 165, 155],   // Teal
+  [255, 110, 0],   // Orange
+  [205, 15, 85],   // Red
+  [205, 235, 5],  // green
+  [100, 100, 255],   // Blue
+  [255, 0, 255],   // Pink
+  [220, 150, 0], // gold
+
+]
 
 // plotting colors
 export const TRANSCRIPT_COLORS = [
-  [153, 102, 255],  // Purple
-  [255, 205, 86],   // Yellow
-  [75, 192, 192],   // Teal
-  [255, 159, 64],   // Orange
-  [255, 99, 132],   // Red
-  [54, 162, 235],   // Blue
+  // institute colors
+  [130, 70, 255],  // Purple
+  [255, 235, 35], // Yellow 
+  [0, 165, 155],   // Teal
+  [255, 110, 0],   // Orange
+  [205, 15, 85],   // Red
+  [205, 235, 5],  // green
+  [100, 100, 255],   // Blue
+  [255, 0, 255],   // Pink
+  [220, 150, 0], // gold
+
   [83, 102, 255],   // Indigo
-  [255, 99, 255],   // Pink
   [99, 255, 132],   // Green
   [199, 199, 199],  // Gray
 ];

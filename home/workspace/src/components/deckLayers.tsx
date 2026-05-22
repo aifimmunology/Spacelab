@@ -883,7 +883,7 @@ const App: React.FC<AppProps> = ({ }) => {
           <CircularProgress />
         </Box>
       ) : (
-        <Box sx={{ position: 'relative', width: '100vw', height: '100vh' }}>
+        <Box sx={{ position: 'relative', width: '100vw', height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>
           {/* Slim vertical bar with buttons - always visible */}
           <Box sx={{
             position: 'absolute',
@@ -1597,8 +1597,24 @@ const App: React.FC<AppProps> = ({ }) => {
               fontSize: "14px",
             }}
           >
-            <div id="size-legend-text">
+            {/* Dynamically calculate scale and format units */}
+            <div>
+              {(() => {
+                if (viewState?.detail?.zoom === undefined) return '... μm';
+
+                const physicalSizeX = omeTiffConfig?.physical_size_x || 0.2125;
+                const distanceUm = (physicalSizeX * 300) / Math.pow(2, viewState.detail.zoom);
+
+                if (distanceUm >= 1000) {
+                  return `${Math.round(distanceUm / 1000)} mm`;
+                } else if (distanceUm < 1) {
+                  return `${Math.round(distanceUm * 1000)} nm`;
+                } else {
+                  return `${Math.round(distanceUm)} μm`;
+                }
+              })()}
             </div>
+
             <div
               style={{
                 width: '300px',

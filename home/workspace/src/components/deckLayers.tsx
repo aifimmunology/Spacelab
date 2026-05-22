@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
+import * as zarr from 'zarrita';
 
 // ui imports
 import {
@@ -17,7 +18,6 @@ import { SolidPolygonLayer, PathLayer } from '@deck.gl/layers';
 import type { Deck } from "@deck.gl/core";
 import PictureInPictureViewer from './customViv'
 import { getChannelStats, loadOmeTiff, loadOmeZarr } from '@hms-dbmi/viv';
-import { openArray, openGroup } from 'zarr';
 
 import { OrthographicViewport } from "@deck.gl/core";
 
@@ -96,6 +96,8 @@ interface TissueThumbnailProps {
 }
 
 export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ mode, uuid }) => {
+  const [isLoading, setIsLoading] = useState(true);
+
   return (
     <Box
       sx={{
@@ -105,22 +107,23 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ mode, uuid }) 
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        overflow: 'hidden'
+        overflow: 'hidden',
+        position: 'relative'
       }}
     >
+      {isLoading && <CircularProgress size={40} />}
+
       <img
         src={`${ROOT_URL}/${uuid}-spatial-viz.zarr/thumbnail.png`}
         alt="Thumbnail"
+        onLoad={() => setIsLoading(false)}
+        onError={() => setIsLoading(false)}
         style={{
           maxWidth: '100%',
           maxHeight: '100%',
-          objectFit: 'contain'
+          objectFit: 'contain',
+          display: isLoading ? 'none' : 'block'
         }}
-      // Optional: Add a smooth fade-in effect when the image loads
-      // onLoad={(e) => {
-      //   (e.target as HTMLImageElement).style.opacity = '1';
-      // }}
-      // initial={{ opacity: 0 }}
       />
     </Box>
   );
@@ -213,7 +216,13 @@ const App: React.FC<AppProps> = ({ }) => {
   }, []);
 
   // generate theme with memo
-  const theme = useMemo(() => createTheme({ palette: { mode } }), [mode]);
+  // generate theme with memo
+  const theme = useMemo(() => createTheme({
+    palette: { mode },
+    typography: {
+      fontFamily: '"AllenInstitutePlusText-Regular", "Roboto", "Helvetica", "Arial", sans-serif',
+    }
+  }), [mode]);
   const deckBgColor = mode === 'dark' ? '#000000' : '#f0f0f0';
   const iconColor = mode === 'light' ? '#000000' : '#f0f0f0';
 
@@ -289,52 +298,6 @@ const App: React.FC<AppProps> = ({ }) => {
     return () => { mounted = false; };
   }, [selectedDatasetUUID]);
 
-
-
-  // // compute the props for the ome tiff (color, contrast, selections, etc.)
-  // async function computeProps(loader: OmeTiffDataType, selections: any[]) {
-  //   if (!loader || !loader.data || selections.length === 0) return null;
-  //   const source = loader.data[loader.data.length - 1];
-  //   const stats = await Promise.all(selections.map(async selection => {
-  //     const raster = await source.getRaster({ selection });
-  //     return getChannelStats(raster.data);
-  //   }));
-
-  //   // Update the channel contrast dynamically based on the tiff's actual pixel data
-  //   setChannelContrast(prev => {
-  //     let hasChanges = false;
-  //     const updatedContrast = { ...prev };
-  //     stats.forEach((stat, index) => {
-  //       const channelNumber = selections[index].c;
-  //       const current = updatedContrast[channelNumber];
-  //       const defaultConfig = omeTiffConfig?.channels.find(c => c.channel_number === channelNumber);
-
-  //       // We overwrite if it's unset, or if it exactly matches the initialized default 
-  //       // from omeTiffConfig (meaning the user hasn't manually adjusted it yet).
-  //       const isDefault = current && defaultConfig &&
-  //         current[0] === defaultConfig.contrast.defaultLower &&
-  //         current[1] === defaultConfig.contrast.defaultUpper;
-
-  //       if (!current || isDefault) {
-  //         updatedContrast[channelNumber] = stat.contrastLimits as [number, number];
-  //         hasChanges = true;
-  //       }
-  //     });
-  //     return hasChanges ? updatedContrast : prev;
-  //   });
-
-  //   console.log('Channel stats computed and updated contrast limits:', stats);
-  //   return imageChannelProps as ChannelStateType;
-  // }
-
-  // useEffect(() => {
-  //   if (loader && omeTiffConfig?.channels) {
-  //     const selections = omeTiffConfig.channels.map(ch => ({ z: 0, t: 0, c: ch.channel_number }));
-  //     if (selections.length > 0) {
-  //       computeProps(loader, selections).then(setAutoProps);
-  //     }
-  //   }
-  // }, [loader, omeTiffConfig?.channels]);
 
 
   // Dynamically calculate the bounding box for the minimap
@@ -469,8 +432,9 @@ const App: React.FC<AppProps> = ({ }) => {
       setIsLoadingAnnotations(true);
 
       try {
-        const obsAttrs = await openGroup(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`);
-        const attrs = await obsAttrs.attrs.asObject();
+        const store = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`);
+        const obsAttrs = await zarr.open(store, { kind: 'group' });
+        const attrs = obsAttrs.attrs as Record<string, any>;
         const options = attrs['annotation_dropdown_options'] || [];
         const hierarchy = attrs['celltype_hierarchy'] || {};
 
@@ -535,17 +499,20 @@ const App: React.FC<AppProps> = ({ }) => {
       let codeData: Uint8Array = new Uint8Array();
 
       if (selectedKey !== 'None') {
-        const obsAttrs = await openGroup(`${ROOT_URL}`, `/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
-        const attrs = await obsAttrs.attrs.asObject();
+        const obsStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
+        const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
+        const attrs = obsAttrs.attrs as Record<string, any>;
         cats = attrs['categories'];
 
-        const codeArr = await openArray({ store: `${ROOT_URL}`, path: `${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/` });
-        const codes = await codeArr.get(null) as unknown as { data: Uint8Array };
-        codeData = codes.data;
+        const codeStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`);
+        const codeArrZarr = await zarr.open(codeStore, { kind: 'array' });
+        const codes = await zarr.get(codeArrZarr);
+        codeData = codes.data as Uint8Array;
 
       } else {
-        const obsAttrs = await openGroup(`${ROOT_URL}`, `${selectedDatasetUUID}-spatial-viz.zarr/cells/`);
-        const attrs = await obsAttrs.attrs.asObject();
+        const obsStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`);
+        const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
+        const attrs = obsAttrs.attrs as Record<string, any>;
         cats = ['All cells'];
         codeData = new Uint8Array(attrs['number_cells']);
       }

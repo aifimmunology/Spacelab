@@ -1,4 +1,3 @@
-
 import React from 'react';
 import {
   AppBar,
@@ -10,7 +9,10 @@ import {
   Button
 } from '@mui/material';
 import { Icon } from '@iconify/react';
-import { HEADER_HEIGHT, ICON_WIDTH, ICON_HEIGHT } from '../config/constants';
+
+import { keyframes } from '@mui/system';
+
+import { HEADER_HEIGHT, ICON_WIDTH, ICON_HEIGHT, ALLEN_COLORS } from '../config/constants';
 import InfoDrawer from './drawer';
 import { DatasetConfig } from '../config/types';
 
@@ -21,6 +23,41 @@ interface HeaderBarProps {
   title?: string;
   datasetConfig: DatasetConfig;
 }
+
+// 1. Dynamically generate the CSS keyframe string based on the array length
+const generatePulseKeyframes = () => {
+  const numColors = ALLEN_COLORS.length;
+  let frames = '';
+
+  // Go from 0 to numColors so that the 100% mark loops perfectly back to index 0
+  for (let i = 0; i <= numColors; i++) {
+    const percent = (i / numColors) * 100;
+    const color = ALLEN_COLORS[i % numColors];
+    frames += `${percent}% { color: rgb(${color[0]}, ${color[1]}, ${color[2]}); }\n`;
+  }
+
+  return frames;
+};
+
+// 2. Inject the dynamic string into the keyframes utility
+const pulseColors = keyframes`
+  ${generatePulseKeyframes()}
+`;
+
+export const PulsingText = () => {
+  return (
+    <Typography
+      component="span"
+      variant="inherit"
+      sx={{
+        animation: `${pulseColors} 30s linear infinite`,
+        fontWeight: 'bold'
+      }}
+    >
+      immunology/
+    </Typography>
+  );
+};
 
 
 export default function HeaderBar({ theme, mode, setMode, datasetConfig }: HeaderBarProps) {
@@ -33,27 +70,23 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig }: Heade
       }}>
       <Toolbar disableGutters sx={{ justifyContent: 'space-between', pl: '13px' }}>
         {/* Logo and Title */}
-        <Box display="flex" alignItems="center">
-          <Box display="flex" alignItems="center" mr={2}>
+        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', mr: 2 }}>
             <img
-              src="https://storage.googleapis.com/aifi-static-assets/logo_imm_graphic_desktop.png"
+              src="/ai-new-logo.png"
               alt="AI logo"
-              height={28}
-              style={{ marginRight: 8 }}
-            />
-            <img
-              src="https://storage.googleapis.com/aifi-static-assets/logo_imm_type_desktop_trimmed.png"
-              alt="AI logotype"
-              height={28}
+              height={42}
+              style={{ marginRight: 0 }}
             />
           </Box>
           <Typography variant="h6" sx={{ fontFamily: 'monospace' }}>
-            {datasetConfig.app_title || 'Spatial Transcriptomics Viewer'}
+            {/*<PulsingText />{datasetConfig.app_title || 'spatial transcriptomics viewer'}*/}
+            <PulsingText />{'spatial transcriptomics viewer'}
           </Typography>
         </Box>
 
         {/* Right-side controls */}
-        <Box display="flex" alignItems="center" gap={0}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0 }}>
           {/* Study Link */}
           <Link
             href="https://explore.allenimmunology.org/"

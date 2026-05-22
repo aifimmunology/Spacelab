@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, } from 'react';
-import { openArray, openGroup } from 'zarr';
+import * as zarr from 'zarrita';
 import { ROOT_URL } from '../config/constants';
 
 import {
@@ -23,14 +23,17 @@ export const useDatssetInfo = (uuid: string | null) => {
 
     // get cells.zarr attrs 
     const fetchCellAttrs = async () => {
-      const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
-      const attrs = await attrsGroup.attrs.asObject();
-      setDatasetInfo(attrs as DataSetInfo);
+      const store = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
+      const attrsGroup = await zarr.open(store, { kind: 'group' });
+      const attrs = attrsGroup.attrs;
+      setDatasetInfo(attrs as unknown as DataSetInfo);
     }
+
     const fetchTranscriptAttrs = async () => {
-      const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts`);
-      const attrs = await attrsGroup.attrs.asObject();
-      setDatasetTranscriptsInfo(attrs as DataSetTranscriptsInfo);
+      const store = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts`);
+      const attrsGroup = await zarr.open(store, { kind: 'group' });
+      const attrs = attrsGroup.attrs;
+      setDatasetTranscriptsInfo(attrs as unknown as DataSetTranscriptsInfo);
     }
 
     const fetchGenePanelInfo = async () => {
@@ -166,19 +169,18 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
 
     const loadZarr = async () => {
       try {
-        const z = await openArray({
-          store: `${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/uns/polygon_vertices/`
-        });
+        const arrStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/uns/polygon_vertices/`);
+        const z = await zarr.open(arrStore, { kind: 'array' });
+        const arr = await zarr.get(z);
 
-        let arr = await z.get(null) as { data: Float32Array };
-
-        const rawData = arr.data;
+        const rawData = arr.data as Float32Array;
         for (let i = 0; i < rawData.length; i++) {
           rawData[i] = rawData[i] * omeTiffScaleFactor;
         }
 
-        const attrsGroup = await openGroup(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
-        const attrs = await attrsGroup.attrs.asObject();
+        const groupStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
+        const attrsGroup = await zarr.open(groupStore, { kind: 'group' });
+        const attrs = attrsGroup.attrs as Record<string, any>;
         const polygonOffset = attrs['polygon_offset'];
 
         const obsGroups: string[] = attrs['obs_groups'] || [];
@@ -317,10 +319,6 @@ export const useTranscriptsData = (
   return { transcriptsData, loading, error };
 };
 
-
-
-
-
 export const useOMEZarrConfig = (loader: any) => {
   const [config, setConfig] = useState<TiffConfig | undefined>();
 
@@ -361,5 +359,5 @@ export const useOMEZarrConfig = (loader: any) => {
     }
   }, [loader]);
 
-  return { omeTiffConfig: config }; // Kept the return variable name so you don't have to rewrite your App.tsx variables!
+  return { omeTiffConfig: config };
 };

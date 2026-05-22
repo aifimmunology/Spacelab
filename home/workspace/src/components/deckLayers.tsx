@@ -96,6 +96,8 @@ interface TissueThumbnailProps {
 }
 
 export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ mode, uuid }) => {
+  const [isLoading, setIsLoading] = useState(true);
+
   return (
     <Box
       sx={{
@@ -105,22 +107,23 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ mode, uuid }) 
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        overflow: 'hidden'
+        overflow: 'hidden',
+        position: 'relative'
       }}
     >
+      {isLoading && <CircularProgress size={40} />}
+
       <img
         src={`${ROOT_URL}/${uuid}-spatial-viz.zarr/thumbnail.png`}
         alt="Thumbnail"
+        onLoad={() => setIsLoading(false)}
+        onError={() => setIsLoading(false)}
         style={{
           maxWidth: '100%',
           maxHeight: '100%',
-          objectFit: 'contain'
+          objectFit: 'contain',
+          display: isLoading ? 'none' : 'block'
         }}
-      // Optional: Add a smooth fade-in effect when the image loads
-      // onLoad={(e) => {
-      //   (e.target as HTMLImageElement).style.opacity = '1';
-      // }}
-      // initial={{ opacity: 0 }}
       />
     </Box>
   );

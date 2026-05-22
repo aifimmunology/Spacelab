@@ -42,6 +42,9 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.11.2
+- Size legend fixes
+
 ### 0.11.1
 - Replace zarr.js with zarrita
 - Updates for rebrand

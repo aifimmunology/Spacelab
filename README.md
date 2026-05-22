@@ -44,6 +44,7 @@ The app and data will be running at `http://localhost:3000/`
 
 ### 0.11.1
 - Replace zarr.js with zarrita
+- Updates for rebrand
 
 ### 0.11.0
 - Add support for multiple datasets (by adding the UUID to the dataset configuration).   

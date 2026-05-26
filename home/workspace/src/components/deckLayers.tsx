@@ -748,7 +748,7 @@ const App: React.FC<AppProps> = ({ }) => {
                     <TissueThumbnail uuid={uuid} mode={mode} />
 
                     <CardContent sx={{ flexGrow: 1 }}>
-                      <Typography variant="h5" component="div" gutterBottom fontWeight="medium">
+                      <Typography variant="h5" component="div" gutterBottom >
                         {tissue.tissueID}
                       </Typography>
 
@@ -1142,23 +1142,34 @@ const App: React.FC<AppProps> = ({ }) => {
                           }
                           handleCellAnnotationsChange(_event, newValue.value);
                         }}
-                        renderInput={(params) => (
-                          <TextField
-                            {...params}
-                            label="Cell annotations"
-                            variant="outlined"
-                            placeholder="Select annotations"
-                            InputProps={{
-                              ...params.InputProps,
-                              endAdornment: (
-                                <React.Fragment>
-                                  {isLoadingAnnotations ? <CircularProgress color="inherit" size={20} /> : null}
-                                  {params.InputProps.endAdornment}
-                                </React.Fragment>
-                              ),
-                            }}
-                          />
-                        )}
+                        renderInput={(params) => {
+                          // Safely extract MUI's internal Autocomplete bindings, bypassing the strict TS deprecation
+                          const inputBindings = (params as any).slotProps?.input ?? (params as any).InputProps;
+
+                          return (
+                            <TextField
+                              {...params}
+                              label="Cell annotations"
+                              variant="outlined"
+                              placeholder="Select annotations"
+                              slotProps={{
+                                // Ensure we spread any top-level slotProps Autocomplete might be passing
+                                ...(params as any).slotProps,
+                                input: {
+                                  ...inputBindings,
+                                  endAdornment: (
+                                    <React.Fragment>
+                                      {isLoadingAnnotations ? (
+                                        <CircularProgress color="inherit" size={20} />
+                                      ) : null}
+                                      {inputBindings?.endAdornment}
+                                    </React.Fragment>
+                                  ),
+                                },
+                              }}
+                            />
+                          );
+                        }}
                         fullWidth
                         size="small"
                         isOptionEqualToValue={(option, value) => option.value === value.value}

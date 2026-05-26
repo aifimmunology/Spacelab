@@ -37,7 +37,7 @@ export const useDatssetInfo = (uuid: string | null) => {
     }
 
     const fetchGenePanelInfo = async () => {
-      const response = await fetch(`${ROOT_URL}/${uuid}_gene_panel.json`);
+      const response = await fetch(`${ROOT_URL}/${uuid}-spatial-viz.zarr/gene_panel.json`);
       const data = await response.json();
       const panelInfo = {
         'Species': data.payload.panel.species,

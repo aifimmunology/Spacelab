@@ -85,56 +85,6 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
   return (
     <Box sx={{ p: 1 }}>
 
-      {/* Dataset Config / Overview Section */}
-      {datasetConfig && (
-        <InfoSection title={datasetConfig.app_title || "Dataset Overview"}>
-          {datasetConfig.description && (
-            <Typography variant="body2" paragraph sx={{ fontStyle: 'italic', color: 'text.secondary' }}>
-              {datasetConfig.description}
-            </Typography>
-          )}
-
-          {datasetConfig.study_overview && (
-            <Box sx={{ mb: 1 }}>
-              <Link href={datasetConfig.study_overview} target="_blank" rel="noopener noreferrer" underline="hover">
-                Study Overview
-              </Link>
-            </Box>
-          )}
-
-          {datasetConfig.citation && (
-            <InfoRow
-              label="Citation"
-              value={
-                datasetConfig.citation_link ?
-                  <Link href={datasetConfig.citation_link} target="_blank">{datasetConfig.citation}</Link> :
-                  datasetConfig.citation
-              }
-            />
-          )}
-
-          {/* contact and additional links. saving for later if needed */}
-          {/* {datasetConfig.contact_email && (
-            <InfoRow label="Contact" value={<Link href={`mailto:${datasetConfig.contact_email}`}>{datasetConfig.contact_email}</Link>} />
-          )}
-
-          {datasetConfig.additional_links && datasetConfig.additional_links.length > 0 && (
-            <Box sx={{ mt: 1 }}>
-              <Typography variant="caption" display="block" color="text.secondary">
-                Additional Links:
-              </Typography>
-              <Stack direction="column" spacing={0.5}>
-                {datasetConfig.additional_links.map((link, i) => (
-                  <Link key={i} href={link.url} target="_blank" rel="noopener noreferrer" variant="body2">
-                    {link.label}
-                  </Link>
-                ))}
-              </Stack>
-            </Box>
-          )} */}
-        </InfoSection>
-      )}
-
       {/* Gene Panel Info - Dynamic since keys are unknown/variable */}
       <InfoSection title="Gene Panel Info">
         {Object.entries(datasetGenePanelInfo).length > 0 ? (
@@ -142,7 +92,7 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
             <InfoRow key={key} label={formatKey(key)} value={value} />
           ))
         ) : (
-          <Typography variant="body2" color="text.secondary" fontStyle="italic">
+          <Typography variant="body2" >
             No gene panel info available
           </Typography>
         )}

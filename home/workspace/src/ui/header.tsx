@@ -88,7 +88,7 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig }: Heade
         {/* Right-side controls */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0 }}>
           {/* Study Link */}
-          <Link
+          {/* <Link
             href="https://explore.allenimmunology.org/"
             target="_blank"
             underline="none"
@@ -97,7 +97,7 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig }: Heade
           >
             <Icon icon="fluent:document-one-page-beaker-16-regular" height={ICON_HEIGHT} />
             Study Overview
-          </Link>
+          </Link> */}
 
           {/* Dark Mode Toggle */}
           <IconButton

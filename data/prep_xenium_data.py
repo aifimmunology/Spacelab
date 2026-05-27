@@ -9,11 +9,8 @@ import os
 import shutil
 import subprocess
 import uuid as uuid_lib
-import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-import dask
-import dask.array as da
 import numcodecs
 import numpy as np
 import pandas as pd
@@ -22,7 +19,7 @@ import scanpy as sc
 import scipy.sparse
 import tifffile
 import zarr
-from PIL import Image
+from ome_types import from_xml
 
 # Configure robust logging
 logging.basicConfig(
@@ -520,203 +517,161 @@ def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcr
 
 
 
+
+def merge_multiple_ome_tiffs_in_memory(file_paths: list, output_path: str):
+    if not file_paths:
+        print("Error: No files provided to merge.")
+        return
+
+    print(f"Preparing to merge {len(file_paths)} files entirely in RAM...")
+
+    arrays_in_memory = []
+    master_ome = None
+
+    # --- 1. LOAD THE FILES & FILTER METADATA ---
+    for idx, path in enumerate(file_paths):
+        filename = os.path.basename(path)
+        print(f"  [{idx + 1}/{len(file_paths)}] Loading {filename}...")
+        
+        # 1A. Load the physical pixel data
+        img_array = tifffile.imread(path, series=0, level=0)
+        
+        # Ensure consistent shape format: (Channels, Y, X)
+        if img_array.ndim == 2:
+            img_array = img_array[np.newaxis, :, :]
+            
+        c_phys = img_array.shape[0]
+        arrays_in_memory.append(img_array)
+
+        # 1B. Load the OME-XML metadata
+        with tifffile.TiffFile(path) as tif:
+            current_ome = from_xml(tif.ome_metadata)
+
+        c_xml = len(current_ome.images[0].pixels.channels)
+        
+        # 1C. Filter XML channels to match physical channels
+        channels_to_add = []
+        if c_phys == c_xml:
+            # File perfectly matches its XML (e.g., File 5)
+            channels_to_add = current_ome.images[0].pixels.channels
+        else:
+            # Multi-file series (XML has more channels than this physical file)
+            matched_c_indices = []
+            
+            # Search the TiffData tags to find which 'FirstC' belongs to this specific file
+            for tiff_data in current_ome.images[0].pixels.tiff_data_blocks:
+                if tiff_data.uuid and tiff_data.uuid.file_name == filename:
+                    # tiff_data.first_c tells us the exact channel index in the XML
+                    matched_c_indices.append(tiff_data.first_c)
+            
+            # Fallback if filename matching fails
+            if not matched_c_indices:
+                matched_c_indices = list(range(c_phys))
+            
+            # Extract ONLY the matched channels
+            for c_idx in matched_c_indices[:c_phys]:
+                channels_to_add.append(current_ome.images[0].pixels.channels[c_idx])
+
+        # 1D. Splice into Master OME
+        if idx == 0:
+            master_ome = current_ome
+            # Restrict master to ONLY the channels physically present in the first file
+            master_ome.images[0].pixels.channels = channels_to_add
+        else:
+            # Append the exact physical channels
+            master_ome.images[0].pixels.channels.extend(channels_to_add)
+            
+            # Merge structured annotations (MapAnnotations), avoiding duplicates
+            if current_ome.structured_annotations:
+                if not master_ome.structured_annotations:
+                    master_ome.structured_annotations = current_ome.structured_annotations
+                else:
+                    existing_ids = {ann.id for ann in master_ome.structured_annotations}
+                    for ann in current_ome.structured_annotations:
+                        if ann.id not in existing_ids:
+                            master_ome.structured_annotations.append(ann)
+
+    # Update the master channel count to reflect the true combined total
+    master_ome.images[0].pixels.size_c = len(master_ome.images[0].pixels.channels)
+
+
+    # --- 2. PADDING LOGIC (NumPy) ---
+    print("\nAligning spatial dimensions...")
+    max_y = max(arr.shape[1] for arr in arrays_in_memory)
+    max_x = max(arr.shape[2] for arr in arrays_in_memory)
+    
+    print(f"Target Canvas Size: Y={max_y}, X={max_x}")
+    
+    aligned_arrays = []
+    for idx, arr in enumerate(arrays_in_memory):
+        pad_y = max_y - arr.shape[1]
+        pad_x = max_x - arr.shape[2]
+        
+        if pad_y > 0 or pad_x > 0:
+            print(f"  Padding Image {idx+1} with {pad_y} Y-pixels and {pad_x} X-pixels...")
+            padded_arr = np.pad(arr, ((0, 0), (0, pad_y), (0, pad_x)), mode='constant', constant_values=0)
+            aligned_arrays.append(padded_arr)
+        else:
+            aligned_arrays.append(arr)
+
+
+    # --- 3. CONCATENATE & SAVE ---
+    print("\nConcatenating numpy arrays in memory...")
+    merged_array = np.concatenate(aligned_arrays, axis=0)
+    print(f"Final Merged Shape: {merged_array.shape}")
+
+    print(f"Writing merged data to {output_path}...")
+    tifffile.imwrite(
+        output_path,
+        merged_array,
+        description=master_ome.to_xml().encode('utf-8'),
+        bigtiff=True,
+        tile=(512, 512)
+    )
+        
+    print("\nMerge successfully completed!")
+
+
+
 def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str):
     """
-    Process custom merged TIFF to pure NGFF OME-Zarr using exact Dask slicing logic.
+    Rewrites the OME-TIFF natively using OpenCV and tifffile, 
+    then processes the rewritten file with bioformats2raw.
     """
-    
     if not source_file_path or not os.path.exists(source_file_path):
-        logger.error(f"[{uuid}] OME-TIFF source path missing: {source_file_path}")
+        logger.error(f"[{uuid}] Source path missing: {source_file_path}")
         return
 
-    # 1. EXTRACT DATA USING EXACT MATPLOTLIB SCRIPT LOGIC
-    logger.info(f"[{uuid}] Opening {source_file_path} lazily...")
-    
-    thumbs = []
-    vmaxes = []
-    ome_xml_data = None
+
+    logger.info(f"[{uuid}] Running omeconvert.py...")
+    bash_script = f"python omeconvert.py {source_file_path}"
+    merged_tiff = source_file_path.replace('.ome.tif', '.ome.ome.tif') # this is what 10x names it. Not sure why
     
     try:
-        with tifffile.TiffFile(source_file_path) as tif:
-            if tif.is_ome:
-                ome_xml_data = tif.ome_metadata
-                
-            if not tif.series:
-                logger.error(f"[{uuid}] No series found in OME-TIFF image {source_file_path}")
-                return
-            series = tif.series[0]
-            img = da.from_delayed(
-                dask.delayed(series.asarray)(),
-                shape=series.shape,
-                dtype=series.dtype
-            )
-            
-            if img.ndim == 2:
-                img = img[None, :, :]
-            elif img.ndim == 3 and img.shape[2] < img.shape[0]:
-                img = img.transpose(2, 0, 1)
+        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
+        logger.info(f"[{uuid}] omeconvert.py channel merging complete!")
+    except subprocess.CalledProcessError as e:
+        logger.error(f"[{uuid}] omeconvert.py failed: {e}")
 
-            num_channels = img.shape[0]
-            logger.info(f"[{uuid}] Full image shape: {img.shape}. Computing thumbnails...")
-            
-            step = 50 
-            
-            def get_vmax(thumb_array):
-                if thumb_array.size == 0:
-                    return 1.0
-                try:
-                    vmax = np.percentile(thumb_array, 99.5)
-                except Exception:
-                    vmax = 0.0
-                # Hard failsafe to prevent Viv WebGL from crashing via division by zero
-                if pd.isna(vmax) or vmax <= 0: 
-                    try:
-                        vmax = np.max(thumb_array)
-                    except Exception:
-                        vmax = 1.0
-                return vmax if (not pd.isna(vmax) and vmax > 0) else 1.0
-
-            for i in range(num_channels):
-                logger.info(f"[{uuid}]   Processing Channel {i}...")
-                thumb = img[i, ::step, ::step].compute()
-                thumbs.append(thumb)
-                vmaxes.append(get_vmax(thumb))
-                
-    except Exception as e:
-        logger.error(f"[{uuid}] Failed to extract pixels via Dask: {e}")
-        return
-
-    # 2. GENERATE THUMBNAIL PNG
-    thumb_img = None
-    if thumbs:
-        try:
-            height, width = thumbs[0].shape
-            base_rgb = np.zeros((height, width, 3), dtype=np.float32)
-
-            # Map the first 3 channels to RGB for the thumbnail preview
-            if len(thumbs) > 0:
-                base_rgb[:, :, 2] = np.clip(thumbs[0] / vmaxes[0], 0, 1) # Blue
-            if len(thumbs) > 1:
-                base_rgb[:, :, 1] = np.clip(thumbs[1] / vmaxes[1], 0, 1) # Green
-            if len(thumbs) > 2:
-                red_sum = np.zeros((height, width), dtype=np.float32)
-                red_vmax_sum = 0
-                for i in range(2, len(thumbs)):
-                    red_sum += thumbs[i]
-                    red_vmax_sum += vmaxes[i]
-                red_vmax = red_vmax_sum / (len(thumbs) - 2) if (len(thumbs) - 2) > 0 else 1
-                base_rgb[:, :, 0] = np.clip(red_sum / red_vmax, 0, 1) # Red
-
-            final_uint8 = (base_rgb * 255).astype(np.uint8)
-            thumb_img = Image.fromarray(final_uint8)
-        except Exception as e:
-            logger.warning(f"[{uuid}] Failed to generate colorful thumbnail: {e}")
-
-    # 3. EXTRACT CHANNEL NAMES FROM MERGED XML
-    channel_names = []
-    if ome_xml_data:
-        try:
-            root = ET.fromstring(ome_xml_data)
-            namespace = {'ome': 'http://www.openmicroscopy.org/Schemas/OME/2016-06'}
-            channels = root.findall('.//ome:Channel', namespace)
-            for ch in channels:
-                name = ch.attrib.get('Name') or ch.attrib.get('ID')
-                channel_names.append(name)
-        except Exception as e:
-            logger.warning(f"[{uuid}] Failed to parse XML channel names: {e}")
-
-    # 4. RUN BIOFORMATS2RAW TO GENERATE ZARR PYRAMIDS
     zarr_out = f"{uuid}-spatial-viz.zarr"
     zarr_out_path = os.path.join(target_dir, zarr_out)
-
+    
     if os.path.exists(zarr_out_path):
-        try:
-            shutil.rmtree(zarr_out_path)
-        except Exception as e:
-            logger.warning(f"Failed to clear existing OME-Zarr directory {zarr_out_path}: {e}")
+        shutil.rmtree(zarr_out_path)
 
-    logger.info(f"[{uuid}] Starting bioformats2raw conversion...")
+    logger.info(f"[{uuid}] Running simple bioformats2raw conversion...")
     bash_script = f"""
     cd "{target_dir}"
     eval "$(conda shell.bash hook)"
-    bioformats2raw "{source_file_path}" {zarr_out} --max-workers 8 -p
+    bioformats2raw "{merged_tiff}" {zarr_out} -p
     """
+    
     try:
         subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
+        logger.info(f"[{uuid}] bioformats2raw conversion complete!")
     except subprocess.CalledProcessError as e:
         logger.error(f"[{uuid}] bioformats2raw failed: {e}")
-        return
-
-    if not os.path.exists(zarr_out_path):
-        logger.error(f"[{uuid}] bioformats2raw completed but output directory {zarr_out_path} was not created!")
-        return
-
-    # 5. INJECT PERFECT ZATTRS & THUMBNAIL
-    zattrs_path = os.path.join(zarr_out_path, "0", ".zattrs")
-    DEFAULT_HEX_COLORS = ["001AFF", "00FF00", "FF0000", "FFFF00", "00FFFF", "FF00FF"]
-
-    if not os.path.exists(zattrs_path):
-        # Fallback search for any .zattrs file in the output folder
-        matches = glob.glob(os.path.join(zarr_out_path, "**", ".zattrs"), recursive=True)
-        if matches:
-            zattrs_path = matches[0]
-        else:
-            logger.error(f"[{uuid}] Could not find .zattrs file in bioformats2raw output {zarr_out_path}")
-            return
-
-    if os.path.exists(zattrs_path):
-        try:
-            with open(zattrs_path, "r") as f:
-                zattrs = json.load(f)
-            
-            omero_channels = []
-            for i in range(len(thumbs)):
-                hex_color = DEFAULT_HEX_COLORS[i % len(DEFAULT_HEX_COLORS)]
-                ch_name = channel_names[i] if i < len(channel_names) else f"Channel {i}"
-                
-                # The holy grail: the EXACT vmax that made your plot look perfect
-                win_end = float(vmaxes[i])
-                
-                omero_channels.append({
-                    "active": True,
-                    "coefficient": 1.0,
-                    "color": hex_color,
-                    "family": "linear",
-                    "inverted": False,
-                    "label": ch_name,
-                    "window": {
-                        "min": 0,
-                        "max": 65535, # Gives you total slider freedom in React
-                        "start": 0,
-                        "end": win_end # Perfect default contrast based on your Dask math
-                    }
-                })
-            
-            zattrs["omero"] = {
-                "version": "0.4",
-                "name": "Tissue Image",
-                "channels": omero_channels
-            }
-            
-            with open(zattrs_path, "w") as f:
-                json.dump(zattrs, f, indent=4)
-                
-            logger.info(f"[{uuid}] Successfully injected precision .zattrs metadata.")
-            
-            if thumb_img is not None:
-                thumb_path = os.path.join(zarr_out_path, "thumbnail.png")
-                thumb_img.save(thumb_path)
-
-            ome_dir = os.path.join(zarr_out_path, "OME")
-            if os.path.exists(ome_dir):
-                shutil.rmtree(ome_dir)
-
-        except Exception as e:
-            logger.error(f"[{uuid}] Failed to inject metadata: {e}")
-
-
-
-
+        
 
 def main():
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI")
@@ -978,7 +933,7 @@ def main():
             for tissue in base_config.get('tissues', []):
                 input_dir = tissue.get("input_dir")
                 if input_dir and os.path.exists(input_dir):
-                    matches = glob.glob(os.path.join(input_dir, "**", "*0000*.ome.tif*"), recursive=True)
+                    matches = glob.glob(os.path.join(input_dir, "**", "morphology.ome.tif"), recursive=True)
                     if matches:
                         needs_bioformats = True
                         break
@@ -1043,7 +998,7 @@ def main():
         cells_zarr = tissue.get("cells_zarr") or find_file(input_dir, "cells.zarr.zip")
         transcripts_pq = tissue.get("transcripts_parquet") or find_file(input_dir, "transcripts.parquet")
         transcripts_zarr = tissue.get("transcripts_zarr_zip") or find_file(input_dir, "transcripts.zarr.zip")
-        ome_tiff = tissue.get("ome_tiff") or find_file(input_dir, "*0000*.ome.tif*")
+        ome_tiff = tissue.get("ome_tiff") or find_file(os.path.join(input_dir, 'morphology_focus/'), "*0000*.ome.tif*")
         gene_panel = tissue.get("gene_panel") or find_file(input_dir, "gene_panel.json")
         dataset_config = tissue.get("dataset_config") or find_file(input_dir, "dataset_config.json")
         
@@ -1054,6 +1009,7 @@ def main():
         master_zarr_dir = os.path.join(output_dir, f"{uuid}-spatial-viz.zarr")
         
         if ome_tiff and not args.skip_tiff_processing:
+            logger.info(f'>>> Converting {ome_tiff} <<< ')
             process_image_and_metadata(uuid, ome_tiff, output_dir)
         else:
             # Failsafe: if there is no image, create the directory so cells/transcripts don't crash

@@ -6,7 +6,6 @@ import glob
 import json
 import logging
 import os
-import random
 import shutil
 import subprocess
 import uuid as uuid_lib
@@ -23,7 +22,6 @@ import scanpy as sc
 import scipy.sparse
 import tifffile
 import zarr
-from ome_types import from_xml
 from PIL import Image
 
 # Configure robust logging
@@ -245,8 +243,8 @@ def run_self_tests():
     # 4. Test build_celltype_hierarchy
     logger.info("Testing build_celltype_hierarchy...")
     import pandas as pd
-    import scipy.sparse
     import scanpy as sc
+    import scipy.sparse
     
     obs_data = {
         'level1': ['T-cell', 'T-cell', 'B-cell', 'B-cell'],
@@ -526,8 +524,6 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
     """
     Process custom merged TIFF to pure NGFF OME-Zarr using exact Dask slicing logic.
     """
-    import dask
-    import dask.array as da
     
     if not source_file_path or not os.path.exists(source_file_path):
         logger.error(f"[{uuid}] OME-TIFF source path missing: {source_file_path}")
@@ -732,6 +728,7 @@ def main():
     parser.add_argument("-l", "--cell-labels", required=False, help="path to celltypist (or custom) CSV file in format /path/=cell_id")
     parser.add_argument("-g", "--gene-panel", nargs='+', required=False, help="list of paths to gene panel json files")
     parser.add_argument("-i", "--ome-tiff-image", nargs='+', required=False, help="list of paths to custom ome-tiff images")
+    parser.add_argument("-m", "--metadata", nargs='+', required=False, help="Column names from get_file_descriptors to filter on in tissue selection page.")
     parser.add_argument("--skip-tiff-processing", action='store_true', required=False, help="skips the processing of the ome-tiff images.  use if the images have already been processed")
     parser.add_argument("--cell-levels", nargs='+', required=False, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
     parser.add_argument("--test", action='store_true', required=False, help="Run self-tests and exit")
@@ -753,8 +750,22 @@ def main():
             return
         
         import hisepy as hp
-
+        
         uuids = args.uuids
+        
+        # metadata to be added as filterable in home screen
+        descriptors_res = hp.get_file_descriptors(query_dict={'fileType': ['xenium-ranger-output'], 'id': uuids})
+        if not args.metadata:
+            columns = ['sample.visitName']
+        else:
+            columns = args.metadata
+        descriptors_res_dict = (
+            descriptors_res['descriptors'].groupby("file.id")[columns]
+            .apply(lambda x: x.astype(str).to_dict(orient='list'))
+            .to_dict()
+        )                                         
+
+        # cache data
         paths = hp.cache_files(uuids)
 
         def move_files(project_dir: str, uuids: list[str], paths: list[str]) -> str:  
@@ -1088,13 +1099,19 @@ def main():
         formatted_n_cells = format_cell_count(n_cells)
         tissue_set_metadata[uuid] = {
             "tissueID": tissue.get("tissueID", "Unknown Tissue"),
-            "tissueType": tissue_type,
-            "chemistry": tissue.get("chemistry", "Unknown Platform"),
             "description": tissue.get("description", ""),
             "nCells": formatted_n_cells,
-            "species": species
+            "filterableMetadata": {
+                "tissueType": tissue_type,
+                "platform": tissue.get("chemistry", "Unknown Platform"),
+                "species": species
+            }
         }
+        if uuid in descriptors_res_dict.keys():
+            for k,v in descriptors_res_dict[uuid].items():
+                tissue_set_metadata[uuid]["filterableMetadata"][k] = v[0]
 
+            
     tissue_set_path = os.path.join(output_dir, "tissue-set-manifest.json")
     with open(tissue_set_path, "w") as ts_file:
         json.dump(tissue_set_metadata, ts_file, indent=4)

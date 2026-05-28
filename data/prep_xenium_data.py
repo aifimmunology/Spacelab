@@ -8,6 +8,7 @@ import logging
 import os
 import shutil
 import subprocess
+import time
 import uuid as uuid_lib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -20,6 +21,7 @@ import scipy.sparse
 import tifffile
 import zarr
 from ome_types import from_xml
+from PIL import Image
 
 # Configure robust logging
 logging.basicConfig(
@@ -671,6 +673,109 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
         logger.info(f"[{uuid}] bioformats2raw conversion complete!")
     except subprocess.CalledProcessError as e:
         logger.error(f"[{uuid}] bioformats2raw failed: {e}")
+
+    return zarr_out
+
+
+def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
+    """
+    Updates the OME-Zarr .zattrs with new colors and data-driven contrast limits.
+    Extracts the highest pyramid level to generate and save a composite RGB thumbnail.
+    """
+    zattrs_path = os.path.join(zarr_dir, "0", ".zattrs")
+
+    # may need to wait a sec for files to show up
+    i = 0
+    while True:
+        if i > 10:
+            print(f"Could not find .zattrs at {zattrs_path}")
+            return
+        if not os.path.exists(zattrs_path):
+            time.sleep(5)
+            i+=1
+
+    with open(zattrs_path, 'r') as f:
+        zattrs = json.load(f)
+        
+    # Target Hex Colors: Blue, Green, Pink, Yellow
+    target_colors = ["0000FF", "00FF00", "FF00FF", "FFFF00"]
+    
+    # Corresponding RGB multipliers for building the thumbnail
+    rgb_multipliers = [
+        (0, 0, 1), # Blue
+        (0, 1, 0), # Green
+        (1, 0, 1), # Pink
+        (1, 1, 0)  # Yellow
+    ]
+    
+    # Identify available scale levels from the multiscales metadata
+    datasets = zattrs["multiscales"][0]["datasets"]
+    paths = [d["path"] for d in datasets]
+    
+    # To calculate contrast limits quickly without maxing out RAM, 
+    # we use a middle pyramid resolution. For the thumbnail, we use the smallest level.
+    contrast_level = paths[len(paths) // 2] 
+    thumb_level = paths[-1]
+    
+    # Open the Zarr array
+    store = zarr.DirectoryStore(os.path.join(zarr_dir, "0"))
+    root = zarr.group(store=store)
+    
+    contrast_data = root[contrast_level]
+    thumb_data = root[thumb_level]
+    
+    # Create an empty RGB array based on the thumbnail's spatial dimensions.
+    # OME-Zarr shape standard is usually (t, c, z, y, x)
+    _, _, _, h, w = thumb_data.shape
+    thumbnail_rgb = np.zeros((h, w, 3), dtype=np.float32)
+    
+    channels = zattrs['omero']['channels']
+    
+    for i, channel in enumerate(channels):
+        # 1. Apply new colors
+        if i < len(target_colors):
+            channel['color'] = target_colors[i]
+            
+        # 2. Calculate data-driven contrast limits
+        # Extract the 2D slice for this specific channel (t=0, c=i, z=0)
+        data_slice = contrast_data[0, i, 0, :, :]
+        
+        c_min = float(np.min(data_slice))
+        c_max = float(np.max(data_slice))
+        
+        # Use 1st and 99th percentiles to avoid extreme bright/dark outliers
+        c_start = float(np.percentile(data_slice, 1))
+        c_end = float(np.percentile(data_slice, 99))
+        
+        # Safety fallback if the channel is completely uniform/blank
+        if c_start == c_end:
+            c_end = c_start + 1.0
+            
+        channel['window']['min'] = c_min
+        channel['window']['max'] = c_max
+        channel['window']['start'] = c_start
+        channel['window']['end'] = c_end
+        
+        # 3. Build the composite Thumbnail
+        if i < len(rgb_multipliers):
+            t_slice = thumb_data[0, i, 0, :, :].astype(np.float32)
+            
+            # Normalize the thumbnail slice using our new contrast limits
+            norm_slice = np.clip((t_slice - c_start) / (c_end - c_start), 0, 1)
+            
+            # Blend into the RGB array
+            r_mult, g_mult, b_mult = rgb_multipliers[i]
+            thumbnail_rgb[:, :, 0] += norm_slice * r_mult
+            thumbnail_rgb[:, :, 1] += norm_slice * g_mult
+            thumbnail_rgb[:, :, 2] += norm_slice * b_mult
+
+    # Overwrite the updated metadata back to the .zattrs file
+    with open(zattrs_path, 'w') as f:
+        json.dump(zattrs, f, indent=2)
+        
+    # Scale the RGB image back to 8-bit, clip bounds, and save as PNG
+    thumbnail_rgb = np.clip(thumbnail_rgb * 255, 0, 255).astype(np.uint8)
+    Image.fromarray(thumbnail_rgb).save(os.path.join(zarr_dir, "thumbnail.png"))
         
 
 def main():
@@ -1010,7 +1115,8 @@ def main():
         
         if ome_tiff and not args.skip_tiff_processing:
             logger.info(f'>>> Converting {ome_tiff} <<< ')
-            process_image_and_metadata(uuid, ome_tiff, output_dir)
+            zarr_out = process_image_and_metadata(uuid, ome_tiff, output_dir)
+            finalize_zarr_metadata_and_thumbnail(zarr_out)
         else:
             # Failsafe: if there is no image, create the directory so cells/transcripts don't crash
             os.makedirs(master_zarr_dir, exist_ok=True)

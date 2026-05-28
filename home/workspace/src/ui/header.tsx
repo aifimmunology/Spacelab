@@ -73,7 +73,7 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig }: Heade
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', mr: 2 }}>
             <img
-              src="/ai-new-logo.png"
+              src="ai-new-logo.png"
               alt="AI logo"
               height={42}
               style={{ marginRight: 0 }}

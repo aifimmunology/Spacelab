@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 
-
 import argparse
 import glob
 import json
@@ -8,7 +7,6 @@ import logging
 import os
 import shutil
 import subprocess
-import time
 import uuid as uuid_lib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -683,16 +681,10 @@ def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
     Extracts the highest pyramid level to generate and save a composite RGB thumbnail.
     """
     zattrs_path = os.path.join(zarr_dir, "0", ".zattrs")
-
-    # may need to wait a sec for files to show up
-    i = 0
-    while True:
-        if i > 10:
-            print(f"Could not find .zattrs at {zattrs_path}")
-            return
-        if not os.path.exists(zattrs_path):
-            time.sleep(5)
-            i+=1
+    
+    if not os.path.exists(zattrs_path):
+        print(f"Could not find .zattrs at {zattrs_path}")
+        return
 
     with open(zattrs_path, 'r') as f:
         zattrs = json.load(f)
@@ -751,8 +743,8 @@ def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
         if c_start == c_end:
             c_end = c_start + 1.0
             
-        channel['window']['min'] = c_min
-        channel['window']['max'] = c_max
+        channel['window']['min'] = int(c_min * 0.66)
+        channel['window']['max'] = int(c_max * 0.66)
         channel['window']['start'] = c_start
         channel['window']['end'] = c_end
         
@@ -770,12 +762,14 @@ def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
             thumbnail_rgb[:, :, 2] += norm_slice * b_mult
 
     # Overwrite the updated metadata back to the .zattrs file
+    print(zattrs)
     with open(zattrs_path, 'w') as f:
         json.dump(zattrs, f, indent=2)
         
     # Scale the RGB image back to 8-bit, clip bounds, and save as PNG
     thumbnail_rgb = np.clip(thumbnail_rgb * 255, 0, 255).astype(np.uint8)
     Image.fromarray(thumbnail_rgb).save(os.path.join(zarr_dir, "thumbnail.png"))
+        
         
 
 def main():
@@ -1116,7 +1110,7 @@ def main():
         if ome_tiff and not args.skip_tiff_processing:
             logger.info(f'>>> Converting {ome_tiff} <<< ')
             zarr_out = process_image_and_metadata(uuid, ome_tiff, output_dir)
-            finalize_zarr_metadata_and_thumbnail(zarr_out)
+            finalize_zarr_metadata_and_thumbnail(os.path.join(f"/home/workspace/{project_dir}_app_ready", zarr_out))
         else:
             # Failsafe: if there is no image, create the directory so cells/transcripts don't crash
             os.makedirs(master_zarr_dir, exist_ok=True)

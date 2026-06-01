@@ -33,7 +33,7 @@ import {
   APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH,
   TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions, omeTiffScaleFactor
 } from '../config/constants';
-import { separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr } from '../utils/functions';
+import { separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr, formatScaleBarDistance } from '../utils/functions';
 import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
@@ -1427,7 +1427,7 @@ const App: React.FC<AppProps> = ({ }) => {
                     const currentZoom = newViewState.zoom ?? 0;
                     const physicalSizeX = omeTiffConfig?.physical_size_x || 1.0;
                     const convertedDistance = physicalSizeX * 300 / Math.pow(2, currentZoom);
-                    legend.textContent = `${convertedDistance.toFixed(0)} μm`;
+                    legend.textContent = formatScaleBarDistance(convertedDistance);
                   }
                 }
               }}

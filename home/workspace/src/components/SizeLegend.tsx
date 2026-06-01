@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatScaleBarDistance } from '../utils/functions';
 
 interface SizeLegendProps {
   viewState: any;
@@ -30,13 +31,7 @@ const SizeLegend: React.FC<SizeLegendProps> = ({ viewState, omeTiffConfig }) => 
           const physicalSizeX = omeTiffConfig?.physical_size_x || 0.2125;
           const distanceUm = (physicalSizeX * 300) / Math.pow(2, viewState.detail.zoom);
 
-          if (distanceUm >= 1000) {
-            return `${Math.round(distanceUm / 1000)} mm`;
-          } else if (distanceUm < 1) {
-            return `${Math.round(distanceUm * 1000)} nm`;
-          } else {
-            return `${Math.round(distanceUm)} μm`;
-          }
+          return formatScaleBarDistance(distanceUm);
         })()}
       </div>
 

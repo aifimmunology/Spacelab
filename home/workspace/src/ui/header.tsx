@@ -79,7 +79,7 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig }: Heade
               style={{ marginRight: 0 }}
             />
           </Box>
-          <Typography variant="h6" sx={{ fontFamily: 'monospace' }}>
+          <Typography variant="h6">
             {/*<PulsingText />{datasetConfig.app_title || 'spatial transcriptomics viewer'}*/}
             <PulsingText />{'spatial transcriptomics viewer'}
           </Typography>

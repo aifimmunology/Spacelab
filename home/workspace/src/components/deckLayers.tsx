@@ -213,7 +213,7 @@ const App: React.FC<AppProps> = ({ }) => {
   const theme = useMemo(() => createTheme({
     palette: { mode },
     typography: {
-      fontFamily: '"AllenInstitutePlusText-Regular", "Roboto", "Helvetica", "Arial", sans-serif',
+      fontFamily: '"AllenInstitutePlusText", "Roboto", "Helvetica", "Arial", sans-serif',
     }
   }), [mode]);
 

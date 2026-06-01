@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xxd AllenInstitutePlusText-Medium.woff2)",
+      "Bash(xxd AllenInstitutePlusText-Regular.woff2)"
+    ]
+  }
+}

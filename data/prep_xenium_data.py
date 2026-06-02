@@ -1072,6 +1072,119 @@ def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
         
         
 
+def count_cells_in_zarr(master_zarr_dir: str) -> int:
+    """
+    Read the number of cells from an already-generated cells AnnData zarr,
+    without modifying anything. Returns 0 if it can't be determined.
+    """
+    cells_path = os.path.join(master_zarr_dir, "cells")
+    if not os.path.exists(cells_path):
+        return 0
+    try:
+        z = zarr.open(cells_path, mode='r')
+        # AnnData stores X (sparse) with a 'shape' attr = [n_obs, n_vars]
+        if 'X' in z and 'shape' in z['X'].attrs:
+            return int(z['X'].attrs['shape'][0])
+        # Fallback: length of the obs index array
+        if 'obs' in z:
+            obs = z['obs']
+            idx_key = obs.attrs.get('_index', '_index')
+            if idx_key in obs:
+                return int(len(obs[idx_key]))
+    except Exception as e:
+        logger.warning(f"Could not read cell count from {cells_path}: {e}")
+    return 0
+
+
+def generate_manifest_only(directory: str):
+    """
+    Regenerate ONLY tissue-set-manifest.json from an already-processed
+    app-ready directory. Performs no data conversion and writes nothing
+    except the manifest itself.
+
+    The directory is expected to contain the data-convert-config.json
+    produced by a prior full run plus the per-tissue {uuid}-spatial-viz.zarr
+    folders. Per-tissue metadata (tissueID, description, platform) is read
+    from that config; species/tissue type come from each zarr's
+    gene_panel.json and cell counts from each zarr's cells store.
+
+    Note: live HISE file descriptors (extra filterable columns) are not
+    persisted to disk, so they cannot be recovered in manifest-only mode.
+    """
+    if not os.path.isdir(directory):
+        logger.error(f"--manifest directory does not exist: '{directory}'")
+        return
+
+    config_path = os.path.join(directory, "data-convert-config.json")
+    if not os.path.exists(config_path):
+        logger.error(
+            f"--manifest requires '{config_path}' from a prior full run. "
+            "Cannot rebuild the manifest without it."
+        )
+        return
+
+    try:
+        with open(config_path, 'r') as f:
+            config = json.load(f)
+    except Exception as e:
+        logger.error(f"Failed to load {config_path}: {e}")
+        return
+
+    tissues = config.get("tissues", [])
+    if not tissues:
+        logger.warning(f"No tissues found in {config_path}.")
+        return
+
+    logger.info(f"=== Generating manifest only for {len(tissues)} tissue(s) from {directory} ===")
+
+    tissue_set_metadata = {}
+    for tissue in tissues:
+        uuid = tissue.get("uuid")
+        if not uuid:
+            logger.warning("Tissue configuration missing 'uuid'. Skipping.")
+            continue
+
+        master_zarr_dir = os.path.join(directory, f"{uuid}-spatial-viz.zarr")
+        if not os.path.isdir(master_zarr_dir):
+            logger.warning(f"[{uuid}] processed zarr not found in {directory}; skipping.")
+            continue
+
+        species = "Unknown"
+        tissue_type = tissue.get("tissueType") or "Unknown Type"
+
+        gene_panel = os.path.join(master_zarr_dir, "gene_panel.json")
+        if os.path.exists(gene_panel):
+            try:
+                with open(gene_panel, 'r') as f:
+                    gp_data = json.load(f)
+                panel_info = gp_data.get("payload", {}).get("panel", {})
+                species = panel_info.get("species", "Unknown")
+                if "tissue" in panel_info:
+                    tissue_type = panel_info["tissue"]
+            except Exception as e:
+                logger.warning(f"[{uuid}] Failed to parse species from {gene_panel}: {e}")
+
+        n_cells = count_cells_in_zarr(master_zarr_dir)
+
+        tissue_set_metadata[uuid] = {
+            "tissueID": tissue.get("tissueID", "Unknown Tissue"),
+            "description": tissue.get("description", ""),
+            "nCells": format_cell_count(n_cells),
+            "filterableMetadata": {
+                "tissueType": tissue_type,
+                "platform": tissue.get("chemistry", "Unknown Platform"),
+                "species": species
+            }
+        }
+
+    tissue_set_path = os.path.join(directory, "tissue-set-manifest.json")
+    with open(tissue_set_path, "w") as ts_file:
+        json.dump(tissue_set_metadata, ts_file, indent=4)
+
+    logger.info(f"Generated manifest file: {tissue_set_path}")
+    logger.info("=== Manifest Generation Completed ===")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI")
     parser.add_argument("-u", "--uuids", nargs='+', required=False, help="list of uuids to xenium run output directories")
@@ -1085,12 +1198,17 @@ def main():
     parser.add_argument("-m", "--metadata", nargs='+', required=False, help="Column names from get_file_descriptors to filter on in tissue selection page.")
     parser.add_argument("--skip-tiff-processing", action='store_true', required=False, help="skips the processing of the ome-tiff images.  use if the images have already been processed")
     parser.add_argument("--cell-levels", nargs='+', required=False, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
+    parser.add_argument("--manifest", required=False, help="path to an already-processed app-ready directory; regenerates ONLY tissue-set-manifest.json (no data conversion or other writes) and exits")
     parser.add_argument("--test", action='store_true', required=False, help="Run self-tests and exit")
 
     args = parser.parse_args()
 
     if args.test:
         run_self_tests()
+        return
+
+    if args.manifest:
+        generate_manifest_only(args.manifest)
         return
 
     project_dir = 'spatial-viz-tmp' # No / at the end!!

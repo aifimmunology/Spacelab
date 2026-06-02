@@ -42,6 +42,13 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.11.4
+- Help drawer now shows context-specific content: gallery guidance on the multi-tissue landing page and layer guidance in the tissue viewer.
+- Multi-tissue landing page: filters moved to a vertical left "Filters" sidebar with wrapping chips, and tissue cards to the right.
+- Refactored the multi-tissue landing page into its own component.
+- Header uses the Allen font and a consistent dark color in both light and dark mode.
+- Fixed gene panel dataset config handling.
+
 ### 0.11.3
 - Rebrand to the Allen Institute font across the app, including image exports.
 - Image export now uses the new Allen logo.

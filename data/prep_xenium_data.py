@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import ast
 import glob
 import json
 import logging
@@ -48,6 +49,48 @@ def format_cell_count(n: int) -> str:
     else:
         val = int(n / 100000) / 10.0
         return f"{val:g}M"
+
+
+def normalize_filterable_metadata_value(values: list):
+    """
+    Collapse the per-file value list (from a groupby().to_dict(orient='list'))
+    for one descriptor column into a single string, or a list of strings when
+    multiple distinct values exist.
+
+    HISE sometimes stores a column value as a (stringified) Python list, e.g.
+    "['Osteoarthritis']" or "['Osteoarthritis', 'RA']". Those are parsed and
+    each element expanded so the app can render them as separate filter chips.
+    Duplicates are removed while preserving order.
+    """
+    expanded = []
+    for val in values:
+        if isinstance(val, (list, tuple)):
+            expanded.extend(str(x) for x in val)
+            continue
+        if isinstance(val, str):
+            s = val.strip()
+            if s.startswith('[') and s.endswith(']'):
+                try:
+                    parsed = ast.literal_eval(s)
+                    if isinstance(parsed, (list, tuple)):
+                        expanded.extend(str(x) for x in parsed)
+                        continue
+                except (ValueError, SyntaxError):
+                    pass
+            expanded.append(val)
+        else:
+            expanded.append(str(val))
+
+    deduped = []
+    for x in expanded:
+        if x not in deduped:
+            deduped.append(x)
+
+    if not deduped:
+        return ""
+    if len(deduped) == 1:
+        return deduped[0]
+    return deduped
 
 
 def decode_cell_id_to_int(cell_id_str: str) -> int:
@@ -1096,38 +1139,31 @@ def count_cells_in_zarr(master_zarr_dir: str) -> int:
     return 0
 
 
-def fetch_tissue_ids_from_hise(uuids: list[str]) -> dict:
+def fetch_hise_descriptors(uuids: list[str]):
     """
-    Resolve each file UUID to its sample batch ID via HISE file descriptors.
-    The zarr folder uuid matches 'file.id'; the corresponding 'sample.batchID'
-    is used as the tissue ID. Returns a {file.id: batchID} map, or an empty
-    dict if HISE is unavailable or the query fails.
+    Fetch the HISE file descriptors DataFrame for the given file UUIDs
+    (fileType 'xenium-ranger-output'). The zarr folder uuid matches the
+    descriptor 'file.id'. Returns the descriptors DataFrame, or None if HISE
+    is unavailable or the query fails.
     """
     if not uuids:
-        return {}
+        return None
     try:
         import hisepy as hp
     except Exception as e:
-        logger.warning(f"hisepy not available; cannot resolve tissue IDs from HISE: {e}")
-        return {}
+        logger.warning(f"hisepy not available; cannot query HISE descriptors: {e}")
+        return None
     try:
         descriptors_res = hp.get_file_descriptors(
             query_dict={'fileType': ['xenium-ranger-output'], 'id': uuids}
         )
-        df = descriptors_res['descriptors']
-        if 'file.id' not in df.columns or 'sample.batchID' not in df.columns:
-            logger.warning(
-                "HISE descriptors missing 'file.id' or 'sample.batchID' "
-                f"(available columns: {list(df.columns)}); falling back to uuid."
-            )
-            return {}
-        return dict(zip(df['file.id'].astype(str), df['sample.batchID'].astype(str)))
+        return descriptors_res['descriptors']
     except Exception as e:
-        logger.warning(f"Failed to fetch tissue IDs from HISE: {e}")
-        return {}
+        logger.warning(f"Failed to fetch HISE descriptors: {e}")
+        return None
 
 
-def generate_manifest_only(directory: str):
+def generate_manifest_only(directory: str, metadata_columns: list[str] | None = None):
     """
     Regenerate ONLY tissue-set-manifest.json by reading the already-processed
     {uuid}-spatial-viz.zarr folders in `directory`. Performs no data
@@ -1143,8 +1179,11 @@ def generate_manifest_only(directory: str):
       - description: from the zarr's dataset_config.json if present
 
     The tissueID is resolved from HISE: the zarr uuid matches the descriptor
-    'file.id', whose 'sample.batchID' is used as the tissue ID. If HISE is
+    'file.id', whose 'file.batchID' is used as the tissue ID. If HISE is
     unavailable, tissueID falls back to the uuid.
+
+    When `metadata_columns` (from -m/--metadata) is provided, those descriptor
+    columns are added to each tissue's filterableMetadata from HISE.
     """
     if not os.path.isdir(directory):
         logger.error(f"--manifest directory does not exist: '{directory}'")
@@ -1161,7 +1200,35 @@ def generate_manifest_only(directory: str):
     logger.info(f"=== Generating manifest only for {len(zarr_dirs)} zarr(s) in {directory} ===")
 
     uuids = [os.path.basename(zarr_dir)[: -len(suffix)] for zarr_dir in zarr_dirs]
-    fileid_to_batch = fetch_tissue_ids_from_hise(uuids)
+
+    # Single HISE query feeds both the tissueID lookup and the optional
+    # additional filterable metadata columns.
+    descriptors_df = fetch_hise_descriptors(uuids)
+    fileid_to_batch = {}
+    descriptors_res_dict = {}
+    if descriptors_df is not None:
+        if 'file.id' in descriptors_df.columns and 'file.batchID' in descriptors_df.columns:
+            fileid_to_batch = dict(zip(
+                descriptors_df['file.id'].astype(str),
+                descriptors_df['file.batchID'].astype(str)
+            ))
+        else:
+            logger.warning(
+                "HISE descriptors missing 'file.id' or 'file.batchID' "
+                f"(available columns: {list(descriptors_df.columns)}); tissueID falls back to uuid."
+            )
+
+        if metadata_columns:
+            available = [c for c in metadata_columns if c in descriptors_df.columns]
+            missing = [c for c in metadata_columns if c not in descriptors_df.columns]
+            if missing:
+                logger.warning(f"Requested -m metadata columns not in HISE descriptors: {missing}")
+            if available:
+                descriptors_res_dict = (
+                    descriptors_df.groupby("file.id")[available]
+                    .apply(lambda x: x.astype(str).to_dict(orient='list'))
+                    .to_dict()
+                )
 
     tissue_set_metadata = {}
     for zarr_dir in zarr_dirs:
@@ -1201,7 +1268,7 @@ def generate_manifest_only(directory: str):
         n_cells = count_cells_in_zarr(zarr_dir)
 
         tissue_set_metadata[uuid] = {
-            # tissue/sample ID resolved from HISE (sample.batchID), else uuid
+            # tissue/sample ID resolved from HISE (file.batchID), else uuid
             "tissueID": fileid_to_batch.get(uuid, uuid),
             "description": description,
             "nCells": format_cell_count(n_cells),
@@ -1211,6 +1278,11 @@ def generate_manifest_only(directory: str):
                 "species": species
             }
         }
+
+        # additional filterable metadata from HISE (-m/--metadata)
+        if uuid in descriptors_res_dict:
+            for k, v in descriptors_res_dict[uuid].items():
+                tissue_set_metadata[uuid]["filterableMetadata"][k] = normalize_filterable_metadata_value(v)
 
     tissue_set_path = os.path.join(directory, "tissue-set-manifest.json")
     with open(tissue_set_path, "w") as ts_file:
@@ -1249,7 +1321,7 @@ def main():
         return
 
     if args.manifest:
-        generate_manifest_only(args.manifest)
+        generate_manifest_only(args.manifest, args.metadata)
         return
 
     project_dir = 'spatial-viz-tmp' # No / at the end!!
@@ -1651,7 +1723,7 @@ def main():
         }
         if uuid in descriptors_res_dict.keys():
             for k,v in descriptors_res_dict[uuid].items():
-                tissue_set_metadata[uuid]["filterableMetadata"][k] = v[0]
+                tissue_set_metadata[uuid]["filterableMetadata"][k] = normalize_filterable_metadata_value(v)
 
             
     tissue_set_path = os.path.join(output_dir, "tissue-set-manifest.json")

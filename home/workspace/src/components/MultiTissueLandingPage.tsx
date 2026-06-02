@@ -15,14 +15,21 @@ import { useTheme } from '@mui/material/styles';
 import { ROOT_URL, HEADER_HEIGHT } from '../config/constants';
 
 // Shape of the tissue-set manifest, keyed by dataset UUID.
+// A filterable metadata value may be a single value or a list of values
+// (e.g. a tissue with multiple disease states); a list becomes several chips.
 interface TissueSet {
   [uuid: string]: {
     tissueID: string;
     description: string;
     nCells?: string;
-    filterableMetadata?: Record<string, string>;
+    filterableMetadata?: Record<string, string | string[]>;
   };
 }
+
+// Normalize a metadata value to an array so single values and lists are
+// handled uniformly.
+const toMetadataValues = (val: string | string[] | undefined): string[] =>
+  val == null ? [] : Array.isArray(val) ? val : [val];
 
 interface TissueThumbnailProps {
   mode: 'light' | 'dark';
@@ -97,9 +104,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
     Object.values(availableTissues).forEach(tissue => {
       if (tissue.filterableMetadata) {
         Object.entries(tissue.filterableMetadata).forEach(([key, val]) => {
-          if (!val || val === "Unknown") return;
-          if (!options[key]) options[key] = new Set();
-          options[key].add(val);
+          toMetadataValues(val).forEach(v => {
+            if (!v || v === "Unknown") return;
+            if (!options[key]) options[key] = new Set();
+            options[key].add(v);
+          });
         });
       }
     });
@@ -121,11 +130,10 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
       const filterKeys = Object.keys(activeFilters);
       if (filterKeys.length === 0) return true;
 
-      // Must match ALL active filters
+      // Must match ALL active filters; for list values, match if any element does
       return filterKeys.every(key => {
         const expectedVal = activeFilters[key];
-        const actualVal = tissue.filterableMetadata?.[key];
-        return actualVal === expectedVal;
+        return toMetadataValues(tissue.filterableMetadata?.[key]).includes(expectedVal);
       });
     });
   }, [availableTissues, activeFilters]);
@@ -223,10 +231,12 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
 
                   {/* DYNAMIC CARD METADATA CHIPS */}
                   <Box sx={{ mb: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                    {tissue.filterableMetadata && Object.entries(tissue.filterableMetadata).map(([mKey, mVal]) => (
-                      mVal && mVal !== "Unknown" ? (
-                        <Chip key={mKey} label={mVal} size="small" variant="outlined" />
-                      ) : null
+                    {tissue.filterableMetadata && Object.entries(tissue.filterableMetadata).flatMap(([mKey, mVal]) => (
+                      toMetadataValues(mVal)
+                        .filter(v => v && v !== "Unknown")
+                        .map(v => (
+                          <Chip key={`${mKey}-${v}`} label={v} size="small" variant="outlined" />
+                        ))
                     ))}
 
                     {tissue.nCells && (

@@ -42,6 +42,17 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.11.3
+- Rebrand to the Allen Institute font across the app, including image exports.
+- Image export now uses the new Allen logo.
+- Tissue cards now display any field from `filterableMetadata`; added `filterableMetadata` to the data pipeline.
+- Support Xenium Onboard Analysis (XOA) v3/v4 OME-TIFF differences.
+- More consistent overview minimap sizing across image aspect ratios.
+- Improved dynamic zoom/scale-bar legend (mm/μm/nm units).
+- Refactored the size legend into its own component.
+- Fixed zattrs, thumbnail, PNG, and logo path issues.
+- Header cleanup, gene info fix, and TypeScript error cleanups.
+
 ### 0.11.2
 - Size legend fixes
 

@@ -29,6 +29,21 @@ export function encodeCellIdToStr(cellIdPrefix: number, datasetSuffix: number = 
 }
 
 
+/**
+ * Format a distance in micrometers for the scale-bar legend.
+ * Uses one decimal place for mm (e.g. 1.2 mm, 1.1 mm), and whole
+ * numbers for μm and nm.
+ */
+export const formatScaleBarDistance = (distanceUm: number): string => {
+  if (distanceUm >= 1000) {
+    return `${(distanceUm / 1000).toFixed(1)} mm`;
+  } else if (distanceUm < 1) {
+    return `${Math.round(distanceUm * 1000)} nm`;
+  } else {
+    return `${Math.round(distanceUm)} μm`;
+  }
+};
+
 export const rgbToHex = (r: number, g: number, b: number): string => {
   return "#" + (1 << 24 | r << 16 | g << 8 | b).toString(16).slice(1).toUpperCase();
 };

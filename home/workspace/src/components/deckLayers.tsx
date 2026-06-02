@@ -33,10 +33,11 @@ import {
   APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH,
   TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions, omeTiffScaleFactor
 } from '../config/constants';
-import { separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr } from '../utils/functions';
+import { separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr, formatScaleBarDistance } from '../utils/functions';
 import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
+import SizeLegend from './SizeLegend'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import { getPolygonTooltip } from '../utils/functions'
 import { handleImageDownload } from './imageSaver'
@@ -56,17 +57,15 @@ const polygonWorker = new Worker(new URL('../workers/polygons.worker.ts', import
   type: 'module'
 });
 
+// 1. Updated Interface with dynamic metadata object
 interface TissueSet {
   [uuid: string]: {
     tissueID: string;
-    tissueType: string;
-    chemistry: string;
     description: string;
     nCells?: string;
-    species?: string;
+    filterableMetadata?: Record<string, string>;
   }
 }
-
 
 // --- custom hook to persist state automatically by dataset UUID ---
 function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
@@ -87,8 +86,6 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 
   return [value, setValue] as const;
 }
-
-
 
 interface TissueThumbnailProps {
   mode: 'light' | 'dark';
@@ -129,30 +126,23 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ mode, uuid }) 
   );
 };
 
-
 // main app component
 const App: React.FC<AppProps> = ({ }) => {
 
-  // track rerenders for development
   const renderCountRef = useRef(0);
   useEffect(() => {
     renderCountRef.current += 1;
     console.log(`>>>>> RENDER #${renderCountRef.current}`);
   });
 
-  // deck reference which is needed to obtain canvas to download image
   const deckRef = useRef<{ deck: typeof Deck }>(null);
 
-  // App start state: Stores the fetched datasets and the selected UUID
   const [availableTissues, setAvailableTissues] = useState<TissueSet | null>(null);
   const [selectedDatasetUUID, setSelectedDatasetUUID] = useState<string | null>(null);
 
-  // Filter states
-  const [activeTissueFilter, setActiveTissueFilter] = useState<string | null>(null);
-  const [activeChemistryFilter, setActiveChemistryFilter] = useState<string | null>(null);
-  const [activeSpeciesFilter, setActiveSpeciesFilter] = useState<string | null>(null);
+  // 2. A single state object to hold all active filters
+  const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
 
-  // Fetch the tissue-set.json on mount
   useEffect(() => {
     fetch(`${ROOT_URL}/tissue-set-manifest.json`)
       .then(res => res.json())
@@ -160,39 +150,47 @@ const App: React.FC<AppProps> = ({ }) => {
       .catch(err => console.error("Failed to load tissue-set-manifest.json", err));
   }, []);
 
-  // Compute unique filters dynamically
-  const uniqueTissueTypes = useMemo(() => {
-    if (!availableTissues) return [];
-    return Array.from(new Set(Object.values(availableTissues).map(t => t.tissueType))).sort();
+  // 3. Dynamically compute all available metadata keys and their unique options
+  const metadataOptions = useMemo(() => {
+    if (!availableTissues) return {};
+    const options: Record<string, Set<string>> = {};
+
+    Object.values(availableTissues).forEach(tissue => {
+      if (tissue.filterableMetadata) {
+        Object.entries(tissue.filterableMetadata).forEach(([key, val]) => {
+          if (!val || val === "Unknown") return;
+          if (!options[key]) options[key] = new Set();
+          options[key].add(val);
+        });
+      }
+    });
+
+    // Convert sets to sorted arrays
+    const sortedOptions: Record<string, string[]> = {};
+    Object.keys(options).sort().forEach(key => {
+      sortedOptions[key] = Array.from(options[key]).sort();
+    });
+
+    return sortedOptions;
   }, [availableTissues]);
 
-  const uniqueChemistries = useMemo(() => {
-    if (!availableTissues) return [];
-    return Array.from(new Set(Object.values(availableTissues).map(t => t.chemistry))).sort();
-  }, [availableTissues]);
-
-  const uniqueSpecies = useMemo(() => {
-    if (!availableTissues) return [];
-    return Array.from(new Set(Object.values(availableTissues)
-      .map(t => t.species)
-      .filter(s => s && s !== "Unknown")
-    )).sort() as string[];
-  }, [availableTissues]);
-
-  // Filter the actual tissues list to display
+  // 4. Filter tissues dynamically based on active filters
   const filteredTissues = useMemo(() => {
     if (!availableTissues) return [];
+
     return Object.entries(availableTissues).filter(([, tissue]) => {
-      const matchTissue = activeTissueFilter ? tissue.tissueType === activeTissueFilter : true;
-      const matchChemistry = activeChemistryFilter ? tissue.chemistry === activeChemistryFilter : true;
-      const matchSpecies = activeSpeciesFilter ? tissue.species === activeSpeciesFilter : true;
+      const filterKeys = Object.keys(activeFilters);
+      if (filterKeys.length === 0) return true;
 
-      return matchTissue && matchChemistry && matchSpecies;
+      // Must match ALL active filters
+      return filterKeys.every(key => {
+        const expectedVal = activeFilters[key];
+        const actualVal = tissue.filterableMetadata?.[key];
+        return actualVal === expectedVal;
+      });
     });
-  }, [availableTissues, activeTissueFilter, activeChemistryFilter, activeSpeciesFilter]);
+  }, [availableTissues, activeFilters]);
 
-
-  // ui theme based on system preference and/or darkmode toggle
   const getSystemTheme = () =>
     window.matchMedia &&
       window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -201,41 +199,31 @@ const App: React.FC<AppProps> = ({ }) => {
 
   const [mode, setMode] = useState<'light' | 'dark'>(getSystemTheme());
 
-  // update if system changes while app is running
   useEffect(() => {
     const listener = (e: MediaQueryListEvent) => {
       setMode(e.matches ? 'dark' : 'light');
     };
-
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     media.addEventListener('change', listener);
-
     return () => {
       media.removeEventListener('change', listener);
     };
   }, []);
 
-  // generate theme with memo
-  // generate theme with memo
   const theme = useMemo(() => createTheme({
     palette: { mode },
     typography: {
-      fontFamily: '"AllenInstitutePlusText-Regular", "Roboto", "Helvetica", "Arial", sans-serif',
+      fontFamily: '"AllenInstitutePlusText", "Roboto", "Helvetica", "Arial", sans-serif',
     }
   }), [mode]);
-  const deckBgColor = mode === 'dark' ? '#000000' : '#f0f0f0';
-  const iconColor = mode === 'light' ? '#000000' : '#f0f0f0';
 
-  // states: ui
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
 
-  // Pass the UUID to data hooks
   const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig } = useDatssetInfo(selectedDatasetUUID);
   const [tooltipContent, setTooltipContent] = useState<React.ReactNode>(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
 
-  // initial state
   const initialDataVisibility = {
     tissue: true,
     cells: true,
@@ -246,9 +234,7 @@ const App: React.FC<AppProps> = ({ }) => {
   const [tissueLayerVisible, setTissueLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
   const [cellsLayerVisible, setCellsLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
 
-  // for tiff channels color picker 
   const [channelColorOverrides, setChannelColorOverrides] = usePerDatasetState<Record<number, [number, number, number]>>(selectedDatasetUUID, {});
-
 
   const handleDataVisibility = useCallback((key: string, checked: boolean) => {
     if (key === 'tissue') {
@@ -259,31 +245,22 @@ const App: React.FC<AppProps> = ({ }) => {
     setDataVisibility(prev => ({ ...prev, [key]: checked }));
   }, [setDataVisibility, setTissueLayerVisible, setCellsLayerVisible]);
 
-  // don't preserve tiff info so they unmount cleanly. performance impact if stored
   const [loader, setLoader] = useState<OmeTiffDataType | null>(null);
   const { omeTiffConfig } = useOMEZarrConfig(loader);
-
-  // View state management for DeckGL
   const [viewState, setViewState] = useState<any>(null);
 
-  // Memoize Viv extensions
   const extensions = useMemo(() => [new ColorPaletteExtension()], []);
-
-
-
 
   useEffect(() => {
     if (!selectedDatasetUUID) return;
     let mounted = true;
 
-    // Crucial: The Zarr URL must end in /0/ so Zarrita knows it's a directory
     const zarrUrl = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/0/`;
 
     loadOmeZarr(zarrUrl, { type: 'multiscales' })
       .then((loader: any) => {
         if (!mounted) return;
         setLoader(loader);
-        console.log(loader)
 
         if (loader && loader.data) {
           const defaultViewState = getDefaultInitialViewState(loader.data, { height: window.innerHeight, width: window.innerWidth }, 0.5) as any;
@@ -298,9 +275,6 @@ const App: React.FC<AppProps> = ({ }) => {
     return () => { mounted = false; };
   }, [selectedDatasetUUID]);
 
-
-
-  // Dynamically calculate the bounding box for the minimap
   const boundingBoxLayer = useMemo(() => {
     if (!viewState?.detail) return null;
 
@@ -347,14 +321,11 @@ const App: React.FC<AppProps> = ({ }) => {
     });
   }, [loader]);
 
-  // states: image
   const [channelVisibility, setChannelVisibility] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
   const [channelContrast, setChannelContrast] = usePerDatasetState<Record<number, [number, number]>>(selectedDatasetUUID, {});
 
-
   useEffect(() => {
     if (omeTiffConfig?.channels) {
-      // FIX: Only overwrite initial contrast limits if the user hasn't already adjusted them for this dataset!
       setChannelVisibility(prev => {
         if (Object.keys(prev).length > 0) return prev;
         const initialVis: Record<number, boolean> = {};
@@ -373,8 +344,6 @@ const App: React.FC<AppProps> = ({ }) => {
     }
   }, [omeTiffConfig, setChannelVisibility, setChannelContrast]);
 
-
-
   const imageChannelProps = useMemo(() => {
     if (!omeTiffConfig?.channels) {
       return { selections: [], colors: [], contrastLimits: [], channelsVisible: [] };
@@ -384,7 +353,6 @@ const App: React.FC<AppProps> = ({ }) => {
       selections: omeTiffConfig?.channels?.map((ch: Channel) => ({
         z: 0, t: 0, c: ch.channel_number
       })),
-      // --- CHANGED: Check override first, fallback to original ---
       colors: omeTiffConfig?.channels?.map((ch: Channel) =>
         channelColorOverrides[ch.channel_number] || ch.color
       ),
@@ -397,9 +365,6 @@ const App: React.FC<AppProps> = ({ }) => {
     };
   }, [omeTiffConfig, channelContrast, channelVisibility, channelColorOverrides]);
 
-
-
-  // states: polygons
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
   const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
 
@@ -560,7 +525,6 @@ const App: React.FC<AppProps> = ({ }) => {
     }
   }, [cellsDataState.cellAnnotationsCats, setLayerVisibility]);
 
-
   useEffect(() => {
     polygonWorkerRef.current = polygonWorker;
 
@@ -587,12 +551,9 @@ const App: React.FC<AppProps> = ({ }) => {
     };
   }, []);
 
-  // The effect that triggers the worker
   useEffect(() => {
     if (!polygonCoords || !cellsDataState?.cellAnnotationsCodes || !polygonWorkerRef.current) return;
-
     const resolution = polygonResolutionOptions[polygonResolutionLevel];
-
     setIsLoadingPolygonAnnotations(true);
 
     polygonWorkerRef.current.postMessage({
@@ -601,23 +562,8 @@ const App: React.FC<AppProps> = ({ }) => {
       resolutionLevel: resolution,
       separatedCellAnnotationsCodes: cellsDataState.cellAnnotationsCodes
     });
-
   }, [polygonCoords, polygonOffset, polygonResolutionLevel, cellsDataState?.cellAnnotationsCodes]);
 
-
-  useEffect(() => {
-    if (!polygonCoords || !cellsDataState?.cellAnnotationsCodes || !polygonWorkerRef.current) return;
-
-    const resolution = polygonResolutionOptions[polygonResolutionLevel];
-
-    polygonWorkerRef.current.postMessage({
-      polygonCoords,
-      polygonOffset,
-      resolutionLevel: resolution,
-      separatedCellAnnotationsCodes: cellsDataState.cellAnnotationsCodes
-    });
-
-  }, [polygonCoords, polygonOffset, polygonResolutionLevel, cellsDataState?.cellAnnotationsCodes]);
 
   const polygonLayers = useMemo(() => {
     if (!binaryPolygonData || !cellsDataState || !cellsDataState.cellAnnotationsSelection) return [];
@@ -687,7 +633,6 @@ const App: React.FC<AppProps> = ({ }) => {
     return layers;
   }, [binaryPolygonData, layerVisibility, polygonOpacity, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides]);
 
-  // --- TRANSCRIPTS HOOK ---
   const {
     layers: transcriptLayers,
     renderControls: renderTranscriptControls,
@@ -702,27 +647,27 @@ const App: React.FC<AppProps> = ({ }) => {
 
   const layers = useMemo(() => {
     const layerArray = [];
-
     if (polygonLayers) {
       if (Array.isArray(polygonLayers)) layerArray.push(...polygonLayers);
       else layerArray.push(polygonLayers);
     }
-
     if (transcriptLayers) {
       if (Array.isArray(transcriptLayers)) layerArray.push(...transcriptLayers);
       else layerArray.push(transcriptLayers);
     }
-
     return layerArray;
   }, [polygonLayers, transcriptLayers]);
 
-  // app layout
+  // Color mapping for dynamic filter sections
+  const filterColors: ("primary" | "secondary" | "success" | "warning" | "info")[] = [
+    "primary", "secondary", "success", "warning", "info"
+  ];
+
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} />
 
-      {/* Conditionally render Welcome Screen, Loading Screen, or Main App */}
       {!selectedDatasetUUID ? (
         <Box sx={{
           display: 'flex',
@@ -731,10 +676,10 @@ const App: React.FC<AppProps> = ({ }) => {
           height: `calc(100vh - ${HEADER_HEIGHT}px)`,
           backgroundColor: theme.palette.background.default,
           color: theme.palette.text.primary,
-          overflow: 'hidden' // Stop the entire page from scrolling
+          overflow: 'hidden'
         }}>
 
-          {/* STATIC HEADER & FILTERS */}
+          {/* DYNAMIC METADATA FILTERS */}
           <Box sx={{
             pt: 8,
             pb: 2,
@@ -752,50 +697,35 @@ const App: React.FC<AppProps> = ({ }) => {
               <CircularProgress />
             ) : (
               <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
-
-                {/* SPECIES FILTER */}
-                {uniqueSpecies.length > 0 && (
-                  <>
-                    <Typography variant="body2" color="text.secondary" sx={{ mr: 1, textTransform: 'uppercase', letterSpacing: 1 }}>Species:</Typography>
-                    {uniqueSpecies.map(species => (
-                      <Chip
-                        key={species}
-                        label={species}
-                        onClick={() => setActiveSpeciesFilter(activeSpeciesFilter === species ? null : species)}
-                        color={activeSpeciesFilter === species ? "success" : "default"}
-                        variant={activeSpeciesFilter === species ? "filled" : "outlined"}
-                      />
-                    ))}
-                    <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />
-                  </>
-                )}
-
-                <Typography variant="body2" color="text.secondary" sx={{ mr: 1, textTransform: 'uppercase', letterSpacing: 1 }}>Tissue:</Typography>
-                {uniqueTissueTypes.map(type => (
-                  <Chip
-                    key={type}
-                    label={type}
-                    onClick={() => setActiveTissueFilter(activeTissueFilter === type ? null : type)}
-                    color={activeTissueFilter === type ? "primary" : "default"}
-                    variant={activeTissueFilter === type ? "filled" : "outlined"}
-                  />
-                ))}
-
-                {uniqueChemistries.length > 0 && (
-                  <>
-                    <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />
-                    <Typography variant="body2" color="text.secondary" sx={{ mr: 1, textTransform: 'uppercase', letterSpacing: 1 }}>Platform:</Typography>
-                    {uniqueChemistries.map(chem => (
-                      <Chip
-                        key={chem}
-                        label={chem}
-                        onClick={() => setActiveChemistryFilter(activeChemistryFilter === chem ? null : chem)}
-                        color={activeChemistryFilter === chem ? "secondary" : "default"}
-                        variant={activeChemistryFilter === chem ? "filled" : "outlined"}
-                      />
-                    ))}
-                  </>
-                )}
+                {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
+                  const color = filterColors[index % filterColors.length];
+                  return (
+                    <React.Fragment key={metaKey}>
+                      {index > 0 && <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />}
+                      <Typography variant="body2" color="text.secondary" sx={{ mr: 1, textTransform: 'uppercase', letterSpacing: 1 }}>
+                        {metaKey}:
+                      </Typography>
+                      {metaValues.map(val => {
+                        const isActive = activeFilters[metaKey] === val;
+                        return (
+                          <Chip
+                            key={val}
+                            label={val}
+                            onClick={() => setActiveFilters(prev => {
+                              const next = { ...prev };
+                              // Toggle filter on/off or swap to new value
+                              if (isActive) delete next[metaKey];
+                              else next[metaKey] = val;
+                              return next;
+                            })}
+                            color={isActive ? color : "default"}
+                            variant={isActive ? "filled" : "outlined"}
+                          />
+                        );
+                      })}
+                    </React.Fragment>
+                  );
+                })}
               </Box>
             )}
           </Box>
@@ -816,27 +746,20 @@ const App: React.FC<AppProps> = ({ }) => {
                 {filteredTissues.map(([uuid, tissue]) => (
                   <Card key={uuid} sx={{ width: 320, display: 'flex', flexDirection: 'column', boxShadow: 3 }}>
 
-                    {/* Dynamic Thumbnail Rendered via Viv DeckGL Component */}
                     <TissueThumbnail uuid={uuid} mode={mode} />
 
                     <CardContent sx={{ flexGrow: 1 }}>
-                      <Typography variant="h5" component="div" gutterBottom fontWeight="medium">
+                      <Typography variant="h5" component="div" gutterBottom >
                         {tissue.tissueID}
                       </Typography>
 
-                      {/* CARD METADATA CHIPS */}
+                      {/* DYNAMIC CARD METADATA CHIPS */}
                       <Box sx={{ mb: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                        <Chip label={tissue.tissueType} size="small" />
-                        <Chip label={tissue.chemistry} size="small" />
-
-                        {/* SPECIES CHIP */}
-                        {tissue.species && tissue.species !== "Unknown" && (
-                          <Chip
-                            label={tissue.species}
-                            size="small"
-                            variant="outlined"
-                          />
-                        )}
+                        {tissue.filterableMetadata && Object.entries(tissue.filterableMetadata).map(([mKey, mVal]) => (
+                          mVal && mVal !== "Unknown" ? (
+                            <Chip key={mKey} label={mVal} size="small" variant="outlined" />
+                          ) : null
+                        ))}
 
                         {tissue.nCells && (
                           <Chip
@@ -884,7 +807,6 @@ const App: React.FC<AppProps> = ({ }) => {
         </Box>
       ) : (
         <Box sx={{ position: 'relative', width: '100vw', height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>
-          {/* Slim vertical bar with buttons - always visible */}
           <Box sx={{
             position: 'absolute',
             top: 0,
@@ -902,16 +824,14 @@ const App: React.FC<AppProps> = ({ }) => {
             gap: 0,
           }}>
 
-            {/* change data set button */}
             <Tooltip title="Return to tissue selection screen" placement="right" arrow>
               <IconButton
                 onClick={() => {
-                  // Clear the current session to drop the user back to the welcome screen
                   setSelectedDatasetUUID(null);
                   setActiveSection(null);
                   setLoader(null);
                   setViewState(null);
-                  setBinaryPolygonData(null); // Clear loaded polygons explicitly!
+                  setBinaryPolygonData(null);
                 }}
                 sx={{
                   width: HEADER_HEIGHT,
@@ -929,7 +849,6 @@ const App: React.FC<AppProps> = ({ }) => {
               </IconButton>
             </Tooltip>
 
-            {/* Dataset info Button */}
             <Tooltip title="Data info" placement="right" arrow>
               <IconButton
                 onClick={() => setActiveSection(activeSection === 'dataset-info' ? null : 'dataset-info')}
@@ -950,7 +869,6 @@ const App: React.FC<AppProps> = ({ }) => {
 
             <Box sx={{ width: HEADER_HEIGHT, borderBottom: `1px solid ${theme.palette.divider}` }}> </Box>
 
-            {/* Tissue Image Button */}
             <Tooltip title="Tissue image layer" placement="right" arrow>
               <IconButton
                 onClick={() => setActiveSection(activeSection === 'tissue' ? null : 'tissue')}
@@ -969,7 +887,6 @@ const App: React.FC<AppProps> = ({ }) => {
               </IconButton>
             </Tooltip>
 
-            {/* Cells Button */}
             <Tooltip title="Cells layer" placement="right" arrow>
               <IconButton
                 onClick={() => setActiveSection(activeSection === 'cells' ? null : 'cells')}
@@ -990,7 +907,6 @@ const App: React.FC<AppProps> = ({ }) => {
               </IconButton>
             </Tooltip>
 
-            {/* Transcripts Button - Only render if available */}
             {transcriptsAvailable && (
               <Tooltip title="Transcripts layer" placement="right" arrow>
                 <IconButton
@@ -1013,10 +929,8 @@ const App: React.FC<AppProps> = ({ }) => {
               </Tooltip>
             )}
 
-            {/* Spacer if needed */}
             <Box sx={{ flexGrow: 1 }} />
 
-            {/* Download current view as image button */}
             <Tooltip title="Download current view as image with legends" placement="right" arrow>
               <IconButton
                 onClick={() => handleImageDownload(
@@ -1034,7 +948,6 @@ const App: React.FC<AppProps> = ({ }) => {
               </IconButton>
             </Tooltip>
 
-            {/* app version at bottom */}
             <Typography
               variant="caption"
               sx={{
@@ -1050,7 +963,6 @@ const App: React.FC<AppProps> = ({ }) => {
           </Box>
 
 
-          {/* sidebar main content area */}
           {sidebarVisible && activeSection && (
             <Box sx={{
               position: 'absolute',
@@ -1070,7 +982,6 @@ const App: React.FC<AppProps> = ({ }) => {
               flexDirection: 'column',
             }}>
 
-              {/* sidebar headers */}
               <Box
                 sx={{
                   display: 'flex',
@@ -1079,7 +990,6 @@ const App: React.FC<AppProps> = ({ }) => {
                   p: 2,
                 }}
               >
-                {/* LEFT SIDE: checkbox + label */}
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
                   <Tooltip title="Hide entire layer" placement="bottom" arrow>
                     <span>
@@ -1104,7 +1014,6 @@ const App: React.FC<AppProps> = ({ }) => {
                   </Typography>
                 </Box>
 
-                {/* RIGHT SIDE: close button */}
                 <Tooltip title="Hide sidebar" placement="bottom" arrow>
                   <IconButton
                     onClick={() => setActiveSection(null)}
@@ -1115,16 +1024,14 @@ const App: React.FC<AppProps> = ({ }) => {
                 </Tooltip>
               </Box>
 
-              {/* Scrollable content area */}
               <Box sx={{
                 flex: 1,
-                overflow: 'hidden', // Let children manage their own overflow
+                overflow: 'hidden',
                 display: 'flex',
                 flexDirection: 'column',
                 p: 1,
               }}>
 
-                {/* Dataset info Content */}
                 {activeSection === 'dataset-info' && (
                   <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
                     <Box sx={{ flexGrow: 1, overflowY: 'auto', px: 1 }}>
@@ -1133,7 +1040,6 @@ const App: React.FC<AppProps> = ({ }) => {
                   </Box>
                 )}
 
-                {/* Tissue Image Content */}
                 {activeSection === 'tissue' && (
                   <Box sx={{ p: 2, overflowY: 'auto' }}>
                     <Box sx={{ mb: 1 }}>
@@ -1149,7 +1055,6 @@ const App: React.FC<AppProps> = ({ }) => {
                           return (
                             <Box key={channel.channel_number} sx={{ mb: 2 }}>
 
-                              {/* Channel Header (Color Swatch + Name) */}
                               <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
 
                                 <ColorSwatchPicker
@@ -1167,7 +1072,6 @@ const App: React.FC<AppProps> = ({ }) => {
                                 </Typography>
                               </Box>
 
-                              {/* Channel Controls (Checkbox + Slider) */}
                               <Box sx={{ ml: 2, mb: 1 }}>
                                 <FormControlLabel
                                   label="Channel visible"
@@ -1215,7 +1119,6 @@ const App: React.FC<AppProps> = ({ }) => {
                   </Box>
                 )}
 
-                {/* Cells Content */}
                 {activeSection === 'cells' && (
                   <Box sx={{ p: 1, overflowY: 'auto' }}>
                     <Box sx={{ mb: 2 }}>
@@ -1235,28 +1138,39 @@ const App: React.FC<AppProps> = ({ }) => {
                               cellAnnotationsCats: [],
                             }));
                             setBinaryPolygonData(null);
-                            setIsLoadingPolygonAnnotations(false); // <-- ADD THIS
+                            setIsLoadingPolygonAnnotations(false);
                             return;
                           }
                           handleCellAnnotationsChange(_event, newValue.value);
                         }}
-                        renderInput={(params) => (
-                          <TextField
-                            {...params}
-                            label="Cell annotations"
-                            variant="outlined"
-                            placeholder="Select annotations"
-                            InputProps={{
-                              ...params.InputProps,
-                              endAdornment: (
-                                <React.Fragment>
-                                  {isLoadingAnnotations ? <CircularProgress color="inherit" size={20} /> : null}
-                                  {params.InputProps.endAdornment}
-                                </React.Fragment>
-                              ),
-                            }}
-                          />
-                        )}
+                        renderInput={(params) => {
+                          // Safely extract MUI's internal Autocomplete bindings, bypassing the strict TS deprecation
+                          const inputBindings = (params as any).slotProps?.input ?? (params as any).InputProps;
+
+                          return (
+                            <TextField
+                              {...params}
+                              label="Cell annotations"
+                              variant="outlined"
+                              placeholder="Select annotations"
+                              slotProps={{
+                                // Ensure we spread any top-level slotProps Autocomplete might be passing
+                                ...(params as any).slotProps,
+                                input: {
+                                  ...inputBindings,
+                                  endAdornment: (
+                                    <React.Fragment>
+                                      {isLoadingAnnotations ? (
+                                        <CircularProgress color="inherit" size={20} />
+                                      ) : null}
+                                      {inputBindings?.endAdornment}
+                                    </React.Fragment>
+                                  ),
+                                },
+                              }}
+                            />
+                          );
+                        }}
                         fullWidth
                         size="small"
                         isOptionEqualToValue={(option, value) => option.value === value.value}
@@ -1264,7 +1178,6 @@ const App: React.FC<AppProps> = ({ }) => {
                       {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells...'}></CustomLoadingCircle>)}
                     </Box>
 
-                    {/* Cell annotations controls */}
                     {cellsDataState.cellAnnotationsCats.length > 0 && (
                       <Box sx={{ mb: 2 }}>
                         <Button
@@ -1275,7 +1188,6 @@ const App: React.FC<AppProps> = ({ }) => {
                           {Object.values(layerVisibility).every(v => v) ? 'Hide All' : 'Show All'}
                         </Button>
 
-                        {/* cell type legend with checkboxes */}
                         <Box sx={{
                           maxHeight: '40vh',
                           overflowY: 'auto',
@@ -1326,12 +1238,10 @@ const App: React.FC<AppProps> = ({ }) => {
                               );
                             };
 
-                            // 4. Render flat list if grouping conditions aren't met
                             if (!shouldGroup) {
                               return cellsDataState.cellAnnotationsCats.map((celltype: string, idx: number) => renderLegendItem(celltype, idx));
                             }
 
-                            // build groups for Level 2/3
                             const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
 
                             type HierarchyLevel = {
@@ -1345,7 +1255,7 @@ const App: React.FC<AppProps> = ({ }) => {
                                   return l1;
                                 }
                               }
-                              return catName; // Fallback if not found in hierarchy
+                              return catName;
                             };
 
                             cellsDataState.cellAnnotationsCats.forEach((celltype: string, idx: number) => {
@@ -1356,7 +1266,6 @@ const App: React.FC<AppProps> = ({ }) => {
                               groupedItems[parent].push({ celltype, idx });
                             });
 
-                            // render grouped list
                             return Object.keys(groupedItems)
                               .sort((a, b) => {
                                 const aIdx = l1Keys.indexOf(a);
@@ -1368,13 +1277,11 @@ const App: React.FC<AppProps> = ({ }) => {
                               })
                               .map((parentKey) => (
                                 <Box key={parentKey} sx={{ mb: 1.5 }}>
-                                  {/* Group Header */}
                                   <Typography variant="subtitle2" sx={{ fontWeight: 'bold', mt: 1 }}>
                                     {parentKey}
                                   </Typography>
                                   <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 1 }} />
 
-                                  {/* Render children under this parent */}
                                   {groupedItems[parentKey].map(({ celltype, idx }) => renderLegendItem(celltype, idx))}
                                 </Box>
                               ));
@@ -1394,7 +1301,6 @@ const App: React.FC<AppProps> = ({ }) => {
 
                     <Divider >Cell polygon settings</Divider>
 
-                    {/* Polygon opacity slider */}
                     <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
                       <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
                         Opacity
@@ -1411,14 +1317,12 @@ const App: React.FC<AppProps> = ({ }) => {
                       />
                     </Box>
 
-                    {/* cells layer menus */}
                     <ViewCellPolygonsAsToggle
                       cellsMenuAlignment={cellsMenuAlignment}
                       setCellsMenuAlignment={setCellsMenuAlignment}
                       handleCellsMenuTypeChange={handleCellsMenuTypeChange}
                     />
 
-                    {/* Polygon resolution buttons */}
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
                       <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
                         Resolution
@@ -1438,7 +1342,6 @@ const App: React.FC<AppProps> = ({ }) => {
                   </Box>
                 )}
 
-                {/* Transcripts Content (Rendered via Hook) */}
                 {activeSection === 'transcripts' && (
                   <Box sx={{ overflowY: 'auto' }}>
                     {renderTranscriptControls()}
@@ -1451,7 +1354,6 @@ const App: React.FC<AppProps> = ({ }) => {
             <DeckGL
               ref={deckRef as any}
               layers={[
-                // Base Image Layer (Detail View)
                 new MultiscaleImageLayer({
                   id: 'multiscale-image-layer',
                   loader: loader.data,
@@ -1463,7 +1365,6 @@ const App: React.FC<AppProps> = ({ }) => {
                   extensions: extensions,
                 } as any),
 
-                // Overview Image Layer (Minimap View)
                 new MultiscaleImageLayer({
                   id: 'overview-image-layer',
                   loader: loader.data,
@@ -1475,20 +1376,16 @@ const App: React.FC<AppProps> = ({ }) => {
                   visible: true,
                 } as any),
 
-                // The Red Rectangle
                 boundingBoxLayer,
 
-                // Other Layers (Polygons, Transcripts)
                 ...layers
               ]}
               layerFilter={({ layer, viewport }: { layer: any, viewport: any }) => {
-                // The main screen
                 if (viewport.id === 'detail') {
                   return layer.id !== 'overview-image-layer'
                     && layer.id !== 'minimap-bounding-box'
                     && layer.id !== 'minimap-white-border';
                 }
-                // The minimap
                 if (viewport.id === 'overview') {
                   return layer.id === 'overview-image-layer'
                     || layer.id === 'minimap-bounding-box'
@@ -1504,7 +1401,6 @@ const App: React.FC<AppProps> = ({ }) => {
                   controller: true
                 } as any).getDeckGlView(),
 
-                // the minimap
                 new OverviewView({
                   id: 'overview',
                   loader: loader.data,
@@ -1513,27 +1409,32 @@ const App: React.FC<AppProps> = ({ }) => {
                   margin: 10,
                   scale: 2,
                   position: 'top-right',
+                  // Bound both dimensions to the same range so the minimap's
+                  // longer side is always 200px regardless of image aspect
+                  // ratio. Without matching height bounds, portrait images
+                  // fall back to viv's 350px maximumHeight default and the
+                  // minimap renders oversized.
                   minimumWidth: 100,
                   maximumWidth: 200,
+                  minimumHeight: 100,
+                  maximumHeight: 200,
                   controller: false
                 } as any).getDeckGlView()
               ]}
               viewState={viewState}
               onViewStateChange={({ viewId, viewState: newViewState }) => {
                 if (viewId === 'detail') {
-                  // 1. Update the camera state
                   setViewState((prev: any) => ({
                     ...prev,
                     detail: newViewState
                   }));
 
-                  // 2. High-performance direct DOM update for the scale bar
                   const legend = document.getElementById('size-legend-text');
                   if (legend) {
                     const currentZoom = newViewState.zoom ?? 0;
                     const physicalSizeX = omeTiffConfig?.physical_size_x || 1.0;
                     const convertedDistance = physicalSizeX * 300 / Math.pow(2, currentZoom);
-                    legend.textContent = `${convertedDistance.toFixed(0)} μm`;
+                    legend.textContent = formatScaleBarDistance(convertedDistance);
                   }
                 }
               }}
@@ -1548,7 +1449,7 @@ const App: React.FC<AppProps> = ({ }) => {
                 position: "absolute",
                 left: tooltipPos.x + 10,
                 top: tooltipPos.y,
-                pointerEvents: "auto", // allow button click
+                pointerEvents: "auto",
                 background: "rgba(0,0,0,0.8)",
                 color: "white",
                 padding: "8px 12px",
@@ -1559,7 +1460,6 @@ const App: React.FC<AppProps> = ({ }) => {
                 minWidth: "200px",
               }}
             >
-              {/* Close Button */}
               <IconButton
                 size="small"
                 style={{
@@ -1575,56 +1475,11 @@ const App: React.FC<AppProps> = ({ }) => {
               >
                 <CloseIcon fontSize="small" />
               </IconButton>
-              {/* Content */}
               <div style={{ paddingTop: "20px" }}>{tooltipContent}</div>
             </div>
           )}
 
-          {/* Size legend */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-              position: "absolute",
-              bottom: "10px",
-              right: "10px",
-              zIndex: "1",
-              color: "white",
-              backgroundColor: "rgba(0, 0, 0, 0.7)",
-              padding: "5px 10px",
-              borderRadius: "5px",
-              fontSize: "14px",
-            }}
-          >
-            {/* Dynamically calculate scale and format units */}
-            <div>
-              {(() => {
-                if (viewState?.detail?.zoom === undefined) return '... μm';
-
-                const physicalSizeX = omeTiffConfig?.physical_size_x || 0.2125;
-                const distanceUm = (physicalSizeX * 300) / Math.pow(2, viewState.detail.zoom);
-
-                if (distanceUm >= 1000) {
-                  return `${Math.round(distanceUm / 1000)} mm`;
-                } else if (distanceUm < 1) {
-                  return `${Math.round(distanceUm * 1000)} nm`;
-                } else {
-                  return `${Math.round(distanceUm)} μm`;
-                }
-              })()}
-            </div>
-
-            <div
-              style={{
-                width: '300px',
-                height: "10px",
-                borderRight: "1px solid white",
-                borderLeft: "1px solid white",
-                borderBottom: "1px solid white",
-              }}
-            />
-          </div>
+          <SizeLegend viewState={viewState} omeTiffConfig={omeTiffConfig} />
         </Box>
       )}
 

@@ -52,6 +52,15 @@ export const handleImageDownload = async (
   // Scale the context for higher resolution
   ctx.scale(scale, scale);
 
+  // Canvas text doesn't trigger font loading the way the DOM does, so make
+  // sure the weights we draw with are ready before rendering any text.
+  if (document.fonts) {
+    await Promise.all([
+      document.fonts.load("14px 'AllenInstitutePlusText'"),
+      document.fonts.load("bold 14px 'AllenInstitutePlusText'"),
+    ]).catch(() => { /* fall back to sans-serif if loading fails */ });
+  }
+
   // Fill background with black
   ctx.fillStyle = "black";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -98,7 +107,7 @@ const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement
 
   // Text
   ctx.fillStyle = "white";
-  ctx.font = "14px sans-serif";
+  ctx.font = "14px 'AllenInstitutePlusText', sans-serif";
   ctx.textBaseline = "top";
   ctx.fillText(legend.textContent || "", legendX - 80, legendY - 1);
 
@@ -260,7 +269,7 @@ const drawLegendsPanel = async (
     laidOutElements.forEach(({ element, x, y }) => {
       if (element.type === 'header') {
         ctx.fillStyle = "white";
-        ctx.font = "bold 14px sans-serif";
+        ctx.font = "bold 14px 'AllenInstitutePlusText', sans-serif";
         ctx.textBaseline = "top";
         ctx.fillText(element.text, x, y + 10);
 
@@ -278,7 +287,7 @@ const drawLegendsPanel = async (
         ctx.fillRect(x, y + 5, boxSize, boxSize);
 
         ctx.fillStyle = "white";
-        ctx.font = "12px sans-serif";
+        ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
         ctx.textBaseline = "top";
 
         const labelX = x + boxSize + 10;
@@ -311,7 +320,7 @@ const drawLegendsPanel = async (
 
 const drawSectionTitle = (ctx: CanvasRenderingContext2D, title: string, x: number, y: number) => {
   ctx.fillStyle = "white";
-  ctx.font = "20px sans-serif";
+  ctx.font = "20px 'AllenInstitutePlusText', sans-serif";
   ctx.textBaseline = "top";
   ctx.fillText(title, x, y);
 };
@@ -343,7 +352,7 @@ const drawLegendItems = (
 
     // Label text
     ctx.fillStyle = "white";
-    ctx.font = "12px sans-serif";
+    ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
     ctx.textBaseline = "top";
     ctx.fillText(item, startX + boxSize + 10, y + 2);
   });
@@ -372,13 +381,13 @@ const drawTranscriptItems = (
 
     // Title
     ctx.fillStyle = "white";
-    ctx.font = "14px sans-serif";
+    ctx.font = "14px 'AllenInstitutePlusText', sans-serif";
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
     ctx.fillText("Paired Transcript Density", startX, startY);
 
     // --- HORIZONTAL TEXT (X-AXIS) ---
-    ctx.font = "10px sans-serif";
+    ctx.font = "10px 'AllenInstitutePlusText', sans-serif";
     ctx.fillText("Low", gridX, gridY - 15);
     ctx.textAlign = "center";
     ctx.fillText(name1, gridX + boxSize / 2, gridY - 15);
@@ -457,14 +466,14 @@ const drawTranscriptItems = (
 
     // Draw transcript name
     ctx.fillStyle = "white";
-    ctx.font = "14px sans-serif";
+    ctx.font = "14px 'AllenInstitutePlusText', sans-serif";
     ctx.textBaseline = "top";
     const transcriptName = transcriptSelection.length > 0 ? transcriptSelection[0].label : "";
     ctx.fillText(transcriptName, startX, startY);
 
     // Draw "Counts per tile" label
     ctx.fillStyle = "white";
-    ctx.font = "12px sans-serif";
+    ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
     ctx.fillText("Transcript density", startX, startY + 25);
 
     // Draw vertical gradient bar
@@ -481,7 +490,7 @@ const drawTranscriptItems = (
 
     // Draw range labels (max on top, min on bottom)
     ctx.fillStyle = "white";
-    ctx.font = "12px sans-serif";
+    ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
     ctx.textBaseline = "middle";
     ctx.fillText("High", startX + barWidth + 8, startY + 45);
     ctx.fillText("Low", startX + barWidth + 8, startY + 45 + barHeight);
@@ -503,7 +512,7 @@ const drawTranscriptItems = (
 
       // Label text
       ctx.fillStyle = "white";
-      ctx.font = "12px sans-serif";
+      ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
       ctx.textBaseline = "top";
       ctx.fillText(selected.label, startX + boxSize + 10, y + 2);
     });
@@ -511,26 +520,20 @@ const drawTranscriptItems = (
 };
 
 
-// add aifi logo - bigger and at the top
-const drawLogos = async (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement): Promise<void> => {
-  const logoGraphic = await loadImage('https://storage.googleapis.com/aifi-static-assets/logo_imm_graphic_desktop.png');
-  const logoType = await loadImage('https://storage.googleapis.com/aifi-static-assets/logo_imm_type_desktop_trimmed.png');
+// draw the Allen Institute logo (same asset as the app header) at the top
+const drawLogos = async (ctx: CanvasRenderingContext2D, _canvas: HTMLCanvasElement): Promise<void> => {
+  const logo = await loadImage('ai-new-logo.png');
 
   const logoHeight = 40;
   const padding = 20;
-  const spacing = 10;
 
   // Calculate positions (top-left corner)
   const x = padding;
   const y = padding;
 
-  // Draw graphic logo
-  const graphicWidth = (logoGraphic.width / logoGraphic.height) * logoHeight;
-  ctx.drawImage(logoGraphic, x, y, graphicWidth, logoHeight);
-
-  // Draw type logo
-  const typeWidth = (logoType.width / logoType.height) * logoHeight;
-  ctx.drawImage(logoType, x + graphicWidth + spacing, y, typeWidth, logoHeight);
+  // Draw logo, preserving aspect ratio
+  const logoWidth = (logo.width / logo.height) * logoHeight;
+  ctx.drawImage(logo, x, y, logoWidth, logoHeight);
 };
 
 // Helper function to load images

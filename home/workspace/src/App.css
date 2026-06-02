@@ -7,55 +7,8 @@
   pointer-events: none;
 }
 
-@font-face {
-  font-family: 'AllenInstitutePlusText-Bold';
-  src: url('/AllenInstitutePlusText-Bold.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'AllenInstitutePlusText-BoldItalic';
-  src: url('/AllenInstitutePlusText-BoldItalic.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'AllenInstitutePlusText-Italic';
-  src: url('/AllenInstitutePlusText-Italic.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'AllenInstitutePlusText-Light';
-  src: url('/AllenInstitutePlusText-Light.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'AllenInstitutePlusText-LightItalic';
-  src: url('/AllenInstitutePlusText-LightItalic.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'AllenInstitutePlusText-Medium';
-  src: url('/AllenInstitutePlusText-Medium.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'AllenInstitutePlusText-MediumItalic';
-  src: url('/AllenInstitutePlusText-MediumItalic.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'AllenInstitutePlusText-Regular';
-  src: url('/AllenInstitutePlusText-Regular.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'AllenInstitutePlusText-Semibold';
-  src: url('/AllenInstitutePlusText-Semibold.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'AllenInstitutePlusText-SemiboldItalic';
-  src: url('/AllenInstitutePlusText-SemiboldItalic.woff2') format('woff2');
-}
+/* @font-face for AllenInstitutePlusText now lives in index.css (the file
+   actually imported by the app) where the fonts are bundled from src/assets. */
 
 @media (prefers-reduced-motion: no-preference) {
   .App-logo {

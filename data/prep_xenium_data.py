@@ -1,20 +1,16 @@
 #!/usr/bin/env python3
 
-
 import argparse
 import glob
 import json
 import logging
 import os
-import random
 import shutil
 import subprocess
 import uuid as uuid_lib
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-import dask
-import dask.array as da
 import numcodecs
 import numpy as np
 import pandas as pd
@@ -245,8 +241,8 @@ def run_self_tests():
     # 4. Test build_celltype_hierarchy
     logger.info("Testing build_celltype_hierarchy...")
     import pandas as pd
-    import scipy.sparse
     import scanpy as sc
+    import scipy.sparse
     
     obs_data = {
         'level1': ['T-cell', 'T-cell', 'B-cell', 'B-cell'],
@@ -522,7 +518,123 @@ def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcr
 
 
 
-def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str):
+
+def merge_multiple_ome_tiffs_in_memory(file_paths: list, output_path: str):
+    if not file_paths:
+        print("Error: No files provided to merge.")
+        return
+
+    print(f"Preparing to merge {len(file_paths)} files entirely in RAM...")
+
+    arrays_in_memory = []
+    master_ome = None
+
+    # --- 1. LOAD THE FILES & FILTER METADATA ---
+    for idx, path in enumerate(file_paths):
+        filename = os.path.basename(path)
+        print(f"  [{idx + 1}/{len(file_paths)}] Loading {filename}...")
+        
+        # 1A. Load the physical pixel data
+        img_array = tifffile.imread(path, series=0, level=0)
+        
+        # Ensure consistent shape format: (Channels, Y, X)
+        if img_array.ndim == 2:
+            img_array = img_array[np.newaxis, :, :]
+            
+        c_phys = img_array.shape[0]
+        arrays_in_memory.append(img_array)
+
+        # 1B. Load the OME-XML metadata
+        with tifffile.TiffFile(path) as tif:
+            current_ome = from_xml(tif.ome_metadata)
+
+        c_xml = len(current_ome.images[0].pixels.channels)
+        
+        # 1C. Filter XML channels to match physical channels
+        channels_to_add = []
+        if c_phys == c_xml:
+            # File perfectly matches its XML (e.g., File 5)
+            channels_to_add = current_ome.images[0].pixels.channels
+        else:
+            # Multi-file series (XML has more channels than this physical file)
+            matched_c_indices = []
+            
+            # Search the TiffData tags to find which 'FirstC' belongs to this specific file
+            for tiff_data in current_ome.images[0].pixels.tiff_data_blocks:
+                if tiff_data.uuid and tiff_data.uuid.file_name == filename:
+                    # tiff_data.first_c tells us the exact channel index in the XML
+                    matched_c_indices.append(tiff_data.first_c)
+            
+            # Fallback if filename matching fails
+            if not matched_c_indices:
+                matched_c_indices = list(range(c_phys))
+            
+            # Extract ONLY the matched channels
+            for c_idx in matched_c_indices[:c_phys]:
+                channels_to_add.append(current_ome.images[0].pixels.channels[c_idx])
+
+        # 1D. Splice into Master OME
+        if idx == 0:
+            master_ome = current_ome
+            # Restrict master to ONLY the channels physically present in the first file
+            master_ome.images[0].pixels.channels = channels_to_add
+        else:
+            # Append the exact physical channels
+            master_ome.images[0].pixels.channels.extend(channels_to_add)
+            
+            # Merge structured annotations (MapAnnotations), avoiding duplicates
+            if current_ome.structured_annotations:
+                if not master_ome.structured_annotations:
+                    master_ome.structured_annotations = current_ome.structured_annotations
+                else:
+                    existing_ids = {ann.id for ann in master_ome.structured_annotations}
+                    for ann in current_ome.structured_annotations:
+                        if ann.id not in existing_ids:
+                            master_ome.structured_annotations.append(ann)
+
+    # Update the master channel count to reflect the true combined total
+    master_ome.images[0].pixels.size_c = len(master_ome.images[0].pixels.channels)
+
+
+    # --- 2. PADDING LOGIC (NumPy) ---
+    print("\nAligning spatial dimensions...")
+    max_y = max(arr.shape[1] for arr in arrays_in_memory)
+    max_x = max(arr.shape[2] for arr in arrays_in_memory)
+    
+    print(f"Target Canvas Size: Y={max_y}, X={max_x}")
+    
+    aligned_arrays = []
+    for idx, arr in enumerate(arrays_in_memory):
+        pad_y = max_y - arr.shape[1]
+        pad_x = max_x - arr.shape[2]
+        
+        if pad_y > 0 or pad_x > 0:
+            print(f"  Padding Image {idx+1} with {pad_y} Y-pixels and {pad_x} X-pixels...")
+            padded_arr = np.pad(arr, ((0, 0), (0, pad_y), (0, pad_x)), mode='constant', constant_values=0)
+            aligned_arrays.append(padded_arr)
+        else:
+            aligned_arrays.append(arr)
+
+
+    # --- 3. CONCATENATE & SAVE ---
+    print("\nConcatenating numpy arrays in memory...")
+    merged_array = np.concatenate(aligned_arrays, axis=0)
+    print(f"Final Merged Shape: {merged_array.shape}")
+
+    print(f"Writing merged data to {output_path}...")
+    tifffile.imwrite(
+        output_path,
+        merged_array,
+        description=master_ome.to_xml().encode('utf-8'),
+        bigtiff=True,
+        tile=(512, 512)
+    )
+        
+    print("\nMerge successfully completed!")
+
+
+
+def process_image_and_metadata_xoa_3(uuid: str, source_file_path: str, target_dir: str):
     """
     Process custom merged TIFF to pure NGFF OME-Zarr using exact Dask slicing logic.
     """
@@ -678,7 +790,6 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
                 hex_color = DEFAULT_HEX_COLORS[i % len(DEFAULT_HEX_COLORS)]
                 ch_name = channel_names[i] if i < len(channel_names) else f"Channel {i}"
                 
-                # The holy grail: the EXACT vmax that made your plot look perfect
                 win_end = float(vmaxes[i])
                 
                 omero_channels.append({
@@ -690,9 +801,9 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
                     "label": ch_name,
                     "window": {
                         "min": 0,
-                        "max": 65535, # Gives you total slider freedom in React
-                        "start": 0,
-                        "end": win_end # Perfect default contrast based on your Dask math
+                        "max": 20000, 
+                        "start": 1,
+                        "end": win_end 
                     }
                 })
             
@@ -721,6 +832,144 @@ def process_image_and_metadata(uuid: str, source_file_path: str, target_dir: str
 
 
 
+def process_image_and_metadata_xoa_4_plus(uuid: str, source_file_path: str, target_dir: str):
+    """
+    Rewrites the OME-TIFF natively using OpenCV and tifffile, 
+    then processes the rewritten file with bioformats2raw.
+    """
+    if not source_file_path or not os.path.exists(source_file_path):
+        logger.error(f"[{uuid}] Source path missing: {source_file_path}")
+        return
+
+
+    logger.info(f"[{uuid}] Running omeconvert.py...")
+    bash_script = f"python omeconvert.py {source_file_path}"
+    merged_tiff = source_file_path.replace('.ome.tif', '.ome.ome.tif') # this is what 10x names it. Not sure why
+    
+    try:
+        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
+        logger.info(f"[{uuid}] omeconvert.py channel merging complete!")
+    except subprocess.CalledProcessError as e:
+        logger.error(f"[{uuid}] omeconvert.py failed: {e}")
+
+    zarr_out = f"{uuid}-spatial-viz.zarr"
+    zarr_out_path = os.path.join(target_dir, zarr_out)
+    
+    if os.path.exists(zarr_out_path):
+        shutil.rmtree(zarr_out_path)
+
+    logger.info(f"[{uuid}] Running simple bioformats2raw conversion...")
+    bash_script = f"""
+    cd "{target_dir}"
+    eval "$(conda shell.bash hook)"
+    bioformats2raw "{merged_tiff}" {zarr_out} -p
+    """
+    
+    try:
+        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
+        logger.info(f"[{uuid}] bioformats2raw conversion complete!")
+    except subprocess.CalledProcessError as e:
+        logger.error(f"[{uuid}] bioformats2raw failed: {e}")
+
+    return zarr_out
+
+
+def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
+    """
+    Updates the OME-Zarr .zattrs with new colors and data-driven contrast limits.
+    Extracts the highest pyramid level to generate and save a composite RGB thumbnail.
+    """
+    zattrs_path = os.path.join(zarr_dir, "0", ".zattrs")
+    
+    if not os.path.exists(zattrs_path):
+        print(f"Could not find .zattrs at {zattrs_path}")
+        return
+
+    with open(zattrs_path, 'r') as f:
+        zattrs = json.load(f)
+        
+    # Target Hex Colors: Blue, Green, Pink, Yellow
+    target_colors = ["0000FF", "00FF00", "FF00FF", "FFFF00"]
+    
+    # Corresponding RGB multipliers for building the thumbnail
+    rgb_multipliers = [
+        (0, 0, 1), # Blue
+        (0, 1, 0), # Green
+        (1, 0, 1), # Pink
+        (1, 1, 0)  # Yellow
+    ]
+    
+    # Identify available scale levels from the multiscales metadata
+    datasets = zattrs["multiscales"][0]["datasets"]
+    paths = [d["path"] for d in datasets]
+    
+    # To calculate contrast limits quickly without maxing out RAM, 
+    # we use a middle pyramid resolution. For the thumbnail, we use the smallest level.
+    contrast_level = paths[len(paths) // 2] 
+    thumb_level = paths[-1]
+    
+    # Open the Zarr array
+    store = zarr.DirectoryStore(os.path.join(zarr_dir, "0"))
+    root = zarr.group(store=store)
+    
+    contrast_data = root[contrast_level]
+    thumb_data = root[thumb_level]
+    
+    # Create an empty RGB array based on the thumbnail's spatial dimensions.
+    # OME-Zarr shape standard is usually (t, c, z, y, x)
+    _, _, _, h, w = thumb_data.shape
+    thumbnail_rgb = np.zeros((h, w, 3), dtype=np.float32)
+    
+    channels = zattrs['omero']['channels']
+    
+    for i, channel in enumerate(channels):
+        # 1. Apply new colors
+        if i < len(target_colors):
+            channel['color'] = target_colors[i]
+            
+        # 2. Calculate data-driven contrast limits
+        # Extract the 2D slice for this specific channel (t=0, c=i, z=0)
+        data_slice = contrast_data[0, i, 0, :, :]
+        
+        c_min = float(np.min(data_slice))
+        c_max = float(np.max(data_slice))
+        
+        # Use 1st and 99th percentiles to avoid extreme bright/dark outliers
+        c_start = float(np.percentile(data_slice, 1))
+        c_end = float(np.percentile(data_slice, 99))
+        
+        # Safety fallback if the channel is completely uniform/blank
+        if c_start == c_end:
+            c_end = c_start + 1.0
+            
+        channel['window']['min'] = int(c_min * 0.66)
+        channel['window']['max'] = int(c_max * 0.66)
+        channel['window']['start'] = c_start
+        channel['window']['end'] = c_end
+        
+        # 3. Build the composite Thumbnail
+        if i < len(rgb_multipliers):
+            t_slice = thumb_data[0, i, 0, :, :].astype(np.float32)
+            
+            # Normalize the thumbnail slice using our new contrast limits
+            norm_slice = np.clip((t_slice - c_start) / (c_end - c_start), 0, 1)
+            
+            # Blend into the RGB array
+            r_mult, g_mult, b_mult = rgb_multipliers[i]
+            thumbnail_rgb[:, :, 0] += norm_slice * r_mult
+            thumbnail_rgb[:, :, 1] += norm_slice * g_mult
+            thumbnail_rgb[:, :, 2] += norm_slice * b_mult
+
+    # Overwrite the updated metadata back to the .zattrs file
+    print(zattrs)
+    with open(zattrs_path, 'w') as f:
+        json.dump(zattrs, f, indent=2)
+        
+    # Scale the RGB image back to 8-bit, clip bounds, and save as PNG
+    thumbnail_rgb = np.clip(thumbnail_rgb * 255, 0, 255).astype(np.uint8)
+    Image.fromarray(thumbnail_rgb).save(os.path.join(zarr_dir, "thumbnail.png"))
+        
+        
 
 def main():
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI")
@@ -732,6 +981,7 @@ def main():
     parser.add_argument("-l", "--cell-labels", required=False, help="path to celltypist (or custom) CSV file in format /path/=cell_id")
     parser.add_argument("-g", "--gene-panel", nargs='+', required=False, help="list of paths to gene panel json files")
     parser.add_argument("-i", "--ome-tiff-image", nargs='+', required=False, help="list of paths to custom ome-tiff images")
+    parser.add_argument("-m", "--metadata", nargs='+', required=False, help="Column names from get_file_descriptors to filter on in tissue selection page.")
     parser.add_argument("--skip-tiff-processing", action='store_true', required=False, help="skips the processing of the ome-tiff images.  use if the images have already been processed")
     parser.add_argument("--cell-levels", nargs='+', required=False, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
     parser.add_argument("--test", action='store_true', required=False, help="Run self-tests and exit")
@@ -743,6 +993,7 @@ def main():
         return
 
     project_dir = 'spatial-viz-tmp' # No / at the end!!
+    all_files_accounted_for = False
 
     # deploying from a HISE IDE
     if args.uuids:
@@ -753,53 +1004,83 @@ def main():
             return
         
         import hisepy as hp
-
+        
         uuids = args.uuids
-        paths = hp.cache_files(uuids)
+        
+        # metadata to be added as filterable in home screen
+        descriptors_res = hp.get_file_descriptors(query_dict={'fileType': ['xenium-ranger-output'], 'id': uuids})
+        if not args.metadata:
+            columns = ['sample.visitName']
+        else:
+            columns = args.metadata
+        descriptors_res_dict = (
+            descriptors_res['descriptors'].groupby("file.id")[columns]
+            .apply(lambda x: x.astype(str).to_dict(orient='list'))
+            .to_dict()
+        )                                         
 
-        def move_files(project_dir: str, uuids: list[str], paths: list[str]) -> str:  
-            """
-            Untar and prep data
-            """
-            target_dir = f"/home/workspace/{project_dir}"
-            os.makedirs(target_dir, exist_ok=True)
-            tissue_ids = []
+        # don't recache or re-copy files
+        target_dir = f"/home/workspace/{project_dir}"
+        files = os.listdir(target_dir)
+        all_files_accounted_for = all([f in files for f in uuids])
+
+        if not all_files_accounted_for:
+            # cache data
+            logger.info('>>>>>>>> caching new files')
+            paths = hp.cache_files(uuids)
+    
+            def move_files(project_dir: str, uuids: list[str], paths: list[str]) -> str:  
+                """
+                Untar and prep data
+                """
+                target_dir = f"/home/workspace/{project_dir}"
+                os.makedirs(target_dir, exist_ok=True)
+                tissue_ids = []
+                
+                for i, path in enumerate(paths):
+                    splitpath = path.split('__')
+                    tissue_id = [item for item in splitpath if item.startswith('TIS') or item.startswith('CP') or item.startswith('TSS') or item.startswith('TMA')][0]
+                    tissue_ids.append(tissue_id)
+                    os.makedirs(f"{target_dir}/{uuids[i]}", exist_ok=True)
+                    print(f'---------- {tissue_id} ----------')
+                    if path.endswith('.tar.gz'):
+                        subprocess.run(f'tar -xzf {path} -C {target_dir}/{uuids[i]} --strip-components=1', shell=True, check=True, executable='/bin/bash')
+                    elif path.endswith('.tar'):
+                        subprocess.run(f'tar -xf {path} -C {target_dir}/{uuids[i]} --strip-components=1', shell=True, check=True, executable='/bin/bash')
+                    else:
+                        print(f'{path.split("/")[-1]} must be .tar or .tar.gz')
             
-            for i, path in enumerate(paths):
-                splitpath = path.split('__')
-                tissue_id = [item for item in splitpath if item.startswith('TIS') or item.startswith('CP') or item.startswith('TSS') or item.startswith('TMA')][0]
-                tissue_ids.append(tissue_id)
-                os.makedirs(f"{target_dir}/{uuids[i]}", exist_ok=True)
-                print(f'---------- {tissue_id} ----------')
-                if path.endswith('.tar.gz'):
-                    subprocess.run(f'tar -xzf {path} -C {target_dir}/{uuids[i]} --strip-components=1', shell=True, check=True, executable='/bin/bash')
-                elif path.endswith('.tar'):
-                    subprocess.run(f'tar -xf {path} -C {target_dir}/{uuids[i]} --strip-components=1', shell=True, check=True, executable='/bin/bash')
-                else:
-                    print(f'{path.split("/")[-1]} must be .tar or .tar.gz')
+                return tissue_ids
+            
+            
+            tissue_ids = move_files(project_dir, uuids, paths)
+            tis_to_uuid = dict(zip(tissue_ids, uuids))
         
-            return tissue_ids
-        
-        
-        tissue_ids = move_files(project_dir, uuids, paths)
-        tis_to_uuid = dict(zip(tissue_ids, uuids))
-        
-        # get additional files for each tissue
-        additional_files = ['xenium-cellcharter-h5ad', 'xenium-gene-panel-json']
-
-        if not args.cell_labels:
-            additional_files.append('xenium-celltypist-predicted-labels-csv')
-        
-        additional_files_results = hp.get_file_descriptors(query_dict={'fileType': additional_files, 'batchID':tissue_ids})
-        additional_files_tissue_ids = additional_files_results['descriptors']['file.batchID'].tolist()
-        additional_files_uuids = additional_files_results['descriptors']['file.id'].tolist()
-        
-        additional_files_paths = hp.cache_files(additional_files_uuids)
-
-        if args.cell_labels:
-            additional_files_paths += [args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels]
-
-        print(f'--------------- {additional_files_paths}')
+            # get additional files for each tissue
+            additional_files = ['xenium-cellcharter-h5ad', 'xenium-gene-panel-json']
+    
+            if not args.cell_labels:
+                additional_files.append('xenium-celltypist-predicted-labels-csv')
+            
+            additional_files_results = hp.get_file_descriptors(query_dict={'fileType': additional_files, 'batchID':tissue_ids})
+            additional_files_tissue_ids = additional_files_results['descriptors']['file.batchID'].tolist()
+            additional_files_uuids = additional_files_results['descriptors']['file.id'].tolist()
+            
+            additional_files_paths = hp.cache_files(additional_files_uuids)
+    
+            if args.cell_labels:
+                additional_files_paths += [args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels]
+    
+            print(f'--------------- {additional_files_paths}')
+        else:
+            logger.info('>>>>>>>> All files already cached and copied. Skipping. ')
+            tis_to_uuid = dict(
+                zip(
+                    descriptors_res['descriptors']['file.batchID'].astype(str),
+                    descriptors_res['descriptors']['file.id'].astype(str)
+                )
+            )
+            tissue_ids = list(tis_to_uuid.keys())
 
     # pipeline data
     elif args.dirs:
@@ -845,88 +1126,91 @@ def main():
         logger.error("Must provide either --uuids or --dirs argument.")
         return
 
-    adatas = {}
-    # { 'uuid1': [df_from_h5ad, df_from_csv], 'uuid2': [...] }
-    obs_dfs = {}
-    
-    for i, path in enumerate(additional_files_paths):
-        file = path.split('/')[-1]
-        if not args.tissue_ids:
-            tis = additional_files_tissue_ids[i]
-        else:
-            try:
-                cell_labels_path = args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels
-                tis = get_tissue_id_for_path(
-                    path=path,
-                    tissue_ids=args.tissue_ids,
-                    cellcharter_paths=args.cellcharter,
-                    cell_labels_paths=[cell_labels_path],
-                    gene_panel_paths=args.gene_panel
-                )
-            except Exception as e:
-                logger.error(f"Failed to map file '{path}' to a tissue ID: {e}")
-                continue
-        uuid = tis_to_uuid[tis]
-    
-        if uuid not in obs_dfs:
-            obs_dfs[uuid] = []
-            
-        if file.endswith('.h5ad'):
-            print(f"----- Reading {file} -----")
-            try:
-                adata = sc.read_h5ad(path)
-                adatas[file] = adata
+
+    if not all_files_accounted_for:
+
+        adatas = {}
+        # { 'uuid1': [df_from_h5ad, df_from_csv], 'uuid2': [...] }
+        obs_dfs = {}
+        
+        for i, path in enumerate(additional_files_paths):
+            file = path.split('/')[-1]
+            if not args.tissue_ids:
+                tis = additional_files_tissue_ids[i]
+            else:
+                try:
+                    cell_labels_path = args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels
+                    tis = get_tissue_id_for_path(
+                        path=path,
+                        tissue_ids=args.tissue_ids,
+                        cellcharter_paths=args.cellcharter,
+                        cell_labels_paths=[cell_labels_path],
+                        gene_panel_paths=args.gene_panel
+                    )
+                except Exception as e:
+                    logger.error(f"Failed to map file '{path}' to a tissue ID: {e}")
+                    continue
+            uuid = tis_to_uuid[tis]
+        
+            if uuid not in obs_dfs:
+                obs_dfs[uuid] = []
                 
-                if 'cluster_cellcharter' in adata.obs.columns:
-                    df_h5ad = adata.obs[['cluster_cellcharter']].copy()
-                    df_h5ad.index.name = 'cell_id' # Standardize the index name for merging
-                    obs_dfs[uuid].append(df_h5ad)
-            except Exception as e:
-                logger.error(f"Failed to read cellcharter h5ad file '{path}': {e}")
-                
-        elif file == 'gene_panel.csv':
-            # Skip this specific file
-            pass
-            
-        elif file.endswith('.csv'):
-            print(f"----- Reading {file} -----")
-            try:
-                df_csv = pd.read_csv(path)
-                
-                # We need to align these on cell_id. If cell_id is a column, make it the index.
-                if 'cell_id' in df_csv.columns:
-                    df_csv = df_csv.set_index('cell_id')
+            if file.endswith('.h5ad'):
+                print(f"----- Reading {file} -----")
+                try:
+                    adata = sc.read_h5ad(path)
+                    adatas[file] = adata
                     
-                cols = [c for c in df_csv.columns if c != 'cell_id']
-                if cols:
-                    df_csv = df_csv[cols].copy()
-                    df_csv.index.name = 'cell_id'
-                    obs_dfs[uuid].append(df_csv)
-            except Exception as e:
-                logger.error(f"Failed to read custom labels CSV file '{path}': {e}")
-            
-    
-    # merge and save
-    for uuid, dfs_list in obs_dfs.items():
-        if not dfs_list:
-            continue # Skip if no dataframes were found for this UUID
-            
-        try:
-            merged_df = dfs_list[0]
-            
-            for df in dfs_list[1:]:
-                merged_df = merged_df.join(df, how='outer') 
+                    if 'cluster_cellcharter' in adata.obs.columns:
+                        df_h5ad = adata.obs[['cluster_cellcharter']].copy()
+                        df_h5ad.index.name = 'cell_id' # Standardize the index name for merging
+                        obs_dfs[uuid].append(df_h5ad)
+                except Exception as e:
+                    logger.error(f"Failed to read cellcharter h5ad file '{path}': {e}")
+                    
+            elif file == 'gene_panel.csv':
+                # Skip this specific file
+                pass
                 
-            out_dir = f'/home/workspace/{project_dir}/{uuid}'
-            
-            os.makedirs(out_dir, exist_ok=True)
-            
-            csv_out = os.path.join(out_dir, 'custom_labels.csv')
-            
-            merged_df.to_csv(csv_out)
-            print(f"Saved merged labels for {uuid} to {csv_out}")
-        except Exception as e:
-            logger.error(f"Failed to merge observations and save labels for {uuid}: {e}")
+            elif file.endswith('.csv'):
+                print(f"----- Reading {file} -----")
+                try:
+                    df_csv = pd.read_csv(path)
+                    
+                    # We need to align these on cell_id. If cell_id is a column, make it the index.
+                    if 'cell_id' in df_csv.columns:
+                        df_csv = df_csv.set_index('cell_id')
+                        
+                    cols = [c for c in df_csv.columns if c != 'cell_id']
+                    if cols:
+                        df_csv = df_csv[cols].copy()
+                        df_csv.index.name = 'cell_id'
+                        obs_dfs[uuid].append(df_csv)
+                except Exception as e:
+                    logger.error(f"Failed to read custom labels CSV file '{path}': {e}")
+                
+        
+        # merge and save
+        for uuid, dfs_list in obs_dfs.items():
+            if not dfs_list:
+                continue # Skip if no dataframes were found for this UUID
+                
+            try:
+                merged_df = dfs_list[0]
+                
+                for df in dfs_list[1:]:
+                    merged_df = merged_df.join(df, how='outer') 
+                    
+                out_dir = f'/home/workspace/{project_dir}/{uuid}'
+                
+                os.makedirs(out_dir, exist_ok=True)
+                
+                csv_out = os.path.join(out_dir, 'custom_labels.csv')
+                
+                merged_df.to_csv(csv_out)
+                print(f"Saved merged labels for {uuid} to {csv_out}")
+            except Exception as e:
+                logger.error(f"Failed to merge observations and save labels for {uuid}: {e}")
     
     
     base_config = {
@@ -967,7 +1251,7 @@ def main():
             for tissue in base_config.get('tissues', []):
                 input_dir = tissue.get("input_dir")
                 if input_dir and os.path.exists(input_dir):
-                    matches = glob.glob(os.path.join(input_dir, "**", "*0000*.ome.tif*"), recursive=True)
+                    matches = glob.glob(os.path.join(input_dir, "**", "morphology.ome.tif"), recursive=True)
                     if matches:
                         needs_bioformats = True
                         break
@@ -1032,7 +1316,7 @@ def main():
         cells_zarr = tissue.get("cells_zarr") or find_file(input_dir, "cells.zarr.zip")
         transcripts_pq = tissue.get("transcripts_parquet") or find_file(input_dir, "transcripts.parquet")
         transcripts_zarr = tissue.get("transcripts_zarr_zip") or find_file(input_dir, "transcripts.zarr.zip")
-        ome_tiff = tissue.get("ome_tiff") or find_file(input_dir, "*0000*.ome.tif*")
+        ome_tiff = tissue.get("ome_tiff") or find_file(os.path.join(input_dir, 'morphology_focus/'), "*0000*.ome.tif*")
         gene_panel = tissue.get("gene_panel") or find_file(input_dir, "gene_panel.json")
         dataset_config = tissue.get("dataset_config") or find_file(input_dir, "dataset_config.json")
         
@@ -1043,7 +1327,15 @@ def main():
         master_zarr_dir = os.path.join(output_dir, f"{uuid}-spatial-viz.zarr")
         
         if ome_tiff and not args.skip_tiff_processing:
-            process_image_and_metadata(uuid, ome_tiff, output_dir)
+            logger.info(f'>>> Converting {ome_tiff} <<< ')
+            if ome_tiff.endswith('morphology_focus_0000.ome.tif'):
+                logger.info('>>>>>>>>>> RUNNING XOA LEGACY CODE (BEFORE v4)')
+                zarr_out = process_image_and_metadata_xoa_3(uuid, ome_tiff, output_dir)
+
+            else:
+                logger.info('>>>>>>>>>> RUNNING CODE FOR XOA v4+')
+                zarr_out = process_image_and_metadata_xoa_4_plus(uuid, ome_tiff, output_dir)
+                finalize_zarr_metadata_and_thumbnail(os.path.join(f"/home/workspace/{project_dir}_app_ready", zarr_out))
         else:
             # Failsafe: if there is no image, create the directory so cells/transcripts don't crash
             os.makedirs(master_zarr_dir, exist_ok=True)
@@ -1088,13 +1380,19 @@ def main():
         formatted_n_cells = format_cell_count(n_cells)
         tissue_set_metadata[uuid] = {
             "tissueID": tissue.get("tissueID", "Unknown Tissue"),
-            "tissueType": tissue_type,
-            "chemistry": tissue.get("chemistry", "Unknown Platform"),
             "description": tissue.get("description", ""),
             "nCells": formatted_n_cells,
-            "species": species
+            "filterableMetadata": {
+                "tissueType": tissue_type,
+                "platform": tissue.get("chemistry", "Unknown Platform"),
+                "species": species
+            }
         }
+        if uuid in descriptors_res_dict.keys():
+            for k,v in descriptors_res_dict[uuid].items():
+                tissue_set_metadata[uuid]["filterableMetadata"][k] = v[0]
 
+            
     tissue_set_path = os.path.join(output_dir, "tissue-set-manifest.json")
     with open(tissue_set_path, "w") as ts_file:
         json.dump(tissue_set_metadata, ts_file, indent=4)

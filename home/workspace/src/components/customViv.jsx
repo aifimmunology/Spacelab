@@ -11,6 +11,7 @@ import DeckGL from '@deck.gl/react';
 
 import equal from 'fast-deep-equal';
 import * as React from 'react';
+import { formatScaleBarDistance } from '../utils/functions';
 
 // shallow comparison for view states to avoid deep equal checks
 const areViewStatesEqual = (viewState, otherViewState) => {
@@ -207,7 +208,7 @@ class VivViewerWrapper extends React.PureComponent {
       const legend = document.getElementById('size-legend-text');
       if (legend) {
         const convertedDistance = 300 / Math.pow(2, zoom);
-        legend.textContent = `${convertedDistance.toFixed(0)} μm`;
+        legend.textContent = formatScaleBarDistance(convertedDistance);
         this._lastLegendZoom = zoom;
       }
     });

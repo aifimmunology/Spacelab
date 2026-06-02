@@ -1220,11 +1220,11 @@ def generate_manifest_only(directory: str):
     logger.info("=== Manifest Generation Completed ===")
 
 
-def parse_hise_metadata_fields(metadata_fields: list[str]) -> list[str]:
+def parse_hise_metadata_fields() -> list[str]:
     """Fetches queryable metadata fields from HISE and formats them for CLI help text."""
     import hisepy as hp
     df = hp.lookup_queryable_fields()
-    return [f"{row['field_type']}.{row['field']}" for _, row in df.iterrows()]  
+    return '\n'.join([f"{row['field_type']}.{row['field']}" for _, row in df.iterrows()])
 
 def main():
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI")

@@ -1409,8 +1409,15 @@ const App: React.FC<AppProps> = ({ }) => {
                   margin: 10,
                   scale: 2,
                   position: 'top-right',
+                  // Bound both dimensions to the same range so the minimap's
+                  // longer side is always 200px regardless of image aspect
+                  // ratio. Without matching height bounds, portrait images
+                  // fall back to viv's 350px maximumHeight default and the
+                  // minimap renders oversized.
                   minimumWidth: 100,
                   maximumWidth: 200,
+                  minimumHeight: 100,
+                  maximumHeight: 200,
                   controller: false
                 } as any).getDeckGlView()
               ]}

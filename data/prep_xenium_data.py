@@ -1098,81 +1098,82 @@ def count_cells_in_zarr(master_zarr_dir: str) -> int:
 
 def generate_manifest_only(directory: str):
     """
-    Regenerate ONLY tissue-set-manifest.json from an already-processed
-    app-ready directory. Performs no data conversion and writes nothing
-    except the manifest itself.
+    Regenerate ONLY tissue-set-manifest.json by reading the already-processed
+    {uuid}-spatial-viz.zarr folders in `directory`. Performs no data
+    conversion and writes nothing except the manifest itself.
 
-    The directory is expected to contain the data-convert-config.json
-    produced by a prior full run plus the per-tissue {uuid}-spatial-viz.zarr
-    folders. Per-tissue metadata (tissueID, description, platform) is read
-    from that config; species/tissue type come from each zarr's
-    gene_panel.json and cell counts from each zarr's cells store.
+    For each zarr, the entry is rebuilt from what is persisted on disk:
+      - uuid:        the zarr folder name ({uuid}-spatial-viz.zarr)
+      - species,
+        tissueType,
+        platform:    from the zarr's gene_panel.json (payload.panel /
+                     payload.chemistry)
+      - nCells:      counted from the zarr's cells store
+      - description: from the zarr's dataset_config.json if present
 
-    Note: live HISE file descriptors (extra filterable columns) are not
-    persisted to disk, so they cannot be recovered in manifest-only mode.
+    Note: the tissue/sample ID and any HISE file descriptors are not stored
+    inside the zarr, so tissueID falls back to the uuid and the extra
+    filterable columns are omitted.
     """
     if not os.path.isdir(directory):
         logger.error(f"--manifest directory does not exist: '{directory}'")
         return
 
-    config_path = os.path.join(directory, "data-convert-config.json")
-    if not os.path.exists(config_path):
-        logger.error(
-            f"--manifest requires '{config_path}' from a prior full run. "
-            "Cannot rebuild the manifest without it."
-        )
+    suffix = "-spatial-viz.zarr"
+    zarr_dirs = sorted(
+        d for d in glob.glob(os.path.join(directory, f"*{suffix}")) if os.path.isdir(d)
+    )
+    if not zarr_dirs:
+        logger.warning(f"No *{suffix} directories found in {directory}.")
         return
 
-    try:
-        with open(config_path, 'r') as f:
-            config = json.load(f)
-    except Exception as e:
-        logger.error(f"Failed to load {config_path}: {e}")
-        return
-
-    tissues = config.get("tissues", [])
-    if not tissues:
-        logger.warning(f"No tissues found in {config_path}.")
-        return
-
-    logger.info(f"=== Generating manifest only for {len(tissues)} tissue(s) from {directory} ===")
+    logger.info(f"=== Generating manifest only for {len(zarr_dirs)} zarr(s) in {directory} ===")
 
     tissue_set_metadata = {}
-    for tissue in tissues:
-        uuid = tissue.get("uuid")
-        if not uuid:
-            logger.warning("Tissue configuration missing 'uuid'. Skipping.")
-            continue
-
-        master_zarr_dir = os.path.join(directory, f"{uuid}-spatial-viz.zarr")
-        if not os.path.isdir(master_zarr_dir):
-            logger.warning(f"[{uuid}] processed zarr not found in {directory}; skipping.")
-            continue
+    for zarr_dir in zarr_dirs:
+        uuid = os.path.basename(zarr_dir)[: -len(suffix)]
 
         species = "Unknown"
-        tissue_type = tissue.get("tissueType") or "Unknown Type"
+        tissue_type = "Unknown Type"
+        platform = "Xenium"
 
-        gene_panel = os.path.join(master_zarr_dir, "gene_panel.json")
+        gene_panel = os.path.join(zarr_dir, "gene_panel.json")
         if os.path.exists(gene_panel):
             try:
                 with open(gene_panel, 'r') as f:
                     gp_data = json.load(f)
-                panel_info = gp_data.get("payload", {}).get("panel", {})
-                species = panel_info.get("species", "Unknown")
-                if "tissue" in panel_info:
-                    tissue_type = panel_info["tissue"]
+                payload = gp_data.get("payload", {})
+                panel_info = payload.get("panel", {})
+                species = panel_info.get("species", species)
+                tissue_type = panel_info.get("tissue", tissue_type)
+                chem_version = payload.get("chemistry", {}).get("version")
+                if chem_version:
+                    platform = f"Xenium {chem_version}"
             except Exception as e:
-                logger.warning(f"[{uuid}] Failed to parse species from {gene_panel}: {e}")
+                logger.warning(f"[{uuid}] Failed to parse {gene_panel}: {e}")
+        else:
+            logger.warning(f"[{uuid}] No gene_panel.json found in {zarr_dir}.")
 
-        n_cells = count_cells_in_zarr(master_zarr_dir)
+        description = ""
+        dataset_config = os.path.join(zarr_dir, "dataset_config.json")
+        if os.path.exists(dataset_config):
+            try:
+                with open(dataset_config, 'r') as f:
+                    dc_data = json.load(f)
+                description = dc_data.get("description", "") or ""
+            except Exception as e:
+                logger.warning(f"[{uuid}] Failed to parse {dataset_config}: {e}")
+
+        n_cells = count_cells_in_zarr(zarr_dir)
 
         tissue_set_metadata[uuid] = {
-            "tissueID": tissue.get("tissueID", "Unknown Tissue"),
-            "description": tissue.get("description", ""),
+            # tissue/sample ID is not persisted in the zarr; fall back to uuid
+            "tissueID": uuid,
+            "description": description,
             "nCells": format_cell_count(n_cells),
             "filterableMetadata": {
                 "tissueType": tissue_type,
-                "platform": tissue.get("chemistry", "Unknown Platform"),
+                "platform": platform,
                 "species": species
             }
         }

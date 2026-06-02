@@ -1096,6 +1096,37 @@ def count_cells_in_zarr(master_zarr_dir: str) -> int:
     return 0
 
 
+def fetch_tissue_ids_from_hise(uuids: list[str]) -> dict:
+    """
+    Resolve each file UUID to its sample batch ID via HISE file descriptors.
+    The zarr folder uuid matches 'file.id'; the corresponding 'sample.batchID'
+    is used as the tissue ID. Returns a {file.id: batchID} map, or an empty
+    dict if HISE is unavailable or the query fails.
+    """
+    if not uuids:
+        return {}
+    try:
+        import hisepy as hp
+    except Exception as e:
+        logger.warning(f"hisepy not available; cannot resolve tissue IDs from HISE: {e}")
+        return {}
+    try:
+        descriptors_res = hp.get_file_descriptors(
+            query_dict={'fileType': ['xenium-ranger-output'], 'id': uuids}
+        )
+        df = descriptors_res['descriptors']
+        if 'file.id' not in df.columns or 'sample.batchID' not in df.columns:
+            logger.warning(
+                "HISE descriptors missing 'file.id' or 'sample.batchID' "
+                f"(available columns: {list(df.columns)}); falling back to uuid."
+            )
+            return {}
+        return dict(zip(df['file.id'].astype(str), df['sample.batchID'].astype(str)))
+    except Exception as e:
+        logger.warning(f"Failed to fetch tissue IDs from HISE: {e}")
+        return {}
+
+
 def generate_manifest_only(directory: str):
     """
     Regenerate ONLY tissue-set-manifest.json by reading the already-processed
@@ -1111,9 +1142,9 @@ def generate_manifest_only(directory: str):
       - nCells:      counted from the zarr's cells store
       - description: from the zarr's dataset_config.json if present
 
-    Note: the tissue/sample ID and any HISE file descriptors are not stored
-    inside the zarr, so tissueID falls back to the uuid and the extra
-    filterable columns are omitted.
+    The tissueID is resolved from HISE: the zarr uuid matches the descriptor
+    'file.id', whose 'sample.batchID' is used as the tissue ID. If HISE is
+    unavailable, tissueID falls back to the uuid.
     """
     if not os.path.isdir(directory):
         logger.error(f"--manifest directory does not exist: '{directory}'")
@@ -1128,6 +1159,9 @@ def generate_manifest_only(directory: str):
         return
 
     logger.info(f"=== Generating manifest only for {len(zarr_dirs)} zarr(s) in {directory} ===")
+
+    uuids = [os.path.basename(zarr_dir)[: -len(suffix)] for zarr_dir in zarr_dirs]
+    fileid_to_batch = fetch_tissue_ids_from_hise(uuids)
 
     tissue_set_metadata = {}
     for zarr_dir in zarr_dirs:
@@ -1167,8 +1201,8 @@ def generate_manifest_only(directory: str):
         n_cells = count_cells_in_zarr(zarr_dir)
 
         tissue_set_metadata[uuid] = {
-            # tissue/sample ID is not persisted in the zarr; fall back to uuid
-            "tissueID": uuid,
+            # tissue/sample ID resolved from HISE (sample.batchID), else uuid
+            "tissueID": fileid_to_batch.get(uuid, uuid),
             "description": description,
             "nCells": format_cell_count(n_cells),
             "filterableMetadata": {

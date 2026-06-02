@@ -6,7 +6,7 @@ import * as zarr from 'zarrita';
 import {
   Box, Typography, Slider, CircularProgress, Alert, Autocomplete, TextField,
   Checkbox, Button, IconButton, Tooltip, Badge, FormControlLabel, ToggleButtonGroup, ToggleButton,
-  Divider, Card, CardContent, CardActions, Skeleton, Chip
+  Divider, Card, CardContent, CardActions, Skeleton, Chip, Stack
 } from '@mui/material';
 import CloseIcon from "@mui/icons-material/Close";
 import { Icon } from '@iconify/react';
@@ -671,78 +671,84 @@ const App: React.FC<AppProps> = ({ }) => {
       {!selectedDatasetUUID ? (
         <Box sx={{
           display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
+          flexDirection: 'row',
           height: `calc(100vh - ${HEADER_HEIGHT}px)`,
           backgroundColor: theme.palette.background.default,
           color: theme.palette.text.primary,
           overflow: 'hidden'
         }}>
 
-          {/* DYNAMIC METADATA FILTERS */}
+          {/* FILTERS SIDEBAR */}
           <Box sx={{
-            pt: 8,
-            pb: 2,
-            width: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            flexShrink: 0
+            width: 260,
+            flexShrink: 0,
+            height: '100%',
+            overflowY: 'auto',
+            borderRight: `1px solid ${theme.palette.divider}`,
+            p: 3,
           }}>
-            <Typography variant="h6" color="text.secondary" sx={{ mb: 4, maxWidth: 600, textAlign: 'center' }}>
-              Welcome! Select a tissue from below to get started.
+            <Typography variant="h6" component="h6" sx={{ fontWeight: 'bold', mb: 3 }}>
+              Filters
             </Typography>
 
             {!availableTissues ? (
               <CircularProgress />
             ) : (
-              <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+              <Stack spacing={3}>
                 {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
                   const color = filterColors[index % filterColors.length];
                   return (
-                    <React.Fragment key={metaKey}>
-                      {index > 0 && <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />}
-                      <Typography variant="body2" color="text.secondary" sx={{ mr: 1, textTransform: 'uppercase', letterSpacing: 1 }}>
-                        {metaKey}:
+                    <Box key={metaKey}>
+                      <Typography variant="body2" color="text.secondary" sx={{ mb: 1, textTransform: 'uppercase', letterSpacing: 1 }}>
+                        {metaKey}
                       </Typography>
-                      {metaValues.map(val => {
-                        const isActive = activeFilters[metaKey] === val;
-                        return (
-                          <Chip
-                            key={val}
-                            label={val}
-                            onClick={() => setActiveFilters(prev => {
-                              const next = { ...prev };
-                              // Toggle filter on/off or swap to new value
-                              if (isActive) delete next[metaKey];
-                              else next[metaKey] = val;
-                              return next;
-                            })}
-                            color={isActive ? color : "default"}
-                            variant={isActive ? "filled" : "outlined"}
-                          />
-                        );
-                      })}
-                    </React.Fragment>
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                        {metaValues.map(val => {
+                          const isActive = activeFilters[metaKey] === val;
+                          return (
+                            <Chip
+                              key={val}
+                              label={val}
+                              size="small"
+                              onClick={() => setActiveFilters(prev => {
+                                const next = { ...prev };
+                                // Toggle filter on/off or swap to new value
+                                if (isActive) delete next[metaKey];
+                                else next[metaKey] = val;
+                                return next;
+                              })}
+                              color={isActive ? color : "default"}
+                              variant={isActive ? "filled" : "outlined"}
+                            />
+                          );
+                        })}
+                      </Box>
+                    </Box>
                   );
                 })}
-              </Box>
+              </Stack>
             )}
           </Box>
 
           {/* SCROLLABLE TISSUE CARDS */}
-          {availableTissues && (
-            <Box sx={{
-              flexGrow: 1,
-              width: '100%',
-              overflowY: 'auto',
-              pb: 10,
-              px: 2,
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'flex-start'
-            }}>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center', maxWidth: 1200 }}>
+          <Box sx={{
+            flexGrow: 1,
+            height: '100%',
+            overflowY: 'auto',
+            pt: 4,
+            pb: 10,
+            px: 3,
+          }}>
+            <Typography variant="h6" color="text.secondary" sx={{ mb: 4, textAlign: 'center' }}>
+              Welcome! Select a tissue to get started.
+            </Typography>
+
+            {!availableTissues ? (
+              <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
+                <CircularProgress />
+              </Box>
+            ) : (
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
                 {filteredTissues.map(([uuid, tissue]) => (
                   <Card key={uuid} sx={{ width: 320, display: 'flex', flexDirection: 'column', boxShadow: 3 }}>
 
@@ -792,8 +798,8 @@ const App: React.FC<AppProps> = ({ }) => {
                   </Typography>
                 )}
               </Box>
-            </Box>
-          )}
+            )}
+          </Box>
         </Box>
       ) : polygonLoading || !loader || !viewState ? (
         <Box sx={{

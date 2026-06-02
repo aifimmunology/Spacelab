@@ -1227,7 +1227,7 @@ def parse_hise_metadata_fields() -> list[str]:
     return '\n'.join([f"{row['field_type']}.{row['field']}" for _, row in df.iterrows()])
 
 def main():
-    parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI")
+    parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI", formatter_class=argparse.RawTextHelpFormatter )
     parser.add_argument("-u", "--uuids", nargs='+', required=False, help="list of uuids to xenium run output directories")
 
     parser.add_argument("-t", "--tissue-ids", nargs='+', required=False, help="list of tissue IDs (batch IDs)")

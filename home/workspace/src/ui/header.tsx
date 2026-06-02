@@ -22,6 +22,7 @@ interface HeaderBarProps {
   setMode: React.Dispatch<React.SetStateAction<'light' | 'dark'>>;
   title?: string;
   datasetConfig: DatasetConfig;
+  isTissueSelected: boolean;
 }
 
 // 1. Dynamically generate the CSS keyframe string based on the array length
@@ -60,12 +61,12 @@ export const PulsingText = () => {
 };
 
 
-export default function HeaderBar({ theme, mode, setMode, datasetConfig }: HeaderBarProps) {
+export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissueSelected }: HeaderBarProps) {
 
   return (
     <AppBar position="static"
       sx={{
-        height: HEADER_HEIGHT, backgroundColor: mode === 'dark' ? '#000000' : '#003057',
+        height: HEADER_HEIGHT, backgroundColor: '#000000',
         justifyContent: 'center', borderBottom: `1px solid ${theme.palette.header}`,
       }}>
       <Toolbar disableGutters sx={{ justifyContent: 'space-between', pl: '13px' }}>
@@ -108,7 +109,7 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig }: Heade
           </IconButton>
 
           {/* Help Button */}
-          <InfoDrawer datasetConfig={datasetConfig} />
+          <InfoDrawer datasetConfig={datasetConfig} isTissueSelected={isTissueSelected} />
 
         </Box>
       </Toolbar>

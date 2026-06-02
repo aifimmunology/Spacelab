@@ -6,7 +6,7 @@ import * as zarr from 'zarrita';
 import {
   Box, Typography, Slider, CircularProgress, Alert, Autocomplete, TextField,
   Checkbox, Button, IconButton, Tooltip, Badge, FormControlLabel, ToggleButtonGroup, ToggleButton,
-  Divider, Card, CardContent, CardActions, Skeleton, Chip
+  Divider
 } from '@mui/material';
 import CloseIcon from "@mui/icons-material/Close";
 import { Icon } from '@iconify/react';
@@ -38,6 +38,7 @@ import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
 import SizeLegend from './SizeLegend'
+import MultiTissueLandingPage from './MultiTissueLandingPage'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import { getPolygonTooltip } from '../utils/functions'
 import { handleImageDownload } from './imageSaver'
@@ -56,16 +57,6 @@ import { ColorSwatchPicker } from './ColorSwatchPicker';
 const polygonWorker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
   type: 'module'
 });
-
-// 1. Updated Interface with dynamic metadata object
-interface TissueSet {
-  [uuid: string]: {
-    tissueID: string;
-    description: string;
-    nCells?: string;
-    filterableMetadata?: Record<string, string>;
-  }
-}
 
 // --- custom hook to persist state automatically by dataset UUID ---
 function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
@@ -87,45 +78,6 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
   return [value, setValue] as const;
 }
 
-interface TissueThumbnailProps {
-  mode: 'light' | 'dark';
-  uuid: string;
-}
-
-export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ mode, uuid }) => {
-  const [isLoading, setIsLoading] = useState(true);
-
-  return (
-    <Box
-      sx={{
-        width: '100%',
-        height: 180,
-        backgroundColor: mode === 'dark' ? '#000' : '#eceff1',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-        position: 'relative'
-      }}
-    >
-      {isLoading && <CircularProgress size={40} />}
-
-      <img
-        src={`${ROOT_URL}/${uuid}-spatial-viz.zarr/thumbnail.png`}
-        alt="Thumbnail"
-        onLoad={() => setIsLoading(false)}
-        onError={() => setIsLoading(false)}
-        style={{
-          maxWidth: '100%',
-          maxHeight: '100%',
-          objectFit: 'contain',
-          display: isLoading ? 'none' : 'block'
-        }}
-      />
-    </Box>
-  );
-};
-
 // main app component
 const App: React.FC<AppProps> = ({ }) => {
 
@@ -137,59 +89,7 @@ const App: React.FC<AppProps> = ({ }) => {
 
   const deckRef = useRef<{ deck: typeof Deck }>(null);
 
-  const [availableTissues, setAvailableTissues] = useState<TissueSet | null>(null);
   const [selectedDatasetUUID, setSelectedDatasetUUID] = useState<string | null>(null);
-
-  // 2. A single state object to hold all active filters
-  const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    fetch(`${ROOT_URL}/tissue-set-manifest.json`)
-      .then(res => res.json())
-      .then(data => setAvailableTissues(data))
-      .catch(err => console.error("Failed to load tissue-set-manifest.json", err));
-  }, []);
-
-  // 3. Dynamically compute all available metadata keys and their unique options
-  const metadataOptions = useMemo(() => {
-    if (!availableTissues) return {};
-    const options: Record<string, Set<string>> = {};
-
-    Object.values(availableTissues).forEach(tissue => {
-      if (tissue.filterableMetadata) {
-        Object.entries(tissue.filterableMetadata).forEach(([key, val]) => {
-          if (!val || val === "Unknown") return;
-          if (!options[key]) options[key] = new Set();
-          options[key].add(val);
-        });
-      }
-    });
-
-    // Convert sets to sorted arrays
-    const sortedOptions: Record<string, string[]> = {};
-    Object.keys(options).sort().forEach(key => {
-      sortedOptions[key] = Array.from(options[key]).sort();
-    });
-
-    return sortedOptions;
-  }, [availableTissues]);
-
-  // 4. Filter tissues dynamically based on active filters
-  const filteredTissues = useMemo(() => {
-    if (!availableTissues) return [];
-
-    return Object.entries(availableTissues).filter(([, tissue]) => {
-      const filterKeys = Object.keys(activeFilters);
-      if (filterKeys.length === 0) return true;
-
-      // Must match ALL active filters
-      return filterKeys.every(key => {
-        const expectedVal = activeFilters[key];
-        const actualVal = tissue.filterableMetadata?.[key];
-        return actualVal === expectedVal;
-      });
-    });
-  }, [availableTissues, activeFilters]);
 
   const getSystemTheme = () =>
     window.matchMedia &&
@@ -658,143 +558,13 @@ const App: React.FC<AppProps> = ({ }) => {
     return layerArray;
   }, [polygonLayers, transcriptLayers]);
 
-  // Color mapping for dynamic filter sections
-  const filterColors: ("primary" | "secondary" | "success" | "warning" | "info")[] = [
-    "primary", "secondary", "success", "warning", "info"
-  ];
-
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} />
+      <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} isTissueSelected={!!selectedDatasetUUID} />
 
       {!selectedDatasetUUID ? (
-        <Box sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          height: `calc(100vh - ${HEADER_HEIGHT}px)`,
-          backgroundColor: theme.palette.background.default,
-          color: theme.palette.text.primary,
-          overflow: 'hidden'
-        }}>
-
-          {/* DYNAMIC METADATA FILTERS */}
-          <Box sx={{
-            pt: 8,
-            pb: 2,
-            width: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            flexShrink: 0
-          }}>
-            <Typography variant="h6" color="text.secondary" sx={{ mb: 4, maxWidth: 600, textAlign: 'center' }}>
-              Welcome! Select a tissue from below to get started.
-            </Typography>
-
-            {!availableTissues ? (
-              <CircularProgress />
-            ) : (
-              <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
-                {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
-                  const color = filterColors[index % filterColors.length];
-                  return (
-                    <React.Fragment key={metaKey}>
-                      {index > 0 && <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />}
-                      <Typography variant="body2" color="text.secondary" sx={{ mr: 1, textTransform: 'uppercase', letterSpacing: 1 }}>
-                        {metaKey}:
-                      </Typography>
-                      {metaValues.map(val => {
-                        const isActive = activeFilters[metaKey] === val;
-                        return (
-                          <Chip
-                            key={val}
-                            label={val}
-                            onClick={() => setActiveFilters(prev => {
-                              const next = { ...prev };
-                              // Toggle filter on/off or swap to new value
-                              if (isActive) delete next[metaKey];
-                              else next[metaKey] = val;
-                              return next;
-                            })}
-                            color={isActive ? color : "default"}
-                            variant={isActive ? "filled" : "outlined"}
-                          />
-                        );
-                      })}
-                    </React.Fragment>
-                  );
-                })}
-              </Box>
-            )}
-          </Box>
-
-          {/* SCROLLABLE TISSUE CARDS */}
-          {availableTissues && (
-            <Box sx={{
-              flexGrow: 1,
-              width: '100%',
-              overflowY: 'auto',
-              pb: 10,
-              px: 2,
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'flex-start'
-            }}>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center', maxWidth: 1200 }}>
-                {filteredTissues.map(([uuid, tissue]) => (
-                  <Card key={uuid} sx={{ width: 320, display: 'flex', flexDirection: 'column', boxShadow: 3 }}>
-
-                    <TissueThumbnail uuid={uuid} mode={mode} />
-
-                    <CardContent sx={{ flexGrow: 1 }}>
-                      <Typography variant="h5" component="div" gutterBottom >
-                        {tissue.tissueID}
-                      </Typography>
-
-                      {/* DYNAMIC CARD METADATA CHIPS */}
-                      <Box sx={{ mb: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                        {tissue.filterableMetadata && Object.entries(tissue.filterableMetadata).map(([mKey, mVal]) => (
-                          mVal && mVal !== "Unknown" ? (
-                            <Chip key={mKey} label={mVal} size="small" variant="outlined" />
-                          ) : null
-                        ))}
-
-                        {tissue.nCells && (
-                          <Chip
-                            label={`${tissue.nCells} Cells`}
-                            size="small"
-                            variant="outlined"
-                          />
-                        )}
-                      </Box>
-
-                      <Typography variant="body2" color="text.secondary">
-                        {tissue.description}
-                      </Typography>
-                    </CardContent>
-                    <CardActions sx={{ p: 2, pt: 0 }}>
-                      <Button
-                        variant="contained"
-                        fullWidth
-                        onClick={() => setSelectedDatasetUUID(uuid)}
-                      >
-                        Load Tissue
-                      </Button>
-                    </CardActions>
-                  </Card>
-                ))}
-
-                {filteredTissues.length === 0 && (
-                  <Typography color="text.secondary" sx={{ mt: 4 }}>
-                    No datasets match your selected filters.
-                  </Typography>
-                )}
-              </Box>
-            </Box>
-          )}
-        </Box>
+        <MultiTissueLandingPage mode={mode} onSelectTissue={setSelectedDatasetUUID} />
       ) : polygonLoading || !loader || !viewState ? (
         <Box sx={{
           display: 'flex',

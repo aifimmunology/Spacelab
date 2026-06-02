@@ -1221,6 +1221,7 @@ def generate_manifest_only(directory: str):
 
 
 def main():
+    import hisepy as hp
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI")
     parser.add_argument("-u", "--uuids", nargs='+', required=False, help="list of uuids to xenium run output directories")
 
@@ -1230,7 +1231,7 @@ def main():
     parser.add_argument("-l", "--cell-labels", required=False, help="path to celltypist (or custom) CSV file in format /path/=cell_id")
     parser.add_argument("-g", "--gene-panel", nargs='+', required=False, help="list of paths to gene panel json files")
     parser.add_argument("-i", "--ome-tiff-image", nargs='+', required=False, help="list of paths to custom ome-tiff images")
-    parser.add_argument("-m", "--metadata", nargs='+', required=False, help="Column names from get_file_descriptors to filter on in tissue selection page.")
+    parser.add_argument("-m", "--metadata", nargs='+', required=False, help=f"Column names from get_file_descriptors to filter on in tissue selection page: {hp.lookup_queryable_fields()}")
     parser.add_argument("--skip-tiff-processing", action='store_true', required=False, help="skips the processing of the ome-tiff images.  use if the images have already been processed")
     parser.add_argument("--cell-levels", nargs='+', required=False, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
     parser.add_argument("--manifest", required=False, help="path to an already-processed app-ready directory; regenerates ONLY tissue-set-manifest.json (no data conversion or other writes) and exits")

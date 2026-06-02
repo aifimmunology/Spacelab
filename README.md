@@ -42,6 +42,14 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.11.5
+- Data prep: handle corrupt JPEG-2000 tiles in XOA morphology images by validating and excluding bad channels before merging.
+- Data prep: new `--manifest <dir>` flag to regenerate only `tissue-set-manifest.json` from already-processed zarrs (no data conversion).
+- Manifest tissueID is resolved from HISE (`file.batchID`) instead of the dataset uuid.
+- HISE filterable metadata that is a list (e.g. multiple disease states) is split into separate filter chips in the app.
+- Improved CLI help for `-m/--metadata`, listing the queryable HISE fields.
+- Image downloads are named with the tissueID, species, platform, and tissue type.
+
 ### 0.11.4
 - Help drawer now shows context-specific content: gallery guidance on the multi-tissue landing page and layer guidance in the tissue viewer.
 - Multi-tissue landing page: filters moved to a vertical left "Filters" sidebar with wrapping chips, and tissue cards to the right.

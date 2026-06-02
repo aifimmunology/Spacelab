@@ -1,7 +1,7 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 import { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
 
-export const APP_VERSION = '0.11.4';
+export const APP_VERSION = '0.11.5';
 
 // ui
 export const ICON_HEIGHT: number = 25;

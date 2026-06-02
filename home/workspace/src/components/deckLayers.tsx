@@ -121,6 +121,27 @@ const App: React.FC<AppProps> = ({ }) => {
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
 
   const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig } = useDatssetInfo(selectedDatasetUUID);
+
+  // Current tissue's manifest entry (tissueID + filterableMetadata), used to
+  // name downloaded images.
+  const [tissueManifestEntry, setTissueManifestEntry] = useState<{
+    tissueID?: string;
+    filterableMetadata?: Record<string, string | string[]>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!selectedDatasetUUID) {
+      setTissueManifestEntry(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`${ROOT_URL}/tissue-set-manifest.json`)
+      .then(res => res.json())
+      .then(data => { if (!cancelled) setTissueManifestEntry(data?.[selectedDatasetUUID] ?? null); })
+      .catch(err => console.warn('Failed to load tissue-set-manifest.json for image filename', err));
+    return () => { cancelled = true; };
+  }, [selectedDatasetUUID]);
+
   const [tooltipContent, setTooltipContent] = useState<React.ReactNode>(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
 
@@ -704,10 +725,10 @@ const App: React.FC<AppProps> = ({ }) => {
             <Tooltip title="Download current view as image with legends" placement="right" arrow>
               <IconButton
                 onClick={() => handleImageDownload(
-                  deckRef, datasetGenePanelInfo,
+                  deckRef,
                   cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, cellAnnotationsColorMap,
                   transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, layerVisibility, pairedTranscripts,
-                  cellColorOverrides, celltypeHierarchy)}
+                  cellColorOverrides, celltypeHierarchy, tissueManifestEntry)}
                 sx={{
                   width: HEADER_HEIGHT,
                   height: 48,

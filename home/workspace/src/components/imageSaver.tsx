@@ -5,7 +5,6 @@ import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMapType } fr
 
 export const handleImageDownload = async (
   deckRef: RefObject<any>, // Simplify to any to bypass strict type checking here
-  datasetGenePanelInfo: Record<string, string | number>,
   cellAnnotationsSelection: { label: string; value: string } | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMapType,
@@ -16,7 +15,11 @@ export const handleImageDownload = async (
   layerVisibility: Record<string, boolean>,
   pairedTranscripts: string[],
   cellColorOverrides: Record<string, [number, number, number]>,
-  celltypeHierarchy: any
+  celltypeHierarchy: any,
+  tissueManifestEntry?: {
+    tissueID?: string;
+    filterableMetadata?: Record<string, string | string[]>;
+  } | null
 ) => {
   const deckComponent = deckRef.current;
   if (!deckComponent) {
@@ -81,7 +84,20 @@ export const handleImageDownload = async (
   const now = new Date();
   const pad = (n: number) => n.toString().padStart(2, '0');
   const formattedDateTime = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  const imageFileName: string = `${datasetGenePanelInfo.Species}-${datasetGenePanelInfo.Tissue}-spatial-viewer-image-${formattedDateTime}`.replaceAll(' ', '-')
+
+  // pull tissueID + filterable metadata from the manifest entry; a list value
+  // is joined so it stays in a single filename segment
+  const flat = (v: string | string[] | undefined): string =>
+    Array.isArray(v) ? v.join('-') : (v ?? '');
+  const meta = tissueManifestEntry?.filterableMetadata;
+  const fileNameParts = [
+    tissueManifestEntry?.tissueID,
+    flat(meta?.species),
+    flat(meta?.platform),
+    flat(meta?.tissueType),
+  ].filter((part): part is string => Boolean(part && part !== 'Unknown'));
+
+  const imageFileName: string = `${fileNameParts.join('-')}-spatial-viewer-image-${formattedDateTime}`.replaceAll(' ', '-');
 
   // export
   merged.toBlob((blob) => {

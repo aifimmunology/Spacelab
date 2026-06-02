@@ -666,7 +666,7 @@ const App: React.FC<AppProps> = ({ }) => {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} />
+      <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} isTissueSelected={!!selectedDatasetUUID} />
 
       {!selectedDatasetUUID ? (
         <Box sx={{

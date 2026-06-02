@@ -25,9 +25,9 @@ type LayerSectionProps = {
 function LayerSection({ icon, title, children }: LayerSectionProps) {
   return (
     <Stack spacing={0.5}>
-      <Stack direction="row" spacing={1} alignItems="center">
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
         <Icon icon={icon} width={ICON_HEIGHT} height={ICON_HEIGHT} />
-        <Typography variant="subtitle1" fontWeight="bold">
+        <Typography variant="subtitle1" sx={{ fontWeight: "bold" }}>
           {title}
         </Typography>
       </Stack>
@@ -36,7 +36,86 @@ function LayerSection({ icon, title, children }: LayerSectionProps) {
   );
 }
 
-export default function InfoDrawer({ datasetConfig }: { datasetConfig: DatasetConfig }) {
+function TissueViewerHelp() {
+  return (
+    <>
+      <Typography variant="body2" color="text.secondary">
+        Use the left sidebar to manipulate the data layers. The plot shows:
+      </Typography>
+
+      <Stack spacing={2.5} sx={{ mt: 2, flexGrow: 1 }}>
+        <LayerSection
+          icon="material-symbols-light:image-outline"
+          title="Tissue Image Layer"
+        >
+          The base layer consists of a multi-channel tissue image. Use the
+          Tissue Image Layer controls to toggle channel visibility and set
+          contrast limits.
+        </LayerSection>
+
+        <LayerSection
+          icon="material-symbols-light:scatter-plot-outline"
+          title="Cells Layer"
+        >
+          Algorithmically-determined polygons representing cell boundaries
+          are overlaid on top of the tissue image layer. Use the cells layer
+          controls to modify the polygons.
+        </LayerSection>
+
+        <LayerSection icon="ph:dna-light" title="Transcripts Layer">
+          Transcripts are plotted on the top layer as individual points or as
+          a density map. Use the transcript layer controls to modify the
+          transcript display.
+        </LayerSection>
+      </Stack>
+    </>
+  );
+}
+
+function TissueGalleryHelp() {
+  return (
+    <>
+      <Typography variant="body2" color="text.secondary">
+        Browse the available tissues and select one to open the interactive
+        viewer. From here you can:
+      </Typography>
+
+      <Stack spacing={2.5} sx={{ mt: 2, flexGrow: 1 }}>
+        <LayerSection
+          icon="material-symbols-light:filter-alt-outline"
+          title="Filter Tissues"
+        >
+          Use the metadata chips at the top of the page to narrow the gallery.
+          Click a chip to apply a filter and click it again to clear it.
+        </LayerSection>
+
+        <LayerSection
+          icon="material-symbols-light:dashboard-outline"
+          title="Tissue Cards"
+        >
+          Each card shows a thumbnail along with metadata and cell counts for a
+          tissue. Scroll through the cards to explore the available datasets.
+        </LayerSection>
+
+        <LayerSection
+          icon="material-symbols-light:open-in-new"
+          title="Load a Tissue"
+        >
+          Click "Load Tissue" on a card to open it in the viewer, where you can
+          explore the tissue image, cells, and transcripts.
+        </LayerSection>
+      </Stack>
+    </>
+  );
+}
+
+export default function InfoDrawer({
+  datasetConfig,
+  isTissueSelected,
+}: {
+  datasetConfig: DatasetConfig;
+  isTissueSelected: boolean;
+}) {
   const [open, setOpen] = React.useState(false);
 
   const toggleDrawer = (newOpen: boolean) => () => {
@@ -60,49 +139,21 @@ export default function InfoDrawer({ datasetConfig }: { datasetConfig: DatasetCo
           }}
         >
           {/* Header */}
-          <Typography variant="h5" fontWeight="bold">
-            App Info
+          <Typography variant="h5" sx={{ fontWeight: "bold" }}>
+            spatial transcriptomics viewer/help
           </Typography>
 
           <Divider sx={{ my: 2 }} />
 
-          <Typography variant="body2" color="text.secondary">
-            Use the left sidebar to manipulate the data layers. The plot shows:
-          </Typography>
-
-          {/* Content */}
-          <Stack spacing={2.5} sx={{ mt: 2, flexGrow: 1 }}>
-            <LayerSection
-              icon="material-symbols-light:image-outline"
-              title="Tissue Image Layer"
-            >
-              The base layer consists of a multi-channel tissue image. Use the
-              Tissue Image Layer controls to toggle channel visibility and set
-              contrast limits.
-            </LayerSection>
-
-            <LayerSection
-              icon="material-symbols-light:scatter-plot-outline"
-              title="Cells Layer"
-            >
-              Algorithmically-determined polygons representing cell boundaries
-              are overlaid on top of the tissue image layer. Use the cells layer
-              controls to modify the polygons.
-            </LayerSection>
-
-            <LayerSection icon="ph:dna-light" title="Transcripts Layer">
-              Transcripts are plotted on the top layer as individual points or as
-              a density map. Use the transcript layer controls to modify the
-              transcript display.
-            </LayerSection>
-          </Stack>
+          {/* Content depends on whether a tissue has been selected */}
+          {isTissueSelected ? <TissueViewerHelp /> : <TissueGalleryHelp />}
 
           {datasetConfig.authors && datasetConfig.authors.length > 0 && (
             <Box sx={{ mb: 1.5 }}>
-              <Typography variant="caption" display="block" color="text.secondary" gutterBottom>
+              <Typography variant="caption" component="div" color="text.secondary" gutterBottom>
                 Visualization App Contributors:
               </Typography>
-              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
+              <Stack direction="row" spacing={1} sx={{ mt: 0.5, flexWrap: "wrap" }}>
                 {datasetConfig.authors.map((author, i) => (
                   <Chip
                     key={i}

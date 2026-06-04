@@ -1347,6 +1347,11 @@ def main():
         return
 
     project_dir = args.output[:-1] if args.output.endswith('/') else args.output # No / at the end!!
+    # Resolve -o to an absolute path so the script isn't tied to /home/workspace.
+    # Staging/working files live in base_dir; converted, app-ready artifacts
+    # (zarrs + manifest) go in base_dir + "_app_ready".
+    base_dir = os.path.abspath(project_dir)
+    app_ready_dir = f"{base_dir}_app_ready"
     all_files_accounted_for = False
 
     # This is for deploying from a HISE IDE to a collab space
@@ -1375,7 +1380,7 @@ def main():
         )                                         
 
         # don't recache or re-copy files
-        target_dir = f"/home/workspace/{project_dir}"
+        target_dir = base_dir
         os.makedirs(target_dir, exist_ok=True)
         files = os.listdir(target_dir)
 
@@ -1387,11 +1392,10 @@ def main():
             logger.info('>>>>>>>> caching new files')
             paths = hp.cache_files(uuids)
     
-            def move_files(project_dir: str, uuids: list[str], paths: list[str]) -> str:  
+            def move_files(target_dir: str, uuids: list[str], paths: list[str]) -> str:
                 """
                 Untar and prep xenium-ranger-output
                 """
-                target_dir = f"/home/workspace/{project_dir}"
                 os.makedirs(target_dir, exist_ok=True)
                 tissue_ids = []
                 
@@ -1411,7 +1415,7 @@ def main():
                 return tissue_ids
             
             # move the files and create dict to associate tis with uuid
-            tissue_ids = move_files(project_dir, uuids, paths)
+            tissue_ids = move_files(base_dir, uuids, paths)
             tis_to_uuid = dict(zip(tissue_ids, uuids))
         
             # get additional files for each tissue
@@ -1582,8 +1586,8 @@ def main():
                 if 'predicted_labels' in merged_df.columns:
                     merged_df = merged_df.rename(columns={'predicted_labels': 'CellTypist_labels'})
 
-                out_dir = f'/home/workspace/{project_dir}/{uuid}'
-                
+                out_dir = os.path.join(base_dir, uuid)
+
                 os.makedirs(out_dir, exist_ok=True)
                 
                 csv_out = os.path.join(out_dir, 'custom_labels.csv')
@@ -1595,7 +1599,7 @@ def main():
     
     
     base_config = {
-        "output_dir": f"/home/workspace/{project_dir}_app_ready",
+        "output_dir": app_ready_dir,
         "threads": 8,
         "tissues": [ ]
     }
@@ -1609,8 +1613,8 @@ def main():
                 "tissueType": None, # added later
                 "chemistry": "Xenium",
                 "description": "A set of tissues for testing purposes.",
-                "input_dir": f"/home/workspace/{project_dir}/{uuid}" if args.uuids else args.dirs[0],
-                "labels": f"/home/workspace/{project_dir}/{uuid}/custom_labels.csv=cell_id",
+                "input_dir": os.path.join(base_dir, uuid) if args.uuids else args.dirs[0],
+                "labels": os.path.join(base_dir, uuid, "custom_labels.csv") + "=cell_id",
                 "cell_levels": args.cell_levels,
                 "ome_tiff_image": args.ome_tiff_image if args.ome_tiff_image else None
             }
@@ -1728,7 +1732,7 @@ def main():
             else:
                 logger.info('>>>>>>>>>> RUNNING CODE FOR XOA v4+')
                 zarr_out = process_image_and_metadata_xoa_4_plus(uuid, ome_tiff, output_dir)
-                finalize_zarr_metadata_and_thumbnail(os.path.join(f"/home/workspace/{project_dir}_app_ready", zarr_out))
+                finalize_zarr_metadata_and_thumbnail(os.path.join(output_dir, zarr_out))
         else:
             # Failsafe: if there is no image, create the directory so cells/transcripts don't crash
             os.makedirs(master_zarr_dir, exist_ok=True)

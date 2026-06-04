@@ -13,15 +13,53 @@ cd data-apps-vis/apps/spatial-react
 ```
 
 ## Get data
-**Option 1**: For development or a quick test, simply run the following from a HISE IDE in the Internal account:
+
+Data is prepared with `data/prep_xenium_data.py`. It converts Xenium run output into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to `/home/workspace/spatial-viz-tmp_app_ready`.
+
+There are two ways to provide input, plus a manifest-only mode.
+
+### Option 1: From a HISE IDE, by UUID (recommended)
+Pass one or more `xenium-ranger-output` file UUIDs. The CellCharter, gene panel, and label files are fetched automatically from HISE based on the UUIDs.
 ```bash
-python ./data/prep_xenium_data.py -u 0257fb54-962e-4bfe-a9d7-cda4e1552ecf -o /home/workspace/xenium_pipeline_small_test/ 
+python ./data/prep_xenium_data.py -u <uuid> [<uuid> ...] [-m sample.visitName sample.cohort]
 ```
 
-**Option 2**: Follow `data/get_data_for_spatial_viewer.ipynb` to get the data from HISE and convert it. 
+### Option 2: From local directories
+Point at local Xenium run output directories. This mode requires the supporting files to be supplied explicitly.
+```bash
+python ./data/prep_xenium_data.py \
+  -d /path/to/run1 [/path/to/run2 ...] \
+  -t TIS-001 [TIS-002 ...] \
+  -c /path/to/run1_cellcharter.h5ad [...] \
+  -g /path/to/run1_gene_panel.json [...] \
+  -l /path/to/labels.csv=cell_id
+```
 
-**Next:**       
-Download the data locally and untar it.
+You can also follow `data/get_data_and_deploy.ipynb` for an end-to-end example.
+
+### Regenerate only the tissue manifest
+Rebuild `tissue-set-manifest.json` from an already-processed output directory — no data conversion or other writes:
+```bash
+python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app_ready [-m sample.visitName]
+```
+
+### Arguments
+| Flag | Description |
+| --- | --- |
+| `-u`, `--uuids` | HISE file UUIDs of `xenium-ranger-output` runs. Supporting files are fetched automatically. Mutually exclusive with `-d`/`-t`/`-c`/`-l`/`-g`. |
+| `-d`, `--dirs` | Local directories containing Xenium run output. Requires `-t`, `-c`, `-l`, and `-g`. |
+| `-t`, `--tissue-ids` | Tissue / batch IDs (used as the displayed tissue ID). |
+| `-c`, `--cellcharter` | Paths to CellCharter `.h5ad` files. |
+| `-g`, `--gene-panel` | Paths to gene panel JSON files. |
+| `-l`, `--cell-labels` | Path to a celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
+| `-i`, `--ome-tiff-image` | Paths to custom OME-TIFF images (overrides auto-discovery). |
+| `-m`, `--metadata` | HISE descriptor column names to expose as filters on the tissue selection page (e.g. `sample.visitName`). |
+| `--cell-levels` | Cell hierarchy level names (e.g. `aifi_l1 aifi_l2 aifi_l3`); must exist in `--cell-labels`. |
+| `--skip-tiff-processing` | Skip OME-TIFF → OME-Zarr conversion (use when images are already processed). |
+| `--manifest <dir>` | Regenerate only `tissue-set-manifest.json` from a processed directory; no conversion or other writes. |
+| `--test` | Run self-tests and exit. |
+
+**Next:** download the prepared `*_app_ready` data locally (and untar if needed).
 
 ## Fill out `dataset_config.json` and add to the data directory
 It will still work if you don't fill this out, but it's recommended to do so. This will include additional information in the app's info tab, links, study information, etc. 
@@ -41,6 +79,15 @@ The app and data will be running at `http://localhost:3000/`
 
 
 ## Versions   
+
+### 0.11.6
+- Data prep: cell annotations now include all cellcharter `obs` columns (plus the celltypist labels), not just `cluster_cellcharter`.
+- Data prep: per-cell UMAP coordinates are carried into the cells zarr (`obsm['X_umap']`).
+- Data prep: celltypist `predicted_labels` is exposed as `CellTypist_labels`, and it and `cluster_cellcharter` are listed first in the app's annotation dropdown.
+- Data prep: removed hard-coded `/home/workspace` paths; output now uses the absolute `-o`/`--output` path so the script runs anywhere.
+- Data prep: fixed the bioformats2raw "unable to load library 'blosc'" error by pointing JNA at the conda env's lib.
+- Data prep: HISE filterable metadata is only applied for `--uuids` runs (not local `-d` runs).
+- Added a workflow diagram and expanded README docs for `prep_xenium_data.py`.
 
 ### 0.11.5
 - Data prep: handle corrupt JPEG-2000 tiles in XOA morphology images by validating and excluding bad channels before merging.

@@ -409,6 +409,25 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
                 adata.obs[label_col] = matched_lab_labels
                 annotation_options.append(label_col)
 
+            # reassemble per-cell UMAP coordinates (carried as X_umap_* columns)
+            # into obsm and remove them from the obs annotation columns
+            umap_cols = sorted(
+                [c for c in adata.obs.columns if c.startswith('X_umap_')],
+                key=lambda c: int(c.rsplit('_', 1)[1])
+            )
+            if umap_cols:
+                adata.obsm['X_umap'] = adata.obs[umap_cols].to_numpy(dtype=np.float32)
+                adata.obs = adata.obs.drop(columns=umap_cols)
+                annotation_options = [a for a in annotation_options if a not in umap_cols]
+
+            # show the primary cell-type annotations at the top of the app
+            # dropdown, with everything else preserved in its existing order
+            priority_labels = ["CellTypist_labels", "cluster_cellcharter"]
+            annotation_options = (
+                [p for p in priority_labels if p in annotation_options]
+                + [a for a in annotation_options if a not in priority_labels]
+            )
+
     if not label_arg:
         adata = sc.AnnData(X=scipy.sparse.csr_matrix((n_cells, 1), dtype=np.float32))
 
@@ -1302,13 +1321,14 @@ def main():
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI", formatter_class=argparse.RawTextHelpFormatter )
     parser.add_argument("-u", "--uuids", nargs='+', required=False, help="list of uuids to xenium run output directories")
 
+    parser.add_argument("-o", "--output", default='spatial-viz-tmp', help="Output directory path.")
     parser.add_argument("-t", "--tissue-ids", nargs='+', required=False, help="list of tissue IDs (batch IDs)")
     parser.add_argument("-d", "--dirs", nargs='+', required=False, help="list of directories containing xenium run output")
     parser.add_argument("-c", "--cellcharter", nargs='+', required=False, help="list of paths to cellcharter h5ad files")
     parser.add_argument("-l", "--cell-labels", required=False, help="path to celltypist (or custom) CSV file in format /path/=cell_id")
     parser.add_argument("-g", "--gene-panel", nargs='+', required=False, help="list of paths to gene panel json files")
     parser.add_argument("-i", "--ome-tiff-image", nargs='+', required=False, help="list of paths to custom ome-tiff images")
-    parser.add_argument("-m", "--metadata", nargs='+', required=False, help=f"Column names from get_file_descriptors to filter on in tissue selection page: {parse_hise_metadata_fields()}")
+    parser.add_argument("-m", "--metadata", nargs='+', required=False, help="Column names from get_file_descriptors to filter on in tissue selection page")
     parser.add_argument("--skip-tiff-processing", action='store_true', required=False, help="skips the processing of the ome-tiff images.  use if the images have already been processed")
     parser.add_argument("--cell-levels", nargs='+', required=False, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
     parser.add_argument("--manifest", required=False, help="path to an already-processed app-ready directory; regenerates ONLY tissue-set-manifest.json (no data conversion or other writes) and exits")
@@ -1317,24 +1337,27 @@ def main():
     args = parser.parse_args()
 
     if args.test:
+        # only run the tests
         run_self_tests()
         return
 
     if args.manifest:
+        # only generate a tissue-set-manifest.json for all tissues in the specified dir
         generate_manifest_only(args.manifest, args.metadata)
         return
 
-    project_dir = 'spatial-viz-tmp' # No / at the end!!
+    project_dir = args.output[:-1] if args.output.endswith('/') else args.output # No / at the end!!
     all_files_accounted_for = False
 
-    # deploying from a HISE IDE
+    # This is for deploying from a HISE IDE to a collab space
     if args.uuids:
         if any([args.tissue_ids, args.dirs, args.cellcharter, args.cell_labels, args.gene_panel]):
             logger.error("""
                          When using --uuids, you should not provide --tissue-ids, --dirs, --cellcharter, --cell-labels, or --gene-panel arguments. 
                          These will be automatically retrieved based on the UUIDs provided.""")
             return
-        
+
+        # import hisepy here so it is avoided for local/pipeline runs
         import hisepy as hp
         
         uuids = args.uuids
@@ -1353,7 +1376,10 @@ def main():
 
         # don't recache or re-copy files
         target_dir = f"/home/workspace/{project_dir}"
+        os.makedirs(target_dir, exist_ok=True)
         files = os.listdir(target_dir)
+
+        # check if we have all files already cached (recaching is expensive for a lot of files)
         all_files_accounted_for = all([f in files for f in uuids])
 
         if not all_files_accounted_for:
@@ -1363,7 +1389,7 @@ def main():
     
             def move_files(project_dir: str, uuids: list[str], paths: list[str]) -> str:  
                 """
-                Untar and prep data
+                Untar and prep xenium-ranger-output
                 """
                 target_dir = f"/home/workspace/{project_dir}"
                 os.makedirs(target_dir, exist_ok=True)
@@ -1384,13 +1410,14 @@ def main():
             
                 return tissue_ids
             
-            
+            # move the files and create dict to associate tis with uuid
             tissue_ids = move_files(project_dir, uuids, paths)
             tis_to_uuid = dict(zip(tissue_ids, uuids))
         
             # get additional files for each tissue
             additional_files = ['xenium-cellcharter-h5ad', 'xenium-gene-panel-json']
     
+            # if custom labels weren't provided, grab pipeline celltypist labs
             if not args.cell_labels:
                 additional_files.append('xenium-celltypist-predicted-labels-csv')
             
@@ -1403,7 +1430,6 @@ def main():
             if args.cell_labels:
                 additional_files_paths += [args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels]
     
-            print(f'--------------- {additional_files_paths}')
         else:
             logger.info('>>>>>>>> All files already cached and copied. Skipping. ')
             tis_to_uuid = dict(
@@ -1414,7 +1440,7 @@ def main():
             )
             tissue_ids = list(tis_to_uuid.keys())
 
-    # pipeline data
+    # this is for local runs or pipeline runs
     elif args.dirs:
         if not all([args.tissue_ids, args.cellcharter, args.cell_labels, args.gene_panel]):
             logger.error("When using --dirs, you must also provide --tissue-ids, --cellcharter, --cell-labels, and --gene-panel arguments.")
@@ -1458,7 +1484,8 @@ def main():
         logger.error("Must provide either --uuids or --dirs argument.")
         return
 
-
+    # At this point, we have either cached and copied files from HISE based on --uuids, or validated local directories based on --dirs. 
+    # so we don't need to reprocess
     if not all_files_accounted_for:
 
         adatas = {}
@@ -1492,11 +1519,24 @@ def main():
                 try:
                     adata = sc.read_h5ad(path)
                     adatas[file] = adata
-                    
-                    if 'cluster_cellcharter' in adata.obs.columns:
-                        df_h5ad = adata.obs[['cluster_cellcharter']].copy()
-                        df_h5ad.index.name = 'cell_id' # Standardize the index name for merging
-                        obs_dfs[uuid].append(df_h5ad)
+
+                    # include ALL obs columns from the cellcharter anndata
+                    # (not just cluster_cellcharter); the celltypist CSV labels
+                    # are merged in alongside these below.
+                    df_h5ad = adata.obs.copy()
+                    df_h5ad.index.name = 'cell_id' # obs index is the cell barcode; standardize for merging
+                    # drop the redundant cell_id column so it doesn't clash with
+                    # the (now cell_id-named) index when written/merged
+                    if 'cell_id' in df_h5ad.columns:
+                        df_h5ad = df_h5ad.drop(columns='cell_id')
+                    # carry per-cell UMAP coordinates from obsm (skip the other
+                    # embeddings); these X_umap_* columns are reassembled into
+                    # obsm['X_umap'] in generate_cell_info_zarr
+                    if 'X_umap' in adata.obsm:
+                        umap = np.asarray(adata.obsm['X_umap'])
+                        for i in range(umap.shape[1]):
+                            df_h5ad[f'X_umap_{i}'] = umap[:, i]
+                    obs_dfs[uuid].append(df_h5ad)
                 except Exception as e:
                     logger.error(f"Failed to read cellcharter h5ad file '{path}': {e}")
                     
@@ -1529,10 +1569,19 @@ def main():
                 
             try:
                 merged_df = dfs_list[0]
-                
+
                 for df in dfs_list[1:]:
-                    merged_df = merged_df.join(df, how='outer') 
-                    
+                    # only bring in columns we don't already have, so shared
+                    # names (e.g. predicted_labels/conf_score present in both
+                    # the cellcharter obs and the celltypist CSV) don't collide
+                    new_cols = [c for c in df.columns if c not in merged_df.columns]
+                    if new_cols:
+                        merged_df = merged_df.join(df[new_cols], how='outer')
+
+                # surface the celltypist predictions under a clear label in the app
+                if 'predicted_labels' in merged_df.columns:
+                    merged_df = merged_df.rename(columns={'predicted_labels': 'CellTypist_labels'})
+
                 out_dir = f'/home/workspace/{project_dir}/{uuid}'
                 
                 os.makedirs(out_dir, exist_ok=True)
@@ -1652,7 +1701,18 @@ def main():
         gene_panel = tissue.get("gene_panel") or find_file(input_dir, "gene_panel.json")
         dataset_config = tissue.get("dataset_config") or find_file(input_dir, "dataset_config.json")
         
-        labels_arg = tissue.get("labels") if not args.cell_labels else args.cell_labels
+        # Prefer the merged custom_labels.csv (cellcharter obs + celltypist
+        # labels) built above. Only fall back to the raw --cell-labels file if
+        # that merged file wasn't produced, otherwise the full cellcharter obs
+        # columns would be lost.
+        custom_labels = tissue.get("labels")
+        custom_labels_path = custom_labels.split('=', 1)[0] if custom_labels else None
+        if custom_labels_path and os.path.exists(custom_labels_path):
+            labels_arg = custom_labels
+        elif args.cell_labels:
+            labels_arg = args.cell_labels
+        else:
+            labels_arg = custom_labels
         cell_levels = tissue.get("cell_levels")
 
         # process image first to create the master directory

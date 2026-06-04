@@ -80,6 +80,15 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.11.6
+- Data prep: cell annotations now include all cellcharter `obs` columns (plus the celltypist labels), not just `cluster_cellcharter`.
+- Data prep: per-cell UMAP coordinates are carried into the cells zarr (`obsm['X_umap']`).
+- Data prep: celltypist `predicted_labels` is exposed as `CellTypist_labels`, and it and `cluster_cellcharter` are listed first in the app's annotation dropdown.
+- Data prep: removed hard-coded `/home/workspace` paths; output now uses the absolute `-o`/`--output` path so the script runs anywhere.
+- Data prep: fixed the bioformats2raw "unable to load library 'blosc'" error by pointing JNA at the conda env's lib.
+- Data prep: HISE filterable metadata is only applied for `--uuids` runs (not local `-d` runs).
+- Added a workflow diagram and expanded README docs for `prep_xenium_data.py`.
+
 ### 0.11.5
 - Data prep: handle corrupt JPEG-2000 tiles in XOA morphology images by validating and excluding bad channels before merging.
 - Data prep: new `--manifest <dir>` flag to regenerate only `tissue-set-manifest.json` from already-processed zarrs (no data conversion).

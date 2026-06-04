@@ -1788,10 +1788,6 @@ def main():
                 "species": species
             }
         }
-        if uuid in descriptors_res_dict.keys():
-            for k,v in descriptors_res_dict[uuid].items():
-                tissue_set_metadata[uuid]["filterableMetadata"][k] = normalize_filterable_metadata_value(v)
-
             
     tissue_set_path = os.path.join(output_dir, "tissue-set-manifest.json")
     with open(tissue_set_path, "w") as ts_file:

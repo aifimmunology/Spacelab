@@ -48,6 +48,50 @@ export const rgbToHex = (r: number, g: number, b: number): string => {
   return "#" + (1 << 24 | r << 16 | g << 8 | b).toString(16).slice(1).toUpperCase();
 };
 
+/**
+ * 5-stop viridis palette (dark purple -> yellow). Shared by the transcripts
+ * density heatmap and continuous cell-annotation coloring/legends.
+ */
+export const VIRIDIS_STOPS: [number, number, number][] = [
+  [68, 1, 84],
+  [62, 74, 137],
+  [38, 130, 142],
+  [39, 176, 105],
+  [224, 227, 30],
+];
+
+/** Map t in [0,1] to an interpolated viridis RGB color. */
+export const viridisColor = (t: number): [number, number, number] => {
+  const clamped = t < 0 ? 0 : t > 1 ? 1 : t;
+  const segments = VIRIDIS_STOPS.length - 1;
+  const scaled = clamped * segments;
+  const i = Math.min(Math.floor(scaled), segments - 1);
+  const f = scaled - i;
+  const [r0, g0, b0] = VIRIDIS_STOPS[i];
+  const [r1, g1, b1] = VIRIDIS_STOPS[i + 1];
+  return [
+    Math.round(r0 + (r1 - r0) * f),
+    Math.round(g0 + (g1 - g0) * f),
+    Math.round(b0 + (b1 - b0) * f),
+  ];
+};
+
+/**
+ * Map a continuous value to a viridis color over [min, max].
+ * Returns gray for NaN/non-finite values; uses the mid color when min === max.
+ */
+export const valueToViridis = (
+  value: number,
+  min: number,
+  max: number
+): [number, number, number] => {
+  if (!Number.isFinite(value)) return [128, 128, 128];
+  if (max === min || !Number.isFinite(max) || !Number.isFinite(min)) {
+    return viridisColor(0.5);
+  }
+  return viridisColor((value - min) / (max - min));
+};
+
 export const hexToRgb = (hex: string): [number, number, number] => {
   const bigint = parseInt(hex.replace('#', ''), 16);
   return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255];
@@ -83,7 +127,16 @@ export const sumCellCountsOfVisibleGroups = (
 
 
 
-export const getPolygonTooltip = (info: any) => {
+/** Compact numeric formatting for continuous values (legends, tooltips). */
+export const formatContinuousValue = (v: number): string => {
+  if (!Number.isFinite(v)) return '—';
+  if (v === 0) return '0';
+  const abs = Math.abs(v);
+  if (abs >= 1000 || abs < 0.01) return v.toExponential(2);
+  return Number(v.toPrecision(3)).toString();
+};
+
+export const getPolygonTooltip = (info: any, displayText?: string) => {
   if (info.picked) {
     // create or update tooltip
     const tooltip = document.getElementById('deckgl-tooltip') || (() => {
@@ -103,7 +156,7 @@ export const getPolygonTooltip = (info: any) => {
       return div;
     })();
 
-    tooltip.innerHTML = `${info.layer.id}`;
+    tooltip.innerHTML = displayText ?? `${info.layer.id}`;
 
     tooltip.style.left = `${info.x + 10}px`;
     tooltip.style.top = `${info.y}px`;

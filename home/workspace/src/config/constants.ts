@@ -16,6 +16,22 @@ export const cellAnnotationOptions: CellAnnotationOptionType[] = [
   'sample',
 ].map(name => ({ label: name, value: name }));
 
+// obs columns to hide from the cells annotation dropdown (not useful to plot)
+export const HIDDEN_CELL_ANNOTATION_FIELDS: string[] = [
+  'x_centroid',
+  'y_centroid',
+  'transcript_counts',
+  'control_probe_counts',
+  'genomic_control_counts',
+  'control_codeword_counts',
+  'unassigned_codeword_counts',
+  'deprecated_codeword_counts',
+  'method',
+  'n_genes_by_counts',
+  '_scvi_batch',
+  '_scvi_labels',
+];
+
 
 // data locations
 export const ROOT_URL = window.location.protocol + '//' + window.location.hostname + (window.location.port ? ':' + window.location.port : '') + window.location.pathname.replace(/\/+$/, '');

@@ -31,14 +31,16 @@ import { useDatssetInfo, useOMEZarrConfig, usePolygonData } from './dataLoaders'
 import { useTranscriptsLayer } from './transcriptsLayer';
 import {
   APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH,
-  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions, omeTiffScaleFactor
+  TRANSCRIPT_COLORS, ANNOTATION_COLORS, contrastSliderMin, contrastSliderMax, polygonResolutionOptions, omeTiffScaleFactor,
+  HIDDEN_CELL_ANNOTATION_FIELDS
 } from '../config/constants';
-import { separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr, formatScaleBarDistance } from '../utils/functions';
+import { separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr, formatScaleBarDistance, valueToViridis, formatContinuousValue } from '../utils/functions';
 import HeaderBar from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
 import SizeLegend from './SizeLegend'
 import MultiTissueLandingPage from './MultiTissueLandingPage'
+import ContinuousColorBar from '../ui/ContinuousColorBar'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import { getPolygonTooltip } from '../utils/functions'
 import { handleImageDownload } from './imageSaver'
@@ -294,6 +296,9 @@ const App: React.FC<AppProps> = ({ }) => {
     cellAnnotationsSelection: null,
     cellAnnotationsCodes: {},
     cellAnnotationsCats: [],
+    annotationType: 'categorical',
+    continuousValues: null,
+    continuousRange: null,
   });
 
   const [polygonOpacity, setPolygonOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.5);
@@ -325,9 +330,11 @@ const App: React.FC<AppProps> = ({ }) => {
         const hierarchy = attrs['celltype_hierarchy'] || {};
 
         if (isMounted) {
-          const formattedOptions = options.map((cat: string) => ({
-            label: cat, value: cat,
-          }));
+          const formattedOptions = options
+            .filter((cat: string) => !HIDDEN_CELL_ANNOTATION_FIELDS.includes(cat))
+            .map((cat: string) => ({
+              label: cat, value: cat,
+            }));
 
           setCellAnnotationDropdownOptions(formattedOptions);
           setCelltypeHierarchy(hierarchy);
@@ -385,9 +392,53 @@ const App: React.FC<AppProps> = ({ }) => {
       let codeData: Uint8Array = new Uint8Array();
 
       if (selectedKey !== 'None') {
-        const obsStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
-        const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
-        const attrs = obsAttrs.attrs as Record<string, any>;
+        // Detect categorical vs continuous: categorical obs columns are zarr
+        // groups whose attrs contain `categories`; continuous columns are plain
+        // numeric arrays (group-open throws / no categories).
+        let attrs: Record<string, any> = {};
+        let isCategorical = false;
+        try {
+          const obsStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
+          const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
+          attrs = obsAttrs.attrs as Record<string, any>;
+          isCategorical = Array.isArray(attrs['categories']);
+        } catch {
+          isCategorical = false;
+        }
+
+        if (!isCategorical) {
+          // --- CONTINUOUS PATH ---
+          const valStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
+          const valArr = await zarr.open(valStore, { kind: 'array' });
+          const valChunk = await zarr.get(valArr);
+          const values = new Float32Array(valChunk.data as ArrayLike<number>);
+
+          let min = Infinity;
+          let max = -Infinity;
+          for (let i = 0; i < values.length; i++) {
+            const v = values[i];
+            if (Number.isFinite(v)) {
+              if (v < min) min = v;
+              if (v > max) max = v;
+            }
+          }
+
+          // Single in-order group so the worker preserves cell order
+          // (polygon index === cell index) for per-cell coloring.
+          const inOrderIndices: number[] = new Array(values.length);
+          for (let i = 0; i < values.length; i++) inOrderIndices[i] = i;
+
+          setCellsDataState({
+            cellAnnotationsSelection: { label: selectedKey, value: selectedKey },
+            cellAnnotationsCodes: { 0: inOrderIndices },
+            cellAnnotationsCats: [selectedKey],
+            annotationType: 'continuous',
+            continuousValues: values,
+            continuousRange: [min, max],
+          });
+          return;
+        }
+
         cats = attrs['categories'];
 
         const codeStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`);
@@ -409,6 +460,9 @@ const App: React.FC<AppProps> = ({ }) => {
         cellAnnotationsSelection: { label: selectedKey, value: selectedKey },
         cellAnnotationsCodes: separatedCellAnnotationsCodes,
         cellAnnotationsCats: cats,
+        annotationType: 'categorical',
+        continuousValues: null,
+        continuousRange: null,
       });
 
       const cellColorMap = {} as Record<string, [number, number, number]>
@@ -486,11 +540,90 @@ const App: React.FC<AppProps> = ({ }) => {
   }, [polygonCoords, polygonOffset, polygonResolutionLevel, cellsDataState?.cellAnnotationsCodes]);
 
 
+  // Per-cell viridis RGB lookup (packed) for continuous annotations.
+  const continuousCellColors = useMemo(() => {
+    if (cellsDataState.annotationType !== 'continuous' || !cellsDataState.continuousValues || !cellsDataState.continuousRange) {
+      return null;
+    }
+    const vals = cellsDataState.continuousValues;
+    const [min, max] = cellsDataState.continuousRange;
+    const out = new Uint8Array(vals.length * 3);
+    for (let i = 0; i < vals.length; i++) {
+      const [r, g, b] = valueToViridis(vals[i], min, max);
+      out[i * 3] = r;
+      out[i * 3 + 1] = g;
+      out[i * 3 + 2] = b;
+    }
+    return out;
+  }, [cellsDataState.annotationType, cellsDataState.continuousValues, cellsDataState.continuousRange]);
+
   const polygonLayers = useMemo(() => {
     if (!binaryPolygonData || !cellsDataState || !cellsDataState.cellAnnotationsSelection) return [];
 
     const { cellAnnotationsCats } = cellsDataState;
     const layers = [];
+
+    // --- CONTINUOUS PATH: one layer over all cells, per-cell viridis color ---
+    if (cellsDataState.annotationType === 'continuous' && continuousCellColors && binaryPolygonData['0']) {
+      const colors = continuousCellColors;
+      const { positions, startIndices, length } = binaryPolygonData['0'];
+      const getContinuousColor = (_: unknown, info: { index: number }): [number, number, number] => {
+        const o = info.index * 3;
+        if (o + 2 >= colors.length) return [128, 128, 128];
+        return [colors[o], colors[o + 1], colors[o + 2]];
+      };
+
+      const continuousValues = cellsDataState.continuousValues;
+      const continuousLabel = cellsDataState.cellAnnotationsSelection?.label ?? '';
+      const getContinuousTooltipText = (info: { index: number }): string => {
+        const v = continuousValues ? continuousValues[info.index] : NaN;
+        return `${continuousLabel}: ${formatContinuousValue(v)}`;
+      };
+
+      if (cellsMenuAlignment === 'solid') {
+        layers.push(new SolidPolygonLayer({
+          id: 'cells-continuous',
+          data: { length, startIndices, attributes: { getPolygon: { value: positions, size: 2 } } },
+          visible: cellsLayerVisible,
+          //@ts-ignore - function accessor with binary data is supported (index = polygon index)
+          getLineColor: getContinuousColor,
+          //@ts-ignore
+          getFillColor: getContinuousColor,
+          opacity: polygonOpacity,
+          filled: true,
+          positionFormat: 'XY',
+          pickable: true,
+          _normalize: false,
+          autoHighlight: true,
+          useDevicePixels: false,
+          //@ts-ignore
+          onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getContinuousTooltipText(info)),
+          updateTriggers: { getFillColor: [colors], getLineColor: [colors] },
+        }));
+      } else {
+        layers.push(new PathLayer({
+          id: 'cells-continuous-outline',
+          data: { length, startIndices, attributes: { getPath: { value: positions, size: 2 } } },
+          _pathType: 'open',
+          visible: cellsLayerVisible,
+          //@ts-ignore
+          getColor: getContinuousColor,
+          widthMinPixels: 0.5,
+          widthMaxPixels: 5,
+          widthScale: 2,
+          getWidth: 3,
+          opacity: polygonOpacity,
+          jointRounded: false,
+          miterLimit: 0,
+          pickable: true,
+          autoHighlight: true,
+          //@ts-ignore
+          onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getContinuousTooltipText(info)),
+          updateTriggers: { getColor: [colors] },
+        }));
+      }
+      return layers;
+    }
 
     for (const key in binaryPolygonData) {
       const keyInt = parseInt(key);
@@ -552,7 +685,7 @@ const App: React.FC<AppProps> = ({ }) => {
     }
 
     return layers;
-  }, [binaryPolygonData, layerVisibility, polygonOpacity, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides]);
+  }, [binaryPolygonData, layerVisibility, polygonOpacity, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType]);
 
   const {
     layers: transcriptLayers,
@@ -728,7 +861,8 @@ const App: React.FC<AppProps> = ({ }) => {
                   deckRef,
                   cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, cellAnnotationsColorMap,
                   transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, layerVisibility, pairedTranscripts,
-                  cellColorOverrides, celltypeHierarchy, tissueManifestEntry)}
+                  cellColorOverrides, celltypeHierarchy, tissueManifestEntry,
+                  cellsDataState.annotationType, cellsDataState.continuousRange)}
                 sx={{
                   width: HEADER_HEIGHT,
                   height: 48,
@@ -927,6 +1061,9 @@ const App: React.FC<AppProps> = ({ }) => {
                               cellAnnotationsSelection: null,
                               cellAnnotationsCodes: {},
                               cellAnnotationsCats: [],
+                              annotationType: 'categorical',
+                              continuousValues: null,
+                              continuousRange: null,
                             }));
                             setBinaryPolygonData(null);
                             setIsLoadingPolygonAnnotations(false);
@@ -969,7 +1106,16 @@ const App: React.FC<AppProps> = ({ }) => {
                       {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells...'}></CustomLoadingCircle>)}
                     </Box>
 
-                    {cellsDataState.cellAnnotationsCats.length > 0 && (
+                    {cellsDataState.annotationType === 'continuous' && cellsDataState.continuousRange && (
+                      <Box sx={{ mb: 2 }}>
+                        <ContinuousColorBar
+                          range={cellsDataState.continuousRange}
+                          label={cellsDataState.cellAnnotationsSelection?.label}
+                        />
+                      </Box>
+                    )}
+
+                    {cellsDataState.annotationType !== 'continuous' && cellsDataState.cellAnnotationsCats.length > 0 && (
                       <Box sx={{ mb: 2 }}>
                         <Button
                           variant="outlined" size="small"

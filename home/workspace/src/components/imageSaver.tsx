@@ -2,6 +2,7 @@ import { RefObject } from 'react';
 import { saveAs } from "file-saver";
 
 import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMapType } from '../config/types';
+import { VIRIDIS_STOPS, formatContinuousValue } from '../utils/functions';
 
 export const handleImageDownload = async (
   deckRef: RefObject<any>, // Simplify to any to bypass strict type checking here
@@ -19,7 +20,9 @@ export const handleImageDownload = async (
   tissueManifestEntry?: {
     tissueID?: string;
     filterableMetadata?: Record<string, string | string[]>;
-  } | null
+  } | null,
+  cellsAnnotationType?: 'categorical' | 'continuous',
+  cellsContinuousRange?: [number, number] | null
 ) => {
   const deckComponent = deckRef.current;
   if (!deckComponent) {
@@ -78,7 +81,8 @@ export const handleImageDownload = async (
   await drawLegendsPanel(ctx, canvas,
     cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
-    layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy);
+    layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy,
+    cellsAnnotationType, cellsContinuousRange);
 
   // generate filename
   const now = new Date();
@@ -153,7 +157,9 @@ const drawLegendsPanel = async (
   layerVisibility: Record<string, boolean>,
   pairedTranscripts: string[],
   cellColorOverrides: Record<string, [number, number, number]>,
-  celltypeHierarchy: any
+  celltypeHierarchy: any,
+  cellsAnnotationType?: 'categorical' | 'continuous',
+  cellsContinuousRange?: [number, number] | null
 ) => {
   // only draw panel if there are legends to show
   if (!cellAnnotationsSelection && transcriptSelection.length === 0) {
@@ -181,7 +187,9 @@ const drawLegendsPanel = async (
 
   const elements: LegendElement[] = [];
 
-  if (cellAnnotationsSelection) {
+  // Continuous cell annotations are drawn as a viridis gradient bar (below),
+  // not as per-category rows, so skip building categorical legend elements.
+  if (cellAnnotationsSelection && cellsAnnotationType !== 'continuous') {
     const hierarchyLevels: any = celltypeHierarchy?.celltype_hierarchy_levels || [];
     const hierarchyKeys = celltypeHierarchy?.keys || {};
     const l1Keys = Object.keys(hierarchyKeys);
@@ -324,6 +332,36 @@ const drawLegendsPanel = async (
         ctx.fillText(text, labelX, y + 6);
       }
     });
+  }
+
+  // Continuous cell annotation legend (viridis gradient + numeric range)
+  if (cellAnnotationsSelection && cellsAnnotationType === 'continuous' && cellsContinuousRange) {
+    drawSectionTitle(ctx, cellAnnotationsSelection.label, 15, currentY);
+
+    const barX = 20;
+    const barY = currentY + 40;
+    const barWidth = 180;
+    const barHeight = 18;
+
+    const grad = ctx.createLinearGradient(barX, barY, barX + barWidth, barY);
+    VIRIDIS_STOPS.forEach((c, i) => {
+      grad.addColorStop(i / (VIRIDIS_STOPS.length - 1), `rgb(${c[0]}, ${c[1]}, ${c[2]})`);
+    });
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barWidth, barHeight, 4);
+    ctx.fill();
+
+    const [min, max] = cellsContinuousRange;
+
+    ctx.fillStyle = "white";
+    ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
+    ctx.fillText(formatContinuousValue(min), barX, barY + barHeight + 4);
+    ctx.textAlign = "right";
+    ctx.fillText(formatContinuousValue(max), barX + barWidth, barY + barHeight + 4);
+    ctx.textAlign = "left"; // reset for subsequent drawing
   }
 
   // Transcripts section (only if there are transcripts, drawn at the bottom left)
@@ -469,13 +507,8 @@ const drawTranscriptItems = (
 
   } else if (transcriptsViewType === 'heatmap') {
     // --- 1D HEATMAP LEGEND ---
-    const colorRange = [
-      [224, 227, 30],   // Top (high values)
-      [39, 176, 105],
-      [38, 130, 142],
-      [62, 74, 137],
-      [68, 1, 84]       // Bottom (low values)
-    ];
+    // Reversed viridis (top = high values) for the vertical bar.
+    const colorRange = [...VIRIDIS_STOPS].reverse();
 
     const barWidth = 30;
     const barHeight = 175;

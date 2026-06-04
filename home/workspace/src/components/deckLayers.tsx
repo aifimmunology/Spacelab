@@ -35,7 +35,7 @@ import {
   HIDDEN_CELL_ANNOTATION_FIELDS
 } from '../config/constants';
 import { separateGroups, sumCellCountsOfVisibleGroups, getPolygonInfoFromZarr, formatScaleBarDistance, valueToViridis, formatContinuousValue } from '../utils/functions';
-import HeaderBar from '../ui/header';
+import HeaderBar, { PulsingText } from '../ui/header';
 import CustomLoadingCircle from '../ui/loading'
 import DatasetInfoDisplay from './info'
 import SizeLegend from './SizeLegend'
@@ -722,12 +722,17 @@ const App: React.FC<AppProps> = ({ }) => {
       ) : polygonLoading || !loader || !viewState ? (
         <Box sx={{
           display: 'flex',
+          flexDirection: 'column',
           justifyContent: 'center',
           alignItems: 'center',
+          gap: 2,
           height: `calc(100vh - ${HEADER_HEIGHT}px)`,
           backgroundColor: theme.palette.background.default
         }}>
           <CircularProgress />
+          <Typography variant="h6">
+            <PulsingText>loading data...</PulsingText>
+          </Typography>
         </Box>
       ) : (
         <Box sx={{ position: 'relative', width: '100vw', height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>

@@ -915,7 +915,9 @@ def process_image_and_metadata_xoa_3(uuid: str, morphology_dir: str, target_dir:
     logger.info(f"[{uuid}] Starting bioformats2raw conversion...")
     bash_script = f"""
     cd "{target_dir}"
-    eval "$(conda shell.bash hook)"
+    # point JNA at the conda env's lib (sibling of bioformats2raw's bin) so the
+    # native blosc library is found on any platform
+    export JAVA_OPTS="$JAVA_OPTS -Djna.library.path=$(dirname "$(dirname "$(command -v bioformats2raw)")")/lib"
     bioformats2raw "{source_file_path}" {zarr_out} --max-workers 8 -p
     """
     try:
@@ -1024,7 +1026,9 @@ def process_image_and_metadata_xoa_4_plus(uuid: str, source_file_path: str, targ
     logger.info(f"[{uuid}] Running simple bioformats2raw conversion...")
     bash_script = f"""
     cd "{target_dir}"
-    eval "$(conda shell.bash hook)"
+    # point JNA at the conda env's lib (sibling of bioformats2raw's bin) so the
+    # native blosc library is found on any platform
+    export JAVA_OPTS="$JAVA_OPTS -Djna.library.path=$(dirname "$(dirname "$(command -v bioformats2raw)")")/lib"
     bioformats2raw "{merged_tiff}" {zarr_out} -p
     """
     
@@ -1643,7 +1647,6 @@ def main():
 
     if needs_bioformats:
         bash_script = """
-        eval "$(conda shell.bash hook)"
         bioformats2raw --help >/dev/null
         """
         try:

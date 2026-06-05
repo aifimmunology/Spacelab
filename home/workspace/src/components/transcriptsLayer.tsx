@@ -7,7 +7,9 @@ import {
   TextField,
   Tooltip,
   Checkbox,
-  Alert
+  Alert,
+  ToggleButton,
+  ToggleButtonGroup
 } from '@mui/material';
 import { ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
@@ -26,7 +28,8 @@ import { ColorSwatchPicker } from './ColorSwatchPicker';
 import { useTranscriptsData } from './dataLoaders';
 import { makeBlendedHeatmapPolygons, generateBlendedHeatmapColors, getTranscriptCounts } from './blendedHeatmap';
 import CustomLoadingCircle from '../ui/loading';
-import ViewTranscriptsAsToggle from '../ui/transcriptsLayerMenu';
+import ViewTranscriptsAsToggle, { TranscriptHeatmapColorBar } from '../ui/transcriptsLayerMenu';
+import ProportionBar from '../ui/ProportionBar';
 import { Icon as IconifyIcon } from '@iconify/react';
 
 
@@ -516,6 +519,24 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
           </Box>
         ) : (
           <>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+              <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }}>
+                View transcripts as
+              </Typography>
+              <ToggleButtonGroup
+                color="primary"
+                value={menuAlignment}
+                exclusive
+                onChange={handleMenuChange}
+                aria-label="View transcripts as"
+                size="small"
+              >
+                <ToggleButton value="points" sx={{ fontSize: '0.65rem' }}>Points</ToggleButton>
+                <ToggleButton value="heatmap" sx={{ fontSize: '0.65rem' }}>Heatmap</ToggleButton>
+                <ToggleButton value="paired" sx={{ fontSize: '0.65rem' }}>Paired heatmap</ToggleButton>
+              </ToggleButtonGroup>
+            </Box>
+
             {isPairedMode && (
               <Box sx={{ mb: 1.5 }}>
                 <Alert
@@ -670,29 +691,60 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                   }, 0).toLocaleString()}
                 </Typography>
               </Box>
+
+              {/* stacked proportion bar (same colors/order as the gene legend) */}
+              <Box sx={{ mt: 1.5 }}>
+                <ProportionBar
+                  segments={selection.map((sel) => {
+                    const info = transcriptsData?.[sel.label];
+                    return {
+                      label: sel.label,
+                      count: info ? info.nTotalTranscripts : 0,
+                      color: (transcriptColorOverrides[sel.label] || colorMap[sel.label] || [128, 128, 128]) as [number, number, number],
+                    };
+                  })}
+                />
+              </Box>
             </Box>
 
-            <ViewTranscriptsAsToggle
-              setTranscriptsViewType={setViewType}
-              heatmapOpacity={heatmapOpacity}
-              setHeatmapOpacity={setHeatmapOpacity}
-              heatmapGridSize={heatmapGridSize}
-              setHeatmapGridSize={setHeatmapGridSize}
-              transcriptPointSize={pointSize}
-              setTranscriptPointSize={setPointSize}
-              maxPointsPerTranscript={maxPoints}
-              setMaxPointsPerTranscript={setMaxPoints}
-              transcriptHeatmapCountRange={heatmapCountRange}
-              transcriptsMenuAlignment={menuAlignment}
-              handleTranscriptsMenuTypeChange={handleMenuChange}
-              transcriptQualityScoreThreshold={qScoreThreshold}
-              setTranscriptQualityScoreThreshold={setQScoreThreshold}
-              blendedHeatmapUpperBound={blendedHeatmapUpperBound}
-              handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
-              pairedTranscripts={pairedTranscripts}
-            />
+            {/* Legend + alert (settings live in the separate settings panel) */}
+            {menuAlignment !== 'points' && (
+              <TranscriptHeatmapColorBar
+                transcriptHeatmapCountRange={heatmapCountRange}
+                transcriptsMenuAlignment={menuAlignment}
+                pairedTranscripts={pairedTranscripts}
+              />
+            )}
           </>
         )}
+      </Box>
+    );
+  };
+
+  // Settings (sliders + button groups) rendered in the separate settings panel.
+  const renderSettings = () => {
+    if (!isAvailable || selection.length === 0) return null;
+    return (
+      <Box sx={{ p: 1 }}>
+        <ViewTranscriptsAsToggle
+          setTranscriptsViewType={setViewType}
+          heatmapOpacity={heatmapOpacity}
+          setHeatmapOpacity={setHeatmapOpacity}
+          heatmapGridSize={heatmapGridSize}
+          setHeatmapGridSize={setHeatmapGridSize}
+          transcriptPointSize={pointSize}
+          setTranscriptPointSize={setPointSize}
+          maxPointsPerTranscript={maxPoints}
+          setMaxPointsPerTranscript={setMaxPoints}
+          transcriptHeatmapCountRange={heatmapCountRange}
+          transcriptsMenuAlignment={menuAlignment}
+          handleTranscriptsMenuTypeChange={handleMenuChange}
+          transcriptQualityScoreThreshold={qScoreThreshold}
+          setTranscriptQualityScoreThreshold={setQScoreThreshold}
+          blendedHeatmapUpperBound={blendedHeatmapUpperBound}
+          handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
+          pairedTranscripts={pairedTranscripts}
+        />
       </Box>
     );
   };
@@ -700,6 +752,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   return {
     layers,
     renderControls,
+    renderSettings,
     isAvailable,
     selection,
     countRange: heatmapCountRange,

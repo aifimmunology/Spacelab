@@ -5,8 +5,7 @@ import * as zarr from 'zarrita';
 // ui imports
 import {
   Box, Typography, Slider, CircularProgress, Alert, Autocomplete, TextField,
-  Checkbox, Button, IconButton, Tooltip, Badge, FormControlLabel, ToggleButtonGroup, ToggleButton,
-  Divider
+  Checkbox, Button, IconButton, Tooltip, Badge, FormControlLabel, ToggleButtonGroup, ToggleButton
 } from '@mui/material';
 import CloseIcon from "@mui/icons-material/Close";
 import { Icon } from '@iconify/react';
@@ -41,6 +40,8 @@ import DatasetInfoDisplay from './info'
 import SizeLegend from './SizeLegend'
 import MultiTissueLandingPage from './MultiTissueLandingPage'
 import ContinuousColorBar from '../ui/ContinuousColorBar'
+import ProportionBar from '../ui/ProportionBar'
+import type { ProportionSegment } from '../ui/ProportionBar'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import { getPolygonTooltip } from '../utils/functions'
 import { handleImageDownload } from './imageSaver'
@@ -121,6 +122,7 @@ const App: React.FC<AppProps> = ({ }) => {
 
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig } = useDatssetInfo(selectedDatasetUUID);
 
@@ -557,6 +559,56 @@ const App: React.FC<AppProps> = ({ }) => {
     return out;
   }, [cellsDataState.annotationType, cellsDataState.continuousValues, cellsDataState.continuousRange]);
 
+  // Ordered segments for the categorical proportion bar — mirrors the legend's
+  // color and ordering (flat, or hierarchy-grouped when applicable).
+  const cellProportionSegments = useMemo<ProportionSegment[]>(() => {
+    if (cellsDataState.annotationType === 'continuous') return [];
+    const cats = cellsDataState.cellAnnotationsCats;
+    if (!cats || cats.length === 0) return [];
+    const codes = cellsDataState.cellAnnotationsCodes;
+
+    const colorFor = (cat: string): [number, number, number] =>
+      cellColorOverrides[cat] || cellAnnotationsColorMap[cat] || [128, 128, 128];
+    const countFor = (idx: number) => (codes[idx] ? codes[idx].length : 0);
+    const makeSeg = (celltype: string, idx: number): ProportionSegment => ({
+      label: celltype, count: countFor(idx), color: colorFor(celltype),
+    });
+
+    const hierarchyLevels: any = celltypeHierarchy.celltype_hierarchy_levels || [];
+    const hierarchyKeys = celltypeHierarchy.keys || {};
+    const l1Keys = Object.keys(hierarchyKeys);
+    const selectionValue = cellsDataState.cellAnnotationsSelection?.value;
+    const isHierarchyLevelSelected = selectionValue ? hierarchyLevels.includes(selectionValue) : false;
+    const isPlottingLevel1 = cats.every((cat: string) => l1Keys.includes(cat));
+    const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
+
+    if (!shouldGroup) {
+      return cats.map((celltype: string, idx: number) => makeSeg(celltype, idx));
+    }
+
+    const getParentL1 = (catName: string) => {
+      for (const [l1, levels] of Object.entries(hierarchyKeys as Record<string, { label_L2?: string[]; label_L3?: string[] }>)) {
+        if (levels.label_L2?.includes(catName) || levels.label_L3?.includes(catName)) return l1;
+      }
+      return catName;
+    };
+    const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
+    cats.forEach((celltype: string, idx: number) => {
+      const parent = getParentL1(celltype);
+      (groupedItems[parent] ??= []).push({ celltype, idx });
+    });
+    return Object.keys(groupedItems)
+      .sort((a, b) => {
+        const aIdx = l1Keys.indexOf(a);
+        const bIdx = l1Keys.indexOf(b);
+        if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
+        if (aIdx !== -1) return -1;
+        if (bIdx !== -1) return 1;
+        return a.localeCompare(b);
+      })
+      .flatMap((parentKey) => groupedItems[parentKey].map(({ celltype, idx }) => makeSeg(celltype, idx)));
+  }, [cellsDataState.annotationType, cellsDataState.cellAnnotationsCats, cellsDataState.cellAnnotationsCodes, cellsDataState.cellAnnotationsSelection, celltypeHierarchy, cellAnnotationsColorMap, cellColorOverrides]);
+
   const polygonLayers = useMemo(() => {
     if (!binaryPolygonData || !cellsDataState || !cellsDataState.cellAnnotationsSelection) return [];
 
@@ -690,6 +742,7 @@ const App: React.FC<AppProps> = ({ }) => {
   const {
     layers: transcriptLayers,
     renderControls: renderTranscriptControls,
+    renderSettings: renderTranscriptSettings,
     isAvailable: transcriptsAvailable,
     selection: transcriptSelection,
     colorMap: transcriptColorMap,
@@ -899,18 +952,26 @@ const App: React.FC<AppProps> = ({ }) => {
               top: 0,
               left: HEADER_HEIGHT,
               zIndex: 999,
-              backgroundColor: theme.palette.background.paper,
-              borderRadius: 0,
-              boxShadow: 3,
-              width: '28vw',
-              minWidth: '300px',
-              maxWidth: '400px',
               height: '100vh',
               maxHeight: 'calc(100vh - 32px)',
-              overflow: 'hidden',
               display: 'flex',
-              flexDirection: 'column',
+              flexDirection: 'row',
+              alignItems: 'stretch',
             }}>
+
+              {/* MAIN PANEL */}
+              <Box sx={{
+                backgroundColor: theme.palette.background.paper,
+                borderRadius: 0,
+                boxShadow: 3,
+                width: '28vw',
+                minWidth: '300px',
+                maxWidth: '400px',
+                height: '100%',
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+              }}>
 
               <Box
                 sx={{
@@ -921,21 +982,6 @@ const App: React.FC<AppProps> = ({ }) => {
                 }}
               >
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                  <Tooltip title="Hide entire layer" placement="bottom" arrow>
-                    <span>
-                      {activeSection && activeSection !== "dataset-info" && (
-                        <Checkbox
-                          checked={!!dataVisibility[activeSection]}
-                          onChange={(_e, checked) =>
-                            handleDataVisibility(activeSection, checked)
-                          }
-                          size="small"
-                          sx={{ p: 0.5, mr: 0.5 }}
-                        />
-                      )}
-                    </span>
-                  </Tooltip>
-
                   <Typography variant="h6">
                     {activeSection === 'dataset-info' && 'Data info'}
                     {activeSection === 'tissue' && 'Tissue Image Layer'}
@@ -944,14 +990,45 @@ const App: React.FC<AppProps> = ({ }) => {
                   </Typography>
                 </Box>
 
-                <Tooltip title="Hide sidebar" placement="bottom" arrow>
-                  <IconButton
-                    onClick={() => setActiveSection(null)}
-                    size="small"
-                  >
-                    <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} />
-                  </IconButton>
-                </Tooltip>
+                <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                  {(activeSection === 'cells' || activeSection === 'transcripts') && (
+                    <Tooltip title="Settings" placement="bottom" arrow>
+                      <IconButton
+                        onClick={() => setSettingsOpen(prev => !prev)}
+                        size="small"
+                        sx={{
+                          color: settingsOpen ? theme.palette.primary.main : theme.palette.text.primary,
+                        }}
+                      >
+                        <Icon icon="material-symbols-light:settings-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+
+                  {activeSection && activeSection !== "dataset-info" && (
+                    <Tooltip title={dataVisibility[activeSection] ? "Hide layer" : "Show layer"} placement="bottom" arrow>
+                      <IconButton
+                        onClick={() => handleDataVisibility(activeSection, !dataVisibility[activeSection])}
+                        size="small"
+                      >
+                        <Icon
+                          icon={dataVisibility[activeSection] ? "material-symbols-light:visibility-outline" : "material-symbols-light:visibility-off-outline"}
+                          width={ICON_WIDTH}
+                          height={ICON_HEIGHT}
+                        />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+
+                  <Tooltip title="Hide sidebar" placement="bottom" arrow>
+                    <IconButton
+                      onClick={() => setActiveSection(null)}
+                      size="small"
+                    >
+                      <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} />
+                    </IconButton>
+                  </Tooltip>
+                </Box>
               </Box>
 
               <Box sx={{
@@ -1050,8 +1127,8 @@ const App: React.FC<AppProps> = ({ }) => {
                 )}
 
                 {activeSection === 'cells' && (
-                  <Box sx={{ p: 1, overflowY: 'auto' }}>
-                    <Box sx={{ mb: 2 }}>
+                  <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                    <Box sx={{ mb: 2, flexShrink: 0 }}>
                       <Autocomplete<CellAnnotationOptionType, false, false, false>
                         options={cellAnnotationDropdownOptions}
                         loading={isLoadingAnnotations}
@@ -1111,8 +1188,24 @@ const App: React.FC<AppProps> = ({ }) => {
                       {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells...'}></CustomLoadingCircle>)}
                     </Box>
 
+                    {!cellsDataState.cellAnnotationsSelection && !isLoadingPolygonAnnotations && (
+                      <Box sx={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        py: 4,
+                        opacity: 0.6
+                      }}>
+                        <Icon icon="material-symbols-light:scatter-plot-outline" width={40} height={40} />
+                        <Typography variant="body2" sx={{ mt: 1 }}>
+                          Select cell annotations to begin
+                        </Typography>
+                      </Box>
+                    )}
+
                     {cellsDataState.annotationType === 'continuous' && cellsDataState.continuousRange && (
-                      <Box sx={{ mb: 2 }}>
+                      <Box sx={{ mb: 2, flexShrink: 0 }}>
                         <ContinuousColorBar
                           range={cellsDataState.continuousRange}
                           label={cellsDataState.cellAnnotationsSelection?.label}
@@ -1121,17 +1214,31 @@ const App: React.FC<AppProps> = ({ }) => {
                     )}
 
                     {cellsDataState.annotationType !== 'continuous' && cellsDataState.cellAnnotationsCats.length > 0 && (
-                      <Box sx={{ mb: 2 }}>
+                      <Box sx={{ mb: 2, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                         <Button
                           variant="outlined" size="small"
-                          sx={{ cursor: 'pointer', mb: 2 }}
+                          sx={{ cursor: 'pointer', mb: 2, flexShrink: 0, alignSelf: 'flex-start' }}
                           onClick={handleToggleAllCellLayers}
                         >
                           {Object.values(layerVisibility).every(v => v) ? 'Hide All' : 'Show All'}
                         </Button>
 
+                        {/* total cell count*/}
+                        <Box sx={{ display: 'flex', alignItems: 'center', mt: 1, mb:1, flexShrink: 0 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                            Total cell polygons:{' '}
+                            {sumCellCountsOfVisibleGroups(cellsDataState.cellAnnotationsCodes, layerVisibility).toLocaleString()}
+                          </Typography>
+                        </Box>
+
+                        {/* stacked proportion bar (same colors/order as the legend) */}
+                        <Box sx={{ mb: 1.5, flexShrink: 0 }}>
+                          <ProportionBar segments={cellProportionSegments} />
+                        </Box>
+
                         <Box sx={{
-                          maxHeight: '40vh',
+                          flex: 1,
+                          minHeight: 0,
                           overflowY: 'auto',
                           paddingRight: '8px',
                         }}>
@@ -1230,57 +1337,10 @@ const App: React.FC<AppProps> = ({ }) => {
                           })()}
 
                         </Box>
-
-                        <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
-                          <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-                            Total cell polygons:{' '}
-                            {sumCellCountsOfVisibleGroups(cellsDataState.cellAnnotationsCodes, layerVisibility).toLocaleString()}
-                          </Typography>
-                        </Box>
                       </Box>
                     )}
 
 
-                    <Divider >Cell polygon settings</Divider>
-
-                    <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
-                      <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-                        Opacity
-                      </Typography>
-                      <Slider
-                        value={polygonOpacity}
-                        onChange={handleOpacityChange}
-                        aria-label="Polygon opacity"
-                        valueLabelDisplay="auto"
-                        step={0.01}
-                        min={0}
-                        max={1}
-                        sx={{ flexGrow: 1 }}
-                      />
-                    </Box>
-
-                    <ViewCellPolygonsAsToggle
-                      cellsMenuAlignment={cellsMenuAlignment}
-                      setCellsMenuAlignment={setCellsMenuAlignment}
-                      handleCellsMenuTypeChange={handleCellsMenuTypeChange}
-                    />
-
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
-                      <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-                        Resolution
-                      </Typography>
-                      <ToggleButtonGroup
-                        color="primary"
-                        value={polygonResolutionLevel as PolygonResolutionLevelType}
-                        exclusive
-                        onChange={handlePolygonResolutionChange}
-                        size="small"
-                      >
-                        <ToggleButton value="low">Low</ToggleButton>
-                        <ToggleButton value="medium">Medium</ToggleButton>
-                        <ToggleButton value="high">High</ToggleButton>
-                      </ToggleButtonGroup>
-                    </Box>
                   </Box>
                 )}
 
@@ -1290,6 +1350,80 @@ const App: React.FC<AppProps> = ({ }) => {
                   </Box>
                 )}
               </Box>
+              </Box>
+              {/* END MAIN PANEL */}
+
+              {/* SETTINGS PANEL — stacks horizontally beside the main panel */}
+              {settingsOpen && (activeSection === 'cells' || activeSection === 'transcripts') && (
+                <Box sx={{
+                  backgroundColor: theme.palette.background.paper,
+                  borderLeft: `1px solid ${theme.palette.divider}`,
+                  boxShadow: 3,
+                  width: '24vw',
+                  minWidth: '280px',
+                  maxWidth: '360px',
+                  height: '100%',
+                  overflow: 'hidden',
+                  display: 'flex',
+                  flexDirection: 'column',
+                }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', p: 2 }}>
+                    <Typography variant="h6">Settings</Typography>
+                    <Tooltip title="Close settings" placement="bottom" arrow>
+                      <IconButton onClick={() => setSettingsOpen(false)} size="small">
+                        <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} />
+                      </IconButton>
+                    </Tooltip>
+                  </Box>
+
+                  <Box sx={{ flex: 1, overflowY: 'auto', p: 1 }}>
+                    {activeSection === 'cells' && (
+                      <Box sx={{ p: 1 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                          <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                            Opacity
+                          </Typography>
+                          <Slider
+                            value={polygonOpacity}
+                            onChange={handleOpacityChange}
+                            aria-label="Polygon opacity"
+                            valueLabelDisplay="auto"
+                            step={0.01}
+                            min={0}
+                            max={1}
+                            sx={{ flexGrow: 1 }}
+                          />
+                        </Box>
+
+                        <ViewCellPolygonsAsToggle
+                          cellsMenuAlignment={cellsMenuAlignment}
+                          setCellsMenuAlignment={setCellsMenuAlignment}
+                          handleCellsMenuTypeChange={handleCellsMenuTypeChange}
+                        />
+
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
+                          <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                            Resolution
+                          </Typography>
+                          <ToggleButtonGroup
+                            color="primary"
+                            value={polygonResolutionLevel as PolygonResolutionLevelType}
+                            exclusive
+                            onChange={handlePolygonResolutionChange}
+                            size="small"
+                          >
+                            <ToggleButton value="low">Low</ToggleButton>
+                            <ToggleButton value="medium">Medium</ToggleButton>
+                            <ToggleButton value="high">High</ToggleButton>
+                          </ToggleButtonGroup>
+                        </Box>
+                      </Box>
+                    )}
+
+                    {activeSection === 'transcripts' && renderTranscriptSettings()}
+                  </Box>
+                </Box>
+              )}
             </Box>
           )}
           <div style={{ width: '100vw', height: '100vh', overflow: 'hidden' }}>

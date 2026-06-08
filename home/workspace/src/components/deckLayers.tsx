@@ -40,8 +40,6 @@ import DatasetInfoDisplay from './info'
 import SizeLegend from './SizeLegend'
 import MultiTissueLandingPage from './MultiTissueLandingPage'
 import ContinuousColorBar from '../ui/ContinuousColorBar'
-import ProportionBar from '../ui/ProportionBar'
-import type { ProportionSegment } from '../ui/ProportionBar'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import { getPolygonTooltip } from '../utils/functions'
 import { handleImageDownload } from './imageSaver'
@@ -303,7 +301,7 @@ const App: React.FC<AppProps> = ({ }) => {
     continuousRange: null,
   });
 
-  const [polygonOpacity, setPolygonOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.5);
+  const [polygonOpacity, setPolygonOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.75);
   const [layerVisibility, setLayerVisibility] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
   const [cellsMenuAlignment, setCellsMenuAlignment] = usePerDatasetState<string>(selectedDatasetUUID, 'solid');
   const [polygonResolutionLevel, setPolygonResolutionLevel] = usePerDatasetState<PolygonResolutionLevelType>(selectedDatasetUUID, "medium");
@@ -588,56 +586,6 @@ const App: React.FC<AppProps> = ({ }) => {
     }
     return out;
   }, [cellsDataState.annotationType, cellsDataState.continuousValues, cellsDataState.continuousRange]);
-
-  // Ordered segments for the categorical proportion bar — mirrors the legend's
-  // color and ordering (flat, or hierarchy-grouped when applicable).
-  const cellProportionSegments = useMemo<ProportionSegment[]>(() => {
-    if (cellsDataState.annotationType === 'continuous') return [];
-    const cats = cellsDataState.cellAnnotationsCats;
-    if (!cats || cats.length === 0) return [];
-    const codes = cellsDataState.cellAnnotationsCodes;
-
-    const colorFor = (cat: string): [number, number, number] =>
-      cellColorOverrides[cat] || cellAnnotationsColorMap[cat] || [128, 128, 128];
-    const countFor = (idx: number) => (codes[idx] ? codes[idx].length : 0);
-    const makeSeg = (celltype: string, idx: number): ProportionSegment => ({
-      label: celltype, count: countFor(idx), color: colorFor(celltype),
-    });
-
-    const hierarchyLevels: any = celltypeHierarchy.celltype_hierarchy_levels || [];
-    const hierarchyKeys = celltypeHierarchy.keys || {};
-    const l1Keys = Object.keys(hierarchyKeys);
-    const selectionValue = cellsDataState.cellAnnotationsSelection?.value;
-    const isHierarchyLevelSelected = selectionValue ? hierarchyLevels.includes(selectionValue) : false;
-    const isPlottingLevel1 = cats.every((cat: string) => l1Keys.includes(cat));
-    const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
-
-    if (!shouldGroup) {
-      return cats.map((celltype: string, idx: number) => makeSeg(celltype, idx));
-    }
-
-    const getParentL1 = (catName: string) => {
-      for (const [l1, levels] of Object.entries(hierarchyKeys as Record<string, { label_L2?: string[]; label_L3?: string[] }>)) {
-        if (levels.label_L2?.includes(catName) || levels.label_L3?.includes(catName)) return l1;
-      }
-      return catName;
-    };
-    const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
-    cats.forEach((celltype: string, idx: number) => {
-      const parent = getParentL1(celltype);
-      (groupedItems[parent] ??= []).push({ celltype, idx });
-    });
-    return Object.keys(groupedItems)
-      .sort((a, b) => {
-        const aIdx = l1Keys.indexOf(a);
-        const bIdx = l1Keys.indexOf(b);
-        if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
-        if (aIdx !== -1) return -1;
-        if (bIdx !== -1) return 1;
-        return a.localeCompare(b);
-      })
-      .flatMap((parentKey) => groupedItems[parentKey].map(({ celltype, idx }) => makeSeg(celltype, idx)));
-  }, [cellsDataState.annotationType, cellsDataState.cellAnnotationsCats, cellsDataState.cellAnnotationsCodes, cellsDataState.cellAnnotationsSelection, celltypeHierarchy, cellAnnotationsColorMap, cellColorOverrides]);
 
   const polygonLayers = useMemo(() => {
     if (!binaryPolygonData || !cellsDataState || !cellsDataState.cellAnnotationsSelection) return [];
@@ -1261,11 +1209,6 @@ const App: React.FC<AppProps> = ({ }) => {
                           </Typography>
                         </Box>
 
-                        {/* stacked proportion bar (same colors/order as the legend) */}
-                        <Box sx={{ mb: 1.5, flexShrink: 0 }}>
-                          <ProportionBar segments={cellProportionSegments} />
-                        </Box>
-
                         <Box sx={{
                           flex: 1,
                           minHeight: 0,
@@ -1283,42 +1226,103 @@ const App: React.FC<AppProps> = ({ }) => {
                             const isPlottingLevel1 = cellsDataState.cellAnnotationsCats.every((cat: string) => l1Keys.includes(cat));
                             const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
 
+                            // total across all cell types, for per-row proportion bars
+                            const totalCells = cellsDataState.cellAnnotationsCats.reduce(
+                              (sum: number, _cat: string, i: number) => sum + (cellsDataState.cellAnnotationsCodes[i]?.length || 0),
+                              0
+                            );
+
                             const renderLegendItem = (celltype: string, idx: number) => {
                               const color = cellColorOverrides[celltype] || cellAnnotationsColorMap[celltype] || [128, 128, 128];
                               const positions = cellsDataState.cellAnnotationsCodes[idx];
                               const count = positions ? positions.length : 0;
                               const isVisible = layerVisibility[idx] !== false;
+                              const pct = totalCells > 0 ? (count / totalCells) * 100 : 0;
+                              const [r, g, b] = color;
 
                               return (
-                                <Box key={celltype} sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                                <Box
+                                  key={celltype}
+                                  title={`${celltype} (${count.toLocaleString()} | ${pct.toFixed(1)}%)`}
+                                  sx={{
+                                    height: 30,
+                                    mb: 0.5,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                  }}
+                                >
+                                  {/* controls — kept to the left of the bar */}
                                   <Checkbox
                                     checked={isVisible}
                                     onChange={(e) => handleCellLayerVisibilityChange(idx, e.target.checked)}
                                     size="small"
-                                    sx={{ p: 0.5, mr: 0.5 }}
+                                    sx={{ p: 0.25, mr: 0.25, flexShrink: 0 }}
+                                  />
+                                  <ColorSwatchPicker
+                                    color={color}
+                                    disabled={!isVisible}
+                                    iconOnly
+                                    onColorChange={(newRgb) => {
+                                      setCellColorOverrides(prev => ({
+                                        ...prev,
+                                        [celltype]: newRgb
+                                      }));
+                                    }}
                                   />
 
-                                  <Box sx={{ display: 'flex', alignItems: 'center', mr: 1 }}>
-                                    <ColorSwatchPicker
-                                      color={color}
-                                      disabled={!isVisible}
-                                      onColorChange={(newRgb) => {
-                                        setCellColorOverrides(prev => ({
-                                          ...prev,
-                                          [celltype]: newRgb
-                                        }));
+                                  {/* proportion bar — fills the remaining width to the right */}
+                                  <Box sx={{
+                                    position: 'relative',
+                                    flexGrow: 1,
+                                    height: '100%',
+                                    ml: 0.5,
+                                    borderRadius: 1,
+                                    overflow: 'hidden',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                  }}>
+                                    {/* full-width transparent grey track */}
+                                    <Box sx={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(128,128,128,0.15)' }} />
+                                    {/* proportion bar growing from the left */}
+                                    <Box sx={{
+                                      position: 'absolute',
+                                      left: 0, top: 0, bottom: 0,
+                                      width: `${pct}%`,
+                                      border: `2px solid rgba(${r}, ${g}, ${b}, ${isVisible ? 0.6 : 0.2})`,
+                                      backgroundColor: `rgba(${r}, ${g}, ${b}, ${isVisible ? 0.6 : 0.2})`,
+                                    }} />
+
+                                    {/* right-justified label overlaid on the bar */}
+                                    <Typography
+                                      variant="body2"
+                                      sx={{
+                                        position: 'relative',
+                                        width: '100%',
+                                        opacity: isVisible ? 1 : 0.5,
+                                        textAlign: 'right',
+                                        whiteSpace: 'nowrap',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                        px: 0.75,
                                       }}
-                                    />
+                                    >
+                                      <Box component="span" sx={{ fontWeight: 'bold' }}>{celltype}</Box>{' '}
+                                      <Box component="span" sx={{ fontSize: '0.9em' }}>
+                                        ({count.toLocaleString()}) ({pct.toFixed(1)}%)
+                                      </Box>
+                                    </Typography>
                                   </Box>
-                                  <Typography variant="body2" sx={{ opacity: isVisible ? 1 : 0.5 }}>
-                                    {celltype} ({count.toLocaleString()})
-                                  </Typography>
                                 </Box>
                               );
                             };
 
+                            const countForIdx = (i: number) => cellsDataState.cellAnnotationsCodes[i]?.length || 0;
+
                             if (!shouldGroup) {
-                              return cellsDataState.cellAnnotationsCats.map((celltype: string, idx: number) => renderLegendItem(celltype, idx));
+                              return cellsDataState.cellAnnotationsCats
+                                .map((celltype: string, idx: number) => ({ celltype, idx }))
+                                .sort((a, b) => countForIdx(b.idx) - countForIdx(a.idx))
+                                .map(({ celltype, idx }) => renderLegendItem(celltype, idx));
                             }
 
                             const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
@@ -1361,7 +1365,10 @@ const App: React.FC<AppProps> = ({ }) => {
                                   </Typography>
                                   <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 1 }} />
 
-                                  {groupedItems[parentKey].map(({ celltype, idx }) => renderLegendItem(celltype, idx))}
+                                  {groupedItems[parentKey]
+                                    .slice()
+                                    .sort((a, b) => countForIdx(b.idx) - countForIdx(a.idx))
+                                    .map(({ celltype, idx }) => renderLegendItem(celltype, idx))}
                                 </Box>
                               ));
                           })()}
@@ -1409,7 +1416,7 @@ const App: React.FC<AppProps> = ({ }) => {
                   <Box sx={{ flex: 1, overflowY: 'auto', p: 1 }}>
                     {activeSection === 'cells' && (
                       <Box sx={{ p: 1 }}>
-                        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', mt: 2}}>
                           <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
                             Opacity
                           </Typography>

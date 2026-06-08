@@ -28,6 +28,7 @@ const ProportionBar: React.FC<ProportionBarProps> = ({ segments, height = 16 }) 
         borderRadius: 1,
         overflow: 'hidden',
         boxShadow: 1,
+        marginBottom: 2,
       }}
     >
       {segments.map((seg, i) => {

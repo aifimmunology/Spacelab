@@ -5,16 +5,14 @@ import { VIRIDIS_STOPS, formatContinuousValue as formatValue } from '../utils/fu
 interface ContinuousColorBarProps {
   range: [number, number];
   label?: string;
-  width?: number;
   height?: number;
 }
 
-// Viridis scale-bar legend for continuous cell annotations. Matches the
-// transcripts heatmap legend style, with numeric min/max labels.
+// Viridis scale-bar legend for continuous cell annotations. Spans the full
+// width of its container, with numeric min/max labels.
 const ContinuousColorBar: React.FC<ContinuousColorBarProps> = ({
   range,
   label,
-  width = 175,
   height = 30,
 }) => {
   const [min, max] = range;
@@ -28,39 +26,37 @@ const ContinuousColorBar: React.FC<ContinuousColorBarProps> = ({
   const singleValue = rangeIsValid && min === max;
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', mt: 1 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', mt: 1, width: '100%' }}>
       {label && (
         <Typography variant="body2" sx={{ mb: 1, whiteSpace: 'nowrap' }}>
           {label}
         </Typography>
       )}
 
-      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: width + 10 }}>
-        <Box
-          sx={{
-            width,
-            height,
-            borderRadius: 1,
-            background: linearGradient,
-            boxShadow: 1,
-          }}
-        />
-        <Box sx={{ width, display: 'flex', justifyContent: singleValue ? 'center' : 'space-between', mt: 0.5 }}>
-          {singleValue ? (
+      <Box
+        sx={{
+          width: '100%',
+          height,
+          borderRadius: 1,
+          background: linearGradient,
+          boxShadow: 1,
+        }}
+      />
+      <Box sx={{ width: '100%', display: 'flex', justifyContent: singleValue ? 'center' : 'space-between', mt: 0.5 }}>
+        {singleValue ? (
+          <Typography variant="caption" color="text.secondary">
+            {formatValue(min)}
+          </Typography>
+        ) : (
+          <>
             <Typography variant="caption" color="text.secondary">
               {formatValue(min)}
             </Typography>
-          ) : (
-            <>
-              <Typography variant="caption" color="text.secondary">
-                {formatValue(min)}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {formatValue(max)}
-              </Typography>
-            </>
-          )}
-        </Box>
+            <Typography variant="caption" color="text.secondary">
+              {formatValue(max)}
+            </Typography>
+          </>
+        )}
       </Box>
     </Box>
   );

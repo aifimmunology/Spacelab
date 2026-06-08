@@ -40,6 +40,7 @@ import DatasetInfoDisplay from './info'
 import SizeLegend from './SizeLegend'
 import MultiTissueLandingPage from './MultiTissueLandingPage'
 import ContinuousColorBar from '../ui/ContinuousColorBar'
+import ValueHistogram from '../ui/ValueHistogram'
 import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu'
 import { getPolygonTooltip } from '../utils/functions'
 import { handleImageDownload } from './imageSaver'
@@ -225,23 +226,19 @@ const App: React.FC<AppProps> = ({ }) => {
     });
   }, [viewState]);
 
-  const minimapBorderLayer = useMemo(() => {
-    if (!loader?.data?.[0]?.shape) return null;
-
-    const shape = loader.data[0].shape;
-    const width = shape[shape.length - 1];
-    const height = shape[shape.length - 2];
-
-    return new PathLayer({
-      id: 'minimap-white-border',
-      data: [
-        { path: [[0, 0], [width, 0], [width, height], [0, height], [0, 0]] }
-      ],
-      getPath: (d: any) => d.path,
-      getColor: [255, 255, 255, 255],
-      getWidth: 1,
-      widthUnits: 'pixels',
-    });
+  // On-screen size of the minimap (OverviewView) box, so we can draw a border
+  // around the whole box. Mirrors viv's sizing: the longer side is clamped to
+  // 200px and the shorter side scales by the image aspect ratio.
+  const minimapBox = useMemo(() => {
+    const shape = loader?.data?.[0]?.shape;
+    if (!shape || shape.length < 2) return null;
+    const rasterWidth = shape[shape.length - 1];
+    const rasterHeight = shape[shape.length - 2];
+    if (!rasterWidth || !rasterHeight) return null;
+    const MAX = 200;
+    return rasterWidth >= rasterHeight
+      ? { width: MAX, height: MAX * (rasterHeight / rasterWidth) }
+      : { width: MAX * (rasterWidth / rasterHeight), height: MAX };
   }, [loader]);
 
   const [channelVisibility, setChannelVisibility] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
@@ -1105,7 +1102,7 @@ const App: React.FC<AppProps> = ({ }) => {
                 )}
 
                 {activeSection === 'cells' && (
-                  <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                  <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column'}}>
                     <Box sx={{ mb: 2, flexShrink: 0 }}>
                       <Autocomplete<CellAnnotationOptionType, false, false, false>
                         options={cellAnnotationDropdownOptions}
@@ -1163,7 +1160,7 @@ const App: React.FC<AppProps> = ({ }) => {
                         size="small"
                         isOptionEqualToValue={(option, value) => option.value === value.value}
                       />
-                      {isLoadingPolygonAnnotations && (<CustomLoadingCircle size={24} text={'Loading cells...'}></CustomLoadingCircle>)}
+                      {isLoadingPolygonAnnotations && (<Box sx={{ mt: 1, mb: 1 }}><CustomLoadingCircle size={24} text={'Loading cells...'}></CustomLoadingCircle></Box>)}
                     </Box>
 
                     {!cellsDataState.cellAnnotationsSelection && !isLoadingPolygonAnnotations && (
@@ -1184,10 +1181,19 @@ const App: React.FC<AppProps> = ({ }) => {
 
                     {cellsDataState.annotationType === 'continuous' && cellsDataState.continuousRange && (
                       <Box sx={{ mb: 2, flexShrink: 0 }}>
-                        <ContinuousColorBar
-                          range={cellsDataState.continuousRange}
-                          label={cellsDataState.cellAnnotationsSelection?.label}
-                        />
+                        {cellsDataState.cellAnnotationsSelection?.label && (
+                          <Typography variant="body2" sx={{ mb: 1 }}>
+                            {cellsDataState.cellAnnotationsSelection.label}
+                          </Typography>
+                        )}
+                        {/* distribution of values, viridis-colored to match the scale bar */}
+                        {cellsDataState.continuousValues && (
+                          <ValueHistogram
+                            values={cellsDataState.continuousValues}
+                            range={cellsDataState.continuousRange}
+                          />
+                        )}
+                        <ContinuousColorBar range={cellsDataState.continuousRange} />
                       </Box>
                     )}
 
@@ -1502,13 +1508,11 @@ const App: React.FC<AppProps> = ({ }) => {
               layerFilter={({ layer, viewport }: { layer: any, viewport: any }) => {
                 if (viewport.id === 'detail') {
                   return layer.id !== 'overview-image-layer'
-                    && layer.id !== 'minimap-bounding-box'
-                    && layer.id !== 'minimap-white-border';
+                    && layer.id !== 'minimap-bounding-box';
                 }
                 if (viewport.id === 'overview') {
                   return layer.id === 'overview-image-layer'
-                    || layer.id === 'minimap-bounding-box'
-                    || layer.id === 'minimap-white-border';
+                    || layer.id === 'minimap-bounding-box';
                 }
                 return true;
               }}
@@ -1562,6 +1566,21 @@ const App: React.FC<AppProps> = ({ }) => {
               useDevicePixels={false}
             />
           </div>
+          {minimapBox && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 10,
+                right: 10,
+                width: minimapBox.width,
+                height: minimapBox.height,
+                border: '1px solid white',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                zIndex: 1,
+              }}
+            />
+          )}
           {tooltipContent && (
             <div
               style={{

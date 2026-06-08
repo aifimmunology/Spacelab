@@ -1,7 +1,7 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 import { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
 
-export const APP_VERSION = '0.11.6';
+export const APP_VERSION = '0.12.0';
 
 // ui
 export const ICON_HEIGHT: number = 25;
@@ -15,6 +15,22 @@ export const cellAnnotationOptions: CellAnnotationOptionType[] = [
   'segmentation_method',
   'sample',
 ].map(name => ({ label: name, value: name }));
+
+// obs columns to hide from the cells annotation dropdown (not useful to plot)
+export const HIDDEN_CELL_ANNOTATION_FIELDS: string[] = [
+  'x_centroid',
+  'y_centroid',
+  'transcript_counts',
+  'control_probe_counts',
+  'genomic_control_counts',
+  'control_codeword_counts',
+  'unassigned_codeword_counts',
+  'deprecated_codeword_counts',
+  'method',
+  'n_genes_by_counts',
+  '_scvi_batch',
+  '_scvi_labels',
+];
 
 
 // data locations

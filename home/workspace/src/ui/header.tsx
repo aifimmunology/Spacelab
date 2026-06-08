@@ -45,7 +45,7 @@ const pulseColors = keyframes`
   ${generatePulseKeyframes()}
 `;
 
-export const PulsingText = () => {
+export const PulsingText = ({ children = 'immunology/' }: { children?: React.ReactNode }) => {
   return (
     <Typography
       component="span"
@@ -55,7 +55,7 @@ export const PulsingText = () => {
         fontWeight: 'bold'
       }}
     >
-      immunology/
+      {children}
     </Typography>
   );
 };

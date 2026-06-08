@@ -2,10 +2,7 @@ import * as React from 'react';
 import {
   Box,
   Typography,
-  ToggleButton,
-  ToggleButtonGroup,
   Slider,
-  Divider,
   TextField,
   Tooltip
 } from '@mui/material';
@@ -45,11 +42,9 @@ interface TranscriptHeatmapColorBarProps {
 }
 
 // The color bar for the heatmap and an alert explaining the heatmap
-const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
+export const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
   transcriptHeatmapCountRange,
   transcriptsMenuAlignment = 'points',
-  blendedHeatmapUpperBound,
-  handleBlendedHeatmapUpperBoundChange,
   height = 30,
   width = 175,
   pairedTranscripts = [],
@@ -98,25 +93,6 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
 
   return (
     <Box>
-      {transcriptsMenuAlignment === 'paired' ? (
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0, width: '100%' }}>
-          <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-            Blended Heatmap Upper Bound
-          </Typography>
-          <Slider
-            value={blendedHeatmapUpperBound}
-            onChangeCommitted={handleBlendedHeatmapUpperBoundChange}
-            aria-label="Blended heatmap upper bound"
-            valueLabelDisplay="auto"
-            step={1}
-            min={1}
-            max={100}
-            sx={{ width: '100%' }}
-          />
-        </Box>
-      ) : (null)}
-
-      {heatmapAlert}
       <Box sx={{ display: 'flex', alignItems: 'flex-start', mt: 2, gap: 1, flexDirection: 'column' }}>
         <Typography variant="body2" sx={{ whiteSpace: 'nowrap', mb: 1 }}>
           Transcript density
@@ -202,6 +178,7 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
           </Box>
         )}
       </Box>
+      {heatmapAlert}
     </Box>
   );
 };
@@ -218,14 +195,11 @@ export default function ViewTranscriptsAsToggle({
   setTranscriptPointSize = () => { },
   maxPointsPerTranscript,
   setMaxPointsPerTranscript,
-  transcriptHeatmapCountRange,
   transcriptsMenuAlignment = 'points',
-  handleTranscriptsMenuTypeChange,
   transcriptQualityScoreThreshold,
   setTranscriptQualityScoreThreshold,
   blendedHeatmapUpperBound,
   handleBlendedHeatmapUpperBoundChange,
-  pairedTranscripts
 }: ViewTranscriptsAsToggleProps) {
 
 
@@ -272,9 +246,8 @@ export default function ViewTranscriptsAsToggle({
 
   return (
     <Box>
-      <Divider>Transcript settings</Divider>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
-        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
           Transcript Q-score threshold
         </Typography>
         <TextField
@@ -283,27 +256,8 @@ export default function ViewTranscriptsAsToggle({
           value={transcriptQualityScoreThreshold}
           onChange={handleTranscriptQualityScoreThresholdChange}
           size="small"
-          // slotProps={{ inputLabel: { shrink: true } }}
           sx={{ width: 75 }}
         />
-      </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
-
-        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-          View transcripts as
-        </Typography>
-        <ToggleButtonGroup
-          color="primary"
-          value={transcriptsMenuAlignment}
-          exclusive
-          onChange={handleTranscriptsMenuTypeChange}
-          aria-label="Platform"
-          size="small"
-        >
-          <ToggleButton value="points" sx={{ fontSize: '0.75rem' }}>Points</ToggleButton>
-          <ToggleButton value="heatmap" sx={{ fontSize: '0.75rem' }}>Heatmap</ToggleButton>
-          <ToggleButton value="paired" sx={{ fontSize: '0.75rem' }}>Paired heatmap</ToggleButton>
-        </ToggleButtonGroup>
       </Box>
 
       {transcriptsMenuAlignment === 'points' ? (
@@ -373,18 +327,25 @@ export default function ViewTranscriptsAsToggle({
             />
           </Box>
 
-          <TranscriptHeatmapColorBar
-            transcriptHeatmapCountRange={transcriptHeatmapCountRange}
-            transcriptsMenuAlignment={transcriptsMenuAlignment}
-            blendedHeatmapUpperBound={blendedHeatmapUpperBound}
-            handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
-            pairedTranscripts={pairedTranscripts}
-          />
+          {transcriptsMenuAlignment === 'paired' && (
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0, width: '100%' }}>
+              <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
+                Blended Heatmap Upper Bound
+              </Typography>
+              <Slider
+                value={blendedHeatmapUpperBound}
+                onChangeCommitted={handleBlendedHeatmapUpperBoundChange}
+                aria-label="Blended heatmap upper bound"
+                valueLabelDisplay="auto"
+                step={1}
+                min={1}
+                max={100}
+                sx={{ width: '100%' }}
+              />
+            </Box>
+          )}
         </Box>
-
-
       )}
-
     </Box>
   );
 }

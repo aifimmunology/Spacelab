@@ -131,7 +131,7 @@ export type PolygonPickingInfo = {
 };
 
 export type binaryPolygonDataType = {
-  string: {
+  [key: string]: {
     positions: Float32Array;
     startIndices: Uint32Array;
     length: number;
@@ -143,9 +143,12 @@ export type CellAnnotationsColorMapType = {
 }
 
 export type CellsDataStateType = {
-  cellAnnotationsSelection: { label: string, value: string } | null, // the annotation from the cell annotaitons dropdown  
+  cellAnnotationsSelection: { label: string, value: string } | null, // the annotation from the cell annotaitons dropdown
   cellAnnotationsCodes: Record<number, number[]>, // unique cell type codes as keys and indices of those cells as values
   cellAnnotationsCats: string[], // unique cell label strings to decode codes
+  annotationType?: 'categorical' | 'continuous', // categorical (codes/categories) vs continuous (numeric array)
+  continuousValues?: Float32Array | null, // per-cell numeric values (cell-indexed) for continuous annotations
+  continuousRange?: [number, number] | null, // [min, max] of continuous values, ignoring NaN
 }
 
 export type polygonResolutionOptionsType = {

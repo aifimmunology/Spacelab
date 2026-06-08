@@ -80,6 +80,14 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.12.0
+- Color cells by continuous (numeric) annotations with a viridis scale, a value-distribution histogram, and a full-width color-scale legend.
+- Reworked the cell-type legend: per-row proportion bars sorted high→low, a palette-icon color picker, and collapsible hierarchical (level-1) parent groups.
+- Added cell-type and transcript proportion (stacked) bars with hover details.
+- Cell-polygon resolution now defaults to the dataset's cell count (high / medium / low), with a warning for high resolution on datasets over 1M cells.
+- Moved layer controls into a gear-opened settings panel; added an eye-icon layer show/hide toggle and an animated "loading data…" indicator.
+- Framed the minimap with a thin white border.
+
 ### 0.11.6
 - Data prep: cell annotations now include all cellcharter `obs` columns (plus the celltypist labels), not just `cluster_cellcharter`.
 - Data prep: per-cell UMAP coordinates are carried into the cells zarr (`obsm['X_umap']`).

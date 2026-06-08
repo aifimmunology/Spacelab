@@ -312,6 +312,36 @@ const App: React.FC<AppProps> = ({ }) => {
 
   const { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading: polygonLoading, error: polygonError } = usePolygonData(ROOT_URL, selectedDatasetUUID);
 
+  // Total number of cells for this dataset, derived from the flattened polygon
+  // vertex array (length / per-cell stride).
+  const nCells = useMemo(
+    () => (polygonCoords && polygonOffset ? Math.round(polygonCoords.length / polygonOffset) : 0),
+    [polygonCoords, polygonOffset]
+  );
+
+  // Default the cell-polygon resolution from the cell count, once per dataset:
+  // <100k -> high, 100k–1M -> medium, >1M -> low. Manual changes are preserved
+  // (per-dataset state), and switching datasets keeps each dataset's own value.
+  const resolutionDefaultedRef = useRef<Set<string>>(new Set());
+  const lastPolygonCoordsRef = useRef<Float32Array | null>(null);
+  useEffect(() => {
+    // Only act when polygonCoords actually changes to THIS dataset's data —
+    // not when selectedDatasetUUID changes while the previous dataset's polygons
+    // are still loaded (which would mis-default using the stale cell count).
+    if (polygonCoords === lastPolygonCoordsRef.current) return;
+    lastPolygonCoordsRef.current = polygonCoords;
+
+    if (!selectedDatasetUUID || !polygonOffset) return;
+    const n = Math.round(polygonCoords.length / polygonOffset);
+    if (n <= 0) return;
+    if (resolutionDefaultedRef.current.has(selectedDatasetUUID)) return;
+
+    const level: PolygonResolutionLevelType =
+      n > 1_000_000 ? 'low' : n >= 100_000 ? 'medium' : 'high';
+    setPolygonResolutionLevel(level);
+    resolutionDefaultedRef.current.add(selectedDatasetUUID);
+  }, [polygonCoords, polygonOffset, selectedDatasetUUID, setPolygonResolutionLevel]);
+
   const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<CellAnnotationOptionType[]>([]);
   const [isLoadingAnnotations, setIsLoadingAnnotations] = useState<boolean>(false);
 
@@ -1417,6 +1447,12 @@ const App: React.FC<AppProps> = ({ }) => {
                             <ToggleButton value="high">High</ToggleButton>
                           </ToggleButtonGroup>
                         </Box>
+
+                        {polygonResolutionLevel === 'high' && nCells > 1_000_000 && (
+                          <Alert severity="warning" sx={{ mt: 2 }}>
+                            High resolution with over 1 million cells will incur significant performance costs.
+                          </Alert>
+                        )}
                       </Box>
                     )}
 

@@ -537,6 +537,29 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
               </ToggleButtonGroup>
             </Box>
 
+              <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
+                <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                  Total transcripts: {selection.reduce((sum, sel) => {
+                    const info = transcriptsData?.[sel.label];
+                    return sum + (info ? info.transcriptPositions.length / 2 : 0);
+                  }, 0).toLocaleString()}
+                </Typography>
+              </Box>
+
+              {/* stacked proportion bar (same colors/order as the gene legend) */}
+              <Box sx={{ mt: 1.5 }}>
+                <ProportionBar
+                  segments={selection.map((sel) => {
+                    const info = transcriptsData?.[sel.label];
+                    return {
+                      label: sel.label,
+                      count: info ? info.nTotalTranscripts : 0,
+                      color: (transcriptColorOverrides[sel.label] || colorMap[sel.label] || [128, 128, 128]) as [number, number, number],
+                    };
+                  })}
+                />
+              </Box>
+              
             {isPairedMode && (
               <Box sx={{ mb: 1.5 }}>
                 <Alert
@@ -682,29 +705,6 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                   </Box>
                 );
               })}
-
-              <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
-                <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-                  Total transcripts: {selection.reduce((sum, sel) => {
-                    const info = transcriptsData?.[sel.label];
-                    return sum + (info ? info.transcriptPositions.length / 2 : 0);
-                  }, 0).toLocaleString()}
-                </Typography>
-              </Box>
-
-              {/* stacked proportion bar (same colors/order as the gene legend) */}
-              <Box sx={{ mt: 1.5 }}>
-                <ProportionBar
-                  segments={selection.map((sel) => {
-                    const info = transcriptsData?.[sel.label];
-                    return {
-                      label: sel.label,
-                      count: info ? info.nTotalTranscripts : 0,
-                      color: (transcriptColorOverrides[sel.label] || colorMap[sel.label] || [128, 128, 128]) as [number, number, number],
-                    };
-                  })}
-                />
-              </Box>
             </Box>
 
             {/* Legend + alert (settings live in the separate settings panel) */}

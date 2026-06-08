@@ -122,6 +122,8 @@ const App: React.FC<AppProps> = ({ }) => {
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // collapsed state for hierarchical cell-type parent (L1) groups, keyed by parent label
+  const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
 
   const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig } = useDatssetInfo(selectedDatasetUUID);
 
@@ -1366,12 +1368,24 @@ const App: React.FC<AppProps> = ({ }) => {
                               })
                               .map((parentKey) => (
                                 <Box key={parentKey} sx={{ mb: 1.5 }}>
-                                  <Typography variant="subtitle2" sx={{ fontWeight: 'bold', mt: 1 }}>
-                                    {parentKey}
-                                  </Typography>
+                                  <Box
+                                    onClick={() => setCollapsedCellGroups(prev => ({ ...prev, [parentKey]: !prev[parentKey] }))}
+                                    sx={{ display: 'flex', alignItems: 'center', cursor: 'pointer', mt: 1 }}
+                                  >
+                                    <IconButton size="small" sx={{ p: 0, mr: 0.5 }}>
+                                      <Icon
+                                        icon={collapsedCellGroups[parentKey] ? 'material-symbols-light:chevron-right' : 'material-symbols-light:keyboard-arrow-down'}
+                                        width={20}
+                                        height={20}
+                                      />
+                                    </IconButton>
+                                    <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
+                                      {parentKey}
+                                    </Typography>
+                                  </Box>
                                   <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 1 }} />
 
-                                  {groupedItems[parentKey]
+                                  {!collapsedCellGroups[parentKey] && groupedItems[parentKey]
                                     .slice()
                                     .sort((a, b) => countForIdx(b.idx) - countForIdx(a.idx))
                                     .map(({ celltype, idx }) => renderLegendItem(celltype, idx))}

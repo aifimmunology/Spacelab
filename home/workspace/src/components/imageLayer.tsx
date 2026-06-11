@@ -1,0 +1,306 @@
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Box, Typography, Slider, Checkbox, FormControlLabel } from '@mui/material';
+
+import { PathLayer } from '@deck.gl/layers';
+import { OrthographicViewport } from '@deck.gl/core';
+import {
+  MultiscaleImageLayer,
+  getDefaultInitialViewState,
+  ColorPaletteExtension,
+  loadOmeZarr
+} from '@hms-dbmi/viv';
+
+import type { Channel, OmeTiffDataType } from '../config/types';
+import { useOMEZarrConfig } from './dataLoaders';
+import { ROOT_URL } from '../config/constants';
+import { formatScaleBarDistance } from '../utils/functions';
+import { ColorSwatchPicker } from './ColorSwatchPicker';
+
+// --- custom hook to persist state automatically by dataset UUID ---
+function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
+  const [stateMap, setStateMap] = useState<Record<string, T>>({});
+  const initRef = useRef(initialValue); // cache initial value to prevent reference loops
+
+  // get current value from map, or fallback to the initial value
+  const value = (uuid && stateMap[uuid] !== undefined) ? stateMap[uuid] : initRef.current;
+
+  const setValue = useCallback((action: T | ((prev: T) => T)) => {
+    if (!uuid) return;
+    setStateMap(prevMap => {
+      const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
+      const nextVal = typeof action === 'function' ? (action as Function)(prevVal) : action;
+      return { ...prevMap, [uuid]: nextVal };
+    });
+  }, [uuid]);
+
+  return [value, setValue] as const;
+}
+
+// Encapsulates the tissue image layer: OME-Zarr loading, the shared view state,
+// per-channel visibility/contrast/color, the rendered image layers, the minimap
+// overview + bounding box, and the tissue sidebar UI. Mirrors useCellsLayer /
+// useTranscriptsLayer. `loader` and `viewState` are returned because the DeckGL
+// views, minimap, and scale-bar legend (still composed in deckLayers) need them.
+export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVisible: boolean) => {
+  const [loader, setLoader] = useState<OmeTiffDataType | null>(null);
+  const { omeTiffConfig } = useOMEZarrConfig(loader);
+  const [viewState, setViewState] = useState<any>(null);
+
+  const extensions = useMemo(() => [new ColorPaletteExtension()], []);
+
+  useEffect(() => {
+    if (!selectedDatasetUUID) {
+      // Returning to the landing page: clear the image so the next selection
+      // re-loads from scratch (previously done in deckLayers' return handler).
+      setLoader(null);
+      setViewState(null);
+      return;
+    }
+    let mounted = true;
+
+    const zarrUrl = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/0/`;
+
+    loadOmeZarr(zarrUrl, { type: 'multiscales' })
+      .then((loader: any) => {
+        if (!mounted) return;
+        setLoader(loader);
+
+        if (loader && loader.data) {
+          const defaultViewState = getDefaultInitialViewState(loader.data, { height: window.innerHeight, width: window.innerWidth }, 0.5) as any;
+          setViewState({
+            detail: { ...defaultViewState, id: 'detail' },
+            overview: { ...defaultViewState, id: 'overview', zoom: defaultViewState.zoom - 2.5 }
+          });
+        }
+      })
+      .catch(console.error);
+
+    return () => { mounted = false; };
+  }, [selectedDatasetUUID]);
+
+  const boundingBoxLayer = useMemo(() => {
+    if (!viewState?.detail) return null;
+
+    const viewport = new OrthographicViewport({
+      ...viewState.detail,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+
+    const tl = viewport.unproject([0, 0]);
+    const tr = viewport.unproject([window.innerWidth, 0]);
+    const br = viewport.unproject([window.innerWidth, window.innerHeight]);
+    const bl = viewport.unproject([0, window.innerHeight]);
+
+    return new PathLayer({
+      id: 'minimap-bounding-box',
+      data: [{ path: [tl, tr, br, bl, tl] }],
+      getPath: (d: any) => d.path,
+      getColor: [255, 0, 0, 255],
+      getWidth: 2,
+      widthUnits: 'pixels',
+      updateTriggers: {
+        getPath: [viewState.detail]
+      }
+    });
+  }, [viewState]);
+
+  // On-screen size of the minimap (OverviewView) box, so we can draw a border
+  // around the whole box. Mirrors viv's sizing: the longer side is clamped to
+  // 200px and the shorter side scales by the image aspect ratio.
+  const minimapBox = useMemo(() => {
+    const shape = loader?.data?.[0]?.shape;
+    if (!shape || shape.length < 2) return null;
+    const rasterWidth = shape[shape.length - 1];
+    const rasterHeight = shape[shape.length - 2];
+    if (!rasterWidth || !rasterHeight) return null;
+    const MAX = 200;
+    return rasterWidth >= rasterHeight
+      ? { width: MAX, height: MAX * (rasterHeight / rasterWidth) }
+      : { width: MAX * (rasterWidth / rasterHeight), height: MAX };
+  }, [loader]);
+
+  const [channelVisibility, setChannelVisibility] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
+  const [channelContrast, setChannelContrast] = usePerDatasetState<Record<number, [number, number]>>(selectedDatasetUUID, {});
+  const [channelColorOverrides, setChannelColorOverrides] = usePerDatasetState<Record<number, [number, number, number]>>(selectedDatasetUUID, {});
+
+  useEffect(() => {
+    if (omeTiffConfig?.channels) {
+      setChannelVisibility(prev => {
+        if (Object.keys(prev).length > 0) return prev;
+        const initialVis: Record<number, boolean> = {};
+        omeTiffConfig.channels.forEach((ch: Channel) => initialVis[ch.channel_number] = true);
+        return initialVis;
+      });
+
+      setChannelContrast(prev => {
+        if (Object.keys(prev).length > 0) return prev;
+        const initialContrast: Record<number, [number, number]> = {};
+        omeTiffConfig.channels.forEach((ch: Channel) => {
+          initialContrast[ch.channel_number] = [ch.contrast.defaultLower, ch.contrast.defaultUpper];
+        });
+        return initialContrast;
+      });
+    }
+  }, [omeTiffConfig, setChannelVisibility, setChannelContrast]);
+
+  const imageChannelProps = useMemo(() => {
+    if (!omeTiffConfig?.channels) {
+      return { selections: [], colors: [], contrastLimits: [], channelsVisible: [] };
+    }
+
+    return {
+      selections: omeTiffConfig?.channels?.map((ch: Channel) => ({
+        z: 0, t: 0, c: ch.channel_number
+      })),
+      colors: omeTiffConfig?.channels?.map((ch: Channel) =>
+        channelColorOverrides[ch.channel_number] || ch.color
+      ),
+      contrastLimits: omeTiffConfig?.channels?.map((ch: Channel) =>
+        channelContrast[ch.channel_number] || [ch.contrast.defaultLower, ch.contrast.defaultUpper]
+      ),
+      channelsVisible: omeTiffConfig?.channels?.map((ch: Channel) =>
+        channelVisibility[ch.channel_number] ?? true
+      ),
+    };
+  }, [omeTiffConfig, channelContrast, channelVisibility, channelColorOverrides]);
+
+  // The detail + overview image layers. The layerFilter in deckLayers routes
+  // each to its view by id; the bounding box is returned separately.
+  const imageLayers = useMemo(() => {
+    if (!loader) return [];
+    return [
+      new MultiscaleImageLayer({
+        id: 'multiscale-image-layer',
+        loader: loader.data,
+        contrastLimits: imageChannelProps.contrastLimits,
+        colors: imageChannelProps.colors,
+        channelsVisible: imageChannelProps.channelsVisible,
+        selections: imageChannelProps.selections,
+        opacity: tissueLayerVisible ? 1 : 0,
+        extensions: extensions,
+      } as any),
+
+      new MultiscaleImageLayer({
+        id: 'overview-image-layer',
+        loader: loader.data,
+        contrastLimits: imageChannelProps.contrastLimits,
+        colors: imageChannelProps.colors,
+        channelsVisible: imageChannelProps.channelsVisible,
+        selections: imageChannelProps.selections,
+        extensions: extensions,
+        visible: true,
+      } as any),
+    ];
+  }, [loader, imageChannelProps, extensions, tissueLayerVisible]);
+
+  // Detail-view pan/zoom handler. Owns the live scale-bar legend update since
+  // the conversion depends on the image's physical pixel size.
+  const handleViewStateChange = useCallback(({ viewId, viewState: newViewState }: any) => {
+    if (viewId === 'detail') {
+      setViewState((prev: any) => ({
+        ...prev,
+        detail: newViewState
+      }));
+
+      const legend = document.getElementById('size-legend-text');
+      if (legend) {
+        const currentZoom = newViewState.zoom ?? 0;
+        const physicalSizeX = omeTiffConfig?.physical_size_x || 1.0;
+        const convertedDistance = physicalSizeX * 300 / Math.pow(2, currentZoom);
+        legend.textContent = formatScaleBarDistance(convertedDistance);
+      }
+    }
+  }, [omeTiffConfig]);
+
+  // ---- Tissue sidebar panel (per-channel color, visibility, contrast) ----
+  const renderControls = () => (
+    <Box sx={{ p: 2, overflowY: 'auto' }}>
+      <Box sx={{ mb: 1 }}>
+        <Box>
+
+          {omeTiffConfig?.channels?.map((channel: Channel) => {
+            const isVisible = channelVisibility[channel.channel_number] ?? true;
+            const contrastRange = channelContrast[channel.channel_number] ?? [
+              channel.contrast.defaultLower,
+              channel.contrast.defaultUpper
+            ];
+
+            return (
+              <Box key={channel.channel_number} sx={{ mb: 2 }}>
+
+                <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
+
+                  <ColorSwatchPicker
+                    color={channelColorOverrides[channel.channel_number] || channel.color}
+                    onColorChange={(newRgb) => {
+                      setChannelColorOverrides(prev => ({
+                        ...prev,
+                        [channel.channel_number]: newRgb
+                      }));
+                    }}
+                  />
+
+                  <Typography variant="body1" sx={{ opacity: 1 }}>
+                    {channel.channel_name}
+                  </Typography>
+                </Box>
+
+                <Box sx={{ ml: 2, mb: 1 }}>
+                  <FormControlLabel
+                    label="Channel visible"
+                    control={
+                      <Checkbox
+                        checked={isVisible}
+                        onChange={(e) =>
+                          setChannelVisibility(prev => ({
+                            ...prev,
+                            [channel.channel_number]: e.target.checked
+                          }))
+                        }
+                        size="small"
+                        sx={{ p: 0.5, mr: 0.5 }}
+                      />
+                    }
+                  />
+
+                  <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                    <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                      Contrast limits:
+                    </Typography>
+                    <Slider
+                      value={contrastRange}
+                      onChange={(_event, value) => {
+                        setChannelContrast(prev => ({
+                          ...prev,
+                          [channel.channel_number]: value as [number, number]
+                        }))
+                      }}
+                      valueLabelDisplay="auto"
+                      min={1}
+                      max={channel.contrast.defaultUpper * 3}
+                      sx={{ flexGrow: 1 }}
+                    />
+                  </Box>
+                </Box>
+
+              </Box>
+            );
+          })}
+
+        </Box>
+      </Box>
+    </Box>
+  );
+
+  return {
+    imageLayers,
+    boundingBoxLayer,
+    minimapBox,
+    loader,
+    viewState,
+    omeTiffConfig,
+    handleViewStateChange,
+    renderControls,
+  };
+};

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 // ui imports
 import {
-  Box, Typography, Slider, CircularProgress, Checkbox, IconButton, Tooltip, Badge, FormControlLabel
+  Box, Typography, CircularProgress, IconButton, Tooltip, Badge
 } from '@mui/material';
 import CloseIcon from "@mui/icons-material/Close";
 import { Icon } from '@iconify/react';
@@ -11,23 +11,17 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 
 // data layer imports
-import { PathLayer } from '@deck.gl/layers';
 import type { Deck } from "@deck.gl/core";
-import { loadOmeZarr } from '@hms-dbmi/viv';
-
-import { OrthographicViewport } from "@deck.gl/core";
 
 // local imports
-import type {
-  AppProps, Channel, ActiveSelectionType, OmeTiffDataType
-} from '../config/types';
-import { useDatssetInfo, useOMEZarrConfig } from './dataLoaders';
+import type { AppProps, ActiveSelectionType } from '../config/types';
+import { useDatssetInfo } from './dataLoaders';
 import { useTranscriptsLayer } from './transcriptsLayer';
 import { useCellsLayer } from './cellsLayer';
+import { useImageLayer } from './imageLayer';
 import {
   APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, TRANSCRIPT_COLORS
 } from '../config/constants';
-import { formatScaleBarDistance } from '../utils/functions';
 import HeaderBar, { PulsingText } from '../ui/header';
 import DatasetInfoDisplay from './info'
 import SizeLegend from './SizeLegend'
@@ -36,13 +30,9 @@ import { handleImageDownload } from './imageSaver'
 
 import DeckGL from '@deck.gl/react';
 import {
-  MultiscaleImageLayer,
   DetailView,
-  OverviewView,
-  getDefaultInitialViewState,
-  ColorPaletteExtension
+  OverviewView
 } from '@hms-dbmi/viv';
-import { ColorSwatchPicker } from './ColorSwatchPicker';
 
 // --- custom hook to persist state automatically by dataset UUID ---
 function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
@@ -64,7 +54,7 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
   return [value, setValue] as const;
 }
 
-// main app component
+// main app component — composes the image, cells, and transcripts layer hooks
 const App: React.FC<AppProps> = ({ }) => {
 
   const renderCountRef = useRef(0);
@@ -142,8 +132,6 @@ const App: React.FC<AppProps> = ({ }) => {
   const [tissueLayerVisible, setTissueLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
   const [cellsLayerVisible, setCellsLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
 
-  const [channelColorOverrides, setChannelColorOverrides] = usePerDatasetState<Record<number, [number, number, number]>>(selectedDatasetUUID, {});
-
   const handleDataVisibility = useCallback((key: string, checked: boolean) => {
     if (key === 'tissue') {
       setTissueLayerVisible(checked);
@@ -153,121 +141,10 @@ const App: React.FC<AppProps> = ({ }) => {
     setDataVisibility(prev => ({ ...prev, [key]: checked }));
   }, [setDataVisibility, setTissueLayerVisible, setCellsLayerVisible]);
 
-  const [loader, setLoader] = useState<OmeTiffDataType | null>(null);
-  const { omeTiffConfig } = useOMEZarrConfig(loader);
-  const [viewState, setViewState] = useState<any>(null);
-
-  const extensions = useMemo(() => [new ColorPaletteExtension()], []);
-
-  useEffect(() => {
-    if (!selectedDatasetUUID) return;
-    let mounted = true;
-
-    const zarrUrl = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/0/`;
-
-    loadOmeZarr(zarrUrl, { type: 'multiscales' })
-      .then((loader: any) => {
-        if (!mounted) return;
-        setLoader(loader);
-
-        if (loader && loader.data) {
-          const defaultViewState = getDefaultInitialViewState(loader.data, { height: window.innerHeight, width: window.innerWidth }, 0.5) as any;
-          setViewState({
-            detail: { ...defaultViewState, id: 'detail' },
-            overview: { ...defaultViewState, id: 'overview', zoom: defaultViewState.zoom - 2.5 }
-          });
-        }
-      })
-      .catch(console.error);
-
-    return () => { mounted = false; };
-  }, [selectedDatasetUUID]);
-
-  const boundingBoxLayer = useMemo(() => {
-    if (!viewState?.detail) return null;
-
-    const viewport = new OrthographicViewport({
-      ...viewState.detail,
-      width: window.innerWidth,
-      height: window.innerHeight,
-    });
-
-    const tl = viewport.unproject([0, 0]);
-    const tr = viewport.unproject([window.innerWidth, 0]);
-    const br = viewport.unproject([window.innerWidth, window.innerHeight]);
-    const bl = viewport.unproject([0, window.innerHeight]);
-
-    return new PathLayer({
-      id: 'minimap-bounding-box',
-      data: [{ path: [tl, tr, br, bl, tl] }],
-      getPath: (d: any) => d.path,
-      getColor: [255, 0, 0, 255],
-      getWidth: 2,
-      widthUnits: 'pixels',
-      updateTriggers: {
-        getPath: [viewState.detail]
-      }
-    });
-  }, [viewState]);
-
-  // On-screen size of the minimap (OverviewView) box, so we can draw a border
-  // around the whole box. Mirrors viv's sizing: the longer side is clamped to
-  // 200px and the shorter side scales by the image aspect ratio.
-  const minimapBox = useMemo(() => {
-    const shape = loader?.data?.[0]?.shape;
-    if (!shape || shape.length < 2) return null;
-    const rasterWidth = shape[shape.length - 1];
-    const rasterHeight = shape[shape.length - 2];
-    if (!rasterWidth || !rasterHeight) return null;
-    const MAX = 200;
-    return rasterWidth >= rasterHeight
-      ? { width: MAX, height: MAX * (rasterHeight / rasterWidth) }
-      : { width: MAX * (rasterWidth / rasterHeight), height: MAX };
-  }, [loader]);
-
-  const [channelVisibility, setChannelVisibility] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
-  const [channelContrast, setChannelContrast] = usePerDatasetState<Record<number, [number, number]>>(selectedDatasetUUID, {});
-
-  useEffect(() => {
-    if (omeTiffConfig?.channels) {
-      setChannelVisibility(prev => {
-        if (Object.keys(prev).length > 0) return prev;
-        const initialVis: Record<number, boolean> = {};
-        omeTiffConfig.channels.forEach((ch: Channel) => initialVis[ch.channel_number] = true);
-        return initialVis;
-      });
-
-      setChannelContrast(prev => {
-        if (Object.keys(prev).length > 0) return prev;
-        const initialContrast: Record<number, [number, number]> = {};
-        omeTiffConfig.channels.forEach((ch: Channel) => {
-          initialContrast[ch.channel_number] = [ch.contrast.defaultLower, ch.contrast.defaultUpper];
-        });
-        return initialContrast;
-      });
-    }
-  }, [omeTiffConfig, setChannelVisibility, setChannelContrast]);
-
-  const imageChannelProps = useMemo(() => {
-    if (!omeTiffConfig?.channels) {
-      return { selections: [], colors: [], contrastLimits: [], channelsVisible: [] };
-    }
-
-    return {
-      selections: omeTiffConfig?.channels?.map((ch: Channel) => ({
-        z: 0, t: 0, c: ch.channel_number
-      })),
-      colors: omeTiffConfig?.channels?.map((ch: Channel) =>
-        channelColorOverrides[ch.channel_number] || ch.color
-      ),
-      contrastLimits: omeTiffConfig?.channels?.map((ch: Channel) =>
-        channelContrast[ch.channel_number] || [ch.contrast.defaultLower, ch.contrast.defaultUpper]
-      ),
-      channelsVisible: omeTiffConfig?.channels?.map((ch: Channel) =>
-        channelVisibility[ch.channel_number] ?? true
-      ),
-    };
-  }, [omeTiffConfig, channelContrast, channelVisibility, channelColorOverrides]);
+  // Tissue image layer (OME-Zarr loading, view state, channels, image layers,
+  // minimap) lives in its own hook; tissueLayerVisible (the eye toggle) stays
+  // here and is passed in.
+  const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible);
 
   const [selectedPolygonIndex, setSelectedPolygonIndex] = useState<number | null>(null);
 
@@ -308,7 +185,7 @@ const App: React.FC<AppProps> = ({ }) => {
 
       {!selectedDatasetUUID ? (
         <MultiTissueLandingPage mode={mode} onSelectTissue={setSelectedDatasetUUID} />
-      ) : cells.polygonLoading || !loader || !viewState ? (
+      ) : cells.polygonLoading || !image.loader || !image.viewState ? (
         <Box sx={{
           display: 'flex',
           flexDirection: 'column',
@@ -347,8 +224,6 @@ const App: React.FC<AppProps> = ({ }) => {
                 onClick={() => {
                   setSelectedDatasetUUID(null);
                   setActiveSection(null);
-                  setLoader(null);
-                  setViewState(null);
                 }}
                 sx={{
                   width: HEADER_HEIGHT,
@@ -582,84 +457,7 @@ const App: React.FC<AppProps> = ({ }) => {
                   </Box>
                 )}
 
-                {activeSection === 'tissue' && (
-                  <Box sx={{ p: 2, overflowY: 'auto' }}>
-                    <Box sx={{ mb: 1 }}>
-                      <Box>
-
-                        {omeTiffConfig?.channels?.map((channel: Channel) => {
-                          const isVisible = channelVisibility[channel.channel_number] ?? true;
-                          const contrastRange = channelContrast[channel.channel_number] ?? [
-                            channel.contrast.defaultLower,
-                            channel.contrast.defaultUpper
-                          ];
-
-                          return (
-                            <Box key={channel.channel_number} sx={{ mb: 2 }}>
-
-                              <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-
-                                <ColorSwatchPicker
-                                  color={channelColorOverrides[channel.channel_number] || channel.color}
-                                  onColorChange={(newRgb) => {
-                                    setChannelColorOverrides(prev => ({
-                                      ...prev,
-                                      [channel.channel_number]: newRgb
-                                    }));
-                                  }}
-                                />
-
-                                <Typography variant="body1" sx={{ opacity: 1 }}>
-                                  {channel.channel_name}
-                                </Typography>
-                              </Box>
-
-                              <Box sx={{ ml: 2, mb: 1 }}>
-                                <FormControlLabel
-                                  label="Channel visible"
-                                  control={
-                                    <Checkbox
-                                      checked={isVisible}
-                                      onChange={(e) =>
-                                        setChannelVisibility(prev => ({
-                                          ...prev,
-                                          [channel.channel_number]: e.target.checked
-                                        }))
-                                      }
-                                      size="small"
-                                      sx={{ p: 0.5, mr: 0.5 }}
-                                    />
-                                  }
-                                />
-
-                                <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
-                                  <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-                                    Contrast limits:
-                                  </Typography>
-                                  <Slider
-                                    value={contrastRange}
-                                    onChange={(_event, value) => {
-                                      setChannelContrast(prev => ({
-                                        ...prev,
-                                        [channel.channel_number]: value as [number, number]
-                                      }))
-                                    }}
-                                    valueLabelDisplay="auto"
-                                    min={1}
-                                    max={channel.contrast.defaultUpper * 3}
-                                    sx={{ flexGrow: 1 }}
-                                  />
-                                </Box>
-                              </Box>
-
-                            </Box>
-                          );
-                        })}
-
-                      </Box>
-                    </Box>
-                  </Box>
-                )}
+                {activeSection === 'tissue' && image.renderControls()}
 
                 {activeSection === 'cells' && (
                   <Box sx={{ overflowY: 'auto', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -712,29 +510,9 @@ const App: React.FC<AppProps> = ({ }) => {
             <DeckGL
               ref={deckRef as any}
               layers={[
-                new MultiscaleImageLayer({
-                  id: 'multiscale-image-layer',
-                  loader: loader.data,
-                  contrastLimits: imageChannelProps.contrastLimits,
-                  colors: imageChannelProps.colors,
-                  channelsVisible: imageChannelProps.channelsVisible,
-                  selections: imageChannelProps.selections,
-                  opacity: tissueLayerVisible ? 1 : 0,
-                  extensions: extensions,
-                } as any),
+                ...image.imageLayers,
 
-                new MultiscaleImageLayer({
-                  id: 'overview-image-layer',
-                  loader: loader.data,
-                  contrastLimits: imageChannelProps.contrastLimits,
-                  colors: imageChannelProps.colors,
-                  channelsVisible: imageChannelProps.channelsVisible,
-                  selections: imageChannelProps.selections,
-                  extensions: extensions,
-                  visible: true,
-                } as any),
-
-                boundingBoxLayer,
+                image.boundingBoxLayer,
 
                 ...layers
               ]}
@@ -759,7 +537,7 @@ const App: React.FC<AppProps> = ({ }) => {
 
                 new OverviewView({
                   id: 'overview',
-                  loader: loader.data,
+                  loader: image.loader.data,
                   detailHeight: window.innerHeight,
                   detailWidth: window.innerWidth,
                   margin: 10,
@@ -777,36 +555,21 @@ const App: React.FC<AppProps> = ({ }) => {
                   controller: false
                 } as any).getDeckGlView()
               ]}
-              viewState={viewState}
-              onViewStateChange={({ viewId, viewState: newViewState }) => {
-                if (viewId === 'detail') {
-                  setViewState((prev: any) => ({
-                    ...prev,
-                    detail: newViewState
-                  }));
-
-                  const legend = document.getElementById('size-legend-text');
-                  if (legend) {
-                    const currentZoom = newViewState.zoom ?? 0;
-                    const physicalSizeX = omeTiffConfig?.physical_size_x || 1.0;
-                    const convertedDistance = physicalSizeX * 300 / Math.pow(2, currentZoom);
-                    legend.textContent = formatScaleBarDistance(convertedDistance);
-                  }
-                }
-              }}
+              viewState={image.viewState}
+              onViewStateChange={image.handleViewStateChange}
               //@ts-ignore
               glOptions={{ preserveDrawingBuffer: true }}
               useDevicePixels={false}
             />
           </div>
-          {minimapBox && (
+          {image.minimapBox && (
             <div
               style={{
                 position: 'absolute',
                 top: 10,
                 right: 10,
-                width: minimapBox.width,
-                height: minimapBox.height,
+                width: image.minimapBox.width,
+                height: image.minimapBox.height,
                 border: '1px solid white',
                 boxSizing: 'border-box',
                 pointerEvents: 'none',
@@ -850,7 +613,7 @@ const App: React.FC<AppProps> = ({ }) => {
             </div>
           )}
 
-          <SizeLegend viewState={viewState} omeTiffConfig={omeTiffConfig} />
+          <SizeLegend viewState={image.viewState} omeTiffConfig={image.omeTiffConfig} />
         </Box>
       )}
 

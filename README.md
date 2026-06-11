@@ -80,6 +80,10 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.12.1
+- Internal refactor: split the tissue image, cells, and transcripts layers out of the monolithic deck-layers component into self-contained hook modules, with no change to app behavior.
+- Renamed component/UI files to PascalCase for consistency and fixed import casing so the build is correct on case-sensitive filesystems; removed the unused customViv module.
+
 ### 0.12.0
 - Color cells by continuous (numeric) annotations with a viridis scale, a value-distribution histogram, and a full-width color-scale legend.
 - Reworked the cell-type legend: per-row proportion bars sorted high→low, a palette-icon color picker, and collapsible hierarchical (level-1) parent groups.

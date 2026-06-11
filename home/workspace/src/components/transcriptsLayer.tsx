@@ -14,6 +14,7 @@ import {
 import { ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 
+
 import {
   TranscriptsDropdownSelectionType,
   TranscriptInfo

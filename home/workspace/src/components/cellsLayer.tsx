@@ -25,6 +25,7 @@ import ValueHistogram from '../ui/ValueHistogram';
 import ViewCellPolygonsAsToggle from '../ui/CellsLayerMenu';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
 
+
 // initialize the polygon worker (downsamples polygon geometry off the main thread)
 const polygonWorker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
   type: 'module'

@@ -10,6 +10,7 @@ import { Icon } from '@iconify/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 
+
 // data layer imports
 import type { Deck } from "@deck.gl/core";
 

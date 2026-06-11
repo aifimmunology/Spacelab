@@ -12,6 +12,7 @@ const pulse = keyframes`
   100% { opacity: 0.5; }
 `;
 
+
 export default function CustomLoadingCircle({ size, text }: { size: number; text: string }) {
     const theme = useTheme();
 

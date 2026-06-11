@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { VIRIDIS_STOPS, formatContinuousValue as formatValue } from '../utils/functions';
 
+
 interface ContinuousColorBarProps {
   range: [number, number];
   label?: string;

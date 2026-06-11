@@ -22,6 +22,7 @@ type LayerSectionProps = {
   children: React.ReactNode;
 };
 
+
 function LayerSection({ icon, title, children }: LayerSectionProps) {
   return (
     <Stack spacing={0.5}>

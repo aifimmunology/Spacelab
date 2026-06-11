@@ -7,6 +7,7 @@ export interface ProportionSegment {
   color: [number, number, number];
 }
 
+
 interface ProportionBarProps {
   segments: ProportionSegment[];
   height?: number;

@@ -10,6 +10,7 @@ interface ValueHistogramProps {
   height?: number;
 }
 
+
 // Distribution of continuous per-cell values, drawn as a histogram whose bars
 // are viridis-colored by bin position so it lines up with the color scale bar.
 const ValueHistogram: React.FC<ValueHistogramProps> = ({

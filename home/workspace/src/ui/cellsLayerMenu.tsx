@@ -15,7 +15,6 @@ interface ViewCellPolygonsAsToggleProps {
 }
 
 
-
 export default function ViewCellsPolygonsAsToggle({
     cellsMenuAlignment,
     setCellsMenuAlignment,

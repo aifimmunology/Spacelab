@@ -60,7 +60,6 @@ export const PulsingText = ({ children = 'immunology/' }: { children?: React.Rea
   );
 };
 
-
 export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissueSelected }: HeaderBarProps) {
 
   return (

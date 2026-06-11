@@ -19,6 +19,7 @@ import {
   TranscriptsDropdownSelectionType,
   TranscriptInfo
 } from '../config/types';
+
 import {
   ROOT_URL,
   TRANSCRIPT_COLORS,

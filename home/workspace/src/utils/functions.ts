@@ -1,5 +1,5 @@
 import { openArray, openGroup } from 'zarr';
-import CustomLoadingCircle from '../ui/loading'
+import CustomLoadingCircle from '../ui/Loading'
 
 /**
  * For more info, see:

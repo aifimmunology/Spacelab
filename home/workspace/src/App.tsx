@@ -1,6 +1,6 @@
 import React from 'react';
 import { Container, Typography } from '@mui/material';
-import SimpleDeck from './components/deckLayers';
+import SimpleDeck from './components/DeckLayers';
 
 const App: React.FC = () => {
   return (

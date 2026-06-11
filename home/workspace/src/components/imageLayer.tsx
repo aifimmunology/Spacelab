@@ -11,7 +11,7 @@ import {
 } from '@hms-dbmi/viv';
 
 import type { Channel, OmeTiffDataType } from '../config/types';
-import { useOMEZarrConfig } from './dataLoaders';
+import { useOMEZarrConfig } from './DataLoaders';
 import { ROOT_URL } from '../config/constants';
 import { formatScaleBarDistance } from '../utils/functions';
 import { ColorSwatchPicker } from './ColorSwatchPicker';

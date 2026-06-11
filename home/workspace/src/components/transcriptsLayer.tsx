@@ -25,10 +25,10 @@ import {
 } from '../config/constants';
 
 import { ColorSwatchPicker } from './ColorSwatchPicker';
-import { useTranscriptsData } from './dataLoaders';
-import { makeBlendedHeatmapPolygons, generateBlendedHeatmapColors, getTranscriptCounts } from './blendedHeatmap';
-import CustomLoadingCircle from '../ui/loading';
-import ViewTranscriptsAsToggle, { TranscriptHeatmapColorBar } from '../ui/transcriptsLayerMenu';
+import { useTranscriptsData } from './DataLoaders';
+import { makeBlendedHeatmapPolygons, generateBlendedHeatmapColors, getTranscriptCounts } from './BlendedHeatmap';
+import CustomLoadingCircle from '../ui/Loading';
+import ViewTranscriptsAsToggle, { TranscriptHeatmapColorBar } from '../ui/TranscriptsLayerMenu';
 import ProportionBar from '../ui/ProportionBar';
 import { Icon as IconifyIcon } from '@iconify/react';
 

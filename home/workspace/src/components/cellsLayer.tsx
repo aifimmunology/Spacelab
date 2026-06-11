@@ -12,17 +12,17 @@ import type {
   CellAnnotationsColorMapType, CellsDataStateType, PolygonResolutionLevelType,
   binaryPolygonDataType, CellAnnotationOptionType, PolygonPickingInfo
 } from '../config/types';
-import { usePolygonData } from './dataLoaders';
+import { usePolygonData } from './DataLoaders';
 import {
   ROOT_URL, ANNOTATION_COLORS, polygonResolutionOptions, HIDDEN_CELL_ANNOTATION_FIELDS
 } from '../config/constants';
 import {
   separateGroups, sumCellCountsOfVisibleGroups, valueToViridis, formatContinuousValue, getPolygonTooltip
 } from '../utils/functions';
-import CustomLoadingCircle from '../ui/loading';
+import CustomLoadingCircle from '../ui/Loading';
 import ContinuousColorBar from '../ui/ContinuousColorBar';
 import ValueHistogram from '../ui/ValueHistogram';
-import ViewCellPolygonsAsToggle from '../ui/cellsLayerMenu';
+import ViewCellPolygonsAsToggle from '../ui/CellsLayerMenu';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
 
 // initialize the polygon worker (downsamples polygon geometry off the main thread)

@@ -15,18 +15,18 @@ import type { Deck } from "@deck.gl/core";
 
 // local imports
 import type { AppProps, ActiveSelectionType } from '../config/types';
-import { useDatssetInfo } from './dataLoaders';
-import { useTranscriptsLayer } from './transcriptsLayer';
-import { useCellsLayer } from './cellsLayer';
-import { useImageLayer } from './imageLayer';
+import { useDatssetInfo } from './DataLoaders';
+import { useTranscriptsLayer } from './TranscriptsLayer';
+import { useCellsLayer } from './CellsLayer';
+import { useImageLayer } from './ImageLayer';
 import {
   APP_VERSION, ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH, TRANSCRIPT_COLORS
 } from '../config/constants';
-import HeaderBar, { PulsingText } from '../ui/header';
-import DatasetInfoDisplay from './info'
+import HeaderBar, { PulsingText } from '../ui/Header';
+import DatasetInfoDisplay from './Info'
 import SizeLegend from './SizeLegend'
 import MultiTissueLandingPage from './MultiTissueLandingPage'
-import { handleImageDownload } from './imageSaver'
+import { handleImageDownload } from './ImageSaver'
 
 import DeckGL from '@deck.gl/react';
 import {

@@ -13,7 +13,7 @@ import { Icon } from '@iconify/react';
 import { keyframes } from '@mui/system';
 
 import { HEADER_HEIGHT, ICON_WIDTH, ICON_HEIGHT, ALLEN_COLORS } from '../config/constants';
-import InfoDrawer from './drawer';
+import InfoDrawer from './Drawer';
 import { DatasetConfig } from '../config/types';
 
 interface HeaderBarProps {

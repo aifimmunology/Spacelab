@@ -3,9 +3,8 @@ import { createRoot } from 'react-dom/client';
 
 // ui imports
 import {
-  Box, Typography, CircularProgress, IconButton
+  Box, Typography, CircularProgress
 } from '@mui/material';
-import CloseIcon from "@mui/icons-material/Close";
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 
@@ -24,16 +23,31 @@ import {
 } from '../config/constants';
 import HeaderBar, { PulsingText } from '../ui/Header';
 import SideBarMenu from '../ui/SideBarMenu';
-import DatasetInfoDisplay from './Info'
-import SizeLegend from './SizeLegend'
-import MultiTissueLandingPage from './MultiTissueLandingPage'
-import { handleImageDownload } from './ImageSaver'
+import DatasetInfoDisplay from './Info';
+import SizeLegend from './SizeLegend';
+import MultiTissueLandingPage from './MultiTissueLandingPage';
+import { handleImageDownload } from './ImageSaver';
 
 import DeckGL from '@deck.gl/react';
 import {
   DetailView,
   OverviewView
 } from '@hms-dbmi/viv';
+
+const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
+
+const INITIAL_DATA_VISIBILITY: Record<string, boolean> = {
+  tissue: true,
+  cells: true,
+  transcripts: true,
+};
+
+const getSystemTheme = (): 'light' | 'dark' =>
+  window.matchMedia?.(DARK_MODE_QUERY).matches ? 'dark' : 'light';
+
+// Flatten a layer hook's output (single layer, array, or null) into an array.
+const toLayerArray = (layers: any): any[] =>
+  layers ? (Array.isArray(layers) ? layers : [layers]) : [];
 
 // --- custom hook to persist state automatically by dataset UUID ---
 function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
@@ -47,7 +61,7 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
     if (!uuid) return;
     setStateMap(prevMap => {
       const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
-      const nextVal = typeof action === 'function' ? (action as Function)(prevVal) : action;
+      const nextVal = typeof action === 'function' ? (action as (prev: T) => T)(prevVal) : action;
       return { ...prevMap, [uuid]: nextVal };
     });
   }, [uuid]);
@@ -56,23 +70,11 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 }
 
 // main app component — composes the image, cells, and transcripts layer hooks
-const App: React.FC<AppProps> = ({ }) => {
-
-  const renderCountRef = useRef(0);
-  useEffect(() => {
-    renderCountRef.current += 1;
-    console.log(`>>>>> RENDER #${renderCountRef.current}`);
-  });
+const App: React.FC<AppProps> = () => {
 
   const deckRef = useRef<{ deck: typeof Deck }>(null);
 
   const [selectedDatasetUUID, setSelectedDatasetUUID] = useState<string | null>(null);
-
-  const getSystemTheme = () =>
-    window.matchMedia &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches
-      ? 'dark'
-      : 'light';
 
   const [mode, setMode] = useState<'light' | 'dark'>(getSystemTheme());
 
@@ -80,7 +82,7 @@ const App: React.FC<AppProps> = ({ }) => {
     const listener = (e: MediaQueryListEvent) => {
       setMode(e.matches ? 'dark' : 'light');
     };
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const media = window.matchMedia(DARK_MODE_QUERY);
     media.addEventListener('change', listener);
     return () => {
       media.removeEventListener('change', listener);
@@ -94,7 +96,7 @@ const App: React.FC<AppProps> = ({ }) => {
     }
   }), [mode]);
 
-  const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [sidebarVisible] = useState(true);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -107,6 +109,7 @@ const App: React.FC<AppProps> = ({ }) => {
     filterableMetadata?: Record<string, string | string[]>;
   } | null>(null);
 
+  // load the current tissue's manifest entry
   useEffect(() => {
     if (!selectedDatasetUUID) {
       setTissueManifestEntry(null);
@@ -120,16 +123,7 @@ const App: React.FC<AppProps> = ({ }) => {
     return () => { cancelled = true; };
   }, [selectedDatasetUUID]);
 
-  const [tooltipContent, setTooltipContent] = useState<React.ReactNode>(null);
-  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
-
-  const initialDataVisibility = {
-    tissue: true,
-    cells: true,
-    transcripts: true,
-  };
-
-  const [dataVisibility, setDataVisibility] = usePerDatasetState<Record<string, boolean>>(selectedDatasetUUID, initialDataVisibility);
+  const [dataVisibility, setDataVisibility] = usePerDatasetState<Record<string, boolean>>(selectedDatasetUUID, INITIAL_DATA_VISIBILITY);
   const [tissueLayerVisible, setTissueLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
   const [cellsLayerVisible, setCellsLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
 
@@ -147,8 +141,6 @@ const App: React.FC<AppProps> = ({ }) => {
   // here and is passed in.
   const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible);
 
-  const [selectedPolygonIndex, setSelectedPolygonIndex] = useState<number | null>(null);
-
   // Cells layer (state, polygon worker, layer construction, sidebar UI) lives in
   // its own hook; cellsLayerVisible (the eye toggle) stays here and is passed in.
   const cells = useCellsLayer(selectedDatasetUUID, cellsLayerVisible);
@@ -159,25 +151,15 @@ const App: React.FC<AppProps> = ({ }) => {
     renderSettings: renderTranscriptSettings,
     isAvailable: transcriptsAvailable,
     selection: transcriptSelection,
-    colorMap: transcriptColorMap,
     viewType: transcriptsViewType,
     countRange: transcriptHeatmapCountRange,
-    isLoading: transcriptsLoading,
-    pairedTranscripts: pairedTranscripts
+    pairedTranscripts,
   } = useTranscriptsLayer(dataVisibility.transcripts, selectedDatasetUUID);
 
-  const layers = useMemo(() => {
-    const layerArray = [];
-    if (cells.layers) {
-      if (Array.isArray(cells.layers)) layerArray.push(...cells.layers);
-      else layerArray.push(cells.layers);
-    }
-    if (transcriptLayers) {
-      if (Array.isArray(transcriptLayers)) layerArray.push(...transcriptLayers);
-      else layerArray.push(transcriptLayers);
-    }
-    return layerArray;
-  }, [cells.layers, transcriptLayers]);
+  const layers = useMemo(
+    () => [...toLayerArray(cells.layers), ...toLayerArray(transcriptLayers)],
+    [cells.layers, transcriptLayers]
+  );
 
   return (
     <ThemeProvider theme={theme}>
@@ -303,42 +285,6 @@ const App: React.FC<AppProps> = ({ }) => {
               }}
             />
           )}
-          {tooltipContent && (
-            <div
-              style={{
-                position: "absolute",
-                left: tooltipPos.x + 10,
-                top: tooltipPos.y,
-                pointerEvents: "auto",
-                background: "rgba(0,0,0,0.8)",
-                color: "white",
-                padding: "8px 12px",
-                borderRadius: "4px",
-                fontSize: "12px",
-                fontFamily: "monospace",
-                zIndex: 1000,
-                minWidth: "200px",
-              }}
-            >
-              <IconButton
-                size="small"
-                style={{
-                  position: "absolute",
-                  top: "4px",
-                  right: "4px",
-                  color: "white",
-                }}
-                onClick={() => {
-                  setTooltipContent(null);
-                  setSelectedPolygonIndex(null);
-                }}
-              >
-                <CloseIcon fontSize="small" />
-              </IconButton>
-              <div style={{ paddingTop: "20px" }}>{tooltipContent}</div>
-            </div>
-          )}
-
           <SizeLegend viewState={image.viewState} omeTiffConfig={image.omeTiffConfig} />
         </Box>
       )}

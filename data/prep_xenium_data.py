@@ -6,6 +6,7 @@ import glob
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import uuid as uuid_lib
@@ -1321,13 +1322,98 @@ def parse_hise_metadata_fields() -> list[str]:
     df = hp.lookup_queryable_fields()
     return '\n'.join([f"{row['field_type']}.{row['field']}" for _, row in df.iterrows()])
 
+
+XENIUM_OUTPUT_MARKERS = ('morphology_focus', 'cells.zarr.zip', 'gene_panel.json',
+                         'transcripts.parquet', 'experiment.xenium')
+
+# Prefixes used by HISE batch/tissue IDs, mirroring the move_files() convention.
+TISSUE_ID_PREFIXES = ('TIS', 'CP', 'TSS', 'TMA')
+
+
+def derive_tissue_id_from_name(name: str) -> str | None:
+    """
+    Pull the tissue/batch ID out of a xenium output directory (or archive) name.
+
+    Names look like 'output-XETG00517__0076430__TIS10744-002-005__20251204__221218';
+    the '__'-delimited token that starts with a known prefix (TIS/CP/TSS/TMA) is
+    the tissue ID. Falls back to a regex scan, and returns None if nothing matches.
+    """
+    for token in name.split('__'):
+        if token.startswith(TISSUE_ID_PREFIXES):
+            return token
+    m = re.search(r'(?:' + '|'.join(TISSUE_ID_PREFIXES) + r')[A-Za-z0-9-]*', name)
+    return m.group(0) if m else None
+
+
+def extract_dir_if_tarred(path: str, staging_dir: str) -> str | None:
+    """
+    Resolve a --dirs entry to a xenium run output directory.
+
+    If `path` is already a directory it is returned unchanged. If it is a tar
+    archive (.tar, .tar.gz, or .tgz) it is extracted into <staging_dir>/<archive
+    name> and that directory is returned.
+
+    Xenium tarballs wrap the output in a single top-level folder; that wrapper is
+    flattened so the files live directly under the returned directory (e.g.
+    <dir>/gene_panel.json) rather than one level deeper.
+
+    Returns None if `path` is neither a directory nor a supported archive, or if
+    extraction fails.
+    """
+    if os.path.isdir(path):
+        return path
+
+    lower = path.lower()
+    if lower.endswith('.tar.gz'):
+        flag, name = '-xzf', os.path.basename(path)[:-7]
+    elif lower.endswith('.tgz'):
+        flag, name = '-xzf', os.path.basename(path)[:-4]
+    elif lower.endswith('.tar'):
+        flag, name = '-xf', os.path.basename(path)[:-4]
+    else:
+        logger.error(f"--dirs entry is neither a directory nor a .tar/.tar.gz/.tgz archive: '{path}'")
+        return None
+
+    os.makedirs(staging_dir, exist_ok=True)
+    dest = os.path.join(staging_dir, name)
+    # Clear any prior extraction so re-runs don't mix old and new contents.
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    os.makedirs(dest, exist_ok=True)
+    logger.info(f"Extracting tar archive '{path}' -> '{dest}'")
+    try:
+        subprocess.run(f'tar {flag} "{path}" -C "{dest}"', shell=True, check=True, executable='/bin/bash')
+    except subprocess.CalledProcessError as e:
+        logger.error(f"Failed to extract '{path}': {e}")
+        return None
+
+    def has_markers(d: str) -> bool:
+        return any(os.path.exists(os.path.join(d, m)) for m in XENIUM_OUTPUT_MARKERS)
+
+    # Flatten a single wrapper directory so the xenium files sit directly under
+    # `dest` (not dest/<wrapper>/...). Only fires when dest holds exactly one
+    # entry, a directory, and the markers aren't already at the root.
+    if not has_markers(dest):
+        entries = os.listdir(dest)
+        subdirs = [e for e in entries if os.path.isdir(os.path.join(dest, e))]
+        if len(entries) == 1 and len(subdirs) == 1:
+            tmp = dest + ".__unwrap"
+            if os.path.exists(tmp):
+                shutil.rmtree(tmp)
+            os.rename(dest, tmp)                              # dest -> dest.__unwrap
+            os.rename(os.path.join(tmp, subdirs[0]), dest)   # wrapper -> dest
+            os.rmdir(tmp)
+
+    return dest
+
+
 def main():
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI", formatter_class=argparse.RawTextHelpFormatter )
     parser.add_argument("-u", "--uuids", nargs='+', required=False, help="list of uuids to xenium run output directories")
 
     parser.add_argument("-o", "--output", default='spatial-viz-tmp', help="Output directory path.")
     parser.add_argument("-t", "--tissue-ids", nargs='+', required=False, help="list of tissue IDs (batch IDs)")
-    parser.add_argument("-d", "--dirs", nargs='+', required=False, help="list of directories containing xenium run output")
+    parser.add_argument("-d", "--dirs", nargs='+', required=False, help="list of directories (or .tar/.tar.gz/.tgz archives) containing xenium run output")
     parser.add_argument("-c", "--cellcharter", nargs='+', required=False, help="list of paths to cellcharter h5ad files")
     parser.add_argument("-l", "--cell-labels", required=False, help="path to celltypist (or custom) CSV file in format /path/=cell_id")
     parser.add_argument("-g", "--gene-panel", nargs='+', required=False, help="list of paths to gene panel json files")
@@ -1357,6 +1443,7 @@ def main():
     base_dir = os.path.abspath(project_dir)
     app_ready_dir = f"{base_dir}_app_ready"
     all_files_accounted_for = False
+    uuid_to_dir = {}  # populated by the --dirs branch; maps uuid -> input directory
 
     # This is for deploying from a HISE IDE to a collab space
     if args.uuids:
@@ -1450,43 +1537,92 @@ def main():
 
     # this is for local runs or pipeline runs
     elif args.dirs:
-        if not all([args.tissue_ids, args.cellcharter, args.cell_labels, args.gene_panel]):
-            logger.error("When using --dirs, you must also provide --tissue-ids, --cellcharter, --cell-labels, and --gene-panel arguments.")
-            return
-        
-        paths = args.dirs
-        
+        # A --dirs entry may be a tar archive of a xenium run output; untar it
+        # into the staging dir and use the extracted directory in its place.
+        # Done before the arg validation below so archive inputs are resolved to
+        # directories first.
+        resolved_dirs = []
+        for d in args.dirs:
+            resolved = extract_dir_if_tarred(d, base_dir)
+            if resolved is None:
+                logger.error(f"Could not resolve --dirs entry to a directory: '{d}'")
+                return
+            resolved_dirs.append(resolved)
+        # Keep args.dirs in sync so input_dir points at the extracted directory
+        # rather than the original archive.
+        args.dirs = resolved_dirs
+        paths = resolved_dirs
+
         # Path existence checks
         for d in paths:
             if not os.path.isdir(d):
                 logger.error(f"Input directory does not exist: '{d}'")
                 return
-                
-        for cc_file in args.cellcharter:
-            if not os.path.isfile(cc_file):
-                logger.error(f"Cellcharter file does not exist: '{cc_file}'")
-                return
-                
-        cell_labels_path = args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels
-        if not os.path.isfile(cell_labels_path):
-            logger.error(f"Cell labels file does not exist: '{cell_labels_path}'")
+
+        # --tissue-ids is optional: derive each tissue ID from its directory name
+        # (the TIS/CP/TSS/TMA token) when not given. This lets `-d <tar>` run with
+        # no other args.
+        if not args.tissue_ids:
+            derived_ids = []
+            for d in paths:
+                dname = os.path.basename(os.path.normpath(d))
+                tid = derive_tissue_id_from_name(dname)
+                if not tid:
+                    logger.error(f"Could not derive a tissue ID from '{dname}'. Pass --tissue-ids explicitly.")
+                    return
+                derived_ids.append(tid)
+            args.tissue_ids = derived_ids
+            logger.info(f"Derived tissue IDs from --dirs: {derived_ids}")
+        elif len(args.tissue_ids) != len(paths):
+            logger.error(f"--tissue-ids count ({len(args.tissue_ids)}) does not match --dirs count ({len(paths)}).")
             return
-            
-        for gp_file in args.gene_panel:
-            if not os.path.isfile(gp_file):
-                logger.error(f"Gene panel file does not exist: '{gp_file}'")
+
+        # --cellcharter and --cell-labels are optional; validate any that were given.
+        if args.cellcharter:
+            for cc_file in args.cellcharter:
+                if not os.path.isfile(cc_file):
+                    logger.error(f"Cellcharter file does not exist: '{cc_file}'")
+                    return
+
+        cell_labels_path = None
+        if args.cell_labels:
+            cell_labels_path = args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels
+            if not os.path.isfile(cell_labels_path):
+                logger.error(f"Cell labels file does not exist: '{cell_labels_path}'")
                 return
-                
+
+        # --gene-panel is optional: fall back to the gene_panel.json inside each
+        # extracted directory when not provided.
+        if args.gene_panel:
+            for gp_file in args.gene_panel:
+                if not os.path.isfile(gp_file):
+                    logger.error(f"Gene panel file does not exist: '{gp_file}'")
+                    return
+        else:
+            args.gene_panel = [
+                os.path.join(d, "gene_panel.json")
+                for d in paths if os.path.isfile(os.path.join(d, "gene_panel.json"))
+            ]
+            if args.gene_panel:
+                logger.info(f"Using gene_panel.json found in --dirs: {args.gene_panel}")
+
         if args.ome_tiff_image:
             for tiff_file in args.ome_tiff_image:
                 if not os.path.isfile(tiff_file):
                     logger.error(f"OME-TIFF image file does not exist: '{tiff_file}'")
                     return
-        
+
         uuids = [str(uuid_lib.uuid4()) for _ in paths]
         additional_files_tissue_ids = args.tissue_ids
-        additional_files_paths = args.cellcharter + [cell_labels_path] + args.gene_panel
+        additional_files_paths = (
+            (args.cellcharter or [])
+            + ([cell_labels_path] if cell_labels_path else [])
+            + (args.gene_panel or [])
+        )
         tis_to_uuid = dict(zip(additional_files_tissue_ids, uuids))
+        # Map each tissue's uuid back to its input directory so input_dir is
+        # resolved per tissue (instead of always using the first --dirs entry).
+        uuid_to_dir = dict(zip(uuids, paths))
 
     else:
         logger.error("Must provide either --uuids or --dirs argument.")
@@ -1506,13 +1642,16 @@ def main():
                 tis = additional_files_tissue_ids[i]
             else:
                 try:
-                    cell_labels_path = args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels
+                    if args.cell_labels:
+                        cell_labels_path = args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels
+                    else:
+                        cell_labels_path = None
                     tis = get_tissue_id_for_path(
                         path=path,
                         tissue_ids=args.tissue_ids,
-                        cellcharter_paths=args.cellcharter,
-                        cell_labels_paths=[cell_labels_path],
-                        gene_panel_paths=args.gene_panel
+                        cellcharter_paths=args.cellcharter or [],
+                        cell_labels_paths=[cell_labels_path] if cell_labels_path else [],
+                        gene_panel_paths=args.gene_panel or []
                     )
                 except Exception as e:
                     logger.error(f"Failed to map file '{path}' to a tissue ID: {e}")
@@ -1617,7 +1756,7 @@ def main():
                 "tissueType": None, # added later
                 "chemistry": "Xenium",
                 "description": "A set of tissues for testing purposes.",
-                "input_dir": os.path.join(base_dir, uuid) if args.uuids else args.dirs[0],
+                "input_dir": os.path.join(base_dir, uuid) if args.uuids else uuid_to_dir[uuid],
                 "labels": os.path.join(base_dir, uuid, "custom_labels.csv") + "=cell_id",
                 "cell_levels": args.cell_levels,
                 "ome_tiff_image": args.ome_tiff_image if args.ome_tiff_image else None

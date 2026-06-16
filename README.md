@@ -80,6 +80,10 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.13.0
+- Internal refactor: extracted the sidebar into its own `SideBarMenu` component, and split the DeckGL canvas (`DeckLayers`) apart from the app shell — which now lives in a top-level `App` component that owns app state and the layer hooks. No change to app behavior.
+- Removed dead code from the deck-layers module (debug render logging, an unreachable tooltip, and unused variables) and hoisted shared helpers/constants to module scope.
+
 ### 0.12.1
 - Internal refactor: split the tissue image, cells, and transcripts layers out of the monolithic deck-layers component into self-contained hook modules, with no change to app behavior.
 - Renamed component/UI files to PascalCase for consistency and fixed import casing so the build is correct on case-sensitive filesystems; removed the unused customViv module.

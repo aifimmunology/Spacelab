@@ -18,15 +18,26 @@ export const useDatssetInfo = (uuid: string | null) => {
   const [datasetGenePanelInfo, setDatasetGenePanelInfo] = useState<Record<string, string | number>>({});
   const [datasetConfig, setDatasetConfig] = useState<DatasetConfig>({ app_title: 'Spatial Transcriptomics Viewer', study_overview: '', authors: [], citation: "", citation_link: "", description: '', additional_links: [], contact_email: '', segmentation_method: '' });
 
+  // Whether the cells/ and transcripts/ groups exist in this dataset's zarr.
+  // Drives whether the corresponding UI sections (sidebar, data info, help) are
+  // shown. Reset on uuid change so a missing group in one dataset doesn't leak
+  // into the next.
+  const [cellsAvailable, setCellsAvailable] = useState<boolean>(false);
+  const [transcriptsAvailable, setTranscriptsAvailable] = useState<boolean>(false);
+
   useEffect(() => {
     if (!uuid) return;
 
-    // get cells.zarr attrs 
+    setCellsAvailable(false);
+    setTranscriptsAvailable(false);
+
+    // get cells.zarr attrs
     const fetchCellAttrs = async () => {
       const store = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
       const attrsGroup = await zarr.open(store, { kind: 'group' });
       const attrs = attrsGroup.attrs;
       setDatasetInfo(attrs as unknown as DataSetInfo);
+      setCellsAvailable(true);
     }
 
     const fetchTranscriptAttrs = async () => {
@@ -34,6 +45,7 @@ export const useDatssetInfo = (uuid: string | null) => {
       const attrsGroup = await zarr.open(store, { kind: 'group' });
       const attrs = attrsGroup.attrs;
       setDatasetTranscriptsInfo(attrs as unknown as DataSetTranscriptsInfo);
+      setTranscriptsAvailable(true);
     }
 
     const fetchGenePanelInfo = async () => {
@@ -78,12 +90,18 @@ export const useDatssetInfo = (uuid: string | null) => {
       if (!CELLS_ZARR_MAJOR_VERSION.includes(datasetInfo.major_version) && datasetInfo.major_version !== 0) {
         console.warn(`Unsupported cells.zarr major version ${datasetInfo.major_version}. Supported major versions: ${CELLS_ZARR_MAJOR_VERSION.join(', ')}`);
       }
+    }).catch(() => {
+      // cells/ group absent for this dataset — section stays hidden
+      console.warn(`No cells/ group found for dataset ${uuid}.`);
     });
 
     fetchTranscriptAttrs().then(() => {
       if (!TRANSCRIPTS_ZARR_MAJOR_VERSION.includes(datasetTranscriptsInfo.major_version) && datasetTranscriptsInfo.major_version !== 0) {
         console.warn(`Unsupported transcripts.zarr major version ${datasetTranscriptsInfo.major_version}. Supported major versions: ${TRANSCRIPTS_ZARR_MAJOR_VERSION.join(', ')}`);
       }
+    }).catch(() => {
+      // transcripts/ group absent for this dataset — section stays hidden
+      console.warn(`No transcripts/ group found for dataset ${uuid}.`);
     });
 
     fetchGenePanelInfo();
@@ -91,7 +109,7 @@ export const useDatssetInfo = (uuid: string | null) => {
 
   }, [uuid]);
 
-  return { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig };
+  return { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig, cellsAvailable, transcriptsAvailable };
 }
 
 export const useDZIMetadata = (uuid: string | null) => {

@@ -37,7 +37,13 @@ function LayerSection({ icon, title, children }: LayerSectionProps) {
   );
 }
 
-function TissueViewerHelp() {
+function TissueViewerHelp({
+  cellsAvailable,
+  transcriptsAvailable,
+}: {
+  cellsAvailable: boolean;
+  transcriptsAvailable: boolean;
+}) {
   return (
     <>
       <Typography variant="body2" color="text.secondary">
@@ -78,20 +84,24 @@ function TissueViewerHelp() {
           contrast limits.
         </LayerSection>
 
-        <LayerSection
-          icon="material-symbols-light:scatter-plot-outline"
-          title="Cells Layer"
-        >
-          Algorithmically-determined polygons representing cell boundaries
-          are overlaid on top of the tissue image layer. Use the cells layer
-          controls to modify the polygons.
-        </LayerSection>
+        {cellsAvailable && (
+          <LayerSection
+            icon="material-symbols-light:scatter-plot-outline"
+            title="Cells Layer"
+          >
+            Algorithmically-determined polygons representing cell boundaries
+            are overlaid on top of the tissue image layer. Use the cells layer
+            controls to modify the polygons.
+          </LayerSection>
+        )}
 
-        <LayerSection icon="ph:dna-light" title="Transcripts Layer">
-          Transcripts are plotted on the top layer as individual points or as
-          a density map. Use the transcript layer controls to modify the
-          transcript display.
-        </LayerSection>
+        {transcriptsAvailable && (
+          <LayerSection icon="ph:dna-light" title="Transcripts Layer">
+            Transcripts are plotted on the top layer as individual points or as
+            a density map. Use the transcript layer controls to modify the
+            transcript display.
+          </LayerSection>
+        )}
       </Stack>
     </>
   );
@@ -137,9 +147,13 @@ function TissueGalleryHelp() {
 export default function InfoDrawer({
   datasetConfig,
   isTissueSelected,
+  cellsAvailable,
+  transcriptsAvailable,
 }: {
   datasetConfig: DatasetConfig;
   isTissueSelected: boolean;
+  cellsAvailable: boolean;
+  transcriptsAvailable: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
 
@@ -171,7 +185,11 @@ export default function InfoDrawer({
           <Divider sx={{ my: 2 }} />
 
           {/* Content depends on whether a tissue has been selected */}
-          {isTissueSelected ? <TissueViewerHelp /> : <TissueGalleryHelp />}
+          {isTissueSelected ? (
+            <TissueViewerHelp cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
+          ) : (
+            <TissueGalleryHelp />
+          )}
 
           {datasetConfig.authors && datasetConfig.authors.length > 0 && (
             <Box sx={{ mb: 1.5 }}>

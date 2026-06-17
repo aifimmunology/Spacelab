@@ -118,7 +118,7 @@ const App: React.FC = () => {
   const [sidebarVisible] = useState(true);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig } = useDatssetInfo(selectedDatasetUUID);
+  const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig, cellsAvailable, transcriptsAvailable } = useDatssetInfo(selectedDatasetUUID);
 
   // Current tissue's manifest entry (tissueID + filterableMetadata), used to
   // name downloaded images.
@@ -140,6 +140,14 @@ const App: React.FC = () => {
       .catch(err => console.warn('Failed to load tissue-set-manifest.json for image filename', err));
     return () => { cancelled = true; };
   }, [selectedDatasetUUID]);
+
+  // Platform for the selected tissue, from the manifest's filterableMetadata.
+  // A list value (rare) is joined into a single label. Shown atop the Data info tab.
+  const platform = useMemo(() => {
+    const p = tissueManifestEntry?.filterableMetadata?.platform;
+    const value = Array.isArray(p) ? p.join(', ') : p;
+    return value && value !== 'Unknown' ? value : undefined;
+  }, [tissueManifestEntry]);
 
   const [dataVisibility, setDataVisibility] = usePerDatasetState<Record<string, boolean>>(selectedDatasetUUID, INITIAL_DATA_VISIBILITY);
   const [tissueLayerVisible, setTissueLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
@@ -167,7 +175,6 @@ const App: React.FC = () => {
     layers: transcriptLayers,
     renderControls: renderTranscriptControls,
     renderSettings: renderTranscriptSettings,
-    isAvailable: transcriptsAvailable,
     selection: transcriptSelection,
     viewType: transcriptsViewType,
     countRange: transcriptHeatmapCountRange,
@@ -222,7 +229,7 @@ const App: React.FC = () => {
           backgroundColor: 'black',
         }}
       >
-        <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} isTissueSelected={!!selectedDatasetUUID} getShareUrl={getShareUrl} onDownloadImage={onDownloadImage} />
+        <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} isTissueSelected={!!selectedDatasetUUID} getShareUrl={getShareUrl} onDownloadImage={onDownloadImage} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
 
         <Snackbar
           open={shareDecodeFailedOpen}
@@ -274,6 +281,7 @@ const App: React.FC = () => {
               setSettingsOpen={setSettingsOpen}
               dataVisibility={dataVisibility}
               handleDataVisibility={handleDataVisibility}
+              cellsAvailable={cellsAvailable}
               transcriptsAvailable={transcriptsAvailable}
               transcriptSelectionCount={transcriptSelection.length}
               cellsBadgeContent={cells.cellsDataState.cellAnnotationsSelection ? 1 : 0}
@@ -281,7 +289,7 @@ const App: React.FC = () => {
                 setSelectedDatasetUUID(null);
                 setActiveSection(null);
               }}
-              renderDatasetInfo={() => DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig }) as React.ReactNode}
+              renderDatasetInfo={() => DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig, cellsAvailable, transcriptsAvailable, platform }) as React.ReactNode}
               renderTissueControls={image.renderControls}
               renderCellsControls={cells.renderControls}
               renderCellsSettings={cells.renderSettings}

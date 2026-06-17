@@ -17,6 +17,7 @@ interface SideBarMenuProps {
   dataVisibility: Record<string, boolean>;
   handleDataVisibility: (key: string, checked: boolean) => void;
 
+  cellsAvailable: boolean;
   transcriptsAvailable: boolean;
   transcriptSelectionCount: number;
   cellsBadgeContent: number;
@@ -44,6 +45,7 @@ export default function SideBarMenu({
   setSettingsOpen,
   dataVisibility,
   handleDataVisibility,
+  cellsAvailable,
   transcriptsAvailable,
   transcriptSelectionCount,
   cellsBadgeContent,
@@ -133,25 +135,27 @@ export default function SideBarMenu({
           </IconButton>
         </Tooltip>
 
-        <Tooltip title="Cells layer" placement="right" arrow>
-          <IconButton
-            onClick={() => setActiveSection(activeSection === 'cells' ? null : 'cells')}
-            sx={{
-              width: HEADER_HEIGHT,
-              height: 48,
-              borderRadius: 0,
-              backgroundColor: activeSection === 'cells' ? theme.palette.primary.main : 'transparent',
-              color: activeSection === 'cells' ? theme.palette.primary.contrastText : theme.palette.text.primary,
-              '&:hover': {
-                backgroundColor: activeSection === 'cells' ? theme.palette.primary.dark : theme.palette.action.hover,
-              },
-            }}
-          >
-            <Badge badgeContent={cellsBadgeContent} color="primary">
-              <Icon icon="material-symbols-light:scatter-plot-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
-            </Badge>
-          </IconButton>
-        </Tooltip>
+        {cellsAvailable && (
+          <Tooltip title="Cells layer" placement="right" arrow>
+            <IconButton
+              onClick={() => setActiveSection(activeSection === 'cells' ? null : 'cells')}
+              sx={{
+                width: HEADER_HEIGHT,
+                height: 48,
+                borderRadius: 0,
+                backgroundColor: activeSection === 'cells' ? theme.palette.primary.main : 'transparent',
+                color: activeSection === 'cells' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+                '&:hover': {
+                  backgroundColor: activeSection === 'cells' ? theme.palette.primary.dark : theme.palette.action.hover,
+                },
+              }}
+            >
+              <Badge badgeContent={cellsBadgeContent} color="primary">
+                <Icon icon="material-symbols-light:scatter-plot-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
+              </Badge>
+            </IconButton>
+          </Tooltip>
+        )}
 
         {transcriptsAvailable && (
           <Tooltip title="Transcripts layer" placement="right" arrow>

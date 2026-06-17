@@ -29,6 +29,10 @@ interface HeaderBarProps {
   // Builds the shareable URL for the current view. When present and a tissue is
   // selected, a share button is shown that copies it to the clipboard.
   getShareUrl?: () => string;
+  // Whether the selected dataset has cells/ and transcripts/ groups — gates the
+  // corresponding sections in the help drawer.
+  cellsAvailable: boolean;
+  transcriptsAvailable: boolean;
 }
 
 // 1. Dynamically generate the CSS keyframe string based on the array length
@@ -66,7 +70,7 @@ export const PulsingText = ({ children = 'immunology/' }: { children?: React.Rea
   );
 };
 
-export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissueSelected, getShareUrl, onDownloadImage }: HeaderBarProps) {
+export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissueSelected, getShareUrl, onDownloadImage, cellsAvailable, transcriptsAvailable }: HeaderBarProps) {
 
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
@@ -160,7 +164,7 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissu
           </IconButton>
 
           {/* Help Button */}
-          <InfoDrawer datasetConfig={datasetConfig} isTissueSelected={isTissueSelected} />
+          <InfoDrawer datasetConfig={datasetConfig} isTissueSelected={isTissueSelected} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
 
         </Box>
       </Toolbar>

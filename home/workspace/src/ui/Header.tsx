@@ -95,7 +95,11 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissu
     <AppBar position="static"
       sx={{
         height: HEADER_HEIGHT, backgroundColor: '#000000',
-        justifyContent: 'center', borderBottom: `1px solid ${theme.palette.header}`,
+        justifyContent: 'center',
+        // The header is always dark (black bg), so use a light divider for the
+        // thin outline — matches the sidebar's divider rule and stays visible in
+        // both light and dark mode. (theme.palette.header was undefined → no border.)
+        borderBottom: '1px solid rgba(255, 255, 255, 0.12)',
       }}>
       <Toolbar disableGutters sx={{ justifyContent: 'space-between', pl: '13px' }}>
         {/* Logo and Title */}

@@ -209,6 +209,7 @@ export default function SideBarMenu({
           <Box sx={{
             backgroundColor: theme.palette.background.paper,
             borderRadius: 0,
+            borderRight: `1px solid ${theme.palette.divider}`,
             boxShadow: 3,
             width: '28vw',
             minWidth: '300px',
@@ -314,7 +315,9 @@ export default function SideBarMenu({
           {settingsOpen && (activeSection === 'cells' || activeSection === 'transcripts') && (
             <Box sx={{
               backgroundColor: theme.palette.background.paper,
-              borderLeft: `1px solid ${theme.palette.divider}`,
+              // Outline the outer (right) edge; the seam against the main panel
+              // is already drawn by that panel's borderRight.
+              borderRight: `1px solid ${theme.palette.divider}`,
               boxShadow: 3,
               width: '24vw',
               minWidth: '280px',

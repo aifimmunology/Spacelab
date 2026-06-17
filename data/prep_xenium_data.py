@@ -1187,7 +1187,7 @@ def fetch_hise_descriptors(uuids: list[str]):
         return None
 
 
-def generate_manifest_only(directory: str, metadata_columns: list[str] | None = None):
+def generate_manifest_only(directory: str, metadata_columns: list[str] | None = None, description: str = ""):
     """
     Regenerate ONLY tissue-set-manifest.json by reading the already-processed
     {uuid}-spatial-viz.zarr folders in `directory`. Performs no data
@@ -1200,7 +1200,8 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
         platform:    from the zarr's gene_panel.json (payload.panel /
                      payload.chemistry)
       - nCells:      counted from the zarr's cells store
-      - description: from the zarr's dataset_config.json if present
+      - description: the `description` argument (empty if not provided), applied
+                     to every tissue card
 
     The tissueID is resolved from HISE: the zarr uuid matches the descriptor
     'file.id', whose 'file.batchID' is used as the tissue ID. If HISE is
@@ -1278,16 +1279,6 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
                 logger.warning(f"[{uuid}] Failed to parse {gene_panel}: {e}")
         else:
             logger.warning(f"[{uuid}] No gene_panel.json found in {zarr_dir}.")
-
-        description = ""
-        dataset_config = os.path.join(zarr_dir, "dataset_config.json")
-        if os.path.exists(dataset_config):
-            try:
-                with open(dataset_config, 'r') as f:
-                    dc_data = json.load(f)
-                description = dc_data.get("description", "") or ""
-            except Exception as e:
-                logger.warning(f"[{uuid}] Failed to parse {dataset_config}: {e}")
 
         n_cells = count_cells_in_zarr(zarr_dir)
 
@@ -1422,6 +1413,7 @@ def main():
     parser.add_argument("--skip-tiff-processing", action='store_true', required=False, help="skips the processing of the ome-tiff images.  use if the images have already been processed")
     parser.add_argument("--cell-levels", nargs='+', required=False, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
     parser.add_argument("--manifest", required=False, help="path to an already-processed app-ready directory; regenerates ONLY tissue-set-manifest.json (no data conversion or other writes) and exits")
+    parser.add_argument("--description", required=False, default="", help="optional description shown on every tissue card; if omitted, no description is shown")
     parser.add_argument("--test", action='store_true', required=False, help="Run self-tests and exit")
 
     args = parser.parse_args()
@@ -1433,7 +1425,7 @@ def main():
 
     if args.manifest:
         # only generate a tissue-set-manifest.json for all tissues in the specified dir
-        generate_manifest_only(args.manifest, args.metadata)
+        generate_manifest_only(args.manifest, args.metadata, args.description)
         return
 
     project_dir = args.output[:-1] if args.output.endswith('/') else args.output # No / at the end!!
@@ -1755,7 +1747,7 @@ def main():
                 "tissueID": tis,
                 "tissueType": None, # added later
                 "chemistry": "Xenium",
-                "description": "A set of tissues for testing purposes.",
+                "description": args.description,
                 "input_dir": os.path.join(base_dir, uuid) if args.uuids else uuid_to_dir[uuid],
                 "labels": os.path.join(base_dir, uuid, "custom_labels.csv") + "=cell_id",
                 "cell_levels": args.cell_levels,
@@ -1845,8 +1837,7 @@ def main():
         transcripts_zarr = tissue.get("transcripts_zarr_zip") or find_file(input_dir, "transcripts.zarr.zip")
         ome_tiff = tissue.get("ome_tiff") or find_file(os.path.join(input_dir, 'morphology_focus/'), "*0000*.ome.tif*")
         gene_panel = tissue.get("gene_panel") or find_file(input_dir, "gene_panel.json")
-        dataset_config = tissue.get("dataset_config") or find_file(input_dir, "dataset_config.json")
-        
+
         # Prefer the merged custom_labels.csv (cellcharter obs + celltypist
         # labels) built above. Only fall back to the raw --cell-labels file if
         # that merged file wasn't produced, otherwise the full cellcharter obs
@@ -1910,11 +1901,6 @@ def main():
                         tissue_type = panel_info["tissue"]
             except Exception as e:
                 logger.warning(f"[{uuid}] Failed to parse species from {gene_panel}: {e}")
-                
-        if dataset_config and os.path.exists(dataset_config):
-            # Target is directly inside the `.ome.zarr` directory
-            target_dataset_config = os.path.join(master_zarr_dir, "dataset_config.json")
-            shutil.copy2(dataset_config, target_dataset_config)
 
         formatted_n_cells = format_cell_count(n_cells)
         tissue_set_metadata[uuid] = {

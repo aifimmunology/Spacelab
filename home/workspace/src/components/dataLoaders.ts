@@ -4,7 +4,7 @@ import { ROOT_URL } from '../config/constants';
 
 import {
   DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType,
-  TiffConfig, TranscriptsData, DatasetConfig, OmeTiffDataType
+  TiffConfig, TranscriptsData, OmeTiffDataType
 } from '../config/types';
 import { omeTiffScaleFactor, nObsCutoff, DefaultTiffConfig } from '../config/constants';
 import {
@@ -16,7 +16,6 @@ export const useDatssetInfo = (uuid: string | null) => {
   const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({ major_version: 0, minor_version: 0, number_cells: 0, spatial_units: 'N/A' });
   const [datasetTranscriptsInfo, setDatasetTranscriptsInfo] = useState<DataSetTranscriptsInfo>({ major_version: 0, minor_version: 0, name: '', number_genes: 0, number_rnas: 0, spatial_units: 'N/A' });
   const [datasetGenePanelInfo, setDatasetGenePanelInfo] = useState<Record<string, string | number>>({});
-  const [datasetConfig, setDatasetConfig] = useState<DatasetConfig>({ app_title: 'Spatial Data Explorer', study_overview: '', authors: [], citation: "", citation_link: "", description: '', additional_links: [], contact_email: '', segmentation_method: '' });
 
   // Whether the cells/ and transcripts/ groups exist in this dataset's zarr.
   // Drives whether the corresponding UI sections (sidebar, data info, help) are
@@ -60,31 +59,6 @@ export const useDatssetInfo = (uuid: string | null) => {
       setDatasetGenePanelInfo(panelInfo);
     }
 
-    const fetchDatasetConfig = async () => {
-      try {
-        const response = await fetch(`${ROOT_URL}/${uuid}_dataset_config.json`);
-        if (response.ok) {
-          const config = await response.json();
-          setDatasetConfig(config);
-        } else {
-          console.warn(`Remote ${uuid}_dataset_config.json not found, attempting fallback to local...`);
-          try {
-            const localResponse = await fetch(`${uuid}_dataset_config.json`);
-            if (localResponse.ok) {
-              const localConfig = await localResponse.json();
-              setDatasetConfig(localConfig);
-            } else {
-              console.warn('Local dataset_config.json not found either.');
-            }
-          } catch (localError) {
-            console.warn('Failed to load local dataset_config.json:', localError);
-          }
-        }
-      } catch (error) {
-        console.warn('Failed to load remote dataset_config.json:', error);
-      }
-    };
-
     fetchCellAttrs().then(() => {
       // validate data versions
       if (!CELLS_ZARR_MAJOR_VERSION.includes(datasetInfo.major_version) && datasetInfo.major_version !== 0) {
@@ -105,11 +79,10 @@ export const useDatssetInfo = (uuid: string | null) => {
     });
 
     fetchGenePanelInfo();
-    fetchDatasetConfig();
 
   }, [uuid]);
 
-  return { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig, cellsAvailable, transcriptsAvailable };
+  return { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable };
 }
 
 export const useDZIMetadata = (uuid: string | null) => {

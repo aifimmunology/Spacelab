@@ -44,7 +44,7 @@ flowchart TD
     Bf -->|no| Loop
 
     %% --- per-tissue loop ---
-    Loop["for each tissue"] --> FindFiles["locate cells.zarr.zip, transcripts.parquet / .zarr.zip,<br/>ome-tiff, gene_panel.json, dataset_config.json"]
+    Loop["for each tissue"] --> FindFiles["locate cells.zarr.zip, transcripts.parquet / .zarr.zip,<br/>ome-tiff, gene_panel.json"]
     FindFiles --> HasImg{"ome-tiff present and<br/>not --skip-tiff-processing?"}
 
     HasImg -->|"yes — XOA &lt; v4"| Xoa3["process_image_and_metadata_xoa_3()<br/>validate + exclude corrupt JPEG-2000 tiles<br/>build thumbnail, merge channels<br/>bioformats2raw, inject .zattrs"]
@@ -57,7 +57,7 @@ flowchart TD
     MkDir --> Cells
 
     Cells["generate_cell_info_zarr()<br/>cell polygons, annotations, celltype hierarchy"] --> Transcripts["reformat_and_update_transcripts()<br/>parquet → per-gene zarr + density"]
-    Transcripts --> CopyMeta["copy gene_panel.json + dataset_config.json<br/>parse species / tissueType"]
+    Transcripts --> CopyMeta["copy gene_panel.json<br/>parse species / tissueType"]
     CopyMeta --> Entry["add tissue entry + filterableMetadata<br/>(+ HISE -m columns, lists → multiple values)"]
     Entry --> More{"more tissues?"}
     More -->|yes| Loop
@@ -70,7 +70,7 @@ flowchart TD
 All artifacts are written to `/home/workspace/spatial-viz-tmp_app_ready`:
 
 - `{uuid}-spatial-viz.zarr/` — per-tissue OME-Zarr image pyramid plus `cells/`,
-  `transcripts/`, `gene_panel.json`, `dataset_config.json`, and `thumbnail.png`.
+  `transcripts/`, `gene_panel.json`, and `thumbnail.png`.
 - `data-convert-config.json` — the resolved per-tissue conversion config.
 - `tissue-set-manifest.json` — the manifest the app reads to populate the
   multi-tissue landing page (tissueID, description, cell count, filterable metadata).

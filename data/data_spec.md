@@ -33,7 +33,6 @@ This will create a `xenium_pipeline_small_test/` directory with the following st
 
 ```
 xenium_pipeline_small_test/
-├── dataset_config.json
 ├── gene_panel.json
 ├── morphology_focus_bioformats.ome.tif
 ├── cell_info.zarr
@@ -57,7 +56,6 @@ python prep_xenium_data.py -d /data/dir/ -l cell_labels=cell_labels.csv --skip-t
 
 This app pulls data from the following sources:
 - Dataset info:     
-    - dataset_config.json
     - gene_panel.json
 - Image layer: 
     - morphology_focus_bioformats.ome.tif

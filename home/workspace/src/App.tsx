@@ -118,7 +118,7 @@ const App: React.FC = () => {
   const [sidebarVisible] = useState(true);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig, cellsAvailable, transcriptsAvailable } = useDatssetInfo(selectedDatasetUUID);
+  const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable } = useDatssetInfo(selectedDatasetUUID);
 
   // Current tissue's manifest entry (tissueID + filterableMetadata), used to
   // name downloaded images.
@@ -229,7 +229,7 @@ const App: React.FC = () => {
           backgroundColor: 'black',
         }}
       >
-        <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} isTissueSelected={!!selectedDatasetUUID} getShareUrl={getShareUrl} onDownloadImage={onDownloadImage} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
+        <HeaderBar theme={theme} mode={mode} setMode={setMode} isTissueSelected={!!selectedDatasetUUID} getShareUrl={getShareUrl} onDownloadImage={onDownloadImage} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
 
         <Snackbar
           open={shareDecodeFailedOpen}
@@ -289,7 +289,7 @@ const App: React.FC = () => {
                 setSelectedDatasetUUID(null);
                 setActiveSection(null);
               }}
-              renderDatasetInfo={() => DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig, cellsAvailable, transcriptsAvailable, platform }) as React.ReactNode}
+              renderDatasetInfo={() => DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable, platform }) as React.ReactNode}
               renderTissueControls={image.renderControls}
               renderCellsControls={cells.renderControls}
               renderCellsSettings={cells.renderSettings}

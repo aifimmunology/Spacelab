@@ -1,12 +1,11 @@
 import React from 'react';
 import { Box, Typography, Divider, Grid, Link, Chip, Stack } from '@mui/material';
-import { DataSetInfo, DataSetTranscriptsInfo, DatasetConfig } from '../config/types';
+import { DataSetInfo, DataSetTranscriptsInfo } from '../config/types';
 
 interface DatasetInfoDisplayProps {
   datasetInfo: DataSetInfo;
   datasetTranscriptsInfo: DataSetTranscriptsInfo;
   datasetGenePanelInfo: Record<string, string | number>;
-  datasetConfig: DatasetConfig | null;
   cellsAvailable: boolean;
   transcriptsAvailable: boolean;
   // Platform for the selected tissue (from the tissue-set manifest); shown atop the tab.
@@ -67,7 +66,6 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
   datasetInfo,
   datasetTranscriptsInfo,
   datasetGenePanelInfo,
-  datasetConfig,
   cellsAvailable,
   transcriptsAvailable,
   platform

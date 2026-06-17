@@ -61,9 +61,6 @@ python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app
 
 **Next:** download the prepared `*_app_ready` data locally (and untar if needed).
 
-## Fill out `dataset_config.json` and add to the data directory
-It will still work if you don't fill this out, but it's recommended to do so. This will include additional information in the app's info tab, links, study information, etc. 
-
 ## Build Docker image  
 
 ```bash

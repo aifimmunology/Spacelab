@@ -6,14 +6,10 @@ import {
   Typography,
   Link,
   Divider,
-  List,
-  ListItem,
   Stack,
-  Chip,
 } from "@mui/material";
 import { Icon } from "@iconify/react";
 import { ICON_HEIGHT } from "../config/constants";
-import { DatasetConfig } from "../config/types";
 
 
 type LayerSectionProps = {
@@ -145,12 +141,10 @@ function TissueGalleryHelp() {
 }
 
 export default function InfoDrawer({
-  datasetConfig,
   isTissueSelected,
   cellsAvailable,
   transcriptsAvailable,
 }: {
-  datasetConfig: DatasetConfig;
   isTissueSelected: boolean;
   cellsAvailable: boolean;
   transcriptsAvailable: boolean;
@@ -164,7 +158,7 @@ export default function InfoDrawer({
   return (
     <>
       <IconButton sx={{ color: "white" }} onClick={toggleDrawer(true)}>
-        <Icon icon="material-symbols-light:help-outline" height={ICON_HEIGHT} />
+        <Icon icon="material-symbols:help-outline" height={ICON_HEIGHT} />
       </IconButton>
 
       <Drawer anchor="right" open={open} onClose={toggleDrawer(false)}>
@@ -189,28 +183,6 @@ export default function InfoDrawer({
             <TissueViewerHelp cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
           ) : (
             <TissueGalleryHelp />
-          )}
-
-          {datasetConfig.authors && datasetConfig.authors.length > 0 && (
-            <Box sx={{ mb: 1.5 }}>
-              <Typography variant="caption" component="div" color="text.secondary" gutterBottom>
-                Visualization App Contributors:
-              </Typography>
-              <Stack direction="row" spacing={1} sx={{ mt: 0.5, flexWrap: "wrap" }}>
-                {datasetConfig.authors.map((author, i) => (
-                  <Chip
-                    key={i}
-                    label={author.name}
-                    component="a"
-                    href={author.link}
-                    target="_blank"
-                    clickable
-                    size="small"
-                    variant="outlined"
-                  />
-                ))}
-              </Stack>
-            </Box>
           )}
 
           {/* Support link */}

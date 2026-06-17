@@ -16,14 +16,12 @@ import { keyframes } from '@mui/system';
 
 import { HEADER_HEIGHT, ICON_WIDTH, ICON_HEIGHT, ALLEN_COLORS } from '../config/constants';
 import InfoDrawer from './Drawer';
-import { DatasetConfig } from '../config/types';
 
 interface HeaderBarProps {
   theme: any,
   mode: 'light' | 'dark';
   setMode: React.Dispatch<React.SetStateAction<'light' | 'dark'>>;
   title?: string;
-  datasetConfig: DatasetConfig;
   isTissueSelected: boolean;
   onDownloadImage: () => void;
   // Builds the shareable URL for the current view. When present and a tissue is
@@ -70,7 +68,7 @@ export const PulsingText = ({ children = 'immunology/' }: { children?: React.Rea
   );
 };
 
-export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissueSelected, getShareUrl, onDownloadImage, cellsAvailable, transcriptsAvailable }: HeaderBarProps) {
+export default function HeaderBar({ theme, mode, setMode, isTissueSelected, getShareUrl, onDownloadImage, cellsAvailable, transcriptsAvailable }: HeaderBarProps) {
 
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
@@ -117,7 +115,6 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissu
             />
           </Box>
           <Typography variant="h6">
-            {/*<PulsingText />{datasetConfig.app_title || 'spatial transcriptomics viewer'}*/}
             <PulsingText />{'spatial data explorer'}
           </Typography>
         </Box>
@@ -164,7 +161,7 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissu
           </IconButton>
 
           {/* Help Button */}
-          <InfoDrawer datasetConfig={datasetConfig} isTissueSelected={isTissueSelected} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
+          <InfoDrawer isTissueSelected={isTissueSelected} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
 
         </Box>
       </Toolbar>

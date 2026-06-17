@@ -248,9 +248,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                     )}
                   </Box>
 
-                  <Typography variant="body2" color="text.secondary">
-                    {tissue.description}
-                  </Typography>
+                  {tissue.description && (
+                    <Typography variant="body2" color="text.secondary">
+                      {tissue.description}
+                    </Typography>
+                  )}
                 </CardContent>
                 <CardActions sx={{ p: 2, pt: 0 }}>
                   <Button

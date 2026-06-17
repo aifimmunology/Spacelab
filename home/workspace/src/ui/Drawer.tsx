@@ -41,10 +41,34 @@ function TissueViewerHelp() {
   return (
     <>
       <Typography variant="body2" color="text.secondary">
-        Use the left sidebar to manipulate the data layers. The plot shows:
+        Use the icon buttons in the top header and left sidebar to control the viewer. Hover over each icon to see a message with its function.
       </Typography>
 
       <Stack spacing={2.5} sx={{ mt: 2, flexGrow: 1 }}>
+        <LayerSection
+          icon="material-symbols-light:keyboard-return-rounded"
+          title="Return to Tissue Selection"
+        >
+          Return to the tissue selection screen to browse and load a different
+          tissue.
+        </LayerSection>
+
+        <LayerSection
+          icon="hugeicons:image-download-02"
+          title="Download Image"
+        >
+          Download the current view as an image, including the color legends for
+          the active layers.
+        </LayerSection>
+
+        <LayerSection
+          icon="ph:share-network"
+          title="Share View"
+        >
+          Copy a shareable link that reproduces the current view — the selected
+          tissue, all layer settings, and the current zoom and position.
+        </LayerSection>
+
         <LayerSection
           icon="material-symbols-light:image-outline"
           title="Tissue Image Layer"
@@ -86,7 +110,7 @@ function TissueGalleryHelp() {
           icon="material-symbols-light:filter-alt-outline"
           title="Filter Tissues"
         >
-          Use the metadata chips at the top of the page to narrow the gallery.
+          Use the metadata chips to the left of the page to narrow the gallery.
           Click a chip to apply a filter and click it again to clear it.
         </LayerSection>
 
@@ -94,7 +118,7 @@ function TissueGalleryHelp() {
           icon="material-symbols-light:dashboard-outline"
           title="Tissue Cards"
         >
-          Each card shows a thumbnail along with metadata and cell counts for a
+          Each card shows a thumbnail along with high-level metadata for a
           tissue. Scroll through the cards to explore the available datasets.
         </LayerSection>
 
@@ -103,7 +127,7 @@ function TissueGalleryHelp() {
           title="Load a Tissue"
         >
           Click "Load Tissue" on a card to open it in the viewer, where you can
-          explore the tissue image, cells, and transcripts.
+          explore the available data for the selected tissue.
         </LayerSection>
       </Stack>
     </>

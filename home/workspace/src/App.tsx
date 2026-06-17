@@ -12,7 +12,7 @@ import type { Deck } from '@deck.gl/core';
 
 // local imports
 import type { ActiveSelectionType } from './config/types';
-import { useDatssetInfo } from './components/DataLoaders';
+import { useDatssetInfo } from './components/dataLoaders';
 import { useTranscriptsLayer } from './components/TranscriptsLayer';
 import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';

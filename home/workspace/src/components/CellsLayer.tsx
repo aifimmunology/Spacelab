@@ -12,7 +12,7 @@ import type {
   CellAnnotationsColorMapType, CellsDataStateType, PolygonResolutionLevelType,
   binaryPolygonDataType, CellAnnotationOptionType, PolygonPickingInfo
 } from '../config/types';
-import { usePolygonData } from './DataLoaders';
+import { usePolygonData } from './dataLoaders';
 import {
   ROOT_URL, ANNOTATION_COLORS, polygonResolutionOptions, HIDDEN_CELL_ANNOTATION_FIELDS
 } from '../config/constants';

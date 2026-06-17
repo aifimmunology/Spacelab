@@ -27,7 +27,7 @@ import {
 } from '../config/constants';
 
 import { ColorSwatchPicker } from './ColorSwatchPicker';
-import { useTranscriptsData } from './DataLoaders';
+import { useTranscriptsData } from './dataLoaders';
 import { makeBlendedHeatmapPolygons, generateBlendedHeatmapColors, getTranscriptCounts } from './BlendedHeatmap';
 import CustomLoadingCircle from '../ui/Loading';
 import ViewTranscriptsAsToggle, { TranscriptHeatmapColorBar } from '../ui/TranscriptsLayerMenu';

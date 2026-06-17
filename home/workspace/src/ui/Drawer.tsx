@@ -179,7 +179,7 @@ export default function InfoDrawer({
         >
           {/* Header */}
           <Typography variant="h5" sx={{ fontWeight: "bold" }}>
-            spatial transcriptomics viewer/help
+            spatial data explorer/help
           </Typography>
 
           <Divider sx={{ my: 2 }} />

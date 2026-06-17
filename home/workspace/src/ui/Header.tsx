@@ -118,7 +118,7 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissu
           </Box>
           <Typography variant="h6">
             {/*<PulsingText />{datasetConfig.app_title || 'spatial transcriptomics viewer'}*/}
-            <PulsingText />{'spatial transcriptomics viewer'}
+            <PulsingText />{'spatial data explorer'}
           </Typography>
         </Box>
 

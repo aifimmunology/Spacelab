@@ -1,6 +1,6 @@
 {
   "short_name": "Spatial Viewer",
-  "name": "Allen Institute for Immunology Spatial Transcriptomics Viewer",
+  "name": "Allen Institute for Immunology Spatial Data Explorer",
   "icons": [
     {
       "src": "aifi_logo.png",

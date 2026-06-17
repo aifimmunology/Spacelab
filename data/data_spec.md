@@ -1,4 +1,4 @@
-# Spatial Transcriptomics Viewer Data 
+# Spatial Data Explorer
 
 This document provides instructions for preparing Xenium data from HISE to view in the app, and also describes the structure of the data that is expected to be served by the backend.
 

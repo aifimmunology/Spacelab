@@ -18,14 +18,37 @@ function encodeRaw(s: string): string {
 }
 
 describe('encode/decode round-trip', () => {
-  it('round-trips a full shared state', () => {
+  it('round-trips a full shared state (all settings)', () => {
     const state: SharedState = {
       v: 1,
       uuid: 'abc-123',
       slices: {
-        image: { visibility: { '0': true, '1': false }, contrast: { '0': [100, 9000] } },
-        cells: { annotation: 'CellTypist_predicted_labels', hidden: ['T cell', 'B cell'] },
-        transcripts: { genes: ['FOXP3', 'CD3E'], viewType: 'paired', paired: ['FOXP3', 'CD3E'] },
+        image: {
+          visibility: { '0': true, '1': false },
+          contrast: { '0': [100, 9000] },
+          colors: { '0': [255, 0, 0] },
+        },
+        cells: {
+          annotation: 'CellTypist_predicted_labels',
+          hidden: ['T cell', 'B cell'],
+          opacity: 0.5,
+          renderAs: 'outline',
+          resolution: 'high',
+          colors: { 'T cell': [10, 20, 30] },
+        },
+        transcripts: {
+          genes: ['FOXP3', 'CD3E'],
+          viewType: 'paired',
+          paired: ['FOXP3', 'CD3E'],
+          focused: 'FOXP3',
+          pointSize: 2,
+          maxPoints: 500000,
+          qScore: 20,
+          heatmapOpacity: 0.7,
+          gridSize: 25,
+          blendedUpperBound: 80,
+          colors: { FOXP3: [1, 2, 3] },
+        },
       },
     };
     expect(decodeShareState(encodeShareState(state))).toEqual(state);
@@ -110,6 +133,18 @@ describe('image slice guard', () => {
     expect(parseImageSlice({ visibility: {}, contrast: { '0': [1] } })).toBeNull(); // wrong length
     expect(parseImageSlice({ visibility: {}, contrast: { '0': [1, 'x'] } })).toBeNull(); // non-number
   });
+
+  it('accepts color overrides; drops bad entries but keeps the slice', () => {
+    expect(parseImageSlice({ visibility: {}, contrast: {}, colors: { '0': [255, 0, 0] } })).toEqual({
+      visibility: {}, contrast: {}, colors: { '0': [255, 0, 0] },
+    });
+    // bad individual color entries dropped; valid ones kept
+    expect(parseImageSlice({ visibility: { '0': true }, contrast: {}, colors: { '0': [1, 2, 3], '1': 'bad', '2': [1, 2] } })).toEqual({
+      visibility: { '0': true }, contrast: {}, colors: { '0': [1, 2, 3] },
+    });
+    // colors not an object → omitted entirely, core slice still valid
+    expect(parseImageSlice({ visibility: {}, contrast: {}, colors: 'nope' })).toEqual({ visibility: {}, contrast: {} });
+  });
 });
 
 describe('cells slice guard', () => {
@@ -123,6 +158,20 @@ describe('cells slice guard', () => {
     expect(parseCellsSlice({ annotation: 3, hidden: [] })).toBeNull();
     expect(parseCellsSlice({ annotation: 'a', hidden: 'x' })).toBeNull();
     expect(parseCellsSlice({ annotation: 'a', hidden: [1, 2] })).toBeNull();
+  });
+
+  it('accepts display settings', () => {
+    expect(parseCellsSlice({
+      annotation: 'a', hidden: [], opacity: 0.3, renderAs: 'outline', resolution: 'low', colors: { x: [1, 2, 3] },
+    })).toEqual({
+      annotation: 'a', hidden: [], opacity: 0.3, renderAs: 'outline', resolution: 'low', colors: { x: [1, 2, 3] },
+    });
+  });
+
+  it('drops malformed optional settings but keeps the core fields', () => {
+    expect(parseCellsSlice({
+      annotation: 'a', hidden: ['x'], opacity: 'NaN', renderAs: 'bogus', resolution: 'ultra', colors: 5,
+    })).toEqual({ annotation: 'a', hidden: ['x'] });
   });
 });
 
@@ -147,5 +196,23 @@ describe('transcripts slice guard', () => {
     expect(parseTranscriptsSlice({ genes: ['A'], viewType: 'paired' })).toBeNull(); // paired missing
     expect(parseTranscriptsSlice({ genes: ['A'], viewType: 'paired', paired: ['A'] })).toBeNull(); // not a 2-tuple
     expect(parseTranscriptsSlice({ genes: [1], viewType: 'points' })).toBeNull(); // non-string gene
+  });
+
+  it('accepts focused gene + display settings', () => {
+    expect(parseTranscriptsSlice({
+      genes: ['A', 'B'], viewType: 'heatmap', focused: 'B',
+      pointSize: 2, maxPoints: 1000, qScore: 15, heatmapOpacity: 0.5, gridSize: 40, blendedUpperBound: 50,
+      colors: { A: [1, 2, 3] },
+    })).toEqual({
+      genes: ['A', 'B'], viewType: 'heatmap', focused: 'B',
+      pointSize: 2, maxPoints: 1000, qScore: 15, heatmapOpacity: 0.5, gridSize: 40, blendedUpperBound: 50,
+      colors: { A: [1, 2, 3] },
+    });
+  });
+
+  it('drops malformed optional settings but keeps the core fields', () => {
+    expect(parseTranscriptsSlice({
+      genes: ['A'], viewType: 'points', pointSize: 'big', focused: 9, colors: { A: 'x' },
+    })).toEqual({ genes: ['A'], viewType: 'points' });
   });
 });

@@ -161,12 +161,18 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     imageRestoreDoneRef.current = true;
     setChannelVisibility(parsedImageShare.visibility);
     setChannelContrast(parsedImageShare.contrast);
-  }, [parsedImageShare, omeTiffConfig, setChannelVisibility, setChannelContrast]);
+    if (parsedImageShare.colors) setChannelColorOverrides(parsedImageShare.colors);
+  }, [parsedImageShare, omeTiffConfig, setChannelVisibility, setChannelContrast, setChannelColorOverrides]);
 
-  // Serializes the live per-channel visibility + contrast (keyed by channel_number).
+  // Serializes the live per-channel visibility + contrast + color overrides
+  // (all keyed by channel_number). Color overrides are omitted when none are set.
   const serializeImageShare = useCallback(
-    () => ({ visibility: channelVisibility, contrast: channelContrast }),
-    [channelVisibility, channelContrast]
+    () => ({
+      visibility: channelVisibility,
+      contrast: channelContrast,
+      ...(Object.keys(channelColorOverrides).length ? { colors: channelColorOverrides } : {}),
+    }),
+    [channelVisibility, channelContrast, channelColorOverrides]
   );
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'image', serialize: serializeImageShare, dropped: NO_DROPPED }),

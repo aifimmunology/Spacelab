@@ -98,10 +98,41 @@ export function getSharedStateFromUrl(): SharedState | null {
 // ---- per-slice shape guards (pure) ----
 // Each returns a typed value or null. A null result means "skip restore for this
 // slice" — the malformed value never reaches a React setter.
+//
+// Identity fields ("what am I looking at": channels, gene selection, view type,
+// annotation) are validated STRICTLY — a bad one rejects the whole slice. The
+// optional SETTINGS fields (colors, opacities, sizes, thresholds, …) are validated
+// LENIENTLY — a malformed one is dropped individually so it can't take down the
+// rest of the restore, and a missing one falls back to the app default. This is
+// also what keeps old/new links cross-compatible: unknown keys are ignored,
+// absent keys no-op.
+
+function asFiniteNumber(x: unknown): number | undefined {
+  return typeof x === 'number' && Number.isFinite(x) ? x : undefined;
+}
+
+function asRgb(x: unknown): [number, number, number] | undefined {
+  return Array.isArray(x) && x.length === 3 && x.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ? [x[0] as number, x[1] as number, x[2] as number]
+    : undefined;
+}
+
+// Color override map keyed by channel number / celltype / gene name. Drops
+// malformed individual entries; returns undefined when absent or fully empty.
+function asColorMap(x: unknown): Record<string, [number, number, number]> | undefined {
+  if (!isPlainObject(x)) return undefined;
+  const out: Record<string, [number, number, number]> = {};
+  for (const k of Object.keys(x)) {
+    const rgb = asRgb(x[k]);
+    if (rgb) out[k] = rgb;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 
 export interface ImageShareValue {
   visibility: Record<string, boolean>; // by channel_number (JSON object keys are strings)
   contrast: Record<string, [number, number]>;
+  colors?: Record<string, [number, number, number]>; // per-channel color overrides
 }
 
 export function parseImageSlice(value: unknown): ImageShareValue | null {
@@ -117,23 +148,43 @@ export function parseImageSlice(value: unknown): ImageShareValue | null {
       return null;
     }
   }
-  return {
+  const out: ImageShareValue = {
     visibility: visibility as Record<string, boolean>,
     contrast: contrast as Record<string, [number, number]>,
   };
+  const colors = asColorMap(value.colors);
+  if (colors) out.colors = colors;
+  return out;
 }
+
+export type CellsRenderAs = 'solid' | 'outline';
+export type PolygonResolution = 'low' | 'medium' | 'high';
 
 export interface CellsShareValue {
   annotation: string | null; // the cell-annotation dropdown value
   hidden: string[]; // category NAMES whose layer is toggled off
+  opacity?: number; // polygon opacity slider
+  renderAs?: CellsRenderAs; // "view cells as": solid fill vs. outline
+  resolution?: PolygonResolution; // polygon resolution level
+  colors?: Record<string, [number, number, number]>; // per-celltype color overrides (by name)
 }
 
 export function parseCellsSlice(value: unknown): CellsShareValue | null {
   if (!isPlainObject(value)) return null;
-  const { annotation, hidden } = value;
+  const { annotation, hidden, renderAs, resolution } = value;
   if (annotation !== null && typeof annotation !== 'string') return null;
   if (!Array.isArray(hidden) || !hidden.every((h) => typeof h === 'string')) return null;
-  return { annotation: (annotation ?? null) as string | null, hidden: hidden as string[] };
+  const out: CellsShareValue = {
+    annotation: (annotation ?? null) as string | null,
+    hidden: hidden as string[],
+  };
+  const opacity = asFiniteNumber(value.opacity);
+  if (opacity !== undefined) out.opacity = opacity;
+  if (renderAs === 'solid' || renderAs === 'outline') out.renderAs = renderAs;
+  if (resolution === 'low' || resolution === 'medium' || resolution === 'high') out.resolution = resolution;
+  const colors = asColorMap(value.colors);
+  if (colors) out.colors = colors;
+  return out;
 }
 
 export type TranscriptsViewType = 'points' | 'heatmap' | 'paired';
@@ -142,18 +193,42 @@ export interface TranscriptsShareValue {
   genes: string[];
   viewType: TranscriptsViewType;
   paired?: [string, string]; // only when viewType === 'paired'
+  focused?: string; // gene shown as the single-gene heatmap
+  pointSize?: number;
+  maxPoints?: number;
+  qScore?: number; // transcript quality-score threshold
+  heatmapOpacity?: number;
+  gridSize?: number; // heatmap grid / radius size
+  blendedUpperBound?: number; // paired-heatmap upper bound
+  colors?: Record<string, [number, number, number]>; // per-gene color overrides (by name)
 }
 
 export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | null {
   if (!isPlainObject(value)) return null;
-  const { genes, viewType, paired } = value;
+  const { genes, viewType, paired, focused } = value;
   if (!Array.isArray(genes) || !genes.every((g) => typeof g === 'string')) return null;
   if (viewType !== 'points' && viewType !== 'heatmap' && viewType !== 'paired') return null;
+  const out: TranscriptsShareValue = { genes: genes as string[], viewType };
   if (viewType === 'paired') {
     if (!Array.isArray(paired) || paired.length !== 2 || !paired.every((p) => typeof p === 'string')) {
       return null;
     }
-    return { genes: genes as string[], viewType, paired: [paired[0] as string, paired[1] as string] };
+    out.paired = [paired[0] as string, paired[1] as string];
   }
-  return { genes: genes as string[], viewType };
+  if (typeof focused === 'string') out.focused = focused;
+  const pointSize = asFiniteNumber(value.pointSize);
+  if (pointSize !== undefined) out.pointSize = pointSize;
+  const maxPoints = asFiniteNumber(value.maxPoints);
+  if (maxPoints !== undefined) out.maxPoints = maxPoints;
+  const qScore = asFiniteNumber(value.qScore);
+  if (qScore !== undefined) out.qScore = qScore;
+  const heatmapOpacity = asFiniteNumber(value.heatmapOpacity);
+  if (heatmapOpacity !== undefined) out.heatmapOpacity = heatmapOpacity;
+  const gridSize = asFiniteNumber(value.gridSize);
+  if (gridSize !== undefined) out.gridSize = gridSize;
+  const blendedUpperBound = asFiniteNumber(value.blendedUpperBound);
+  if (blendedUpperBound !== undefined) out.blendedUpperBound = blendedUpperBound;
+  const colors = asColorMap(value.colors);
+  if (colors) out.colors = colors;
+  return out;
 }

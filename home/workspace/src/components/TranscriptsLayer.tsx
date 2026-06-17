@@ -258,6 +258,8 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       else resolved.push({ label: name, value: idx });
     });
 
+    // Selection + settings are set together so the data fetch (which depends on
+    // selection + qScore + maxPoints) runs once with the final values.
     setSelection(resolved);
     setViewType(parsedTranscriptsShare.viewType);
     setMenuAlignment(parsedTranscriptsShare.viewType);
@@ -269,19 +271,48 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       parsedTranscriptsShare.paired.forEach(p => { if (!resolvedNames.has(p)) dropped.add(p); });
     }
 
-    if (dropped.size > 0) setShareDropped(Array.from(dropped));
-  }, [parsedTranscriptsShare, transcriptNames, selectedDatasetUUID, setSelection, setViewType, setMenuAlignment, setPairedTranscripts]);
+    // focused heatmap gene — only if it resolved into the selection; otherwise the
+    // selection-sync effect above defaults it to the first gene.
+    if (parsedTranscriptsShare.focused && resolved.some(r => r.label === parsedTranscriptsShare.focused)) {
+      setFocusedTranscript(parsedTranscriptsShare.focused);
+    }
 
-  // Serializes the gene selection (by label) + view type, plus the paired genes
-  // when in paired mode.
+    if (parsedTranscriptsShare.pointSize !== undefined) setPointSize(parsedTranscriptsShare.pointSize);
+    if (parsedTranscriptsShare.maxPoints !== undefined) setMaxPoints(parsedTranscriptsShare.maxPoints);
+    if (parsedTranscriptsShare.qScore !== undefined) setQScoreThreshold(parsedTranscriptsShare.qScore);
+    if (parsedTranscriptsShare.heatmapOpacity !== undefined) setHeatmapOpacity(parsedTranscriptsShare.heatmapOpacity);
+    if (parsedTranscriptsShare.gridSize !== undefined) setHeatmapGridSize(parsedTranscriptsShare.gridSize);
+    if (parsedTranscriptsShare.blendedUpperBound !== undefined) setBlendedHeatmapUpperBound(parsedTranscriptsShare.blendedUpperBound);
+    if (parsedTranscriptsShare.colors) setTranscriptColorOverrides(parsedTranscriptsShare.colors);
+
+    if (dropped.size > 0) setShareDropped(Array.from(dropped));
+  }, [parsedTranscriptsShare, transcriptNames, selectedDatasetUUID, setSelection, setViewType, setMenuAlignment, setPairedTranscripts, setFocusedTranscript, setPointSize, setMaxPoints, setQScoreThreshold, setHeatmapOpacity, setHeatmapGridSize, setBlendedHeatmapUpperBound, setTranscriptColorOverrides]);
+
+  // Serializes the gene selection (by label) + view type + the paired/focused
+  // genes + all transcript display settings (point size, max points, Q-score
+  // threshold, heatmap opacity/grid size, paired upper bound). Paired/focused/
+  // color overrides are omitted when not applicable / empty.
   const serializeTranscriptsShare = useCallback(() => {
-    const base: { genes: string[]; viewType: string; paired?: string[] } = {
+    const base: {
+      genes: string[]; viewType: string;
+      pointSize: number; maxPoints: number; qScore: number;
+      heatmapOpacity: number; gridSize: number; blendedUpperBound: number;
+      paired?: string[]; focused?: string; colors?: Record<string, [number, number, number]>;
+    } = {
       genes: selection.map(s => s.label),
       viewType,
+      pointSize,
+      maxPoints,
+      qScore: qScoreThreshold,
+      heatmapOpacity,
+      gridSize: heatmapGridSize,
+      blendedUpperBound: blendedHeatmapUpperBound,
     };
     if (viewType === 'paired') base.paired = pairedTranscripts.slice(0, 2);
+    if (focusedTranscript) base.focused = focusedTranscript;
+    if (Object.keys(transcriptColorOverrides).length) base.colors = transcriptColorOverrides;
     return base;
-  }, [selection, viewType, pairedTranscripts]);
+  }, [selection, viewType, pointSize, maxPoints, qScoreThreshold, heatmapOpacity, heatmapGridSize, blendedHeatmapUpperBound, pairedTranscripts, focusedTranscript, transcriptColorOverrides]);
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'transcripts', serialize: serializeTranscriptsShare, dropped: shareDropped }),
     [serializeTranscriptsShare, shareDropped]

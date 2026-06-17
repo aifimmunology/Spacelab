@@ -356,11 +356,33 @@ export const useCellsLayer = (selectedDatasetUUID: string | null, cellsLayerVisi
     }
   }, [parsedCellsShare, cellsDataState.cellAnnotationsCats, cellsDataState.cellAnnotationsSelection, setLayerVisibility]);
 
-  // Serializes the annotation dropdown value + the categories toggled off (by name).
+  // Shared-view restore: cell display settings (opacity, solid/outline, resolution,
+  // color overrides). Independent of data loading, applied once. Setting the
+  // resolution also marks the cell-count auto-default (above) as done for this
+  // dataset so it can't clobber the shared value. See utils/shareState.ts contract.
+  const cellsSettingsRestoredRef = useRef(false);
+  useEffect(() => {
+    if (!parsedCellsShare || cellsSettingsRestoredRef.current || !selectedDatasetUUID) return;
+    cellsSettingsRestoredRef.current = true;
+    if (parsedCellsShare.opacity !== undefined) setPolygonOpacity(parsedCellsShare.opacity);
+    if (parsedCellsShare.renderAs !== undefined) setCellsMenuAlignment(parsedCellsShare.renderAs);
+    if (parsedCellsShare.resolution !== undefined) {
+      setPolygonResolutionLevel(parsedCellsShare.resolution);
+      resolutionDefaultedRef.current.add(selectedDatasetUUID);
+    }
+    if (parsedCellsShare.colors) setCellColorOverrides(parsedCellsShare.colors);
+  }, [parsedCellsShare, selectedDatasetUUID, setPolygonOpacity, setCellsMenuAlignment, setPolygonResolutionLevel, setCellColorOverrides]);
+
+  // Serializes the annotation dropdown value, the categories toggled off (by name),
+  // and the cell display settings. Color overrides are omitted when none are set.
   const serializeCellsShare = useCallback(() => ({
     annotation: cellsDataState.cellAnnotationsSelection?.value ?? null,
     hidden: cellsDataState.cellAnnotationsCats.filter((_, i) => layerVisibility[i] === false),
-  }), [cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, layerVisibility]);
+    opacity: polygonOpacity,
+    renderAs: cellsMenuAlignment,
+    resolution: polygonResolutionLevel,
+    ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
+  }), [cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, layerVisibility, polygonOpacity, cellsMenuAlignment, polygonResolutionLevel, cellColorOverrides]);
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'cells', serialize: serializeCellsShare, dropped: shareDropped }),
     [serializeCellsShare, shareDropped]

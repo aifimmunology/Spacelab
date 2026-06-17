@@ -15,6 +15,9 @@ import { useOMEZarrConfig } from './DataLoaders';
 import { ROOT_URL } from '../config/constants';
 import { formatScaleBarDistance } from '../utils/functions';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
+import { parseImageSlice, type ShareSlice } from '../utils/shareState';
+
+const NO_DROPPED: string[] = []; // image channels are uuid-stable, so nothing is ever dropped
 
 // --- custom hook to persist state automatically by dataset UUID ---
 function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
@@ -41,7 +44,7 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 // overview + bounding box, and the tissue sidebar UI. Mirrors useCellsLayer /
 // useTranscriptsLayer. `loader` and `viewState` are returned because the DeckGL
 // views, minimap, and scale-bar legend (still composed in deckLayers) need them.
-export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVisible: boolean) => {
+export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVisible: boolean, sharedValue?: unknown) => {
   const [loader, setLoader] = useState<OmeTiffDataType | null>(null);
   const { omeTiffConfig } = useOMEZarrConfig(loader);
   const [viewState, setViewState] = useState<any>(null);
@@ -143,6 +146,32 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
       });
     }
   }, [omeTiffConfig, setChannelVisibility, setChannelContrast]);
+
+  // --- Shared-view restore (see utils/shareState.ts contract) ---
+  // When opened from a ?share link for THIS dataset, overwrite the seed-if-empty
+  // channel defaults above with the shared visibility + contrast, exactly once.
+  // The guard flips synchronously before the setters so StrictMode's double-effect
+  // (and omeTiffConfig re-renders) can't re-apply it and clobber later user edits.
+  // NOTE: refactoring the seed effect above must keep this restore running after
+  // it — there is no integration test guarding the restore path.
+  const imageRestoreDoneRef = useRef(false);
+  const parsedImageShare = useMemo(() => parseImageSlice(sharedValue), [sharedValue]);
+  useEffect(() => {
+    if (!parsedImageShare || imageRestoreDoneRef.current || !omeTiffConfig?.channels) return;
+    imageRestoreDoneRef.current = true;
+    setChannelVisibility(parsedImageShare.visibility);
+    setChannelContrast(parsedImageShare.contrast);
+  }, [parsedImageShare, omeTiffConfig, setChannelVisibility, setChannelContrast]);
+
+  // Serializes the live per-channel visibility + contrast (keyed by channel_number).
+  const serializeImageShare = useCallback(
+    () => ({ visibility: channelVisibility, contrast: channelContrast }),
+    [channelVisibility, channelContrast]
+  );
+  const shareSlice: ShareSlice = useMemo(
+    () => ({ key: 'image', serialize: serializeImageShare, dropped: NO_DROPPED }),
+    [serializeImageShare]
+  );
 
   const imageChannelProps = useMemo(() => {
     if (!omeTiffConfig?.channels) {
@@ -302,5 +331,6 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     omeTiffConfig,
     handleViewStateChange,
     renderControls,
+    shareSlice,
   };
 };

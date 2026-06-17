@@ -1,0 +1,151 @@
+import { describe, it, expect } from 'vitest';
+import {
+  encodeShareState,
+  decodeShareState,
+  parseImageSlice,
+  parseCellsSlice,
+  parseTranscriptsSlice,
+  type SharedState,
+} from './shareState';
+
+// Raw base64url encoder mirroring the module's internal one, so we can craft
+// payloads that decode to arbitrary (possibly malformed) JSON.
+function encodeRaw(s: string): string {
+  const bytes = new TextEncoder().encode(s);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+describe('encode/decode round-trip', () => {
+  it('round-trips a full shared state', () => {
+    const state: SharedState = {
+      v: 1,
+      uuid: 'abc-123',
+      slices: {
+        image: { visibility: { '0': true, '1': false }, contrast: { '0': [100, 9000] } },
+        cells: { annotation: 'CellTypist_predicted_labels', hidden: ['T cell', 'B cell'] },
+        transcripts: { genes: ['FOXP3', 'CD3E'], viewType: 'paired', paired: ['FOXP3', 'CD3E'] },
+      },
+    };
+    expect(decodeShareState(encodeShareState(state))).toEqual(state);
+  });
+
+  it('round-trips bytes that map to + and / in standard base64', () => {
+    // 0xFB 0xFF 0xBF chunks land on base64 indices 62 (+) and 63 (/); the
+    // url-safe alphabet must map them to - and _ and back losslessly.
+    const state: SharedState = { v: 1, uuid: 'ûÿ¿ÿï', slices: {} };
+    const encoded = encodeShareState(state);
+    expect(encoded).not.toMatch(/[+/=]/);
+    expect(decodeShareState(encoded)).toEqual(state);
+  });
+
+  it('round-trips unicode in names', () => {
+    const state: SharedState = {
+      v: 1,
+      uuid: 'u',
+      slices: { cells: { annotation: 'naïve—Tαβ', hidden: ['Zelltyp ②'] } },
+    };
+    expect(decodeShareState(encodeShareState(state))).toEqual(state);
+  });
+});
+
+describe('decode envelope validation', () => {
+  it('returns null for absent/empty param', () => {
+    expect(decodeShareState(null)).toBeNull();
+    expect(decodeShareState(undefined)).toBeNull();
+    expect(decodeShareState('')).toBeNull();
+  });
+
+  it('returns null for non-base64 / garbage', () => {
+    expect(decodeShareState('!!!not base64!!!')).toBeNull();
+    expect(decodeShareState('@@@@')).toBeNull();
+  });
+
+  it('returns null for valid base64 that is not JSON', () => {
+    expect(decodeShareState(encodeRaw('this is not json'))).toBeNull();
+  });
+
+  it('returns null when v !== 1', () => {
+    expect(decodeShareState(encodeRaw(JSON.stringify({ v: 2, uuid: 'x', slices: {} })))).toBeNull();
+    expect(decodeShareState(encodeRaw(JSON.stringify({ uuid: 'x', slices: {} })))).toBeNull();
+  });
+
+  it('returns null when uuid is missing or empty', () => {
+    expect(decodeShareState(encodeRaw(JSON.stringify({ v: 1, uuid: '', slices: {} })))).toBeNull();
+    expect(decodeShareState(encodeRaw(JSON.stringify({ v: 1, slices: {} })))).toBeNull();
+    expect(decodeShareState(encodeRaw(JSON.stringify({ v: 1, uuid: 5, slices: {} })))).toBeNull();
+  });
+
+  it('returns null when slices is missing or not a plain object', () => {
+    expect(decodeShareState(encodeRaw(JSON.stringify({ v: 1, uuid: 'x' })))).toBeNull();
+    expect(decodeShareState(encodeRaw(JSON.stringify({ v: 1, uuid: 'x', slices: [] })))).toBeNull();
+    expect(decodeShareState(encodeRaw(JSON.stringify({ v: 1, uuid: 'x', slices: 'no' })))).toBeNull();
+  });
+
+  it('returns null for a top-level JSON array', () => {
+    expect(decodeShareState(encodeRaw(JSON.stringify([1, 2, 3])))).toBeNull();
+  });
+
+  it('accepts unknown slice keys (forward-compatible)', () => {
+    const env = { v: 1, uuid: 'x', slices: { future: { a: 1 } } };
+    expect(decodeShareState(encodeRaw(JSON.stringify(env)))).toEqual(env);
+  });
+});
+
+describe('image slice guard', () => {
+  it('accepts a well-formed value', () => {
+    expect(parseImageSlice({ visibility: { '0': true, '1': false }, contrast: { '0': [1, 2] } })).toEqual({
+      visibility: { '0': true, '1': false },
+      contrast: { '0': [1, 2] },
+    });
+  });
+
+  it('rejects malformed shapes', () => {
+    expect(parseImageSlice('nope')).toBeNull();
+    expect(parseImageSlice(null)).toBeNull();
+    expect(parseImageSlice({ visibility: {} })).toBeNull(); // missing contrast
+    expect(parseImageSlice({ visibility: { '0': 'yes' }, contrast: {} })).toBeNull(); // non-boolean
+    expect(parseImageSlice({ visibility: {}, contrast: { '0': 'x' } })).toBeNull(); // non-array contrast
+    expect(parseImageSlice({ visibility: {}, contrast: { '0': [1] } })).toBeNull(); // wrong length
+    expect(parseImageSlice({ visibility: {}, contrast: { '0': [1, 'x'] } })).toBeNull(); // non-number
+  });
+});
+
+describe('cells slice guard', () => {
+  it('accepts well-formed values, including a null annotation', () => {
+    expect(parseCellsSlice({ annotation: null, hidden: [] })).toEqual({ annotation: null, hidden: [] });
+    expect(parseCellsSlice({ annotation: 'a', hidden: ['x', 'y'] })).toEqual({ annotation: 'a', hidden: ['x', 'y'] });
+  });
+
+  it('rejects malformed shapes', () => {
+    expect(parseCellsSlice('nope')).toBeNull();
+    expect(parseCellsSlice({ annotation: 3, hidden: [] })).toBeNull();
+    expect(parseCellsSlice({ annotation: 'a', hidden: 'x' })).toBeNull();
+    expect(parseCellsSlice({ annotation: 'a', hidden: [1, 2] })).toBeNull();
+  });
+});
+
+describe('transcripts slice guard', () => {
+  it('accepts points / heatmap / paired', () => {
+    expect(parseTranscriptsSlice({ genes: ['A'], viewType: 'points' })).toEqual({ genes: ['A'], viewType: 'points' });
+    expect(parseTranscriptsSlice({ genes: ['A', 'B'], viewType: 'heatmap' })).toEqual({
+      genes: ['A', 'B'],
+      viewType: 'heatmap',
+    });
+    expect(parseTranscriptsSlice({ genes: ['A', 'B'], viewType: 'paired', paired: ['A', 'B'] })).toEqual({
+      genes: ['A', 'B'],
+      viewType: 'paired',
+      paired: ['A', 'B'],
+    });
+  });
+
+  it('rejects malformed shapes', () => {
+    expect(parseTranscriptsSlice('nope')).toBeNull();
+    expect(parseTranscriptsSlice({ genes: 'FOXP3', viewType: 'points' })).toBeNull(); // string, not array
+    expect(parseTranscriptsSlice({ genes: ['A'], viewType: 'bogus' })).toBeNull();
+    expect(parseTranscriptsSlice({ genes: ['A'], viewType: 'paired' })).toBeNull(); // paired missing
+    expect(parseTranscriptsSlice({ genes: ['A'], viewType: 'paired', paired: ['A'] })).toBeNull(); // not a 2-tuple
+    expect(parseTranscriptsSlice({ genes: [1], viewType: 'points' })).toBeNull(); // non-string gene
+  });
+});

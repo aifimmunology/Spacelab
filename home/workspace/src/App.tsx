@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 
 // ui imports
 import {
-  Box, Container, Typography, CircularProgress
+  Box, Container, Typography, CircularProgress, Snackbar, Alert
 } from '@mui/material';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
@@ -25,6 +25,7 @@ import DatasetInfoDisplay from './components/Info';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
 import { handleImageDownload } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
+import { getSharedStateFromUrl, encodeShareState, SHARE_PARAM, type ShareSlice } from './utils/shareState';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
 
@@ -62,7 +63,28 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 const App: React.FC = () => {
 
   const deckRef = useRef<{ deck: typeof Deck }>(null);
-  const [selectedDatasetUUID, setSelectedDatasetUUID] = useState<string | null>(null);
+
+  // --- Shared-view restore: parse ?share once (non-reactive). See utils/shareState.ts. ---
+  const hadShareParam = useRef(new URLSearchParams(window.location.search).has(SHARE_PARAM));
+  const sharedStateRef = useRef(getSharedStateFromUrl());
+
+  // Initialize directly from the shared uuid so the landing page is skipped with
+  // no flash. The per-layer restore effects read sharedStateRef (not the URL).
+  const [selectedDatasetUUID, setSelectedDatasetUUID] = useState<string | null>(sharedStateRef.current?.uuid ?? null);
+
+  // ?share was present but failed to decode → surface a distinct error (vs. the
+  // silent no-param landing).
+  const [shareDecodeFailedOpen, setShareDecodeFailedOpen] = useState(
+    hadShareParam.current && sharedStateRef.current === null
+  );
+
+  // A slice's restored value, but only while the shared uuid is the one being
+  // viewed — so nothing bleeds into a different tissue after a switch.
+  const sliceValue = (key: string): unknown =>
+    sharedStateRef.current && sharedStateRef.current.uuid === selectedDatasetUUID
+      ? sharedStateRef.current.slices[key]
+      : undefined;
+
   const [mode, setMode] = useState<'light' | 'dark'>(getSystemTheme());
 
   useEffect(() => {
@@ -74,6 +96,16 @@ const App: React.FC = () => {
     return () => {
       media.removeEventListener('change', listener);
     };
+  }, []);
+
+  // Strip ?share from the address bar once, after sharedStateRef is captured.
+  // Restore reads the ref (not the URL), so a later reload (or copying from the
+  // address bar) starts fresh instead of re-applying the original shared view.
+  // (STANDARD — see utils/shareState.ts)
+  useEffect(() => {
+    if (hadShareParam.current) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
   }, []);
 
   const theme = useMemo(() => createTheme({
@@ -125,11 +157,11 @@ const App: React.FC = () => {
   // Tissue image layer (OME-Zarr loading, view state, channels, image layers,
   // minimap) lives in its own hook; tissueLayerVisible (the eye toggle) stays
   // here and is passed in.
-  const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible);
+  const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible, sliceValue('image'));
 
   // Cells layer (state, polygon worker, layer construction, sidebar UI) lives in
   // its own hook; cellsLayerVisible (the eye toggle) stays here and is passed in.
-  const cells = useCellsLayer(selectedDatasetUUID, cellsLayerVisible);
+  const cells = useCellsLayer(selectedDatasetUUID, cellsLayerVisible, sliceValue('cells'));
 
   const {
     layers: transcriptLayers,
@@ -140,7 +172,31 @@ const App: React.FC = () => {
     viewType: transcriptsViewType,
     countRange: transcriptHeatmapCountRange,
     pairedTranscripts,
-  } = useTranscriptsLayer(dataVisibility.transcripts, selectedDatasetUUID);
+    shareSlice: transcriptsShareSlice,
+  } = useTranscriptsLayer(dataVisibility.transcripts, selectedDatasetUUID, sliceValue('transcripts'));
+
+  // --- Share-link composer: collect each layer's self-contained slice. Adding a
+  // new shareable slice = return a shareSlice from its hook + add it here. ---
+  const shareSlices: ShareSlice[] = [image.shareSlice, cells.shareSlice, transcriptsShareSlice];
+  const droppedShareNames = shareSlices.flatMap(s => s.dropped);
+
+  const getShareUrl = (): string => {
+    if (!selectedDatasetUUID) return window.location.href;
+    const slices: Record<string, unknown> = {};
+    for (const s of shareSlices) {
+      const value = s.serialize();
+      if (value !== undefined) slices[s.key] = value;
+    }
+    const blob = encodeShareState({ v: 1, uuid: selectedDatasetUUID, slices });
+    return `${window.location.origin}${window.location.pathname}?${SHARE_PARAM}=${blob}`;
+  };
+
+  // Soft warning when a restored blob referenced genes/categories no longer in
+  // this dataset (partial restore).
+  const [shareDroppedOpen, setShareDroppedOpen] = useState(false);
+  useEffect(() => {
+    if (droppedShareNames.length > 0) setShareDroppedOpen(true);
+  }, [droppedShareNames.length]);
 
   return (
     <ThemeProvider theme={theme}>
@@ -156,7 +212,29 @@ const App: React.FC = () => {
           backgroundColor: 'black',
         }}
       >
-        <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} isTissueSelected={!!selectedDatasetUUID} />
+        <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} isTissueSelected={!!selectedDatasetUUID} getShareUrl={getShareUrl} />
+
+        <Snackbar
+          open={shareDecodeFailedOpen}
+          autoHideDuration={6000}
+          onClose={() => setShareDecodeFailedOpen(false)}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        >
+          <Alert severity="error" variant="filled" onClose={() => setShareDecodeFailedOpen(false)}>
+            Failed to load shared view — the link may be corrupted.
+          </Alert>
+        </Snackbar>
+
+        <Snackbar
+          open={shareDroppedOpen}
+          autoHideDuration={8000}
+          onClose={() => setShareDroppedOpen(false)}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        >
+          <Alert severity="warning" variant="filled" onClose={() => setShareDroppedOpen(false)}>
+            {`Some shared selections are no longer in this dataset${droppedShareNames.length ? `: ${droppedShareNames.join(', ')}` : ''}.`}
+          </Alert>
+        </Snackbar>
 
         {!selectedDatasetUUID ? (
           <MultiTissueLandingPage mode={mode} onSelectTissue={setSelectedDatasetUUID} />

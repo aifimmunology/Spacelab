@@ -33,6 +33,7 @@ import CustomLoadingCircle from '../ui/Loading';
 import ViewTranscriptsAsToggle, { TranscriptHeatmapColorBar } from '../ui/TranscriptsLayerMenu';
 import ProportionBar from '../ui/ProportionBar';
 import { Icon as IconifyIcon } from '@iconify/react';
+import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
 
 
 // --- CUSTOM HOOK: Persists state automatically by dataset UUID ---
@@ -135,7 +136,7 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
 };
 
 // main hook for the transcripts layer
-export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: string | null) => {
+export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: string | null, sharedValue?: unknown) => {
   const { names: transcriptNames, isAvailable, loading: namesLoading } = useTranscriptAvailability(selectedDatasetUUID);
 
   // --- CHANGED: Apply the per-dataset state hook ---
@@ -233,6 +234,58 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       }
     });
   }, [viewType, pairedTranscripts, pairedData, fetchingData, heatmapGridSize, blendedHeatmapUpperBound, selectedDatasetUUID, setFetchingData, setPairedData]);
+
+
+  // --- Shared-view restore (see utils/shareState.ts contract) ---
+  // Once the gene names have loaded for THIS dataset, restore the shared gene
+  // selection + view type (+ the 2 paired genes when paired), exactly once.
+  // selection is set first so the prune effect above keeps the pair, and the
+  // paired-data fetch effect above then runs. Genes no longer in the panel are
+  // dropped. Guard flips synchronously so StrictMode's double-effect can't re-fire.
+  const [shareDropped, setShareDropped] = useState<string[]>([]);
+  const parsedTranscriptsShare = useMemo(() => parseTranscriptsSlice(sharedValue), [sharedValue]);
+  const transcriptsRestoredRef = useRef(false);
+  useEffect(() => {
+    if (!parsedTranscriptsShare || transcriptsRestoredRef.current || !selectedDatasetUUID) return;
+    if (!transcriptNames || transcriptNames.length === 0) return; // wait for the gene panel
+    transcriptsRestoredRef.current = true;
+
+    const resolved: { label: string; value: number }[] = [];
+    const dropped = new Set<string>();
+    parsedTranscriptsShare.genes.forEach(name => {
+      const idx = transcriptNames.indexOf(name);
+      if (idx === -1) dropped.add(name);
+      else resolved.push({ label: name, value: idx });
+    });
+
+    setSelection(resolved);
+    setViewType(parsedTranscriptsShare.viewType);
+    setMenuAlignment(parsedTranscriptsShare.viewType);
+
+    if (parsedTranscriptsShare.viewType === 'paired' && parsedTranscriptsShare.paired) {
+      const resolvedNames = new Set(resolved.map(r => r.label));
+      const pair = parsedTranscriptsShare.paired.filter(p => resolvedNames.has(p));
+      setPairedTranscripts(pair);
+      parsedTranscriptsShare.paired.forEach(p => { if (!resolvedNames.has(p)) dropped.add(p); });
+    }
+
+    if (dropped.size > 0) setShareDropped(Array.from(dropped));
+  }, [parsedTranscriptsShare, transcriptNames, selectedDatasetUUID, setSelection, setViewType, setMenuAlignment, setPairedTranscripts]);
+
+  // Serializes the gene selection (by label) + view type, plus the paired genes
+  // when in paired mode.
+  const serializeTranscriptsShare = useCallback(() => {
+    const base: { genes: string[]; viewType: string; paired?: string[] } = {
+      genes: selection.map(s => s.label),
+      viewType,
+    };
+    if (viewType === 'paired') base.paired = pairedTranscripts.slice(0, 2);
+    return base;
+  }, [selection, viewType, pairedTranscripts]);
+  const shareSlice: ShareSlice = useMemo(
+    () => ({ key: 'transcripts', serialize: serializeTranscriptsShare, dropped: shareDropped }),
+    [serializeTranscriptsShare, shareDropped]
+  );
 
 
   const { transcriptsData, loading: dataLoading } = useTranscriptsData(
@@ -761,6 +814,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     viewType,
     colorMap,
     isLoading: namesLoading || dataLoading,
-    pairedTranscripts
+    pairedTranscripts,
+    shareSlice
   };
 };

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AppBar,
   Toolbar,
@@ -6,7 +6,9 @@ import {
   IconButton,
   Link,
   Box,
-  Button
+  Button,
+  Snackbar,
+  Alert
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
@@ -23,6 +25,9 @@ interface HeaderBarProps {
   title?: string;
   datasetConfig: DatasetConfig;
   isTissueSelected: boolean;
+  // Builds the shareable URL for the current view. When present and a tissue is
+  // selected, a share button is shown that copies it to the clipboard.
+  getShareUrl?: () => string;
 }
 
 // 1. Dynamically generate the CSS keyframe string based on the array length
@@ -60,7 +65,30 @@ export const PulsingText = ({ children = 'immunology/' }: { children?: React.Rea
   );
 };
 
-export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissueSelected }: HeaderBarProps) {
+export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissueSelected, getShareUrl }: HeaderBarProps) {
+
+  // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
+  // non-localhost) — show the URL for the user to copy manually.
+  const [shareSnack, setShareSnack] = useState<{ open: boolean; copied: boolean; url: string }>({
+    open: false, copied: false, url: '',
+  });
+
+  const handleShare = async () => {
+    if (!getShareUrl) return;
+    const url = getShareUrl();
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setShareSnack({ open: true, copied: true, url });
+        return;
+      }
+    } catch {
+      // fall through to the manual-copy fallback below
+    }
+    setShareSnack({ open: true, copied: false, url });
+  };
+
+  const closeShareSnack = () => setShareSnack(prev => ({ ...prev, open: false }));
 
   return (
     <AppBar position="static"
@@ -99,6 +127,17 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissu
             Study Overview
           </Link> */}
 
+          {/* Share current view */}
+          {isTissueSelected && getShareUrl && (
+            <IconButton
+              onClick={handleShare}
+              title="Copy a shareable link to this view"
+              aria-label="Copy a shareable link to this view"
+              sx={{ color: 'white' }}>
+              <Icon icon="ph:share-network" height={ICON_HEIGHT} />
+            </IconButton>
+          )}
+
           {/* Dark Mode Toggle */}
           <IconButton
             onClick={() => setMode((prev: 'light' | 'dark') => (prev === 'light' ? 'dark' : 'light'))}
@@ -112,6 +151,26 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissu
 
         </Box>
       </Toolbar>
+
+      <Snackbar
+        open={shareSnack.open}
+        autoHideDuration={shareSnack.copied ? 2500 : null}
+        onClose={closeShareSnack}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        {shareSnack.copied ? (
+          <Alert severity="success" variant="filled" onClose={closeShareSnack}>
+            Link copied
+          </Alert>
+        ) : (
+          <Alert severity="info" variant="filled" onClose={closeShareSnack} sx={{ maxWidth: 480 }}>
+            Copy this link:&nbsp;
+            <Box component="span" sx={{ userSelect: 'all', wordBreak: 'break-all', fontFamily: 'monospace' }}>
+              {shareSnack.url}
+            </Box>
+          </Alert>
+        )}
+      </Snackbar>
     </AppBar>
   );
 }

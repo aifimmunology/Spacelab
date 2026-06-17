@@ -51,6 +51,12 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
 
   const extensions = useMemo(() => [new ColorPaletteExtension()], []);
 
+  // Shared-view restore: parse the image slice once (channels + camera). The
+  // viewport is applied in the initial setViewState below so the shared camera
+  // is the FIRST thing rendered (no flash of the default fit). See utils/shareState.ts.
+  const parsedImageShare = useMemo(() => parseImageSlice(sharedValue), [sharedValue]);
+  const viewportRestoredRef = useRef(false);
+
   useEffect(() => {
     if (!selectedDatasetUUID) {
       // Returning to the landing page: clear the image so the next selection
@@ -70,8 +76,18 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
 
         if (loader && loader.data) {
           const defaultViewState = getDefaultInitialViewState(loader.data, { height: window.innerHeight, width: window.innerWidth }, 0.5) as any;
+          // On first load from a ?share link, open directly at the shared camera
+          // (target + zoom). Once-guarded so navigating away and back to this
+          // tissue resets to the default fit rather than re-snapping.
+          const sharedViewport = viewportRestoredRef.current ? undefined : parsedImageShare?.viewport;
+          if (sharedViewport) viewportRestoredRef.current = true;
           setViewState({
-            detail: { ...defaultViewState, id: 'detail' },
+            detail: {
+              ...defaultViewState,
+              id: 'detail',
+              ...(sharedViewport?.target !== undefined ? { target: sharedViewport.target } : {}),
+              ...(sharedViewport?.zoom !== undefined ? { zoom: sharedViewport.zoom } : {}),
+            },
             overview: { ...defaultViewState, id: 'overview', zoom: defaultViewState.zoom - 2.5 }
           });
         }
@@ -79,7 +95,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
       .catch(console.error);
 
     return () => { mounted = false; };
-  }, [selectedDatasetUUID]);
+  }, [selectedDatasetUUID, parsedImageShare]);
 
   const boundingBoxLayer = useMemo(() => {
     if (!viewState?.detail) return null;
@@ -155,7 +171,6 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
   // NOTE: refactoring the seed effect above must keep this restore running after
   // it — there is no integration test guarding the restore path.
   const imageRestoreDoneRef = useRef(false);
-  const parsedImageShare = useMemo(() => parseImageSlice(sharedValue), [sharedValue]);
   useEffect(() => {
     if (!parsedImageShare || imageRestoreDoneRef.current || !omeTiffConfig?.channels) return;
     imageRestoreDoneRef.current = true;
@@ -164,15 +179,26 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     if (parsedImageShare.colors) setChannelColorOverrides(parsedImageShare.colors);
   }, [parsedImageShare, omeTiffConfig, setChannelVisibility, setChannelContrast, setChannelColorOverrides]);
 
-  // Serializes the live per-channel visibility + contrast + color overrides
-  // (all keyed by channel_number). Color overrides are omitted when none are set.
+  // Serializes the live per-channel visibility + contrast + color overrides (all
+  // keyed by channel_number) plus the detail-view camera (pan + zoom). Color
+  // overrides and viewport are omitted when not set.
   const serializeImageShare = useCallback(
-    () => ({
-      visibility: channelVisibility,
-      contrast: channelContrast,
-      ...(Object.keys(channelColorOverrides).length ? { colors: channelColorOverrides } : {}),
-    }),
-    [channelVisibility, channelContrast, channelColorOverrides]
+    () => {
+      const detail = viewState?.detail;
+      const viewport = detail && (detail.target !== undefined || detail.zoom !== undefined)
+        ? {
+            ...(detail.target !== undefined ? { target: detail.target } : {}),
+            ...(detail.zoom !== undefined ? { zoom: detail.zoom } : {}),
+          }
+        : undefined;
+      return {
+        visibility: channelVisibility,
+        contrast: channelContrast,
+        ...(Object.keys(channelColorOverrides).length ? { colors: channelColorOverrides } : {}),
+        ...(viewport ? { viewport } : {}),
+      };
+    },
+    [channelVisibility, channelContrast, channelColorOverrides, viewState]
   );
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'image', serialize: serializeImageShare, dropped: NO_DROPPED }),

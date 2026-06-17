@@ -129,10 +129,39 @@ function asColorMap(x: unknown): Record<string, [number, number, number]> | unde
   return Object.keys(out).length ? out : undefined;
 }
 
+function asNumberArray(x: unknown): number[] | undefined {
+  return Array.isArray(x) && x.length > 0 && x.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ? (x as number[])
+    : undefined;
+}
+
+// Orthographic camera: `target` is the [x, y(, z)] center, `zoom` a scalar (or
+// per-axis array). Each field is validated independently; returns undefined if
+// neither survives.
+export interface ViewportShareValue {
+  target?: number[];
+  zoom?: number | number[];
+}
+
+function asViewport(x: unknown): ViewportShareValue | undefined {
+  if (!isPlainObject(x)) return undefined;
+  const out: ViewportShareValue = {};
+  const target = asNumberArray(x.target);
+  if (target && target.length >= 2) out.target = target;
+  const zoomNum = asFiniteNumber(x.zoom);
+  if (zoomNum !== undefined) out.zoom = zoomNum;
+  else {
+    const zoomArr = asNumberArray(x.zoom);
+    if (zoomArr) out.zoom = zoomArr;
+  }
+  return out.target !== undefined || out.zoom !== undefined ? out : undefined;
+}
+
 export interface ImageShareValue {
   visibility: Record<string, boolean>; // by channel_number (JSON object keys are strings)
   contrast: Record<string, [number, number]>;
   colors?: Record<string, [number, number, number]>; // per-channel color overrides
+  viewport?: ViewportShareValue; // detail-view camera (pan + zoom) over the whole scene
 }
 
 export function parseImageSlice(value: unknown): ImageShareValue | null {
@@ -154,6 +183,8 @@ export function parseImageSlice(value: unknown): ImageShareValue | null {
   };
   const colors = asColorMap(value.colors);
   if (colors) out.colors = colors;
+  const viewport = asViewport(value.viewport);
+  if (viewport) out.viewport = viewport;
   return out;
 }
 

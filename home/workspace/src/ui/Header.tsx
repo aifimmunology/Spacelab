@@ -6,9 +6,9 @@ import {
   IconButton,
   Link,
   Box,
-  Button,
   Snackbar,
-  Alert
+  Alert,
+  Tooltip
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
@@ -25,6 +25,7 @@ interface HeaderBarProps {
   title?: string;
   datasetConfig: DatasetConfig;
   isTissueSelected: boolean;
+  onDownloadImage: () => void;
   // Builds the shareable URL for the current view. When present and a tissue is
   // selected, a share button is shown that copies it to the clipboard.
   getShareUrl?: () => string;
@@ -65,7 +66,7 @@ export const PulsingText = ({ children = 'immunology/' }: { children?: React.Rea
   );
 };
 
-export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissueSelected, getShareUrl }: HeaderBarProps) {
+export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissueSelected, getShareUrl, onDownloadImage }: HeaderBarProps) {
 
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
@@ -126,16 +127,24 @@ export default function HeaderBar({ theme, mode, setMode, datasetConfig, isTissu
             <Icon icon="fluent:document-one-page-beaker-16-regular" height={ICON_HEIGHT} />
             Study Overview
           </Link> */}
+          {/* Image saver — download current view (only with a tissue loaded) */}
+          {isTissueSelected && (
+            <Tooltip title="Download current view as image with legends" placement="bottom" arrow>
+              <IconButton onClick={onDownloadImage} sx={{ color: 'white' }}>
+                <Icon icon="hugeicons:image-download-02" width={ICON_WIDTH} height={ICON_HEIGHT} />
+              </IconButton>
+            </Tooltip>
+          )}
 
           {/* Share current view */}
           {isTissueSelected && getShareUrl && (
-            <IconButton
-              onClick={handleShare}
-              title="Copy a shareable link to this view"
-              aria-label="Copy a shareable link to this view"
-              sx={{ color: 'white' }}>
-              <Icon icon="ph:share-network" height={ICON_HEIGHT} />
-            </IconButton>
+            <Tooltip title="Copy a shareable link to this view" placement="bottom" arrow>
+              <IconButton
+                onClick={handleShare}
+                sx={{ color: 'white' }}>
+                <Icon icon="ph:share-network" height={ICON_HEIGHT} />
+              </IconButton>
+            </Tooltip>
           )}
 
           {/* Dark Mode Toggle */}

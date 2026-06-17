@@ -22,7 +22,6 @@ interface SideBarMenuProps {
   cellsBadgeContent: number;
 
   onReturnToSelection: () => void;
-  onDownloadImage: () => void;
 
   // section content renderers
   renderDatasetInfo: () => React.ReactNode;
@@ -49,7 +48,6 @@ export default function SideBarMenu({
   transcriptSelectionCount,
   cellsBadgeContent,
   onReturnToSelection,
-  onDownloadImage,
   renderDatasetInfo,
   renderTissueControls,
   renderCellsControls,
@@ -178,19 +176,6 @@ export default function SideBarMenu({
         )}
 
         <Box sx={{ flexGrow: 1 }} />
-
-        <Tooltip title="Download current view as image with legends" placement="right" arrow>
-          <IconButton
-            onClick={onDownloadImage}
-            sx={{
-              width: HEADER_HEIGHT,
-              height: 48,
-              borderRadius: 0,
-            }}
-          >
-            <Icon icon="hugeicons:image-download-02" width={ICON_WIDTH} height={ICON_HEIGHT} />
-          </IconButton>
-        </Tooltip>
 
         <Typography
           variant="caption"

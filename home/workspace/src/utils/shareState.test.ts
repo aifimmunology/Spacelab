@@ -27,6 +27,7 @@ describe('encode/decode round-trip', () => {
           visibility: { '0': true, '1': false },
           contrast: { '0': [100, 9000] },
           colors: { '0': [255, 0, 0] },
+          viewport: { target: [3500, 7600], zoom: -2.5 },
         },
         cells: {
           annotation: 'CellTypist_predicted_labels',
@@ -144,6 +145,22 @@ describe('image slice guard', () => {
     });
     // colors not an object → omitted entirely, core slice still valid
     expect(parseImageSlice({ visibility: {}, contrast: {}, colors: 'nope' })).toEqual({ visibility: {}, contrast: {} });
+  });
+
+  it('accepts a viewport (target + zoom); drops malformed ones', () => {
+    expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: { target: [3500, 7600], zoom: -2.5 } })).toEqual({
+      visibility: {}, contrast: {}, viewport: { target: [3500, 7600], zoom: -2.5 },
+    });
+    // partial viewport (zoom only) is fine
+    expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: { zoom: 1 } })).toEqual({
+      visibility: {}, contrast: {}, viewport: { zoom: 1 },
+    });
+    // bad target (too short / non-numeric) and bad zoom drop those fields; an
+    // empty viewport is omitted entirely, core slice still valid
+    expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: { target: [1], zoom: 'x' } })).toEqual({
+      visibility: {}, contrast: {},
+    });
+    expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: 'nope' })).toEqual({ visibility: {}, contrast: {} });
   });
 });
 

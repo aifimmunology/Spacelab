@@ -198,6 +198,16 @@ const App: React.FC = () => {
     if (droppedShareNames.length > 0) setShareDroppedOpen(true);
   }, [droppedShareNames.length]);
 
+  // Capture the current DeckGL view (with legends) as a downloadable image.
+  // Triggered from the header's image-saver button; no-ops safely if the deck
+  // isn't mounted yet.
+  const onDownloadImage = () => handleImageDownload(
+    deckRef,
+    cells.cellsDataState.cellAnnotationsSelection, cells.cellsDataState.cellAnnotationsCats, cells.cellAnnotationsColorMap,
+    transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, cells.layerVisibility, pairedTranscripts,
+    cells.cellColorOverrides, cells.celltypeHierarchy, tissueManifestEntry,
+    cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange);
+
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
@@ -212,7 +222,7 @@ const App: React.FC = () => {
           backgroundColor: 'black',
         }}
       >
-        <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} isTissueSelected={!!selectedDatasetUUID} getShareUrl={getShareUrl} />
+        <HeaderBar theme={theme} mode={mode} setMode={setMode} datasetConfig={datasetConfig} isTissueSelected={!!selectedDatasetUUID} getShareUrl={getShareUrl} onDownloadImage={onDownloadImage} />
 
         <Snackbar
           open={shareDecodeFailedOpen}
@@ -271,12 +281,6 @@ const App: React.FC = () => {
                 setSelectedDatasetUUID(null);
                 setActiveSection(null);
               }}
-              onDownloadImage={() => handleImageDownload(
-                deckRef,
-                cells.cellsDataState.cellAnnotationsSelection, cells.cellsDataState.cellAnnotationsCats, cells.cellAnnotationsColorMap,
-                transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, cells.layerVisibility, pairedTranscripts,
-                cells.cellColorOverrides, cells.celltypeHierarchy, tissueManifestEntry,
-                cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange)}
               renderDatasetInfo={() => DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, datasetConfig }) as React.ReactNode}
               renderTissueControls={image.renderControls}
               renderCellsControls={cells.renderControls}

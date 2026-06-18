@@ -23,6 +23,8 @@ interface HeaderBarProps {
   setMode: React.Dispatch<React.SetStateAction<'light' | 'dark'>>;
   title?: string;
   isTissueSelected: boolean;
+  // Platform name of the selected tissue (e.g. "Xenium"); appended to the title.
+  platform?: string;
   onDownloadImage: () => void;
   // Builds the shareable URL for the current view. When present and a tissue is
   // selected, a share button is shown that copies it to the clipboard.
@@ -68,7 +70,7 @@ export const PulsingText = ({ children = 'immunology/' }: { children?: React.Rea
   );
 };
 
-export default function HeaderBar({ theme, mode, setMode, isTissueSelected, getShareUrl, onDownloadImage, cellsAvailable, transcriptsAvailable }: HeaderBarProps) {
+export default function HeaderBar({ theme, mode, setMode, isTissueSelected, platform, getShareUrl, onDownloadImage, cellsAvailable, transcriptsAvailable }: HeaderBarProps) {
 
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
@@ -115,7 +117,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, getS
             />
           </Box>
           <Typography variant="h6">
-            <PulsingText />{'spatial data explorer'}
+            <PulsingText />{platform ? `spatial data explorer/${platform}` : 'spatial data explorer'}
           </Typography>
         </Box>
 

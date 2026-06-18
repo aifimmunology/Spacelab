@@ -92,11 +92,11 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
 
       {/* Platform for the selected tissue, from the tissue-set manifest */}
       {platform && (
-        <Box sx={{ mb: 2 }}>
-          <Typography variant="h6" sx={{ fontWeight: 'bold' }}>
+        <InfoSection title="Platform">
+          <Typography variant="body2" color="text.primary">
             {platform}
           </Typography>
-        </Box>
+        </InfoSection>
       )}
 
       {/* Gene Panel Info - Dynamic since keys are unknown/variable */}

@@ -141,12 +141,15 @@ const App: React.FC = () => {
     return () => { cancelled = true; };
   }, [selectedDatasetUUID]);
 
-  // Platform for the selected tissue, from the manifest's filterableMetadata.
-  // A list value (rare) is joined into a single label. Shown atop the Data info tab.
+  // Platform NAME for the selected tissue, from the manifest's filterableMetadata
+  // (e.g. "Xenium" — the chemistry version is stripped, so "Xenium 1.0" → "Xenium";
+  // the full version still shows under Gene Panel Info → Chemistry). A list value
+  // (rare) is joined. Used in the header title and the Data info tab.
   const platform = useMemo(() => {
     const p = tissueManifestEntry?.filterableMetadata?.platform;
     const value = Array.isArray(p) ? p.join(', ') : p;
-    return value && value !== 'Unknown' ? value : undefined;
+    if (!value || value === 'Unknown') return undefined;
+    return value.replace(/\s+v?\d.*$/i, '').trim() || value;
   }, [tissueManifestEntry]);
 
   const [dataVisibility, setDataVisibility] = usePerDatasetState<Record<string, boolean>>(selectedDatasetUUID, INITIAL_DATA_VISIBILITY);
@@ -229,7 +232,7 @@ const App: React.FC = () => {
           backgroundColor: 'black',
         }}
       >
-        <HeaderBar theme={theme} mode={mode} setMode={setMode} isTissueSelected={!!selectedDatasetUUID} getShareUrl={getShareUrl} onDownloadImage={onDownloadImage} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
+        <HeaderBar theme={theme} mode={mode} setMode={setMode} isTissueSelected={!!selectedDatasetUUID} platform={platform} getShareUrl={getShareUrl} onDownloadImage={onDownloadImage} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
 
         <Snackbar
           open={shareDecodeFailedOpen}

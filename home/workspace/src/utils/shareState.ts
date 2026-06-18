@@ -89,10 +89,29 @@ export function decodeShareState(raw: string | null | undefined): SharedState | 
   return { v: 1, uuid: parsed.uuid, slices: parsed.slices };
 }
 
+// True if the current URL carries a ?share param at all (regardless of whether
+// its value is valid). Lets the caller distinguish "no share link" (stay silent)
+// from "share link present but unparseable" (warn + fall back to base URL).
+// Defensive: never throws.
+export function hasShareParam(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).has(SHARE_PARAM);
+  } catch {
+    return false;
+  }
+}
+
 // Reads ?share from the current URL once and decodes it (null if absent/invalid).
+// Fully defensive: any failure reading the URL or decoding the value yields null,
+// so a malformed link can never crash app startup — the caller falls back to the
+// base view.
 export function getSharedStateFromUrl(): SharedState | null {
-  const raw = new URLSearchParams(window.location.search).get(SHARE_PARAM);
-  return decodeShareState(raw);
+  try {
+    const raw = new URLSearchParams(window.location.search).get(SHARE_PARAM);
+    return decodeShareState(raw);
+  } catch {
+    return null;
+  }
 }
 
 // ---- per-slice shape guards (pure) ----

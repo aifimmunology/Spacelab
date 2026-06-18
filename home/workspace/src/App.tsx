@@ -25,7 +25,7 @@ import DatasetInfoDisplay from './components/Info';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
 import { handleImageDownload } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
-import { getSharedStateFromUrl, encodeShareState, SHARE_PARAM, type ShareSlice } from './utils/shareState';
+import { getSharedStateFromUrl, hasShareParam, encodeShareState, SHARE_PARAM, type ShareSlice } from './utils/shareState';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
 
@@ -64,8 +64,9 @@ const App: React.FC = () => {
 
   const deckRef = useRef<{ deck: typeof Deck }>(null);
 
-  // --- Shared-view restore: parse ?share once (non-reactive). See utils/shareState.ts. ---
-  const hadShareParam = useRef(new URLSearchParams(window.location.search).has(SHARE_PARAM));
+  // --- Shared-view restore: parse ?share once (non-reactive). Both reads are
+  // defensive (never throw), so a malformed link can't crash startup. See utils/shareState.ts. ---
+  const hadShareParam = useRef(hasShareParam());
   const sharedStateRef = useRef(getSharedStateFromUrl());
 
   // Initialize directly from the shared uuid so the landing page is skipped with
@@ -98,13 +99,20 @@ const App: React.FC = () => {
     };
   }, []);
 
-  // Strip ?share from the address bar once, after sharedStateRef is captured.
-  // Restore reads the ref (not the URL), so a later reload (or copying from the
-  // address bar) starts fresh instead of re-applying the original shared view.
+  // Strip the ?share param from the address bar once, after sharedStateRef is
+  // captured. Restore reads the ref (not the URL), so a later reload (or copying
+  // from the address bar) starts fresh instead of re-applying the original shared
+  // view — and a malformed link is cleaned back to the base URL. Removes only the
+  // share param (any other query/hash is preserved) and never throws.
   // (STANDARD — see utils/shareState.ts)
   useEffect(() => {
-    if (hadShareParam.current) {
-      window.history.replaceState({}, '', window.location.pathname);
+    if (!hadShareParam.current) return;
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete(SHARE_PARAM);
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch (err) {
+      console.warn('Failed to strip the share param from the URL', err);
     }
   }, []);
 
@@ -238,10 +246,10 @@ const App: React.FC = () => {
           open={shareDecodeFailedOpen}
           autoHideDuration={6000}
           onClose={() => setShareDecodeFailedOpen(false)}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
         >
           <Alert severity="error" variant="filled" onClose={() => setShareDecodeFailedOpen(false)}>
-            Failed to load shared view — the link may be corrupted.
+            There seems to be something wrong with this shared link — showing the default view instead.
           </Alert>
         </Snackbar>
 
@@ -249,7 +257,7 @@ const App: React.FC = () => {
           open={shareDroppedOpen}
           autoHideDuration={8000}
           onClose={() => setShareDroppedOpen(false)}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
         >
           <Alert severity="warning" variant="filled" onClose={() => setShareDroppedOpen(false)}>
             {`Some shared selections are no longer in this dataset${droppedShareNames.length ? `: ${droppedShareNames.join(', ')}` : ''}.`}

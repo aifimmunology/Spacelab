@@ -170,9 +170,9 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
 
       <Snackbar
         open={shareSnack.open}
-        autoHideDuration={shareSnack.copied ? 2500 : null}
+        autoHideDuration={shareSnack.copied ? 3000 : null}
         onClose={closeShareSnack}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
       >
         {shareSnack.copied ? (
           <Alert severity="success" variant="filled" onClose={closeShareSnack}>

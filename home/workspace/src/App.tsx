@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 
 // ui imports
 import {
-  Box, Container, Typography, CircularProgress, Snackbar, Alert
+  Box, Container, Typography, CircularProgress, Snackbar, Alert, Button,
+  Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions
 } from '@mui/material';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
@@ -25,7 +26,7 @@ import DatasetInfoDisplay from './components/Info';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
 import { handleImageDownload } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
-import { getSharedStateFromUrl, hasShareParam, encodeShareState, SHARE_PARAM, type ShareSlice } from './utils/shareState';
+import { getSharedStateFromUrl, hasShareParam, encodeShareState, saveView, getSavedView, SHARE_PARAM, type ShareSlice } from './utils/shareState';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
 
@@ -198,14 +199,21 @@ const App: React.FC = () => {
   const shareSlices: ShareSlice[] = [image.shareSlice, cells.shareSlice, transcriptsShareSlice];
   const droppedShareNames = shareSlices.flatMap(s => s.dropped);
 
-  const getShareUrl = (): string => {
-    if (!selectedDatasetUUID) return window.location.href;
+  // Encode the current view into a share blob (the base64url payload). Shared by
+  // the share-link button and the save-view button. Null when no tissue is loaded.
+  const getShareBlob = (): string | null => {
+    if (!selectedDatasetUUID) return null;
     const slices: Record<string, unknown> = {};
     for (const s of shareSlices) {
       const value = s.serialize();
       if (value !== undefined) slices[s.key] = value;
     }
-    const blob = encodeShareState({ v: 1, uuid: selectedDatasetUUID, slices });
+    return encodeShareState({ v: 1, uuid: selectedDatasetUUID, slices });
+  };
+
+  const getShareUrl = (): string => {
+    const blob = getShareBlob();
+    if (!blob) return window.location.href;
     return `${window.location.origin}${window.location.pathname}?${SHARE_PARAM}=${blob}`;
   };
 
@@ -215,6 +223,28 @@ const App: React.FC = () => {
   useEffect(() => {
     if (droppedShareNames.length > 0) setShareDroppedOpen(true);
   }, [droppedShareNames.length]);
+
+  // --- Save view + resume ---
+  // Save persists the current view's blob to localStorage; on a later visit (when
+  // not already opening a ?share link) we offer to resume it. Resuming reloads with
+  // ?share=<blob> so the existing restore path handles it end-to-end.
+  const [savedToastOpen, setSavedToastOpen] = useState(false);
+  const onSaveView = () => {
+    const blob = getShareBlob();
+    if (!blob) return;
+    saveView(blob);
+    setSavedToastOpen(true);
+  };
+
+  const savedViewRef = useRef(getSavedView());
+  const [resumeOpen, setResumeOpen] = useState(
+    !hadShareParam.current && savedViewRef.current !== null
+  );
+  const handleResume = () => {
+    if (!savedViewRef.current) return;
+    // Reload with the saved blob as a share link; the ?share restore takes over.
+    window.location.search = `?${SHARE_PARAM}=${savedViewRef.current.blob}`;
+  };
 
   // Capture the current DeckGL view (with legends) as a downloadable image.
   // Triggered from the header's image-saver button; no-ops safely if the deck
@@ -240,7 +270,7 @@ const App: React.FC = () => {
           backgroundColor: 'black',
         }}
       >
-        <HeaderBar theme={theme} mode={mode} setMode={setMode} isTissueSelected={!!selectedDatasetUUID} platform={platform} getShareUrl={getShareUrl} onDownloadImage={onDownloadImage} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
+        <HeaderBar theme={theme} mode={mode} setMode={setMode} isTissueSelected={!!selectedDatasetUUID} platform={platform} getShareUrl={getShareUrl} onSaveView={onSaveView} onDownloadImage={onDownloadImage} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
 
         <Snackbar
           open={shareDecodeFailedOpen}
@@ -261,6 +291,36 @@ const App: React.FC = () => {
         >
           <Alert severity="warning" variant="filled" onClose={() => setShareDroppedOpen(false)}>
             {`Some shared selections are no longer in this dataset${droppedShareNames.length ? `: ${droppedShareNames.join(', ')}` : ''}.`}
+          </Alert>
+        </Snackbar>
+
+        {/* Offer to resume the last saved view (only when not opening a ?share link). */}
+        <Dialog
+          open={resumeOpen}
+          onClose={() => setResumeOpen(false)}
+          aria-labelledby="resume-dialog-title"
+        >
+          <DialogTitle id="resume-dialog-title">Resume saved view?</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              You have a saved view from a previous visit. Pick up where you left off?
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setResumeOpen(false)}>No</Button>
+            <Button onClick={handleResume} variant="contained" autoFocus>Yes</Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Confirmation after the Save button is clicked. */}
+        <Snackbar
+          open={savedToastOpen}
+          autoHideDuration={3000}
+          onClose={() => setSavedToastOpen(false)}
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        >
+          <Alert severity="success" variant="filled" onClose={() => setSavedToastOpen(false)}>
+            View saved — you'll be able to resume it next time.
           </Alert>
         </Snackbar>
 

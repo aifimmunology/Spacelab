@@ -114,6 +114,43 @@ export function getSharedStateFromUrl(): SharedState | null {
   }
 }
 
+// ---- saved view (localStorage) ----
+// A "Save view" button persists the current share blob so the user can resume it
+// on a later visit. We store the SAME base64url payload as a ?share link, so
+// resuming just reloads with ?share=<blob> and reuses the whole restore path.
+
+const SAVED_VIEW_KEY = 'spatial-data-explorer:saved-view';
+
+export interface SavedView {
+  blob: string; // the base64url payload, identical to a ?share value
+  savedAt: number; // epoch ms, for potential "saved X ago" display
+}
+
+// Persist the current view's share blob. All localStorage access is wrapped: in
+// private/locked-down contexts it can throw, and a failed save should be silent.
+export function saveView(blob: string): void {
+  try {
+    localStorage.setItem(SAVED_VIEW_KEY, JSON.stringify({ blob, savedAt: Date.now() }));
+  } catch (err) {
+    console.warn('Failed to save view to localStorage', err);
+  }
+}
+
+// Read the saved view, or null if none / unreadable / malformed. Never throws.
+export function getSavedView(): SavedView | null {
+  try {
+    const raw = localStorage.getItem(SAVED_VIEW_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.blob === 'string' && parsed.blob.length > 0) {
+      return { blob: parsed.blob, savedAt: Number(parsed.savedAt) || 0 };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 // ---- per-slice shape guards (pure) ----
 // Each returns a typed value or null. A null result means "skip restore for this
 // slice" — the malformed value never reaches a React setter.

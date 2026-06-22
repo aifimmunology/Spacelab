@@ -29,6 +29,9 @@ interface HeaderBarProps {
   // Builds the shareable URL for the current view. When present and a tissue is
   // selected, a share button is shown that copies it to the clipboard.
   getShareUrl?: () => string;
+  // Saves the current view to resume later. When present and a tissue is selected,
+  // a save (bookmark) button is shown.
+  onSaveView?: () => void;
   // Whether the selected dataset has cells/ and transcripts/ groups — gates the
   // corresponding sections in the help drawer.
   cellsAvailable: boolean;
@@ -70,7 +73,7 @@ export const PulsingText = ({ children = 'immunology/' }: { children?: React.Rea
   );
 };
 
-export default function HeaderBar({ theme, mode, setMode, isTissueSelected, platform, getShareUrl, onDownloadImage, cellsAvailable, transcriptsAvailable }: HeaderBarProps) {
+export default function HeaderBar({ theme, mode, setMode, isTissueSelected, platform, getShareUrl, onSaveView, onDownloadImage, cellsAvailable, transcriptsAvailable }: HeaderBarProps) {
 
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
@@ -150,6 +153,15 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
                 onClick={handleShare}
                 sx={{ color: 'white' }}>
                 <Icon icon="ph:share-network" height={ICON_HEIGHT} />
+              </IconButton>
+            </Tooltip>
+          )}
+
+          {/* Save current view to resume later */}
+          {isTissueSelected && onSaveView && (
+            <Tooltip title="Save this view to resume on your next visit" placement="bottom" arrow>
+              <IconButton onClick={onSaveView} sx={{ color: 'white' }}>
+                <Icon icon="ph:bookmark-simple" height={ICON_HEIGHT} />
               </IconButton>
             </Tooltip>
           )}

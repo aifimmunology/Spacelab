@@ -72,6 +72,15 @@ function TissueViewerHelp({
         </LayerSection>
 
         <LayerSection
+          icon="ph:bookmark-simple"
+          title="Save View"
+        >
+          Save the current view (with a thumbnail) to your browser to revisit later.
+          Saved views appear in the "Saved states" panel on the tissue selection
+          screen, where you can reopen or delete them; up to 10 are kept.
+        </LayerSection>
+
+        <LayerSection
           icon="material-symbols-light:image-outline"
           title="Tissue Image Layer"
         >
@@ -134,6 +143,15 @@ function TissueGalleryHelp() {
         >
           Click "Load Tissue" on a card to open it in the viewer, where you can
           explore the available data for the selected tissue.
+        </LayerSection>
+
+        <LayerSection
+          icon="ph:bookmark-simple"
+          title="Saved states"
+        >
+          Views you saved with the bookmark button in the viewer appear in a panel
+          on the right, each with a thumbnail. Click a saved view (or its load icon)
+          to reopen it exactly as you left it, or the trash icon to delete it.
         </LayerSection>
       </Stack>
     </>

@@ -5,6 +5,7 @@ import {
   parseImageSlice,
   parseCellsSlice,
   parseTranscriptsSlice,
+  parseLayersSlice,
   type SharedState,
 } from './shareState';
 
@@ -50,6 +51,7 @@ describe('encode/decode round-trip', () => {
           blendedUpperBound: 80,
           colors: { FOXP3: [1, 2, 3] },
         },
+        layers: { tissue: true, cells: false, transcripts: true },
       },
     };
     expect(decodeShareState(encodeShareState(state))).toEqual(state);
@@ -231,5 +233,21 @@ describe('transcripts slice guard', () => {
     expect(parseTranscriptsSlice({
       genes: ['A'], viewType: 'points', pointSize: 'big', focused: 9, colors: { A: 'x' },
     })).toEqual({ genes: ['A'], viewType: 'points' });
+  });
+});
+
+describe('layers slice guard', () => {
+  it('keeps only boolean visibility fields', () => {
+    expect(parseLayersSlice({ tissue: false, cells: true, transcripts: false })).toEqual({
+      tissue: false, cells: true, transcripts: false,
+    });
+    // missing / non-boolean fields are dropped (default to visible on restore)
+    expect(parseLayersSlice({ tissue: false, cells: 'nope' })).toEqual({ tissue: false });
+    expect(parseLayersSlice({})).toEqual({});
+  });
+
+  it('rejects non-objects', () => {
+    expect(parseLayersSlice('nope')).toBeNull();
+    expect(parseLayersSlice(null)).toBeNull();
   });
 });

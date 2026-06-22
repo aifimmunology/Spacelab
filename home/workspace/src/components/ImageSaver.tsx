@@ -4,6 +4,46 @@ import { saveAs } from "file-saver";
 import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMapType } from '../config/types';
 import { VIRIDIS_STOPS, formatContinuousValue } from '../utils/functions';
 
+// Capture the current DeckGL view as a small JPEG data URL, for the "saved views"
+// thumbnails. Reuses the same canvas extraction as handleImageDownload, but
+// downscales (and uses JPEG) so a handful fit comfortably in localStorage. Returns
+// null if the deck/canvas isn't available. Relies on the canvas being readable
+// (DeckGL is configured with preserveDrawingBuffer).
+export const captureViewThumbnail = (deckRef: RefObject<any>, maxWidth = 360): string | null => {
+  const deckComponent = deckRef.current;
+  if (!deckComponent) return null;
+
+  const deckInstance = deckComponent.deck || deckComponent;
+  const canvas = (
+    typeof deckInstance.getCanvas === 'function'
+      ? deckInstance.getCanvas()
+      : deckInstance.canvas
+  ) as HTMLCanvasElement | undefined;
+  if (!canvas || !canvas.width || !canvas.height) return null;
+
+  try {
+    const scale = Math.min(1, maxWidth / canvas.width);
+    const w = Math.max(1, Math.round(canvas.width * scale));
+    const h = Math.max(1, Math.round(canvas.height * scale));
+
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h;
+    const ctx = out.getContext('2d');
+    if (!ctx) return null;
+
+    // The deck canvas can be transparent — fill black first, matching the export.
+    ctx.fillStyle = 'black';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(canvas, 0, 0, w, h);
+
+    return out.toDataURL('image/jpeg', 0.7);
+  } catch (err) {
+    console.warn('Failed to capture view thumbnail', err);
+    return null;
+  }
+};
+
 export const handleImageDownload = async (
   deckRef: RefObject<any>, // Simplify to any to bypass strict type checking here
   cellAnnotationsSelection: { label: string; value: string } | null,

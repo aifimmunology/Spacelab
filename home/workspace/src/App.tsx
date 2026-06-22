@@ -2,8 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 
 // ui imports
 import {
-  Box, Container, Typography, CircularProgress, Snackbar, Alert, Button,
-  Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions
+  Box, Container, Typography, CircularProgress, Snackbar, Alert
 } from '@mui/material';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
@@ -24,9 +23,9 @@ import HeaderBar, { PulsingText } from './ui/Header';
 import SideBarMenu from './ui/SideBarMenu';
 import DatasetInfoDisplay from './components/Info';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
-import { handleImageDownload } from './components/ImageSaver';
+import { handleImageDownload, captureViewThumbnail } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
-import { getSharedStateFromUrl, hasShareParam, encodeShareState, saveView, getSavedView, SHARE_PARAM, type ShareSlice } from './utils/shareState';
+import { getSharedStateFromUrl, hasShareParam, encodeShareState, getSavedViews, addSavedView, deleteSavedView, clearSavedViews, parseLayersSlice, SHARE_PARAM, type ShareSlice, type SavedView } from './utils/shareState';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
 
@@ -194,10 +193,37 @@ const App: React.FC = () => {
     shareSlice: transcriptsShareSlice,
   } = useTranscriptsLayer(dataVisibility.transcripts, selectedDatasetUUID, sliceValue('transcripts'));
 
+  // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
+  // layer hook, so it gets its own slice. serialize captures the current toggles;
+  // restore is the effect below.
+  const layersShareSlice: ShareSlice = {
+    key: 'layers',
+    serialize: () => ({
+      tissue: dataVisibility.tissue,
+      cells: dataVisibility.cells,
+      transcripts: dataVisibility.transcripts,
+    }),
+    dropped: [],
+  };
+
   // --- Share-link composer: collect each layer's self-contained slice. Adding a
   // new shareable slice = return a shareSlice from its hook + add it here. ---
-  const shareSlices: ShareSlice[] = [image.shareSlice, cells.shareSlice, transcriptsShareSlice];
+  const shareSlices: ShareSlice[] = [image.shareSlice, cells.shareSlice, transcriptsShareSlice, layersShareSlice];
   const droppedShareNames = shareSlices.flatMap(s => s.dropped);
+
+  // Restore the whole-layer visibility toggles from a shared/saved view, once.
+  // handleDataVisibility keeps dataVisibility + the per-layer booleans in sync.
+  const layersRestoredRef = useRef(false);
+  useEffect(() => {
+    if (layersRestoredRef.current || !selectedDatasetUUID) return;
+    const parsed = parseLayersSlice(sliceValue('layers'));
+    if (!parsed) return;
+    layersRestoredRef.current = true;
+    if (parsed.tissue !== undefined) handleDataVisibility('tissue', parsed.tissue);
+    if (parsed.cells !== undefined) handleDataVisibility('cells', parsed.cells);
+    if (parsed.transcripts !== undefined) handleDataVisibility('transcripts', parsed.transcripts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDatasetUUID, handleDataVisibility]);
 
   // Encode the current view into a share blob (the base64url payload). Shared by
   // the share-link button and the save-view button. Null when no tissue is loaded.
@@ -224,26 +250,32 @@ const App: React.FC = () => {
     if (droppedShareNames.length > 0) setShareDroppedOpen(true);
   }, [droppedShareNames.length]);
 
-  // --- Save view + resume ---
-  // Save persists the current view's blob to localStorage; on a later visit (when
-  // not already opening a ?share link) we offer to resume it. Resuming reloads with
-  // ?share=<blob> so the existing restore path handles it end-to-end.
+  // --- Saved views ---
+  // Save captures the current view (share blob + a thumbnail) into localStorage;
+  // saved views are browsed / loaded / deleted from the landing page's "Saved
+  // states" column. Loading reloads with ?share=<blob> so the existing restore
+  // path handles it end-to-end.
+  const [savedViews, setSavedViews] = useState<SavedView[]>(getSavedViews);
   const [savedToastOpen, setSavedToastOpen] = useState(false);
+
   const onSaveView = () => {
     const blob = getShareBlob();
     if (!blob) return;
-    saveView(blob);
+    const thumbnail = captureViewThumbnail(deckRef) ?? '';
+    setSavedViews(addSavedView(blob, thumbnail));
     setSavedToastOpen(true);
   };
 
-  const savedViewRef = useRef(getSavedView());
-  const [resumeOpen, setResumeOpen] = useState(
-    !hadShareParam.current && savedViewRef.current !== null
-  );
-  const handleResume = () => {
-    if (!savedViewRef.current) return;
-    // Reload with the saved blob as a share link; the ?share restore takes over.
-    window.location.search = `?${SHARE_PARAM}=${savedViewRef.current.blob}`;
+  const onLoadSavedView = (blob: string) => {
+    window.location.search = `?${SHARE_PARAM}=${blob}`;
+  };
+
+  const onDeleteSavedView = (id: string) => {
+    setSavedViews(deleteSavedView(id));
+  };
+
+  const onClearSavedViews = () => {
+    setSavedViews(clearSavedViews());
   };
 
   // Capture the current DeckGL view (with legends) as a downloadable image.
@@ -294,38 +326,27 @@ const App: React.FC = () => {
           </Alert>
         </Snackbar>
 
-        {/* Offer to resume the last saved view (only when not opening a ?share link). */}
-        <Dialog
-          open={resumeOpen}
-          onClose={() => setResumeOpen(false)}
-          aria-labelledby="resume-dialog-title"
-        >
-          <DialogTitle id="resume-dialog-title">Resume saved view?</DialogTitle>
-          <DialogContent>
-            <DialogContentText>
-              You have a saved view from a previous visit. Pick up where you left off?
-            </DialogContentText>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setResumeOpen(false)}>No</Button>
-            <Button onClick={handleResume} variant="contained" autoFocus>Yes</Button>
-          </DialogActions>
-        </Dialog>
-
         {/* Confirmation after the Save button is clicked. */}
         <Snackbar
           open={savedToastOpen}
-          autoHideDuration={3000}
+          autoHideDuration={5000}
           onClose={() => setSavedToastOpen(false)}
           anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
         >
           <Alert severity="success" variant="filled" onClose={() => setSavedToastOpen(false)}>
-            View saved — you'll be able to resume it next time.
+            View saved — You can view your saved views from the tissue select page.
           </Alert>
         </Snackbar>
 
         {!selectedDatasetUUID ? (
-          <MultiTissueLandingPage mode={mode} onSelectTissue={setSelectedDatasetUUID} />
+          <MultiTissueLandingPage
+            mode={mode}
+            onSelectTissue={setSelectedDatasetUUID}
+            savedViews={savedViews}
+            onLoadSavedView={onLoadSavedView}
+            onDeleteSavedView={onDeleteSavedView}
+            onClearSavedViews={onClearSavedViews}
+          />
         ) : cells.polygonLoading || !image.loader || !image.viewState ? (
           <Box sx={{
             display: 'flex',

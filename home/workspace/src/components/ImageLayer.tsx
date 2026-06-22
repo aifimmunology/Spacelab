@@ -161,7 +161,15 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
         return initialContrast;
       });
     }
-  }, [omeTiffConfig, setChannelVisibility, setChannelContrast]);
+    // Depend ONLY on omeTiffConfig — NOT on the setters. The per-dataset setters
+    // change identity on every tissue switch (useCallback([uuid])); including them
+    // re-fires this effect during a switch while omeTiffConfig is still the PREVIOUS
+    // tissue's (the new zarr hasn't loaded yet), which would seed the new tissue's
+    // channels with the old tissue's defaults and the "seed if empty" guard would
+    // then lock that in — i.e. contrast/visibility leaking between tissues. Firing
+    // only when omeTiffConfig changes keeps the seed aligned to the loaded tissue.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [omeTiffConfig]);
 
   // --- Shared-view restore (see utils/shareState.ts contract) ---
   // When opened from a ?share link for THIS dataset, overwrite the seed-if-empty

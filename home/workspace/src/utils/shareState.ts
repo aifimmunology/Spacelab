@@ -114,41 +114,64 @@ export function getSharedStateFromUrl(): SharedState | null {
   }
 }
 
-// ---- saved view (localStorage) ----
-// A "Save view" button persists the current share blob so the user can resume it
-// on a later visit. We store the SAME base64url payload as a ?share link, so
-// resuming just reloads with ?share=<blob> and reuses the whole restore path.
+// ---- saved views (localStorage) ----
+// A "Save view" button persists the current share blob + a thumbnail so the user
+// can resume it on a later visit (from the landing page's "Saved states" column).
+// Each entry stores the SAME base64url payload as a ?share link, so loading one
+// just reloads with ?share=<blob> and reuses the whole restore path. Up to
+// MAX_SAVED_VIEWS are kept (newest first); saving past the cap evicts the oldest.
 
-const SAVED_VIEW_KEY = 'spatial-data-explorer:saved-view';
+const SAVED_VIEWS_KEY = 'spatial-data-explorer:saved-views';
+export const MAX_SAVED_VIEWS = 10;
 
 export interface SavedView {
+  id: string; // stable id for load/delete
   blob: string; // the base64url payload, identical to a ?share value
-  savedAt: number; // epoch ms, for potential "saved X ago" display
+  thumbnail: string; // small JPEG data URL of the view (may be '' if capture failed)
+  savedAt: number; // epoch ms
 }
 
-// Persist the current view's share blob. All localStorage access is wrapped: in
-// private/locked-down contexts it can throw, and a failed save should be silent.
-export function saveView(blob: string): void {
+// All localStorage access is wrapped: in private/locked-down contexts it can throw,
+// and a malformed entry should degrade to "no saved views" rather than crash.
+export function getSavedViews(): SavedView[] {
   try {
-    localStorage.setItem(SAVED_VIEW_KEY, JSON.stringify({ blob, savedAt: Date.now() }));
-  } catch (err) {
-    console.warn('Failed to save view to localStorage', err);
-  }
-}
-
-// Read the saved view, or null if none / unreadable / malformed. Never throws.
-export function getSavedView(): SavedView | null {
-  try {
-    const raw = localStorage.getItem(SAVED_VIEW_KEY);
-    if (!raw) return null;
+    const raw = localStorage.getItem(SAVED_VIEWS_KEY);
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.blob === 'string' && parsed.blob.length > 0) {
-      return { blob: parsed.blob, savedAt: Number(parsed.savedAt) || 0 };
-    }
-    return null;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((v) => v && typeof v.id === 'string' && typeof v.blob === 'string' && typeof v.thumbnail === 'string')
+      .slice(0, MAX_SAVED_VIEWS)
+      .map((v) => ({ id: v.id, blob: v.blob, thumbnail: v.thumbnail, savedAt: Number(v.savedAt) || 0 }));
   } catch {
-    return null;
+    return [];
   }
+}
+
+function persistSavedViews(views: SavedView[]): SavedView[] {
+  try {
+    localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(views));
+  } catch (err) {
+    console.warn('Failed to persist saved views to localStorage', err);
+  }
+  return views;
+}
+
+// Prepend a new saved view; returns the updated list (capped at MAX_SAVED_VIEWS).
+export function addSavedView(blob: string, thumbnail: string): SavedView[] {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const next = [{ id, blob, thumbnail, savedAt: Date.now() }, ...getSavedViews()].slice(0, MAX_SAVED_VIEWS);
+  return persistSavedViews(next);
+}
+
+// Remove a saved view by id; returns the updated list.
+export function deleteSavedView(id: string): SavedView[] {
+  return persistSavedViews(getSavedViews().filter((v) => v.id !== id));
+}
+
+// Remove all saved views; returns the (empty) list.
+export function clearSavedViews(): SavedView[] {
+  return persistSavedViews([]);
 }
 
 // ---- per-slice shape guards (pure) ----
@@ -317,5 +340,23 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
   if (blendedUpperBound !== undefined) out.blendedUpperBound = blendedUpperBound;
   const colors = asColorMap(value.colors);
   if (colors) out.colors = colors;
+  return out;
+}
+
+export interface LayersShareValue {
+  tissue?: boolean;
+  cells?: boolean;
+  transcripts?: boolean;
+}
+
+// Whole-layer visibility — the sidebar eye toggles for the tissue / cells /
+// transcripts layers. All fields optional; a missing one falls back to the app
+// default (visible) on restore.
+export function parseLayersSlice(value: unknown): LayersShareValue | null {
+  if (!isPlainObject(value)) return null;
+  const out: LayersShareValue = {};
+  if (typeof value.tissue === 'boolean') out.tissue = value.tissue;
+  if (typeof value.cells === 'boolean') out.cells = value.cells;
+  if (typeof value.transcripts === 'boolean') out.transcripts = value.transcripts;
   return out;
 }

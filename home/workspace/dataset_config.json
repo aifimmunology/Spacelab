@@ -1,5 +1,5 @@
 {
-    "app_title": "Spatial Transcriptomics Viewer",
+    "app_title": "Spatial Data Explorer",
     "study_overview": "https://explore.allenimmunology.org/",
     "authors": [
         {
@@ -21,7 +21,7 @@
     ],
     "citation": null,
     "citation_link": null,
-    "description": "This is a demo of the spatial transcriptomics viewer featuring Xenium whole transcriptome data.",
+    "description": "This is a demo of the Spatial Data Explorer featuring Xenium whole transcriptome data.",
     "additional_links": [
         {
             "label": "Protocol",

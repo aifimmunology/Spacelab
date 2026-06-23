@@ -1,14 +1,14 @@
 ---
 name: bump-version
-description: Bump the spatial-react app version (patch by default; accepts "major"/"minor"/"patch" as an argument), update the README changelog from the commits since the last version bump, and commit. Use when the user asks to "update the version", "bump the version", "cut a release", or "version and readme".
+description: Bump the spatial-react app version (patch by default; accepts "major"/"minor"/"patch" as an argument), update the README changelog from the commits since the last version bump, commit, then push and open a PR. Use when the user asks to "update the version", "bump the version", "cut a release", or "version and readme".
 ---
 
 # Bump version + update README + commit
 
 Performs the project's standard version-bump action for the **spatial-react** app:
 bump the version in two files, add a README changelog entry summarizing the work
-since the last bump, and commit — matching the existing `version, readme` commit
-convention.
+since the last bump, commit — matching the existing `version, readme` commit
+convention — then push the branch and open a pull request.
 
 ## Inputs
 
@@ -66,11 +66,37 @@ convention.
    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
    ```
 
-7. **Report** the new version, the changelog bullets added, and the commit hash.
-   Do not push or open a PR unless the user asks.
+7. **Push and open a pull request.** Push the current branch to the remote, then
+   open a PR against the default branch (`development`):
+   ```bash
+   git push -u origin HEAD
+   gh pr create --base development --title "v<NEXT>" --body "$(cat <<'EOF'
+   <the changelog bullets added in step 5>
+
+   🤖 Generated with [Claude Code](https://claude.com/claude-code)
+   EOF
+   )"
+   ```
+   - **Title:** `v<NEXT>` (or a short one-line release summary).
+   - **Body:** the changelog bullets just added, ending with the trailer above.
+   - The release commit may be the only thing on the branch, or it may sit on top
+     of feature work — either way the PR represents the whole branch's diff vs.
+     `development`.
+   - **If a PR for this branch already exists,** `gh pr create` will say so; in
+     that case capture the existing PR URL (the new commit was already pushed to
+     it) instead of creating a duplicate, and consider updating its body.
+   - Target only the default branch (`development`) unless the user says otherwise;
+     never force-push.
+
+8. **Report** the new version, the changelog bullets added, the commit hash, and
+   the PR URL.
 
 ## Notes
 
 - Keep the commit message exactly `version, readme` (plus the co-author trailer)
   to match the project's history.
 - Only bump these three files; leave any other working-tree changes untouched.
+- Pushing and opening the PR are part of this skill's flow — invoking the skill is
+  the authorization. If the branch is the default branch (`development`) itself,
+  stop and ask the user to provide/confirm a feature branch first rather than
+  committing the bump directly to it.

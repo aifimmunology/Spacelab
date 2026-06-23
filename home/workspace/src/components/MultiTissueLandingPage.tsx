@@ -9,10 +9,14 @@ import {
   CardContent,
   CardActions,
   Button,
+  IconButton,
+  Tooltip,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
+import { Icon } from '@iconify/react';
 
 import { ROOT_URL, HEADER_HEIGHT } from '../config/constants';
+import type { SavedView } from '../utils/shareState';
 
 // Shape of the tissue-set manifest, keyed by dataset UUID.
 // A filterable metadata value may be a single value or a list of values
@@ -74,6 +78,12 @@ interface MultiTissueLandingPageProps {
   mode: 'light' | 'dark';
   // Called with the chosen dataset UUID when a tissue is loaded.
   onSelectTissue: (uuid: string) => void;
+  // User-saved views (newest first); shown in the "Saved views" column.
+  savedViews: SavedView[];
+  // Load a saved view (by its share blob) / delete one (by id) / clear them all.
+  onLoadSavedView: (blob: string) => void;
+  onDeleteSavedView: (id: string) => void;
+  onClearSavedViews: () => void;
 }
 
 // Color mapping for dynamic filter sections
@@ -81,7 +91,7 @@ const filterColors: ("primary" | "secondary" | "success" | "warning" | "info")[]
   "primary", "secondary", "success", "warning", "info"
 ];
 
-const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, onSelectTissue }) => {
+const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, onSelectTissue, savedViews, onLoadSavedView, onDeleteSavedView, onClearSavedViews }) => {
   const theme = useTheme();
 
   const [availableTissues, setAvailableTissues] = useState<TissueSet | null>(null);
@@ -248,9 +258,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                     )}
                   </Box>
 
-                  <Typography variant="body2" color="text.secondary">
-                    {tissue.description}
-                  </Typography>
+                  {tissue.description && (
+                    <Typography variant="body2" color="text.secondary">
+                      {tissue.description}
+                    </Typography>
+                  )}
                 </CardContent>
                 <CardActions sx={{ p: 2, pt: 0 }}>
                   <Button
@@ -272,6 +284,79 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           </Box>
         )}
       </Box>
+
+      {/* SAVED VIEWS COLUMN — one tissue wide, stacked vertically */}
+      {savedViews.length > 0 && (
+        <Box sx={{
+          width: 360,
+          flexShrink: 0,
+          height: '100%',
+          overflowY: 'auto',
+          borderLeft: `1px solid ${theme.palette.divider}`,
+          p: 3,
+        }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+              <Typography variant="h6" component="h6" sx={{ fontWeight: 'bold' }}>
+                Saved views
+              </Typography>
+            <Button
+              size="small"
+              color="inherit"
+              onClick={() => {
+                if (window.confirm('Clear all saved views?')) onClearSavedViews();
+              }}
+            >
+              Clear all
+            </Button>
+          </Box>
+
+          <Stack spacing={2}>
+            {savedViews.map((view) => (
+              <Card key={view.id} sx={{ boxShadow: 3 }}>
+                {view.thumbnail ? (
+                  <Box
+                    component="img"
+                    src={view.thumbnail}
+                    alt="Saved view preview"
+                    onClick={() => onLoadSavedView(view.blob)}
+                    sx={{ width: '100%', display: 'block', cursor: 'pointer' }}
+                  />
+                ) : (
+                  <Box
+                    onClick={() => onLoadSavedView(view.blob)}
+                    sx={{
+                      width: '100%',
+                      height: 140,
+                      cursor: 'pointer',
+                      backgroundColor: mode === 'dark' ? '#000' : '#eceff1',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Typography variant="caption" color="text.secondary">No preview</Typography>
+                  </Box>
+                )}
+                <CardActions sx={{ justifyContent: 'space-between', px: 1 }}>
+                    <Button
+                      variant="contained"
+                      fullWidth
+                      onClick={() => onLoadSavedView(view.blob)}
+                      sx={{ width: '50%'}}
+                    >
+                      Load View
+                    </Button>
+                  <Tooltip title="Delete this saved view" arrow>
+                    <IconButton onClick={() => onDeleteSavedView(view.id)} size="small">
+                      <Icon icon="material-symbols-light:delete-outline" width={22} height={22} />
+                    </IconButton>
+                  </Tooltip>
+                </CardActions>
+              </Card>
+            ))}
+          </Stack>
+        </Box>
+      )}
     </Box>
   );
 };

@@ -17,12 +17,12 @@ interface SideBarMenuProps {
   dataVisibility: Record<string, boolean>;
   handleDataVisibility: (key: string, checked: boolean) => void;
 
+  cellsAvailable: boolean;
   transcriptsAvailable: boolean;
   transcriptSelectionCount: number;
   cellsBadgeContent: number;
 
   onReturnToSelection: () => void;
-  onDownloadImage: () => void;
 
   // section content renderers
   renderDatasetInfo: () => React.ReactNode;
@@ -45,11 +45,11 @@ export default function SideBarMenu({
   setSettingsOpen,
   dataVisibility,
   handleDataVisibility,
+  cellsAvailable,
   transcriptsAvailable,
   transcriptSelectionCount,
   cellsBadgeContent,
   onReturnToSelection,
-  onDownloadImage,
   renderDatasetInfo,
   renderTissueControls,
   renderCellsControls,
@@ -135,25 +135,27 @@ export default function SideBarMenu({
           </IconButton>
         </Tooltip>
 
-        <Tooltip title="Cells layer" placement="right" arrow>
-          <IconButton
-            onClick={() => setActiveSection(activeSection === 'cells' ? null : 'cells')}
-            sx={{
-              width: HEADER_HEIGHT,
-              height: 48,
-              borderRadius: 0,
-              backgroundColor: activeSection === 'cells' ? theme.palette.primary.main : 'transparent',
-              color: activeSection === 'cells' ? theme.palette.primary.contrastText : theme.palette.text.primary,
-              '&:hover': {
-                backgroundColor: activeSection === 'cells' ? theme.palette.primary.dark : theme.palette.action.hover,
-              },
-            }}
-          >
-            <Badge badgeContent={cellsBadgeContent} color="primary">
-              <Icon icon="material-symbols-light:scatter-plot-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
-            </Badge>
-          </IconButton>
-        </Tooltip>
+        {cellsAvailable && (
+          <Tooltip title="Cells layer" placement="right" arrow>
+            <IconButton
+              onClick={() => setActiveSection(activeSection === 'cells' ? null : 'cells')}
+              sx={{
+                width: HEADER_HEIGHT,
+                height: 48,
+                borderRadius: 0,
+                backgroundColor: activeSection === 'cells' ? theme.palette.primary.main : 'transparent',
+                color: activeSection === 'cells' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+                '&:hover': {
+                  backgroundColor: activeSection === 'cells' ? theme.palette.primary.dark : theme.palette.action.hover,
+                },
+              }}
+            >
+              <Badge badgeContent={cellsBadgeContent} color="primary">
+                <Icon icon="material-symbols-light:scatter-plot-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
+              </Badge>
+            </IconButton>
+          </Tooltip>
+        )}
 
         {transcriptsAvailable && (
           <Tooltip title="Transcripts layer" placement="right" arrow>
@@ -178,19 +180,6 @@ export default function SideBarMenu({
         )}
 
         <Box sx={{ flexGrow: 1 }} />
-
-        <Tooltip title="Download current view as image with legends" placement="right" arrow>
-          <IconButton
-            onClick={onDownloadImage}
-            sx={{
-              width: HEADER_HEIGHT,
-              height: 48,
-              borderRadius: 0,
-            }}
-          >
-            <Icon icon="hugeicons:image-download-02" width={ICON_WIDTH} height={ICON_HEIGHT} />
-          </IconButton>
-        </Tooltip>
 
         <Typography
           variant="caption"
@@ -224,6 +213,7 @@ export default function SideBarMenu({
           <Box sx={{
             backgroundColor: theme.palette.background.paper,
             borderRadius: 0,
+            borderRight: `1px solid ${theme.palette.divider}`,
             boxShadow: 3,
             width: '28vw',
             minWidth: '300px',
@@ -329,7 +319,9 @@ export default function SideBarMenu({
           {settingsOpen && (activeSection === 'cells' || activeSection === 'transcripts') && (
             <Box sx={{
               backgroundColor: theme.palette.background.paper,
-              borderLeft: `1px solid ${theme.palette.divider}`,
+              // Outline the outer (right) edge; the seam against the main panel
+              // is already drawn by that panel's borderRight.
+              borderRight: `1px solid ${theme.palette.divider}`,
               boxShadow: 3,
               width: '24vw',
               minWidth: '280px',

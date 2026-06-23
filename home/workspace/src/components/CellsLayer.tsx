@@ -12,7 +12,7 @@ import type {
   CellAnnotationsColorMapType, CellsDataStateType, PolygonResolutionLevelType,
   binaryPolygonDataType, CellAnnotationOptionType, PolygonPickingInfo
 } from '../config/types';
-import { usePolygonData } from './DataLoaders';
+import { usePolygonData } from './dataLoaders';
 import {
   ROOT_URL, ANNOTATION_COLORS, polygonResolutionOptions, HIDDEN_CELL_ANNOTATION_FIELDS
 } from '../config/constants';
@@ -24,6 +24,7 @@ import ContinuousColorBar from '../ui/ContinuousColorBar';
 import ValueHistogram from '../ui/ValueHistogram';
 import ViewCellPolygonsAsToggle from '../ui/CellsLayerMenu';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
+import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
 
 
 // initialize the polygon worker (downsamples polygon geometry off the main thread)
@@ -53,7 +54,7 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 
 // Encapsulates all cells-layer state, data loading, the polygon worker, layer
 // construction, and the cells sidebar UI. Mirrors useTranscriptsLayer.
-export const useCellsLayer = (selectedDatasetUUID: string | null, cellsLayerVisible: boolean) => {
+export const useCellsLayer = (selectedDatasetUUID: string | null, cellsLayerVisible: boolean, sharedValue?: unknown) => {
   const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
   const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
@@ -294,6 +295,98 @@ export const useCellsLayer = (selectedDatasetUUID: string | null, cellsLayerVisi
       });
     }
   }, [cellsDataState.cellAnnotationsCats, setLayerVisibility]);
+
+  // --- Shared-view restore (see utils/shareState.ts contract) ---
+  // Two phases: (1) trigger the annotation load for the shared dropdown value
+  // once the dropdown options exist; (2) once that annotation's categories load,
+  // hide the shared categories by name. Names no longer present are recorded as
+  // dropped. Both guards flip synchronously so StrictMode's double-effect can't
+  // double-load. NOTE: phase 2 must keep running AFTER the all-true seed effect
+  // above so its explicit `false`s win — there is no integration test for this.
+  const [shareDropped, setShareDropped] = useState<string[]>([]);
+  const parsedCellsShare = useMemo(() => parseCellsSlice(sharedValue), [sharedValue]);
+  const annotationTriggeredRef = useRef(false);
+  const hiddenAppliedRef = useRef(false);
+
+  useEffect(() => {
+    if (!parsedCellsShare || annotationTriggeredRef.current) return;
+    const annotation = parsedCellsShare.annotation;
+    if (annotation == null) return; // "None"/all-cells: nothing to restore
+    if (cellAnnotationDropdownOptions.length === 0) return; // wait for options to load
+    annotationTriggeredRef.current = true;
+    if (!cellAnnotationDropdownOptions.some(o => o.value === annotation)) {
+      // annotation column is gone from this dataset
+      setShareDropped(prev => prev.includes(annotation) ? prev : [...prev, annotation]);
+      return;
+    }
+    handleCellAnnotationsChange({} as React.SyntheticEvent, annotation);
+    // handleCellAnnotationsChange is intentionally omitted: it is recreated each
+    // render and the once-flag already guards against re-firing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parsedCellsShare, cellAnnotationDropdownOptions]);
+
+  useEffect(() => {
+    if (!parsedCellsShare || hiddenAppliedRef.current) return;
+    const annotation = parsedCellsShare.annotation;
+    if (annotation == null) return;
+    const cats = cellsDataState.cellAnnotationsCats;
+    if (cats.length === 0) return; // wait for categories
+    if (cellsDataState.cellAnnotationsSelection?.value !== annotation) return; // wait for the right annotation
+    hiddenAppliedRef.current = true;
+    if (parsedCellsShare.hidden.length === 0) return;
+
+    const nameToIndex = new Map<string, number>();
+    cats.forEach((c, i) => nameToIndex.set(c, i));
+    const hiddenIndices: number[] = [];
+    const dropped: string[] = [];
+    parsedCellsShare.hidden.forEach(name => {
+      const idx = nameToIndex.get(name);
+      if (idx === undefined) dropped.push(name);
+      else hiddenIndices.push(idx);
+    });
+    if (hiddenIndices.length > 0) {
+      setLayerVisibility(prev => {
+        const next = { ...prev };
+        hiddenIndices.forEach(i => { next[i] = false; });
+        return next;
+      });
+    }
+    if (dropped.length > 0) {
+      setShareDropped(prev => [...prev, ...dropped.filter(d => !prev.includes(d))]);
+    }
+  }, [parsedCellsShare, cellsDataState.cellAnnotationsCats, cellsDataState.cellAnnotationsSelection, setLayerVisibility]);
+
+  // Shared-view restore: cell display settings (opacity, solid/outline, resolution,
+  // color overrides). Independent of data loading, applied once. Setting the
+  // resolution also marks the cell-count auto-default (above) as done for this
+  // dataset so it can't clobber the shared value. See utils/shareState.ts contract.
+  const cellsSettingsRestoredRef = useRef(false);
+  useEffect(() => {
+    if (!parsedCellsShare || cellsSettingsRestoredRef.current || !selectedDatasetUUID) return;
+    cellsSettingsRestoredRef.current = true;
+    if (parsedCellsShare.opacity !== undefined) setPolygonOpacity(parsedCellsShare.opacity);
+    if (parsedCellsShare.renderAs !== undefined) setCellsMenuAlignment(parsedCellsShare.renderAs);
+    if (parsedCellsShare.resolution !== undefined) {
+      setPolygonResolutionLevel(parsedCellsShare.resolution);
+      resolutionDefaultedRef.current.add(selectedDatasetUUID);
+    }
+    if (parsedCellsShare.colors) setCellColorOverrides(parsedCellsShare.colors);
+  }, [parsedCellsShare, selectedDatasetUUID, setPolygonOpacity, setCellsMenuAlignment, setPolygonResolutionLevel, setCellColorOverrides]);
+
+  // Serializes the annotation dropdown value, the categories toggled off (by name),
+  // and the cell display settings. Color overrides are omitted when none are set.
+  const serializeCellsShare = useCallback(() => ({
+    annotation: cellsDataState.cellAnnotationsSelection?.value ?? null,
+    hidden: cellsDataState.cellAnnotationsCats.filter((_, i) => layerVisibility[i] === false),
+    opacity: polygonOpacity,
+    renderAs: cellsMenuAlignment,
+    resolution: polygonResolutionLevel,
+    ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
+  }), [cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, layerVisibility, polygonOpacity, cellsMenuAlignment, polygonResolutionLevel, cellColorOverrides]);
+  const shareSlice: ShareSlice = useMemo(
+    () => ({ key: 'cells', serialize: serializeCellsShare, dropped: shareDropped }),
+    [serializeCellsShare, shareDropped]
+  );
 
   useEffect(() => {
     polygonWorkerRef.current = polygonWorker;
@@ -840,5 +933,6 @@ export const useCellsLayer = (selectedDatasetUUID: string | null, cellsLayerVisi
     cellColorOverrides,
     layerVisibility,
     celltypeHierarchy,
+    shareSlice,
   };
 };

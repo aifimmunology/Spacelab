@@ -1,0 +1,362 @@
+// Shareable app state — encode the current per-dataset view into a URL query
+// param (?share=<base64url>) and reconstruct it when the link is opened.
+//
+// CONTRACT (read before refactoring any restore site):
+//  - The top-level envelope here is GENERIC: `slices` is keyed by slice key and
+//    each layer owns its own typed sub-shape + restore logic, co-located with
+//    that layer (see useImageLayer / useCellsLayer / useTranscriptsLayer). Adding
+//    a new shareable slice needs NO change to the envelope encode/decode below —
+//    only a new per-slice parse guard here (kept here, not in the layer, so the
+//    codec test can exercise shape validation without importing React modules) +
+//    a serialize/restore pair next to the feature, plus one entry in App's
+//    `shareSlices` array.
+//  - A malformed or stale blob MUST degrade (skip restore), never crash. The
+//    envelope is validated in `decodeShareState`; each slice's shape is validated
+//    by its `parse*` guard before any value reaches a React setter.
+//  - Bump `v` only for a BREAKING change to an existing slice's shape (decode then
+//    rejects old/new mismatches → landing). Additive slices need no bump: old
+//    links omit the key (restore no-ops to defaults); newer links carry unknown
+//    keys that an older build simply ignores.
+
+export const SHARE_PARAM = 'share';
+
+export interface SharedState {
+  v: 1;
+  uuid: string;
+  slices: Record<string, unknown>;
+}
+
+export interface ShareSlice {
+  key: string;
+  // The slice's current serialized value, captured at call time (i.e. when the
+  // user clicks share). Returning undefined omits the slice from the URL.
+  serialize: () => unknown;
+  // Names present in a restored blob that no longer exist in this dataset
+  // (e.g. a deleted gene / annotation category). Surfaced as a soft warning.
+  dropped: string[];
+}
+
+// ---- base64url (UTF-8 safe) ----
+
+function toBase64Url(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  // btoa -> base64; map to the URL-safe alphabet and drop padding.
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(input: string): string {
+  const b64 = input.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = b64.length % 4 === 0 ? b64 : b64 + '='.repeat(4 - (b64.length % 4));
+  const binary = atob(padded); // throws on characters outside the base64 alphabet
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+// ---- envelope ----
+
+export function encodeShareState(state: SharedState): string {
+  return toBase64Url(JSON.stringify(state));
+}
+
+function isPlainObject(x: unknown): x is Record<string, unknown> {
+  return typeof x === 'object' && x !== null && !Array.isArray(x);
+}
+
+// Validates only the envelope. Per-slice shapes are validated lazily by each
+// slice's parse guard at restore time, so an unrecognized/garbage slice value
+// can't take down the whole restore.
+export function decodeShareState(raw: string | null | undefined): SharedState | null {
+  if (!raw) return null;
+  let json: string;
+  try {
+    json = fromBase64Url(raw);
+  } catch {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(parsed)) return null;
+  if (parsed.v !== 1) return null;
+  if (typeof parsed.uuid !== 'string' || parsed.uuid.length === 0) return null;
+  if (!isPlainObject(parsed.slices)) return null;
+  return { v: 1, uuid: parsed.uuid, slices: parsed.slices };
+}
+
+// True if the current URL carries a ?share param at all (regardless of whether
+// its value is valid). Lets the caller distinguish "no share link" (stay silent)
+// from "share link present but unparseable" (warn + fall back to base URL).
+// Defensive: never throws.
+export function hasShareParam(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).has(SHARE_PARAM);
+  } catch {
+    return false;
+  }
+}
+
+// Reads ?share from the current URL once and decodes it (null if absent/invalid).
+// Fully defensive: any failure reading the URL or decoding the value yields null,
+// so a malformed link can never crash app startup — the caller falls back to the
+// base view.
+export function getSharedStateFromUrl(): SharedState | null {
+  try {
+    const raw = new URLSearchParams(window.location.search).get(SHARE_PARAM);
+    return decodeShareState(raw);
+  } catch {
+    return null;
+  }
+}
+
+// ---- saved views (localStorage) ----
+// A "Save view" button persists the current share blob + a thumbnail so the user
+// can resume it on a later visit (from the landing page's "Saved views" column).
+// Each entry stores the SAME base64url payload as a ?share link, so loading one
+// just reloads with ?share=<blob> and reuses the whole restore path. Up to
+// MAX_SAVED_VIEWS are kept (newest first); saving past the cap evicts the oldest.
+
+const SAVED_VIEWS_KEY = 'spatial-data-explorer:saved-views';
+export const MAX_SAVED_VIEWS = 10;
+
+export interface SavedView {
+  id: string; // stable id for load/delete
+  blob: string; // the base64url payload, identical to a ?share value
+  thumbnail: string; // small JPEG data URL of the view (may be '' if capture failed)
+  savedAt: number; // epoch ms
+}
+
+// All localStorage access is wrapped: in private/locked-down contexts it can throw,
+// and a malformed entry should degrade to "no saved views" rather than crash.
+export function getSavedViews(): SavedView[] {
+  try {
+    const raw = localStorage.getItem(SAVED_VIEWS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((v) => v && typeof v.id === 'string' && typeof v.blob === 'string' && typeof v.thumbnail === 'string')
+      .slice(0, MAX_SAVED_VIEWS)
+      .map((v) => ({ id: v.id, blob: v.blob, thumbnail: v.thumbnail, savedAt: Number(v.savedAt) || 0 }));
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedViews(views: SavedView[]): SavedView[] {
+  try {
+    localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(views));
+  } catch (err) {
+    console.warn('Failed to persist saved views to localStorage', err);
+  }
+  return views;
+}
+
+// Prepend a new saved view; returns the updated list (capped at MAX_SAVED_VIEWS).
+export function addSavedView(blob: string, thumbnail: string): SavedView[] {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const next = [{ id, blob, thumbnail, savedAt: Date.now() }, ...getSavedViews()].slice(0, MAX_SAVED_VIEWS);
+  return persistSavedViews(next);
+}
+
+// Remove a saved view by id; returns the updated list.
+export function deleteSavedView(id: string): SavedView[] {
+  return persistSavedViews(getSavedViews().filter((v) => v.id !== id));
+}
+
+// Remove all saved views; returns the (empty) list.
+export function clearSavedViews(): SavedView[] {
+  return persistSavedViews([]);
+}
+
+// ---- per-slice shape guards (pure) ----
+// Each returns a typed value or null. A null result means "skip restore for this
+// slice" — the malformed value never reaches a React setter.
+//
+// Identity fields ("what am I looking at": channels, gene selection, view type,
+// annotation) are validated STRICTLY — a bad one rejects the whole slice. The
+// optional SETTINGS fields (colors, opacities, sizes, thresholds, …) are validated
+// LENIENTLY — a malformed one is dropped individually so it can't take down the
+// rest of the restore, and a missing one falls back to the app default. This is
+// also what keeps old/new links cross-compatible: unknown keys are ignored,
+// absent keys no-op.
+
+function asFiniteNumber(x: unknown): number | undefined {
+  return typeof x === 'number' && Number.isFinite(x) ? x : undefined;
+}
+
+function asRgb(x: unknown): [number, number, number] | undefined {
+  return Array.isArray(x) && x.length === 3 && x.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ? [x[0] as number, x[1] as number, x[2] as number]
+    : undefined;
+}
+
+// Color override map keyed by channel number / celltype / gene name. Drops
+// malformed individual entries; returns undefined when absent or fully empty.
+function asColorMap(x: unknown): Record<string, [number, number, number]> | undefined {
+  if (!isPlainObject(x)) return undefined;
+  const out: Record<string, [number, number, number]> = {};
+  for (const k of Object.keys(x)) {
+    const rgb = asRgb(x[k]);
+    if (rgb) out[k] = rgb;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function asNumberArray(x: unknown): number[] | undefined {
+  return Array.isArray(x) && x.length > 0 && x.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ? (x as number[])
+    : undefined;
+}
+
+// Orthographic camera: `target` is the [x, y(, z)] center, `zoom` a scalar (or
+// per-axis array). Each field is validated independently; returns undefined if
+// neither survives.
+export interface ViewportShareValue {
+  target?: number[];
+  zoom?: number | number[];
+}
+
+function asViewport(x: unknown): ViewportShareValue | undefined {
+  if (!isPlainObject(x)) return undefined;
+  const out: ViewportShareValue = {};
+  const target = asNumberArray(x.target);
+  if (target && target.length >= 2) out.target = target;
+  const zoomNum = asFiniteNumber(x.zoom);
+  if (zoomNum !== undefined) out.zoom = zoomNum;
+  else {
+    const zoomArr = asNumberArray(x.zoom);
+    if (zoomArr) out.zoom = zoomArr;
+  }
+  return out.target !== undefined || out.zoom !== undefined ? out : undefined;
+}
+
+export interface ImageShareValue {
+  visibility: Record<string, boolean>; // by channel_number (JSON object keys are strings)
+  contrast: Record<string, [number, number]>;
+  colors?: Record<string, [number, number, number]>; // per-channel color overrides
+  viewport?: ViewportShareValue; // detail-view camera (pan + zoom) over the whole scene
+}
+
+export function parseImageSlice(value: unknown): ImageShareValue | null {
+  if (!isPlainObject(value)) return null;
+  const { visibility, contrast } = value;
+  if (!isPlainObject(visibility) || !isPlainObject(contrast)) return null;
+  for (const k of Object.keys(visibility)) {
+    if (typeof visibility[k] !== 'boolean') return null;
+  }
+  for (const k of Object.keys(contrast)) {
+    const c = contrast[k];
+    if (!Array.isArray(c) || c.length !== 2 || typeof c[0] !== 'number' || typeof c[1] !== 'number') {
+      return null;
+    }
+  }
+  const out: ImageShareValue = {
+    visibility: visibility as Record<string, boolean>,
+    contrast: contrast as Record<string, [number, number]>,
+  };
+  const colors = asColorMap(value.colors);
+  if (colors) out.colors = colors;
+  const viewport = asViewport(value.viewport);
+  if (viewport) out.viewport = viewport;
+  return out;
+}
+
+export type CellsRenderAs = 'solid' | 'outline';
+export type PolygonResolution = 'low' | 'medium' | 'high';
+
+export interface CellsShareValue {
+  annotation: string | null; // the cell-annotation dropdown value
+  hidden: string[]; // category NAMES whose layer is toggled off
+  opacity?: number; // polygon opacity slider
+  renderAs?: CellsRenderAs; // "view cells as": solid fill vs. outline
+  resolution?: PolygonResolution; // polygon resolution level
+  colors?: Record<string, [number, number, number]>; // per-celltype color overrides (by name)
+}
+
+export function parseCellsSlice(value: unknown): CellsShareValue | null {
+  if (!isPlainObject(value)) return null;
+  const { annotation, hidden, renderAs, resolution } = value;
+  if (annotation !== null && typeof annotation !== 'string') return null;
+  if (!Array.isArray(hidden) || !hidden.every((h) => typeof h === 'string')) return null;
+  const out: CellsShareValue = {
+    annotation: (annotation ?? null) as string | null,
+    hidden: hidden as string[],
+  };
+  const opacity = asFiniteNumber(value.opacity);
+  if (opacity !== undefined) out.opacity = opacity;
+  if (renderAs === 'solid' || renderAs === 'outline') out.renderAs = renderAs;
+  if (resolution === 'low' || resolution === 'medium' || resolution === 'high') out.resolution = resolution;
+  const colors = asColorMap(value.colors);
+  if (colors) out.colors = colors;
+  return out;
+}
+
+export type TranscriptsViewType = 'points' | 'heatmap' | 'paired';
+
+export interface TranscriptsShareValue {
+  genes: string[];
+  viewType: TranscriptsViewType;
+  paired?: [string, string]; // only when viewType === 'paired'
+  focused?: string; // gene shown as the single-gene heatmap
+  pointSize?: number;
+  maxPoints?: number;
+  qScore?: number; // transcript quality-score threshold
+  heatmapOpacity?: number;
+  gridSize?: number; // heatmap grid / radius size
+  blendedUpperBound?: number; // paired-heatmap upper bound
+  colors?: Record<string, [number, number, number]>; // per-gene color overrides (by name)
+}
+
+export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | null {
+  if (!isPlainObject(value)) return null;
+  const { genes, viewType, paired, focused } = value;
+  if (!Array.isArray(genes) || !genes.every((g) => typeof g === 'string')) return null;
+  if (viewType !== 'points' && viewType !== 'heatmap' && viewType !== 'paired') return null;
+  const out: TranscriptsShareValue = { genes: genes as string[], viewType };
+  if (viewType === 'paired') {
+    if (!Array.isArray(paired) || paired.length !== 2 || !paired.every((p) => typeof p === 'string')) {
+      return null;
+    }
+    out.paired = [paired[0] as string, paired[1] as string];
+  }
+  if (typeof focused === 'string') out.focused = focused;
+  const pointSize = asFiniteNumber(value.pointSize);
+  if (pointSize !== undefined) out.pointSize = pointSize;
+  const maxPoints = asFiniteNumber(value.maxPoints);
+  if (maxPoints !== undefined) out.maxPoints = maxPoints;
+  const qScore = asFiniteNumber(value.qScore);
+  if (qScore !== undefined) out.qScore = qScore;
+  const heatmapOpacity = asFiniteNumber(value.heatmapOpacity);
+  if (heatmapOpacity !== undefined) out.heatmapOpacity = heatmapOpacity;
+  const gridSize = asFiniteNumber(value.gridSize);
+  if (gridSize !== undefined) out.gridSize = gridSize;
+  const blendedUpperBound = asFiniteNumber(value.blendedUpperBound);
+  if (blendedUpperBound !== undefined) out.blendedUpperBound = blendedUpperBound;
+  const colors = asColorMap(value.colors);
+  if (colors) out.colors = colors;
+  return out;
+}
+
+export interface LayersShareValue {
+  tissue?: boolean;
+  cells?: boolean;
+  transcripts?: boolean;
+}
+
+// Whole-layer visibility — the sidebar eye toggles for the tissue / cells /
+// transcripts layers. All fields optional; a missing one falls back to the app
+// default (visible) on restore.
+export function parseLayersSlice(value: unknown): LayersShareValue | null {
+  if (!isPlainObject(value)) return null;
+  const out: LayersShareValue = {};
+  if (typeof value.tissue === 'boolean') out.tissue = value.tissue;
+  if (typeof value.cells === 'boolean') out.cells = value.cells;
+  if (typeof value.transcripts === 'boolean') out.transcripts = value.transcripts;
+  return out;
+}

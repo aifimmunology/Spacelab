@@ -27,12 +27,13 @@ import {
 } from '../config/constants';
 
 import { ColorSwatchPicker } from './ColorSwatchPicker';
-import { useTranscriptsData } from './DataLoaders';
+import { useTranscriptsData } from './dataLoaders';
 import { makeBlendedHeatmapPolygons, generateBlendedHeatmapColors, getTranscriptCounts } from './BlendedHeatmap';
 import CustomLoadingCircle from '../ui/Loading';
 import ViewTranscriptsAsToggle, { TranscriptHeatmapColorBar } from '../ui/TranscriptsLayerMenu';
 import ProportionBar from '../ui/ProportionBar';
 import { Icon as IconifyIcon } from '@iconify/react';
+import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
 
 
 // --- CUSTOM HOOK: Persists state automatically by dataset UUID ---
@@ -135,7 +136,7 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
 };
 
 // main hook for the transcripts layer
-export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: string | null) => {
+export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: string | null, sharedValue?: unknown) => {
   const { names: transcriptNames, isAvailable, loading: namesLoading } = useTranscriptAvailability(selectedDatasetUUID);
 
   // --- CHANGED: Apply the per-dataset state hook ---
@@ -233,6 +234,89 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       }
     });
   }, [viewType, pairedTranscripts, pairedData, fetchingData, heatmapGridSize, blendedHeatmapUpperBound, selectedDatasetUUID, setFetchingData, setPairedData]);
+
+
+  // --- Shared-view restore (see utils/shareState.ts contract) ---
+  // Once the gene names have loaded for THIS dataset, restore the shared gene
+  // selection + view type (+ the 2 paired genes when paired), exactly once.
+  // selection is set first so the prune effect above keeps the pair, and the
+  // paired-data fetch effect above then runs. Genes no longer in the panel are
+  // dropped. Guard flips synchronously so StrictMode's double-effect can't re-fire.
+  const [shareDropped, setShareDropped] = useState<string[]>([]);
+  const parsedTranscriptsShare = useMemo(() => parseTranscriptsSlice(sharedValue), [sharedValue]);
+  const transcriptsRestoredRef = useRef(false);
+  useEffect(() => {
+    if (!parsedTranscriptsShare || transcriptsRestoredRef.current || !selectedDatasetUUID) return;
+    if (!transcriptNames || transcriptNames.length === 0) return; // wait for the gene panel
+    transcriptsRestoredRef.current = true;
+
+    const resolved: { label: string; value: number }[] = [];
+    const dropped = new Set<string>();
+    parsedTranscriptsShare.genes.forEach(name => {
+      const idx = transcriptNames.indexOf(name);
+      if (idx === -1) dropped.add(name);
+      else resolved.push({ label: name, value: idx });
+    });
+
+    // Selection + settings are set together so the data fetch (which depends on
+    // selection + qScore + maxPoints) runs once with the final values.
+    setSelection(resolved);
+    setViewType(parsedTranscriptsShare.viewType);
+    setMenuAlignment(parsedTranscriptsShare.viewType);
+
+    if (parsedTranscriptsShare.viewType === 'paired' && parsedTranscriptsShare.paired) {
+      const resolvedNames = new Set(resolved.map(r => r.label));
+      const pair = parsedTranscriptsShare.paired.filter(p => resolvedNames.has(p));
+      setPairedTranscripts(pair);
+      parsedTranscriptsShare.paired.forEach(p => { if (!resolvedNames.has(p)) dropped.add(p); });
+    }
+
+    // focused heatmap gene — only if it resolved into the selection; otherwise the
+    // selection-sync effect above defaults it to the first gene.
+    if (parsedTranscriptsShare.focused && resolved.some(r => r.label === parsedTranscriptsShare.focused)) {
+      setFocusedTranscript(parsedTranscriptsShare.focused);
+    }
+
+    if (parsedTranscriptsShare.pointSize !== undefined) setPointSize(parsedTranscriptsShare.pointSize);
+    if (parsedTranscriptsShare.maxPoints !== undefined) setMaxPoints(parsedTranscriptsShare.maxPoints);
+    if (parsedTranscriptsShare.qScore !== undefined) setQScoreThreshold(parsedTranscriptsShare.qScore);
+    if (parsedTranscriptsShare.heatmapOpacity !== undefined) setHeatmapOpacity(parsedTranscriptsShare.heatmapOpacity);
+    if (parsedTranscriptsShare.gridSize !== undefined) setHeatmapGridSize(parsedTranscriptsShare.gridSize);
+    if (parsedTranscriptsShare.blendedUpperBound !== undefined) setBlendedHeatmapUpperBound(parsedTranscriptsShare.blendedUpperBound);
+    if (parsedTranscriptsShare.colors) setTranscriptColorOverrides(parsedTranscriptsShare.colors);
+
+    if (dropped.size > 0) setShareDropped(Array.from(dropped));
+  }, [parsedTranscriptsShare, transcriptNames, selectedDatasetUUID, setSelection, setViewType, setMenuAlignment, setPairedTranscripts, setFocusedTranscript, setPointSize, setMaxPoints, setQScoreThreshold, setHeatmapOpacity, setHeatmapGridSize, setBlendedHeatmapUpperBound, setTranscriptColorOverrides]);
+
+  // Serializes the gene selection (by label) + view type + the paired/focused
+  // genes + all transcript display settings (point size, max points, Q-score
+  // threshold, heatmap opacity/grid size, paired upper bound). Paired/focused/
+  // color overrides are omitted when not applicable / empty.
+  const serializeTranscriptsShare = useCallback(() => {
+    const base: {
+      genes: string[]; viewType: string;
+      pointSize: number; maxPoints: number; qScore: number;
+      heatmapOpacity: number; gridSize: number; blendedUpperBound: number;
+      paired?: string[]; focused?: string; colors?: Record<string, [number, number, number]>;
+    } = {
+      genes: selection.map(s => s.label),
+      viewType,
+      pointSize,
+      maxPoints,
+      qScore: qScoreThreshold,
+      heatmapOpacity,
+      gridSize: heatmapGridSize,
+      blendedUpperBound: blendedHeatmapUpperBound,
+    };
+    if (viewType === 'paired') base.paired = pairedTranscripts.slice(0, 2);
+    if (focusedTranscript) base.focused = focusedTranscript;
+    if (Object.keys(transcriptColorOverrides).length) base.colors = transcriptColorOverrides;
+    return base;
+  }, [selection, viewType, pointSize, maxPoints, qScoreThreshold, heatmapOpacity, heatmapGridSize, blendedHeatmapUpperBound, pairedTranscripts, focusedTranscript, transcriptColorOverrides]);
+  const shareSlice: ShareSlice = useMemo(
+    () => ({ key: 'transcripts', serialize: serializeTranscriptsShare, dropped: shareDropped }),
+    [serializeTranscriptsShare, shareDropped]
+  );
 
 
   const { transcriptsData, loading: dataLoading } = useTranscriptsData(
@@ -761,6 +845,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     viewType,
     colorMap,
     isLoading: namesLoading || dataLoading,
-    pairedTranscripts
+    pairedTranscripts,
+    shareSlice
   };
 };

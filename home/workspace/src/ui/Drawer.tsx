@@ -6,14 +6,10 @@ import {
   Typography,
   Link,
   Divider,
-  List,
-  ListItem,
   Stack,
-  Chip,
 } from "@mui/material";
 import { Icon } from "@iconify/react";
 import { ICON_HEIGHT } from "../config/constants";
-import { DatasetConfig } from "../config/types";
 
 
 type LayerSectionProps = {
@@ -37,14 +33,53 @@ function LayerSection({ icon, title, children }: LayerSectionProps) {
   );
 }
 
-function TissueViewerHelp() {
+function TissueViewerHelp({
+  cellsAvailable,
+  transcriptsAvailable,
+}: {
+  cellsAvailable: boolean;
+  transcriptsAvailable: boolean;
+}) {
   return (
     <>
       <Typography variant="body2" color="text.secondary">
-        Use the left sidebar to manipulate the data layers. The plot shows:
+        Use the icon buttons in the top header and left sidebar to control the viewer. Hover over each icon to see a message with its function.
       </Typography>
 
       <Stack spacing={2.5} sx={{ mt: 2, flexGrow: 1 }}>
+        <LayerSection
+          icon="material-symbols-light:keyboard-return-rounded"
+          title="Return to Tissue Selection"
+        >
+          Return to the tissue selection screen to browse and load a different
+          tissue.
+        </LayerSection>
+
+        <LayerSection
+          icon="hugeicons:image-download-02"
+          title="Download Image"
+        >
+          Download the current view as an image, including the color legends for
+          the active layers.
+        </LayerSection>
+
+        <LayerSection
+          icon="ph:share-network"
+          title="Share View"
+        >
+          Copy a shareable link that reproduces the current view — the selected
+          tissue, all layer settings, and the current zoom and position.
+        </LayerSection>
+
+        <LayerSection
+          icon="ph:bookmark-simple"
+          title="Save View"
+        >
+          Save the current view (with a thumbnail) to your browser to revisit later.
+          Saved views appear in the "Saved views" panel on the tissue selection
+          screen, where you can reopen or delete them; up to 10 are kept.
+        </LayerSection>
+
         <LayerSection
           icon="material-symbols-light:image-outline"
           title="Tissue Image Layer"
@@ -54,20 +89,24 @@ function TissueViewerHelp() {
           contrast limits.
         </LayerSection>
 
-        <LayerSection
-          icon="material-symbols-light:scatter-plot-outline"
-          title="Cells Layer"
-        >
-          Algorithmically-determined polygons representing cell boundaries
-          are overlaid on top of the tissue image layer. Use the cells layer
-          controls to modify the polygons.
-        </LayerSection>
+        {cellsAvailable && (
+          <LayerSection
+            icon="material-symbols-light:scatter-plot-outline"
+            title="Cells Layer"
+          >
+            Algorithmically-determined polygons representing cell boundaries
+            are overlaid on top of the tissue image layer. Use the cells layer
+            controls to modify the polygons.
+          </LayerSection>
+        )}
 
-        <LayerSection icon="ph:dna-light" title="Transcripts Layer">
-          Transcripts are plotted on the top layer as individual points or as
-          a density map. Use the transcript layer controls to modify the
-          transcript display.
-        </LayerSection>
+        {transcriptsAvailable && (
+          <LayerSection icon="ph:dna-light" title="Transcripts Layer">
+            Transcripts are plotted on the top layer as individual points or as
+            a density map. Use the transcript layer controls to modify the
+            transcript display.
+          </LayerSection>
+        )}
       </Stack>
     </>
   );
@@ -86,7 +125,7 @@ function TissueGalleryHelp() {
           icon="material-symbols-light:filter-alt-outline"
           title="Filter Tissues"
         >
-          Use the metadata chips at the top of the page to narrow the gallery.
+          Use the metadata chips to the left of the page to narrow the gallery.
           Click a chip to apply a filter and click it again to clear it.
         </LayerSection>
 
@@ -94,7 +133,7 @@ function TissueGalleryHelp() {
           icon="material-symbols-light:dashboard-outline"
           title="Tissue Cards"
         >
-          Each card shows a thumbnail along with metadata and cell counts for a
+          Each card shows a thumbnail along with high-level metadata for a
           tissue. Scroll through the cards to explore the available datasets.
         </LayerSection>
 
@@ -103,7 +142,16 @@ function TissueGalleryHelp() {
           title="Load a Tissue"
         >
           Click "Load Tissue" on a card to open it in the viewer, where you can
-          explore the tissue image, cells, and transcripts.
+          explore the available data for the selected tissue.
+        </LayerSection>
+
+        <LayerSection
+          icon="ph:bookmark-simple"
+          title="Saved views"
+        >
+          Views you saved with the bookmark button in the viewer appear in a panel
+          on the right, each with a thumbnail. Click a saved view (or its load icon)
+          to reopen it exactly as you left it, or the trash icon to delete it.
         </LayerSection>
       </Stack>
     </>
@@ -111,11 +159,13 @@ function TissueGalleryHelp() {
 }
 
 export default function InfoDrawer({
-  datasetConfig,
   isTissueSelected,
+  cellsAvailable,
+  transcriptsAvailable,
 }: {
-  datasetConfig: DatasetConfig;
   isTissueSelected: boolean;
+  cellsAvailable: boolean;
+  transcriptsAvailable: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
 
@@ -126,7 +176,7 @@ export default function InfoDrawer({
   return (
     <>
       <IconButton sx={{ color: "white" }} onClick={toggleDrawer(true)}>
-        <Icon icon="material-symbols-light:help-outline" height={ICON_HEIGHT} />
+        <Icon icon="material-symbols:help-outline" height={ICON_HEIGHT} />
       </IconButton>
 
       <Drawer anchor="right" open={open} onClose={toggleDrawer(false)}>
@@ -141,34 +191,16 @@ export default function InfoDrawer({
         >
           {/* Header */}
           <Typography variant="h5" sx={{ fontWeight: "bold" }}>
-            spatial transcriptomics viewer/help
+            spatial data explorer/help
           </Typography>
 
           <Divider sx={{ my: 2 }} />
 
           {/* Content depends on whether a tissue has been selected */}
-          {isTissueSelected ? <TissueViewerHelp /> : <TissueGalleryHelp />}
-
-          {datasetConfig.authors && datasetConfig.authors.length > 0 && (
-            <Box sx={{ mb: 1.5 }}>
-              <Typography variant="caption" component="div" color="text.secondary" gutterBottom>
-                Visualization App Contributors:
-              </Typography>
-              <Stack direction="row" spacing={1} sx={{ mt: 0.5, flexWrap: "wrap" }}>
-                {datasetConfig.authors.map((author, i) => (
-                  <Chip
-                    key={i}
-                    label={author.name}
-                    component="a"
-                    href={author.link}
-                    target="_blank"
-                    clickable
-                    size="small"
-                    variant="outlined"
-                  />
-                ))}
-              </Stack>
-            </Box>
+          {isTissueSelected ? (
+            <TissueViewerHelp cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
+          ) : (
+            <TissueGalleryHelp />
           )}
 
           {/* Support link */}

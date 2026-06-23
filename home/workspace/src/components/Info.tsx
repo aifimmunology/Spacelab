@@ -1,12 +1,15 @@
 import React from 'react';
 import { Box, Typography, Divider, Grid, Link, Chip, Stack } from '@mui/material';
-import { DataSetInfo, DataSetTranscriptsInfo, DatasetConfig } from '../config/types';
+import { DataSetInfo, DataSetTranscriptsInfo } from '../config/types';
 
 interface DatasetInfoDisplayProps {
   datasetInfo: DataSetInfo;
   datasetTranscriptsInfo: DataSetTranscriptsInfo;
   datasetGenePanelInfo: Record<string, string | number>;
-  datasetConfig: DatasetConfig | null;
+  cellsAvailable: boolean;
+  transcriptsAvailable: boolean;
+  // Platform for the selected tissue (from the tissue-set manifest); shown atop the tab.
+  platform?: string;
 }
 
 // -- Helpers --
@@ -63,7 +66,9 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
   datasetInfo,
   datasetTranscriptsInfo,
   datasetGenePanelInfo,
-  datasetConfig
+  cellsAvailable,
+  transcriptsAvailable,
+  platform
 }) => {
 
   // Explicit allowlists (ordering affects display order)
@@ -85,6 +90,15 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
   return (
     <Box sx={{ p: 1 }}>
 
+      {/* Platform for the selected tissue, from the tissue-set manifest */}
+      {platform && (
+        <InfoSection title="Platform">
+          <Typography variant="body2" color="text.primary">
+            {platform}
+          </Typography>
+        </InfoSection>
+      )}
+
       {/* Gene Panel Info - Dynamic since keys are unknown/variable */}
       <InfoSection title="Gene Panel Info">
         {Object.entries(datasetGenePanelInfo).length > 0 ? (
@@ -98,23 +112,27 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
         )}
       </InfoSection>
 
-      {/* Cell Info */}
-      <InfoSection title="Cell Info">
-        {cellInfoFields.map(field => {
-          const val = field.getValue(datasetInfo);
-          if (val === undefined || val === null || val === '') return null;
-          return <InfoRow key={field.key} label={field.label} value={val} />;
-        })}
-      </InfoSection>
+      {/* Cell Info — hidden when the dataset has no cells/ group */}
+      {cellsAvailable && (
+        <InfoSection title="Cell Info">
+          {cellInfoFields.map(field => {
+            const val = field.getValue(datasetInfo);
+            if (val === undefined || val === null || val === '') return null;
+            return <InfoRow key={field.key} label={field.label} value={val} />;
+          })}
+        </InfoSection>
+      )}
 
-      {/* Transcript Info */}
-      <InfoSection title="Transcripts Info">
-        {transcriptInfoFields.map(field => {
-          const val = field.getValue(datasetTranscriptsInfo);
-          if (val === undefined || val === null || val === '') return null;
-          return <InfoRow key={field.key} label={field.label} value={val} />;
-        })}
-      </InfoSection>
+      {/* Transcript Info — hidden when the dataset has no transcripts/ group */}
+      {transcriptsAvailable && (
+        <InfoSection title="Transcripts Info">
+          {transcriptInfoFields.map(field => {
+            const val = field.getValue(datasetTranscriptsInfo);
+            if (val === undefined || val === null || val === '') return null;
+            return <InfoRow key={field.key} label={field.label} value={val} />;
+          })}
+        </InfoSection>
+      )}
 
     </Box>
   );

@@ -27,6 +27,7 @@
     "react-dom": "^19.1.0",
     "typescript": "^5.0.0",
     "zarr": "^0.6.3",
-    "zarrita": "^0.7.3"
+    "zarrita": "^0.7.3",
+    "vitest": "^2.1.9"
   }
 }

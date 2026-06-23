@@ -45,7 +45,6 @@ RUN bun install --production --frozen-lockfile
 COPY --from=builder "${APP_PATH}/dist" ./dist
 
 COPY "${APP_PATH}/public/" ./public/
-COPY "${APP_PATH}/dataset_config.json" .
 
 # Copy server file
 COPY server.js tsconfig.json tsconfig.node.json vite.config.ts ./

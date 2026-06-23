@@ -59,10 +59,6 @@ app.use(express.static(process.env.DATA_DIR, {
   }
 }));
 
-app.get('/dataset_config.json', (req, res) => {
-  res.sendFile(join(__dirname, 'dataset_config.json'));
-});
-
 // Fallback to index.html for client-side routing
 app.get('/', (req, res) => {
   res.sendFile(join(distPath, 'index.html'));

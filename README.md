@@ -77,6 +77,16 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.14.0
+- Share the current view as a link: encodes the selected tissue, all layer settings (image channels/contrast/colors, cell annotation + hidden categories, transcript genes/view/sizes), per-layer visibility, and pan/zoom — opening the link reconstructs it. Malformed links fall back to the landing page with a warning.
+- Save views to the browser: bookmark the current view (with a thumbnail), then reopen, delete, or clear them from a "Saved views" panel on the tissue selection screen (up to 10 kept).
+- Moved the image-download button into the header, alongside new Share and Save buttons.
+- Header title and the Data info tab now show the platform (e.g. Xenium); the cells and transcripts sections appear only when present in the dataset.
+- Added a pulsing Allen-color loading bar across the top of the viewer while data loads, plus consistent thin outlines on the header and side panels.
+- Renamed the app to "Spatial Data Explorer" and removed the `dataset_config.json` dependency.
+- Data prep: tissue-card descriptions now come from an optional `--description` flag instead of `dataset_config.json`.
+- Fixed image contrast limits and layer visibility leaking between tissues.
+
 ### 0.13.0
 - Internal refactor: extracted the sidebar into its own `SideBarMenu` component, and split the DeckGL canvas (`DeckLayers`) apart from the app shell — which now lives in a top-level `App` component that owns app state and the layer hooks. No change to app behavior.
 - Removed dead code from the deck-layers module (debug render logging, an unreachable tooltip, and unused variables) and hoisted shared helpers/constants to module scope.

@@ -116,7 +116,7 @@ export function getSharedStateFromUrl(): SharedState | null {
 
 // ---- saved views (localStorage) ----
 // A "Save view" button persists the current share blob + a thumbnail so the user
-// can resume it on a later visit (from the landing page's "Saved states" column).
+// can resume it on a later visit (from the landing page's "Saved views" column).
 // Each entry stores the SAME base64url payload as a ?share link, so loading one
 // just reloads with ?share=<blob> and reuses the whole restore path. Up to
 // MAX_SAVED_VIEWS are kept (newest first); saving past the cap evicts the oldest.

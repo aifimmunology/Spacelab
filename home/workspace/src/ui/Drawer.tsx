@@ -76,7 +76,7 @@ function TissueViewerHelp({
           title="Save View"
         >
           Save the current view (with a thumbnail) to your browser to revisit later.
-          Saved views appear in the "Saved states" panel on the tissue selection
+          Saved views appear in the "Saved views" panel on the tissue selection
           screen, where you can reopen or delete them; up to 10 are kept.
         </LayerSection>
 
@@ -147,7 +147,7 @@ function TissueGalleryHelp() {
 
         <LayerSection
           icon="ph:bookmark-simple"
-          title="Saved states"
+          title="Saved views"
         >
           Views you saved with the bookmark button in the viewer appear in a panel
           on the right, each with a thumbnail. Click a saved view (or its load icon)

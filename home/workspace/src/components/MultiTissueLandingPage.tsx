@@ -78,7 +78,7 @@ interface MultiTissueLandingPageProps {
   mode: 'light' | 'dark';
   // Called with the chosen dataset UUID when a tissue is loaded.
   onSelectTissue: (uuid: string) => void;
-  // User-saved views (newest first); shown in the "Saved states" column.
+  // User-saved views (newest first); shown in the "Saved views" column.
   savedViews: SavedView[];
   // Load a saved view (by its share blob) / delete one (by id) / clear them all.
   onLoadSavedView: (blob: string) => void;
@@ -285,7 +285,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
         )}
       </Box>
 
-      {/* SAVED STATES COLUMN — one tissue wide, stacked vertically */}
+      {/* SAVED VIEWS COLUMN — one tissue wide, stacked vertically */}
       {savedViews.length > 0 && (
         <Box sx={{
           width: 360,
@@ -297,13 +297,13 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
         }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
               <Typography variant="h6" component="h6" sx={{ fontWeight: 'bold' }}>
-                Saved states
+                Saved views
               </Typography>
             <Button
               size="small"
               color="inherit"
               onClick={() => {
-                if (window.confirm('Clear all saved states?')) onClearSavedViews();
+                if (window.confirm('Clear all saved views?')) onClearSavedViews();
               }}
             >
               Clear all

@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Box, Typography, IconButton, Tooltip, Badge
+  Box, Typography, IconButton, Tooltip, Badge, Collapse
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
@@ -57,6 +57,18 @@ export default function SideBarMenu({
   renderTranscriptControls,
   renderTranscriptSettings,
 }: SideBarMenuProps) {
+
+  // The section whose content is currently displayed. It lags activeSection by
+  // retaining the last non-null value so the panel keeps its content while it
+  // slides closed (rather than going empty the instant activeSection clears).
+  const [displaySection, setDisplaySection] = React.useState<ActiveSelectionType>(activeSection);
+  React.useEffect(() => {
+    if (activeSection) setDisplaySection(activeSection);
+  }, [activeSection]);
+
+  // Same idea for the settings panel: keep rendering the last section's settings
+  // while it collapses.
+  const settingsVisible = settingsOpen && (activeSection === 'cells' || activeSection === 'transcripts');
 
   return (
     <>
@@ -135,9 +147,15 @@ export default function SideBarMenu({
           </IconButton>
         </Tooltip>
 
-        {cellsAvailable && (
-          <Tooltip title="Cells layer" placement="right" arrow>
+        <Tooltip
+          title={cellsAvailable ? "Cells layer" : "Cell segmentations are not available for this data set"}
+          placement="right"
+          arrow
+        >
+          {/* span wrapper so the tooltip still shows when the button is disabled */}
+          <span>
             <IconButton
+              disabled={!cellsAvailable}
               onClick={() => setActiveSection(activeSection === 'cells' ? null : 'cells')}
               sx={{
                 width: HEADER_HEIGHT,
@@ -145,21 +163,30 @@ export default function SideBarMenu({
                 borderRadius: 0,
                 backgroundColor: activeSection === 'cells' ? theme.palette.primary.main : 'transparent',
                 color: activeSection === 'cells' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+                '&.Mui-disabled': {
+                  color: theme.palette.action.disabled,
+                },
                 '&:hover': {
                   backgroundColor: activeSection === 'cells' ? theme.palette.primary.dark : theme.palette.action.hover,
                 },
               }}
             >
-              <Badge badgeContent={cellsBadgeContent} color="primary">
+              <Badge badgeContent={cellsAvailable ? cellsBadgeContent : 0} color="primary">
                 <Icon icon="material-symbols-light:scatter-plot-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
               </Badge>
             </IconButton>
-          </Tooltip>
-        )}
+          </span>
+        </Tooltip>
 
-        {transcriptsAvailable && (
-          <Tooltip title="Transcripts layer" placement="right" arrow>
+        <Tooltip
+          title={transcriptsAvailable ? "Transcripts layer" : "Transcriptomic data are not available for this data set"}
+          placement="right"
+          arrow
+        >
+          {/* span wrapper so the tooltip still shows when the button is disabled */}
+          <span>
             <IconButton
+              disabled={!transcriptsAvailable}
               onClick={() => setActiveSection(activeSection === 'transcripts' ? null : 'transcripts')}
               sx={{
                 width: HEADER_HEIGHT,
@@ -167,17 +194,20 @@ export default function SideBarMenu({
                 borderRadius: 0,
                 backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.main : 'transparent',
                 color: activeSection === 'transcripts' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+                '&.Mui-disabled': {
+                  color: theme.palette.action.disabled,
+                },
                 '&:hover': {
                   backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.dark : theme.palette.action.hover,
                 },
               }}
             >
-              <Badge badgeContent={transcriptSelectionCount} color="primary">
+              <Badge badgeContent={transcriptsAvailable ? transcriptSelectionCount : 0} color="primary">
                 <Icon icon="ph:dna-light" width={ICON_WIDTH} height={ICON_HEIGHT} />
               </Badge>
             </IconButton>
-          </Tooltip>
-        )}
+          </span>
+        </Tooltip>
 
         <Box sx={{ flexGrow: 1 }} />
 
@@ -196,7 +226,7 @@ export default function SideBarMenu({
       </Box>
 
 
-      {sidebarVisible && activeSection && (
+      {sidebarVisible && (
         <Box sx={{
           position: 'absolute',
           top: 0,
@@ -210,6 +240,7 @@ export default function SideBarMenu({
         }}>
 
           {/* MAIN PANEL */}
+          <Collapse orientation="horizontal" in={!!activeSection} timeout={300} unmountOnExit sx={{ height: '100%' }}>
           <Box sx={{
             backgroundColor: theme.palette.background.paper,
             borderRadius: 0,
@@ -234,15 +265,15 @@ export default function SideBarMenu({
           >
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
               <Typography variant="h6">
-                {activeSection === 'dataset-info' && 'Data info'}
-                {activeSection === 'tissue' && 'Tissue Image Layer'}
-                {activeSection === 'cells' && 'Cells Layer'}
-                {activeSection === 'transcripts' && 'Transcripts Layer'}
+                {displaySection === 'dataset-info' && 'Data info'}
+                {displaySection === 'tissue' && 'Tissue Image Layer'}
+                {displaySection === 'cells' && 'Cells Layer'}
+                {displaySection === 'transcripts' && 'Transcripts Layer'}
               </Typography>
             </Box>
 
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
-              {(activeSection === 'cells' || activeSection === 'transcripts') && (
+              {(displaySection === 'cells' || displaySection === 'transcripts') && (
                 <Tooltip title="Settings" placement="bottom" arrow>
                   <IconButton
                     onClick={() => setSettingsOpen(prev => !prev)}
@@ -256,14 +287,14 @@ export default function SideBarMenu({
                 </Tooltip>
               )}
 
-              {activeSection && activeSection !== "dataset-info" && (
-                <Tooltip title={dataVisibility[activeSection] ? "Hide layer" : "Show layer"} placement="bottom" arrow>
+              {displaySection && displaySection !== "dataset-info" && (
+                <Tooltip title={dataVisibility[displaySection] ? "Hide layer" : "Show layer"} placement="bottom" arrow>
                   <IconButton
-                    onClick={() => handleDataVisibility(activeSection, !dataVisibility[activeSection])}
+                    onClick={() => handleDataVisibility(displaySection, !dataVisibility[displaySection])}
                     size="small"
                   >
                     <Icon
-                      icon={dataVisibility[activeSection] ? "material-symbols-light:visibility-outline" : "material-symbols-light:visibility-off-outline"}
+                      icon={dataVisibility[displaySection] ? "material-symbols-light:visibility-outline" : "material-symbols-light:visibility-off-outline"}
                       width={ICON_WIDTH}
                       height={ICON_HEIGHT}
                     />
@@ -290,7 +321,7 @@ export default function SideBarMenu({
             p: 1,
           }}>
 
-            {activeSection === 'dataset-info' && (
+            {displaySection === 'dataset-info' && (
               <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
                 <Box sx={{ flexGrow: 1, overflowY: 'auto', px: 1 }}>
                   {renderDatasetInfo()}
@@ -298,25 +329,26 @@ export default function SideBarMenu({
               </Box>
             )}
 
-            {activeSection === 'tissue' && renderTissueControls()}
+            {displaySection === 'tissue' && renderTissueControls()}
 
-            {activeSection === 'cells' && (
+            {displaySection === 'cells' && (
               <Box sx={{ overflowY: 'auto', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 {renderCellsControls()}
               </Box>
             )}
 
-            {activeSection === 'transcripts' && (
+            {displaySection === 'transcripts' && (
               <Box sx={{ overflowY: 'auto' }}>
                 {renderTranscriptControls()}
               </Box>
             )}
           </Box>
           </Box>
+          </Collapse>
           {/* END MAIN PANEL */}
 
           {/* SETTINGS PANEL — stacks horizontally beside the main panel */}
-          {settingsOpen && (activeSection === 'cells' || activeSection === 'transcripts') && (
+          <Collapse orientation="horizontal" in={settingsVisible} timeout={10} unmountOnExit sx={{ height: '100%' }}>
             <Box sx={{
               backgroundColor: theme.palette.background.paper,
               // Outline the outer (right) edge; the seam against the main panel
@@ -341,12 +373,12 @@ export default function SideBarMenu({
               </Box>
 
               <Box sx={{ flex: 1, overflowY: 'auto', p: 1 }}>
-                {activeSection === 'cells' && renderCellsSettings()}
+                {displaySection === 'cells' && renderCellsSettings()}
 
-                {activeSection === 'transcripts' && renderTranscriptSettings()}
+                {displaySection === 'transcripts' && renderTranscriptSettings()}
               </Box>
             </Box>
-          )}
+          </Collapse>
         </Box>
       )}
     </>

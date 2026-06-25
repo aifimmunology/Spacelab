@@ -38,11 +38,10 @@ const toMetadataValues = (val: string | string[] | undefined): string[] =>
   val == null ? [] : Array.isArray(val) ? val : [val];
 
 interface TissueThumbnailProps {
-  mode: 'light' | 'dark';
   uuid: string;
 }
 
-export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ mode, uuid }) => {
+export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid }) => {
   const [isLoading, setIsLoading] = useState(true);
 
   return (
@@ -50,7 +49,7 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ mode, uuid }) 
       sx={{
         width: '100%',
         height: 180,
-        backgroundColor: mode === 'dark' ? '#000' : '#eceff1',
+        backgroundColor: '#000',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -267,11 +266,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
             <CircularProgress />
           </Box>
         ) : (
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'flex-start' }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
             {filteredTissues.map(([uuid, tissue]) => (
               <Card key={uuid} sx={{ width: 320, display: 'flex', flexDirection: 'column', boxShadow: 3 }}>
 
-                <TissueThumbnail uuid={uuid} mode={mode} />
+                <TissueThumbnail uuid={uuid} />
 
                 <CardContent sx={{ flexGrow: 1 }}>
                   <Typography variant="h5" component="div" gutterBottom >

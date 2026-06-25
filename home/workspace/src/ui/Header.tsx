@@ -4,13 +4,13 @@ import {
   Toolbar,
   Typography,
   IconButton,
-  Link,
   Box,
   Snackbar,
   Alert,
   Button,
   Menu,
-  MenuItem
+  MenuItem,
+  Tooltip
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
@@ -137,7 +137,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
             />
           </Box>
           <Typography variant="h6">
-            <PulsingText />{platform ? `spatial data explorer/${platform}` : 'spatial data explorer'}
+            <PulsingText />spatial data explorer
           </Typography>
         </Box>
 
@@ -159,7 +159,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
             <>
               <Button
                 onClick={(e) => setShareAnchor(e.currentTarget)}
-                endIcon={<Icon icon="ph:caret-down" height={16} />}
+                endIcon={<Icon icon="ph:caret-down" height={16} style={{ display: 'block' }} />}
                 sx={{ color: 'white', textTransform: 'none' }}
               >
                 Share
@@ -182,15 +182,18 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
                     Copy sharable link to view
                   </MenuItem>
                 )}
-                {onSaveView && (
-                  <MenuItem onClick={handleSaveView} sx={{ gap: 1 }}>
-                    <Icon icon="ph:bookmark-simple" height={ICON_HEIGHT} />
-                    Bookmark view to homepage
-                  </MenuItem>
-                )}
               </Menu>
             </>
           )}
+
+          {isTissueSelected && onSaveView && (
+            <Tooltip title="Bookmark view to homepage" arrow>
+              <IconButton onClick={handleSaveView} sx={{ gap: 1, color: 'white' }}>
+                <Icon icon="ph:bookmark-simple" height={ICON_HEIGHT} />
+              </IconButton>
+            </Tooltip>
+          )}
+
 
           {/* Dark Mode Toggle */}
           <IconButton

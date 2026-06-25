@@ -8,7 +8,9 @@ import {
   Box,
   Snackbar,
   Alert,
-  Tooltip
+  Button,
+  Menu,
+  MenuItem
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
@@ -81,7 +83,12 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
     open: false, copied: false, url: '',
   });
 
+  // Anchor for the "Share" dropdown menu (null when closed).
+  const [shareAnchor, setShareAnchor] = useState<null | HTMLElement>(null);
+  const shareOpen = Boolean(shareAnchor);
+
   const handleShare = async () => {
+    setShareAnchor(null);
     if (!getShareUrl) return;
     const url = getShareUrl();
     try {
@@ -94,6 +101,16 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
       // fall through to the manual-copy fallback below
     }
     setShareSnack({ open: true, copied: false, url });
+  };
+
+  const handleSaveView = () => {
+    setShareAnchor(null);
+    onSaveView?.();
+  };
+
+  const handleDownloadImage = () => {
+    setShareAnchor(null);
+    onDownloadImage();
   };
 
   const closeShareSnack = () => setShareSnack(prev => ({ ...prev, open: false }));
@@ -137,33 +154,42 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
             <Icon icon="fluent:document-one-page-beaker-16-regular" height={ICON_HEIGHT} />
             Study Overview
           </Link> */}
-          {/* Image saver — download current view (only with a tissue loaded) */}
+          {/* Share dropdown — download image, copy link and bookmark view */}
           {isTissueSelected && (
-            <Tooltip title="Download current view as image with legends" placement="bottom" arrow>
-              <IconButton onClick={onDownloadImage} sx={{ color: 'white' }}>
-                <Icon icon="hugeicons:image-download-02" width={ICON_WIDTH} height={ICON_HEIGHT} />
-              </IconButton>
-            </Tooltip>
-          )}
-
-          {/* Share current view */}
-          {isTissueSelected && getShareUrl && (
-            <Tooltip title="Copy a shareable link to this view" placement="bottom" arrow>
-              <IconButton
-                onClick={handleShare}
-                sx={{ color: 'white' }}>
-                <Icon icon="ph:share-network" height={ICON_HEIGHT} />
-              </IconButton>
-            </Tooltip>
-          )}
-
-          {/* Save current view to resume later */}
-          {isTissueSelected && onSaveView && (
-            <Tooltip title="Save this view to resume on your next visit" placement="bottom" arrow>
-              <IconButton onClick={onSaveView} sx={{ color: 'white' }}>
-                <Icon icon="ph:bookmark-simple" height={ICON_HEIGHT} />
-              </IconButton>
-            </Tooltip>
+            <>
+              <Button
+                onClick={(e) => setShareAnchor(e.currentTarget)}
+                endIcon={<Icon icon="ph:caret-down" height={16} />}
+                sx={{ color: 'white', textTransform: 'none' }}
+              >
+                Share
+              </Button>
+              <Menu
+                anchorEl={shareAnchor}
+                open={shareOpen}
+                onClose={() => setShareAnchor(null)}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                slotProps={{ paper: { sx: { border: '1px solid rgba(255, 255, 255, 0.12)' } } }}
+              >
+                <MenuItem onClick={handleDownloadImage} sx={{ gap: 1 }}>
+                  <Icon icon="hugeicons:image-download-02" width={ICON_WIDTH} height={ICON_HEIGHT} />
+                  Download view as image
+                </MenuItem>
+                {getShareUrl && (
+                  <MenuItem onClick={handleShare} sx={{ gap: 1 }}>
+                    <Icon icon="ic:baseline-content-copy" height={ICON_HEIGHT} />
+                    Copy sharable link to view
+                  </MenuItem>
+                )}
+                {onSaveView && (
+                  <MenuItem onClick={handleSaveView} sx={{ gap: 1 }}>
+                    <Icon icon="ph:bookmark-simple" height={ICON_HEIGHT} />
+                    Bookmark view to homepage
+                  </MenuItem>
+                )}
+              </Menu>
+            </>
           )}
 
           {/* Dark Mode Toggle */}

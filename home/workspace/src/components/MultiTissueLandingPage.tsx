@@ -11,12 +11,14 @@ import {
   Button,
   IconButton,
   Tooltip,
+  Snackbar,
+  Collapse,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 
 import { ROOT_URL, HEADER_HEIGHT } from '../config/constants';
-import type { SavedView } from '../utils/shareState';
+import { SHARE_PARAM, type SavedView } from '../utils/shareState';
 
 // Shape of the tissue-set manifest, keyed by dataset UUID.
 // A filterable metadata value may be a single value or a list of values
@@ -99,6 +101,20 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
   // A single state object to hold all active filters
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
 
+  // Confirmation that a saved view's link was copied to the clipboard.
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  // Collapse state for the side panels so the user can hide them and give the
+  // tissue cards more room.
+  const [filtersHidden, setFiltersHidden] = useState(false);
+  const [savedViewsHidden, setSavedViewsHidden] = useState(false);
+
+  // Build a ?share link from a saved view's blob and copy it to the clipboard.
+  const handleCopyLink = (blob: string) => {
+    const url = `${window.location.origin}${window.location.pathname}?${SHARE_PARAM}=${blob}`;
+    navigator.clipboard?.writeText(url).then(() => setLinkCopied(true)).catch(() => {});
+  };
+
   useEffect(() => {
     fetch(`${ROOT_URL}/tissue-set-manifest.json`)
       .then(res => res.json())
@@ -159,6 +175,21 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
     }}>
 
       {/* FILTERS SIDEBAR */}
+      {filtersHidden && (
+        <Box sx={{
+          flexShrink: 0,
+          height: '100%',
+          borderRight: `1px solid ${theme.palette.divider}`,
+          p: 1,
+        }}>
+          <Tooltip title="Show filters" arrow placement="right">
+            <IconButton onClick={() => setFiltersHidden(false)} size="small">
+              <Icon icon="ph:caret-right" width={22} height={22} />
+            </IconButton>
+          </Tooltip>
+        </Box>
+      )}
+      <Collapse orientation="horizontal" in={!filtersHidden} timeout={300} sx={{ flexShrink: 0, height: '100%' }}>
       <Box sx={{
         width: 260,
         flexShrink: 0,
@@ -167,9 +198,16 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
         borderRight: `1px solid ${theme.palette.divider}`,
         p: 3,
       }}>
-        <Typography variant="h6" component="h6" sx={{ fontWeight: 'bold', mb: 3 }}>
-          Filters
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+          <Typography variant="h6" component="h6" sx={{ fontWeight: 'bold' }}>
+            Filters
+          </Typography>
+          <Tooltip title="Hide filters" arrow>
+            <IconButton onClick={() => setFiltersHidden(true)} size="small">
+              <Icon icon="ph:caret-left" width={22} height={22} />
+            </IconButton>
+          </Tooltip>
+        </Box>
 
         {!availableTissues ? (
           <CircularProgress />
@@ -209,6 +247,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           </Stack>
         )}
       </Box>
+      </Collapse>
 
       {/* SCROLLABLE TISSUE CARDS */}
       <Box sx={{
@@ -228,7 +267,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
             <CircularProgress />
           </Box>
         ) : (
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'flex-start' }}>
             {filteredTissues.map(([uuid, tissue]) => (
               <Card key={uuid} sx={{ width: 320, display: 'flex', flexDirection: 'column', boxShadow: 3 }}>
 
@@ -286,7 +325,21 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
       </Box>
 
       {/* SAVED VIEWS COLUMN — one tissue wide, stacked vertically */}
-      {savedViews.length > 0 && (
+      {savedViews.length > 0 && savedViewsHidden && (
+        <Box sx={{
+          flexShrink: 0,
+          height: '100%',
+          borderLeft: `1px solid ${theme.palette.divider}`,
+          p: 1,
+        }}>
+          <Tooltip title="Show saved views" arrow placement="left">
+            <IconButton onClick={() => setSavedViewsHidden(false)} size="small">
+              <Icon icon="ph:caret-left" width={22} height={22} />
+            </IconButton>
+          </Tooltip>
+        </Box>
+      )}
+      <Collapse orientation="horizontal" in={savedViews.length > 0 && !savedViewsHidden} timeout={300} sx={{ flexShrink: 0, height: '100%' }}>
         <Box sx={{
           width: 360,
           flexShrink: 0,
@@ -296,9 +349,16 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           p: 3,
         }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center' }}>
+              <Tooltip title="Hide saved views" arrow>
+                <IconButton onClick={() => setSavedViewsHidden(true)} size="small" sx={{ mr: 1 }}>
+                  <Icon icon="ph:caret-right" width={22} height={22} />
+                </IconButton>
+              </Tooltip>
               <Typography variant="h6" component="h6" sx={{ fontWeight: 'bold' }}>
                 Saved views
               </Typography>
+            </Box>
             <Button
               size="small"
               color="inherit"
@@ -346,17 +406,32 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                     >
                       Load View
                     </Button>
-                  <Tooltip title="Delete this saved view" arrow>
-                    <IconButton onClick={() => onDeleteSavedView(view.id)} size="small">
-                      <Icon icon="material-symbols-light:delete-outline" width={22} height={22} />
-                    </IconButton>
-                  </Tooltip>
+                  <Box>
+                    <Tooltip title="Copy a shareable link to this view" arrow>
+                      <IconButton onClick={() => handleCopyLink(view.blob)} size="small">
+                        <Icon icon="ic:baseline-content-copy" width={22} height={22} />
+                      </IconButton>
+                    </Tooltip>
+                    <Tooltip title="Delete this saved view" arrow>
+                      <IconButton onClick={() => onDeleteSavedView(view.id)} size="small">
+                        <Icon icon="material-symbols-light:delete-outline" width={22} height={22} />
+                      </IconButton>
+                    </Tooltip>
+                  </Box>
                 </CardActions>
               </Card>
             ))}
           </Stack>
         </Box>
-      )}
+      </Collapse>
+
+      <Snackbar
+        open={linkCopied}
+        autoHideDuration={3000}
+        onClose={() => setLinkCopied(false)}
+        message="Link copied"
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      />
     </Box>
   );
 };

@@ -258,11 +258,11 @@ const App: React.FC = () => {
   const [savedViews, setSavedViews] = useState<SavedView[]>(getSavedViews);
   const [savedToastOpen, setSavedToastOpen] = useState(false);
 
-  const onSaveView = () => {
+  const onSaveView = (name?: string) => {
     const blob = getShareBlob();
     if (!blob) return;
     const thumbnail = captureViewThumbnail(deckRef) ?? '';
-    setSavedViews(addSavedView(blob, thumbnail));
+    setSavedViews(addSavedView(blob, thumbnail, name));
     setSavedToastOpen(true);
   };
 

@@ -396,6 +396,14 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                     <Typography variant="caption" color="text.secondary">No preview</Typography>
                   </Box>
                 )}
+                {view.name && (
+                  <Typography
+                    variant="body2"
+                    sx={{ px: 1.5, pt: 1, wordBreak: 'break-word' }}
+                  >
+                    {view.name}
+                  </Typography>
+                )}
                 <CardActions sx={{ justifyContent: 'space-between', px: 1 }}>
                     <Button
                       variant="contained"

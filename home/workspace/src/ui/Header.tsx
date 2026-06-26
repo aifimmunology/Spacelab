@@ -10,7 +10,10 @@ import {
   Button,
   Menu,
   MenuItem,
-  Tooltip
+  Tooltip,
+  Popover,
+  TextField,
+  Stack
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
@@ -31,9 +34,9 @@ interface HeaderBarProps {
   // Builds the shareable URL for the current view. When present and a tissue is
   // selected, a share button is shown that copies it to the clipboard.
   getShareUrl?: () => string;
-  // Saves the current view to resume later. When present and a tissue is selected,
-  // a save (bookmark) button is shown.
-  onSaveView?: () => void;
+  // Saves the current view to resume later, with an optional user-supplied name.
+  // When present and a tissue is selected, a save (bookmark) button is shown.
+  onSaveView?: (name?: string) => void;
   // Whether the selected dataset has cells/ and transcripts/ groups — gates the
   // corresponding sections in the help drawer.
   cellsAvailable: boolean;
@@ -103,9 +106,20 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
     setShareSnack({ open: true, copied: false, url });
   };
 
-  const handleSaveView = () => {
-    setShareAnchor(null);
-    onSaveView?.();
+  // Bookmark popover: anchor + the in-progress optional name.
+  const [bookmarkAnchor, setBookmarkAnchor] = useState<null | HTMLElement>(null);
+  const [bookmarkName, setBookmarkName] = useState('');
+
+  const openBookmark = (e: React.MouseEvent<HTMLElement>) => {
+    setBookmarkName('');
+    setBookmarkAnchor(e.currentTarget);
+  };
+
+  const cancelBookmark = () => setBookmarkAnchor(null);
+
+  const confirmBookmark = () => {
+    onSaveView?.(bookmarkName.trim() || undefined);
+    setBookmarkAnchor(null);
   };
 
   const handleDownloadImage = () => {
@@ -137,7 +151,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
             />
           </Box>
           <Typography variant="h6">
-            <PulsingText />spatial data explorer
+            allen institute/<PulsingText />spatial data explorer
           </Typography>
         </Box>
 
@@ -187,11 +201,39 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
           )}
 
           {isTissueSelected && onSaveView && (
-            <Tooltip title="Bookmark view to homepage" arrow>
-              <IconButton onClick={handleSaveView} sx={{ gap: 1, color: 'white' }}>
-                <Icon icon="ph:bookmark-simple" height={ICON_HEIGHT} />
-              </IconButton>
-            </Tooltip>
+            <>
+              <Tooltip title="Bookmark view to homepage" arrow>
+                <IconButton onClick={openBookmark} sx={{ gap: 1, color: 'white' }}>
+                  <Icon icon="ph:bookmark-simple" height={ICON_HEIGHT} />
+                </IconButton>
+              </Tooltip>
+              <Popover
+                open={Boolean(bookmarkAnchor)}
+                anchorEl={bookmarkAnchor}
+                onClose={cancelBookmark}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                slotProps={{ paper: { sx: { border: '1px solid rgba(255, 255, 255, 0.12)', p: 2, width: 300 } } }}
+              >
+                <Stack spacing={2}>
+                  <TextField
+                    label="Name or description (optional)"
+                    size="small"
+                    fullWidth
+                    autoFocus
+                    value={bookmarkName}
+                    onChange={(e) => setBookmarkName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') confirmBookmark();
+                    }}
+                  />
+                  <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+                    <Button onClick={cancelBookmark} color="inherit">Cancel</Button>
+                    <Button onClick={confirmBookmark} variant="contained">Save</Button>
+                  </Stack>
+                </Stack>
+              </Popover>
+            </>
           )}
 
 

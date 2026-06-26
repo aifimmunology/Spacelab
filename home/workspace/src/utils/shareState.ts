@@ -129,6 +129,7 @@ export interface SavedView {
   blob: string; // the base64url payload, identical to a ?share value
   thumbnail: string; // small JPEG data URL of the view (may be '' if capture failed)
   savedAt: number; // epoch ms
+  name?: string; // optional user-supplied name/description shown on the card
 }
 
 // All localStorage access is wrapped: in private/locked-down contexts it can throw,
@@ -142,7 +143,13 @@ export function getSavedViews(): SavedView[] {
     return parsed
       .filter((v) => v && typeof v.id === 'string' && typeof v.blob === 'string' && typeof v.thumbnail === 'string')
       .slice(0, MAX_SAVED_VIEWS)
-      .map((v) => ({ id: v.id, blob: v.blob, thumbnail: v.thumbnail, savedAt: Number(v.savedAt) || 0 }));
+      .map((v) => ({
+        id: v.id,
+        blob: v.blob,
+        thumbnail: v.thumbnail,
+        savedAt: Number(v.savedAt) || 0,
+        ...(typeof v.name === 'string' && v.name ? { name: v.name } : {}),
+      }));
   } catch {
     return [];
   }
@@ -158,9 +165,12 @@ function persistSavedViews(views: SavedView[]): SavedView[] {
 }
 
 // Prepend a new saved view; returns the updated list (capped at MAX_SAVED_VIEWS).
-export function addSavedView(blob: string, thumbnail: string): SavedView[] {
+// `name` is an optional user-supplied label shown on the saved-view card.
+export function addSavedView(blob: string, thumbnail: string, name?: string): SavedView[] {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const next = [{ id, blob, thumbnail, savedAt: Date.now() }, ...getSavedViews()].slice(0, MAX_SAVED_VIEWS);
+  const trimmed = name?.trim();
+  const entry: SavedView = { id, blob, thumbnail, savedAt: Date.now(), ...(trimmed ? { name: trimmed } : {}) };
+  const next = [entry, ...getSavedViews()].slice(0, MAX_SAVED_VIEWS);
   return persistSavedViews(next);
 }
 

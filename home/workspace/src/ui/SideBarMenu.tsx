@@ -240,7 +240,7 @@ export default function SideBarMenu({
         }}>
 
           {/* MAIN PANEL */}
-          <Collapse orientation="horizontal" in={!!activeSection} timeout={300} unmountOnExit sx={{ height: '100%' }}>
+          <Collapse orientation="horizontal" in={!!activeSection} timeout={{ enter: 300, exit: 180 }} unmountOnExit sx={{ height: '100%' }}>
           <Box sx={{
             backgroundColor: theme.palette.background.paper,
             borderRadius: 0,
@@ -348,7 +348,7 @@ export default function SideBarMenu({
           {/* END MAIN PANEL */}
 
           {/* SETTINGS PANEL — stacks horizontally beside the main panel */}
-          <Collapse orientation="horizontal" in={settingsVisible} timeout={10} unmountOnExit sx={{ height: '100%' }}>
+          <Collapse orientation="horizontal" in={settingsVisible} timeout={{ enter: 10, exit: 180 }} unmountOnExit sx={{ height: '100%' }}>
             <Box sx={{
               backgroundColor: theme.palette.background.paper,
               // Outline the outer (right) edge; the seam against the main panel

@@ -77,7 +77,7 @@ function TissueViewerHelp({
         >
           Save the current view (with a thumbnail) to your browser to revisit later.
           Saved views appear in the "Saved views" panel on the tissue selection
-          screen, where you can reopen or delete them; up to 10 are kept.
+          screen, where you can reopen or delete them; up to 10 are kept before the oldest are overwritten.
         </LayerSection>
 
         <LayerSection

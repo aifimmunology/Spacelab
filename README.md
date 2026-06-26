@@ -77,6 +77,10 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.15.0
+- Reworked the Share menu UI/UX with smoother menu open/close animations.
+- Refreshed several UI labels and the browser tab name.
+
 ### 0.14.0
 - Share the current view as a link: encodes the selected tissue, all layer settings (image channels/contrast/colors, cell annotation + hidden categories, transcript genes/view/sizes), per-layer visibility, and pan/zoom — opening the link reconstructs it. Malformed links fall back to the landing page with a warning.
 - Save views to the browser: bookmark the current view (with a thumbnail), then reopen, delete, or clear them from a "Saved views" panel on the tissue selection screen (up to 10 kept).

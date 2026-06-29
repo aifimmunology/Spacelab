@@ -32,6 +32,30 @@ const polygonWorker = new Worker(new URL('../workers/polygons.worker.ts', import
   type: 'module'
 });
 
+// second worker for the "view as counts" expression overlay: processes ALL cell
+// polygons in cell-index order (independent of the selected annotation grouping)
+// so each polygon can be colored by its cell's expression value.
+const expressionWorker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
+  type: 'module'
+});
+
+// Per-cell viridis RGB lookup (packed) for expression values over [min, max].
+const computeExpressionColors = (
+  values: Float32Array | null,
+  range: [number, number] | null,
+): Uint8Array | null => {
+  if (!values || !range) return null;
+  const [min, max] = range;
+  const out = new Uint8Array(values.length * 3);
+  for (let i = 0; i < values.length; i++) {
+    const [r, g, b] = valueToViridis(values[i], min, max);
+    out[i * 3] = r;
+    out[i * 3 + 1] = g;
+    out[i * 3 + 2] = b;
+  }
+  return out;
+};
+
 // --- custom hook to persist state automatically by dataset UUID ---
 function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
   const [stateMap, setStateMap] = useState<Record<string, T>>({});
@@ -54,7 +78,24 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 
 // Encapsulates all cells-layer state, data loading, the polygon worker, layer
 // construction, and the cells sidebar UI. Mirrors useTranscriptsLayer.
-export const useCellsLayer = (selectedDatasetUUID: string | null, cellsLayerVisible: boolean, sharedValue?: unknown) => {
+// Expression override (driven by the transcripts layer's "view as counts" mode):
+// when active, the cell polygons are colored by the focused gene's per-cell
+// expression (viridis), overriding the selected annotation. Hiding the cells
+// layer still hides them (the layer honors cellsLayerVisible).
+export interface CellExpressionOverride {
+  active: boolean;
+  values: Float32Array | null;
+  range: [number, number] | null;
+  gene: string | null;
+}
+
+export const useCellsLayer = (
+  selectedDatasetUUID: string | null,
+  cellsLayerVisible: boolean,
+  sharedValue?: unknown,
+  expressionOverride?: CellExpressionOverride,
+) => {
+  const expressionActive = !!expressionOverride?.active;
   const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
   const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
@@ -278,6 +319,11 @@ export const useCellsLayer = (selectedDatasetUUID: string | null, cellsLayerVisi
   const [binaryPolygonData, setBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
   const polygonWorkerRef = useRef<Worker | null>(null);
 
+  // "View as counts" expression overlay: all polygons processed in cell-index
+  // order so polygon index === cell index for per-cell expression coloring.
+  const [expressionBinaryPolygonData, setExpressionBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
+  const expressionWorkerRef = useRef<Worker | null>(null);
+
   useEffect(() => {
     if (cellsDataState.cellAnnotationsCats.length > 0) {
       setLayerVisibility(prev => {
@@ -408,9 +454,22 @@ export const useCellsLayer = (selectedDatasetUUID: string | null, cellsLayerVisi
       setIsLoadingPolygonAnnotations(false);
     }
 
+    // expression-overlay worker (in-order polygons for "view as counts")
+    expressionWorkerRef.current = expressionWorker;
+    expressionWorker.onmessage = (event) => {
+      const { type, payload } = event.data;
+      if (type === 'SUCCESS') setExpressionBinaryPolygonData(payload);
+      else if (type === 'ERROR') console.error('Expression Polygon Worker Error:', payload);
+    };
+    expressionWorker.onerror = (err) => {
+      console.error('Expression Polygon Worker encountered an error:', err);
+    };
+
     return () => {
       polygonWorker.terminate();
       polygonWorkerRef.current = null;
+      expressionWorker.terminate();
+      expressionWorkerRef.current = null;
     };
   }, []);
 
@@ -426,6 +485,25 @@ export const useCellsLayer = (selectedDatasetUUID: string | null, cellsLayerVisi
       separatedCellAnnotationsCodes: cellsDataState.cellAnnotationsCodes
     });
   }, [polygonCoords, polygonOffset, polygonResolutionLevel, cellsDataState?.cellAnnotationsCodes]);
+
+  // Process all cell polygons in cell-index order for the expression overlay,
+  // only while counts mode is active. Independent of the annotation grouping.
+  useEffect(() => {
+    if (!expressionActive || !polygonCoords || polygonCoords.length === 0 || !polygonOffset || !expressionWorkerRef.current) {
+      return;
+    }
+    const n = Math.round(polygonCoords.length / polygonOffset);
+    if (n <= 0) return;
+    const inOrderIndices = new Array(n);
+    for (let i = 0; i < n; i++) inOrderIndices[i] = i;
+    const resolution = polygonResolutionOptions[polygonResolutionLevel];
+    expressionWorkerRef.current.postMessage({
+      polygonCoords,
+      polygonOffset,
+      resolutionLevel: resolution,
+      separatedCellAnnotationsCodes: { 0: inOrderIndices },
+    });
+  }, [expressionActive, polygonCoords, polygonOffset, polygonResolutionLevel]);
 
 
   // Per-cell viridis RGB lookup (packed) for continuous annotations.
@@ -445,7 +523,74 @@ export const useCellsLayer = (selectedDatasetUUID: string | null, cellsLayerVisi
     return out;
   }, [cellsDataState.annotationType, cellsDataState.continuousValues, cellsDataState.continuousRange]);
 
+  // Per-cell viridis colors for the expression overlay ("view as counts").
+  const expressionColors = useMemo(
+    () => (expressionActive ? computeExpressionColors(expressionOverride?.values ?? null, expressionOverride?.range ?? null) : null),
+    [expressionActive, expressionOverride?.values, expressionOverride?.range]
+  );
+
   const polygonLayers = useMemo(() => {
+    // --- EXPRESSION OVERLAY ("view as counts"): one layer over all cells in
+    // cell-index order, colored by the focused gene's expression. Overrides the
+    // annotation coloring entirely; still hidden when the cells layer is hidden. ---
+    if (expressionActive && expressionColors && expressionBinaryPolygonData?.['0']) {
+      const colors = expressionColors;
+      const { positions, startIndices, length } = expressionBinaryPolygonData['0'];
+      const getExpressionColor = (_: unknown, info: { index: number }): [number, number, number] => {
+        const o = info.index * 3;
+        if (o + 2 >= colors.length) return [128, 128, 128];
+        return [colors[o], colors[o + 1], colors[o + 2]];
+      };
+      const values = expressionOverride?.values ?? null;
+      const geneLabel = expressionOverride?.gene ?? '';
+      const getExpressionTooltipText = (info: { index: number }): string => {
+        const v = values ? values[info.index] : NaN;
+        return `${geneLabel}: ${formatContinuousValue(v)}`;
+      };
+
+      if (cellsMenuAlignment === 'solid') {
+        return [new SolidPolygonLayer({
+          id: 'cells-expression',
+          data: { length, startIndices, attributes: { getPolygon: { value: positions, size: 2 } } },
+          visible: cellsLayerVisible,
+          //@ts-ignore - function accessor with binary data is supported (index = polygon index)
+          getLineColor: getExpressionColor,
+          //@ts-ignore
+          getFillColor: getExpressionColor,
+          opacity: polygonOpacity,
+          filled: true,
+          positionFormat: 'XY',
+          pickable: true,
+          _normalize: false,
+          autoHighlight: true,
+          useDevicePixels: false,
+          //@ts-ignore
+          onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getExpressionTooltipText(info)),
+          updateTriggers: { getFillColor: [colors], getLineColor: [colors] },
+        })];
+      }
+      return [new PathLayer({
+        id: 'cells-expression-outline',
+        data: { length, startIndices, attributes: { getPath: { value: positions, size: 2 } } },
+        _pathType: 'open',
+        visible: cellsLayerVisible,
+        //@ts-ignore
+        getColor: getExpressionColor,
+        widthMinPixels: 0.5,
+        widthMaxPixels: 5,
+        widthScale: 2,
+        getWidth: 3,
+        opacity: polygonOpacity,
+        jointRounded: false,
+        miterLimit: 0,
+        pickable: true,
+        autoHighlight: true,
+        //@ts-ignore
+        onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getExpressionTooltipText(info)),
+        updateTriggers: { getColor: [colors] },
+      })];
+    }
+
     if (!binaryPolygonData || !cellsDataState || !cellsDataState.cellAnnotationsSelection) return [];
 
     const { cellAnnotationsCats } = cellsDataState;
@@ -573,7 +718,7 @@ export const useCellsLayer = (selectedDatasetUUID: string | null, cellsLayerVisi
     }
 
     return layers;
-  }, [binaryPolygonData, layerVisibility, polygonOpacity, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType]);
+  }, [binaryPolygonData, layerVisibility, polygonOpacity, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType, expressionActive, expressionColors, expressionBinaryPolygonData, expressionOverride?.values, expressionOverride?.gene]);
 
   // ---- Cells sidebar panel (annotation dropdown, legend, proportion bars) ----
   const renderControls = () => (

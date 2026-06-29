@@ -2080,8 +2080,13 @@ def main():
             try:
                 header_cols = pd.read_csv(custom_labels_path, nrows=0).columns
                 cellcharter_present = any(str(c).startswith('X_umap_') for c in header_cols)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(
+                    "Could not inspect custom labels header at %s for X_umap_ columns; "
+                    "continuing without header-based cellcharter detection: %s",
+                    custom_labels_path,
+                    e,
+                )
 
         # process image first to create the master directory
         master_zarr_dir = os.path.join(output_dir, f"{uuid}-spatial-viz.zarr")

@@ -6,7 +6,7 @@ import {
   DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType,
   TiffConfig, TranscriptsData, OmeTiffDataType
 } from '../config/types';
-import { omeTiffScaleFactor, nObsCutoff, DefaultTiffConfig } from '../config/constants';
+import { omeTiffScaleFactor, nObsCutoff, CHANNEL_DEFAULT_COLORS } from '../config/constants';
 import {
   TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION,
   CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION
@@ -310,6 +310,110 @@ export const useTranscriptsData = (
   return { transcriptsData, loading, error };
 };
 
+// Gene names for the columns of cells/X (the dense per-cell expression matrix).
+// Prefers the `X_gene_names` attr written by the prep script; falls back to the
+// anndata var index array. Returns [] if neither is readable.
+const loadCellExpressionGeneNames = async (ROOT_URL: string, uuid: string): Promise<string[]> => {
+  try {
+    const grpStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
+    const grp = await zarr.open(grpStore, { kind: 'group' });
+    const fromAttr = (grp.attrs as Record<string, any>)['X_gene_names'];
+    if (Array.isArray(fromAttr) && fromAttr.length > 0) return fromAttr as string[];
+  } catch {
+    // fall through to the var/_index path
+  }
+  try {
+    const varGrpStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/var/`);
+    const varGrp = await zarr.open(varGrpStore, { kind: 'group' });
+    const indexKey = ((varGrp.attrs as Record<string, any>)['_index']) || '_index';
+    const idxStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/var/${indexKey}/`);
+    const idxArr = await zarr.open(idxStore, { kind: 'array' });
+    const idxChunk = await zarr.get(idxArr);
+    return Array.from(idxChunk.data as ArrayLike<any>).map(String);
+  } catch (e) {
+    console.warn('Could not load cells.X gene names', e);
+    return [];
+  }
+};
+
+// Fetches a single gene's per-cell expression column from cells/X (dense,
+// cell-indexed) for the "view as counts" cell-polygon coloring. Resolves the
+// gene's column index via the X gene-name list, slices that column, and computes
+// its [min, max] range (ignoring non-finite values). Cleared when uuid/gene is
+// null (e.g. leaving counts mode). Gene names are cached per uuid to avoid
+// re-fetching the index on every gene change.
+export const useCellExpressionData = (ROOT_URL: string, uuid: string | null, geneName: string | null) => {
+  const [expressionValues, setExpressionValues] = useState<Float32Array | null>(null);
+  const [expressionRange, setExpressionRange] = useState<[number, number] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const geneNamesRef = useRef<{ uuid: string | null; names: string[] }>({ uuid: null, names: [] });
+
+  useEffect(() => {
+    if (!uuid || !geneName) {
+      setExpressionValues(null);
+      setExpressionRange(null);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+
+    const run = async () => {
+      // gene-name list for the X columns (cached per dataset)
+      let names = geneNamesRef.current.uuid === uuid ? geneNamesRef.current.names : [];
+      if (names.length === 0) {
+        names = await loadCellExpressionGeneNames(ROOT_URL, uuid);
+        geneNamesRef.current = { uuid, names };
+      }
+
+      const colIdx = names.indexOf(geneName);
+      if (colIdx === -1) {
+        // gene not present in cells.X (e.g. expression matrix wasn't attached)
+        if (!cancelled) {
+          setExpressionValues(null);
+          setExpressionRange(null);
+          setLoading(false);
+        }
+        return;
+      }
+
+      const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/X/`);
+      const xArr = await zarr.open(xStore, { kind: 'array' });
+      const col = await zarr.get(xArr, [null, colIdx]);
+      const values = new Float32Array(col.data as ArrayLike<number>);
+
+      let min = Infinity;
+      let max = -Infinity;
+      for (let i = 0; i < values.length; i++) {
+        const v = values[i];
+        if (Number.isFinite(v)) {
+          if (v < min) min = v;
+          if (v > max) max = v;
+        }
+      }
+
+      if (!cancelled) {
+        setExpressionValues(values);
+        setExpressionRange(min <= max ? [min, max] : [0, 1]);
+        setLoading(false);
+      }
+    };
+
+    run().catch((err) => {
+      console.error('Failed to load cell expression data:', err);
+      if (!cancelled) {
+        setExpressionValues(null);
+        setExpressionRange(null);
+        setLoading(false);
+      }
+    });
+
+    return () => { cancelled = true; };
+  }, [ROOT_URL, uuid, geneName]);
+
+  return { expressionValues, expressionRange, loading };
+};
+
 export const useOMEZarrConfig = (loader: any) => {
   const [config, setConfig] = useState<TiffConfig | undefined>();
 
@@ -327,10 +431,14 @@ export const useOMEZarrConfig = (loader: any) => {
         const g = parseInt(hex.substring(2, 4), 16);
         const b = parseInt(hex.substring(4, 6), 16);
 
+        // Prefer the app-level default palette (by channel index); fall back to the
+        // dataset's own omero color for channels beyond the palette.
+        const color = CHANNEL_DEFAULT_COLORS[idx] ?? [r, g, b];
+
         return {
           channel_number: idx,
           channel_name: ch.label || `Channel ${idx}`,
-          color: [r, g, b],
+          color,
           contrast: {
             min: ch.window?.min ?? 0,
             max: ch.window?.max ?? 65535,

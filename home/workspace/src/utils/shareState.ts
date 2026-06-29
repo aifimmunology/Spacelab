@@ -307,7 +307,7 @@ export function parseCellsSlice(value: unknown): CellsShareValue | null {
   return out;
 }
 
-export type TranscriptsViewType = 'points' | 'heatmap' | 'paired';
+export type TranscriptsViewType = 'points' | 'heatmap' | 'paired' | 'counts';
 
 export interface TranscriptsShareValue {
   genes: string[];
@@ -327,7 +327,7 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
   if (!isPlainObject(value)) return null;
   const { genes, viewType, paired, focused } = value;
   if (!Array.isArray(genes) || !genes.every((g) => typeof g === 'string')) return null;
-  if (viewType !== 'points' && viewType !== 'heatmap' && viewType !== 'paired') return null;
+  if (viewType !== 'points' && viewType !== 'heatmap' && viewType !== 'paired' && viewType !== 'counts') return null;
   const out: TranscriptsShareValue = { genes: genes as string[], viewType };
   if (viewType === 'paired') {
     if (!Array.isArray(paired) || paired.length !== 2 || !paired.every((p) => typeof p === 'string')) {

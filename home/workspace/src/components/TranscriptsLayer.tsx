@@ -27,7 +27,8 @@ import {
 } from '../config/constants';
 
 import { ColorSwatchPicker } from './ColorSwatchPicker';
-import { useTranscriptsData } from './dataLoaders';
+import { useTranscriptsData, useCellExpressionData } from './dataLoaders';
+import ContinuousColorBar from '../ui/ContinuousColorBar';
 import { makeBlendedHeatmapPolygons, generateBlendedHeatmapColors, getTranscriptCounts } from './BlendedHeatmap';
 import CustomLoadingCircle from '../ui/Loading';
 import ViewTranscriptsAsToggle, { TranscriptHeatmapColorBar } from '../ui/TranscriptsLayerMenu';
@@ -152,6 +153,11 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   const [focusedTranscript, setFocusedTranscript] = usePerDatasetState<string | null>(selectedDatasetUUID, null);
 
   const [transcriptColorOverrides, setTranscriptColorOverrides] = usePerDatasetState<Record<string, [number, number, number]>>(selectedDatasetUUID, {});
+
+  // Genes from a pasted list that didn't match the panel — surfaced as an alert
+  // below the gene picker that persists until the user dismisses it (or the next
+  // paste replaces it).
+  const [pasteNotFound, setPasteNotFound] = useState<string[]>([]);
 
 
   // Paired Mode State
@@ -330,6 +336,17 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
 
   const colorMap = usePersistentTranscriptColors(selection, TRANSCRIPT_COLORS);
 
+  // --- "VIEW AS COUNTS": per-cell expression overlay ---
+  // When counts mode is active, fetch the focused gene's per-cell expression
+  // (cells.X). App passes these into useCellsLayer, which colors the cell polygons
+  // by viridis, overriding the annotation. Cleared when not in counts mode.
+  const isCountsMode = viewType === 'counts';
+  const { expressionValues, expressionRange, loading: expressionLoading } = useCellExpressionData(
+    ROOT_URL,
+    selectedDatasetUUID,
+    isCountsMode ? focusedTranscript : null
+  );
+
   // --- HANDLERS ---
 
   const handlePairedTranscriptToggle = useCallback((transcriptName: string) => {
@@ -357,6 +374,12 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       return;
     }
 
+    // Counts mode: clicking a gene focuses it (its expression colors the cells).
+    if (viewType === 'counts') {
+      setFocusedTranscript(clickedName);
+      return;
+    }
+
     if (focusedTranscript === clickedName && viewType === 'heatmap') {
       setViewType('points');
       setMenuAlignment('points');
@@ -374,9 +397,21 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     }
   }, [setMenuAlignment, setViewType]);
 
+  // Leave counts mode, defaulting the transcripts view back to points. Called when
+  // the user (re)selects a cell annotation so that the most recent of "counts" vs
+  // "cell annotation" is what's plotted on the polygons. No-op outside counts mode.
+  const exitCountsMode = useCallback(() => {
+    setViewType(prev => (prev === 'counts' ? 'points' : prev));
+    setMenuAlignment(prev => (prev === 'counts' ? 'points' : prev));
+  }, [setViewType, setMenuAlignment]);
+
   // --- LAYERS ---
   const layers = useMemo(() => {
     if (!isAvailable || !visible) return [];
+
+    // Counts mode draws nothing on the transcript canvas — the cell polygons are
+    // colored by expression on the cells layer instead.
+    if (viewType === 'counts') return [];
 
     if (viewType === 'heatmap') {
       if (!transcriptsData || Object.keys(transcriptsData).length === 0) return [];
@@ -579,7 +614,43 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                   label="Genes"
                   variant="outlined"
                   disabled={namesLoading}
-                  placeholder="Select Genes"
+                  placeholder="Select or paste genes"
+                  // Paste a delimited list to add every gene that matches the panel
+                  // at once. Handles commas / semicolons / whitespace / newlines as
+                  // well as Python-style quoted lists, e.g. "AIM2", "MS4A1" or
+                  // ['AIM2', 'MS4A1']. A single bare token with no delimiter/quote
+                  // falls through to normal paste-to-filter.
+                  onPaste={(e) => {
+                    const text = e.clipboardData.getData('text');
+                    if (!text || !/[\s,;'"[\]]/.test(text)) return;
+                    e.preventDefault();
+                    // strip surrounding quotes/brackets/parens from each token
+                    const tokens = text
+                      .split(/[\s,;]+/)
+                      .map(t => t.replace(/^["'[\]()]+|["'[\]()]+$/g, '').trim())
+                      .filter(Boolean);
+                    if (tokens.length === 0) return;
+                    const byLower = new Map<string, number>();
+                    transcriptNames.forEach((n, i) => byLower.set(n.toLowerCase(), i));
+                    const notFound: string[] = [];
+                    const seenMissing = new Set<string>();
+                    setSelection(prev => {
+                      const next = [...prev];
+                      const have = new Set(next.map(s => s.value));
+                      for (const tok of tokens) {
+                        const idx = byLower.get(tok.toLowerCase());
+                        if (idx === undefined) {
+                          const key = tok.toLowerCase();
+                          if (!seenMissing.has(key)) { seenMissing.add(key); notFound.push(tok); }
+                        } else if (!have.has(idx)) {
+                          next.push({ label: transcriptNames[idx], value: idx });
+                          have.add(idx);
+                        }
+                      }
+                      return next;
+                    });
+                    setPasteNotFound(notFound);
+                  }}
                 />
               )}
               disabled={namesLoading}
@@ -587,6 +658,19 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
               size="small"
             />
           </FormControl>
+
+          {/* Notice listing pasted genes not in the panel; persists until closed. */}
+          {pasteNotFound.length > 0 && (
+            <Alert
+              severity="warning"
+              onClose={() => setPasteNotFound([])}
+              sx={{ mt: 1, fontSize: '0.8125rem', py: 0 }}
+            >
+              {pasteNotFound.length === 1
+                ? `1 gene not in this panel: ${pasteNotFound[0]}`
+                : `${pasteNotFound.length} genes not in this panel: ${pasteNotFound.join(', ')}`}
+            </Alert>
+          )}
         </Box>
 
         {!hasSelection ? (
@@ -600,13 +684,13 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
           }}>
             <IconifyIcon icon="ph:dna-light" width={40} height={40} />
             <Typography variant="body2" sx={{ mt: 1 }}>
-              Select genes to begin
+              Select or paste genes above to view transcripts
             </Typography>
           </Box>
         ) : (
           <>
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
-              <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }}>
+            <Box sx={{ mb: 2 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
                 View transcripts as
               </Typography>
               <ToggleButtonGroup
@@ -616,10 +700,13 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                 onChange={handleMenuChange}
                 aria-label="View transcripts as"
                 size="small"
+                fullWidth
+                sx={{ '& .MuiToggleButton-root': { fontSize: '0.7rem', textTransform: 'none', py: 0.5, flex: 1 } }}
               >
-                <ToggleButton value="points" sx={{ fontSize: '0.65rem' }}>Points</ToggleButton>
-                <ToggleButton value="heatmap" sx={{ fontSize: '0.65rem' }}>Heatmap</ToggleButton>
-                <ToggleButton value="paired" sx={{ fontSize: '0.65rem' }}>Paired heatmap</ToggleButton>
+                <ToggleButton value="points">Points</ToggleButton>
+                <ToggleButton value="heatmap">Heatmap</ToggleButton>
+                <ToggleButton value="paired">Paired</ToggleButton>
+                <ToggleButton value="counts">Counts</ToggleButton>
               </ToggleButtonGroup>
             </Box>
 
@@ -633,17 +720,22 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
               </Box>
 
               {/* stacked proportion bar (same colors/order as the gene legend) */}
-              <Box sx={{ mt: 1.5 }}>
-                <ProportionBar
-                  segments={selection.map((sel) => {
-                    const info = transcriptsData?.[sel.label];
-                    return {
-                      label: sel.label,
-                      count: info ? info.nTotalTranscripts : 0,
-                      color: (transcriptColorOverrides[sel.label] || colorMap[sel.label] || [128, 128, 128]) as [number, number, number],
-                    };
-                  })}
-                />
+              <Box sx={{ mt: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
+                  Proportions
+                </Typography>
+                <Box sx={{ flexGrow: 1 }}>
+                  <ProportionBar
+                    segments={selection.map((sel) => {
+                      const info = transcriptsData?.[sel.label];
+                      return {
+                        label: sel.label,
+                        count: info ? info.nTotalTranscripts : 0,
+                        color: (transcriptColorOverrides[sel.label] || colorMap[sel.label] || [128, 128, 128]) as [number, number, number],
+                      };
+                    })}
+                  />
+                </Box>
               </Box>
               
             {isPairedMode && (
@@ -672,13 +764,16 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                 const color = transcriptColorOverrides[name] || colorMap[name] || [128, 128, 128];
 
                 const isHeatmapMode = viewType === 'heatmap';
+                // Heatmap and counts are both single-gene "focused" modes — they
+                // share the focus highlight / click-to-show legend behavior.
+                const isSingleGeneMode = isHeatmapMode || isCountsMode;
                 const isFocused = focusedTranscript === name;
 
                 const isSelectedInPair = pairedTranscripts.includes(name);
                 const isPairDisabled = isPairedMode && pairCount >= 2 && !isSelectedInPair;
 
                 let isGreyedOut = false;
-                if (isHeatmapMode) {
+                if (isSingleGeneMode) {
                   isGreyedOut = !isFocused;
                 } else if (isPairedMode) {
                   isGreyedOut = isPairDisabled;
@@ -701,7 +796,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                       cursor: isPairDisabled ? 'not-allowed' : 'pointer',
                       p: '2px 8px',
                       borderRadius: '4px',
-                      backgroundColor: isFocused && isHeatmapMode ? 'rgba(144, 202, 249, 0.1)' : 'transparent',
+                      backgroundColor: isFocused && isSingleGeneMode ? 'rgba(144, 202, 249, 0.1)' : 'transparent',
                       '&:hover': {
                         backgroundColor: isPairDisabled ? 'transparent' : 'action.hover'
                       },
@@ -714,7 +809,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                       sx={{
                         display: 'flex',
                         alignItems: 'center',
-                        border: isFocused && isHeatmapMode ? '2px solid #90caf9' : '2px solid transparent',
+                        border: isFocused && isSingleGeneMode ? '2px solid #90caf9' : '2px solid transparent',
                         borderRadius: '12px',
                         pl: '2px' // slight padding to balance the border
                       }}
@@ -736,7 +831,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                       sx={{
                         color: isGreyedOut ? 'text.disabled' : 'text.primary',
                         opacity: isGreyedOut ? 0.5 : 1,
-                        fontWeight: isFocused && isHeatmapMode ? 600 : 400,
+                        fontWeight: isFocused && isSingleGeneMode ? 600 : 400,
                         display: 'flex',
                         alignItems: 'center',
                         gap: 0.5,
@@ -761,7 +856,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                             </Tooltip>
                           )}
 
-                          {isHeatmapMode && isFocused && (
+                          {isSingleGeneMode && isFocused && (
                             <Typography
                               component="span"
                               sx={{
@@ -771,7 +866,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                                 ml: 0.5,
                               }}
                             >
-                              — Heatmap view
+                              {isCountsMode ? '— Expression view' : '— Heatmap view'}
                             </Typography>
                           )}
 
@@ -794,7 +889,25 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
             </Box>
 
             {/* Legend + alert (settings live in the separate settings panel) */}
-            {menuAlignment !== 'points' && (
+            {isCountsMode ? (
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="body2" sx={{ mb: 1 }}>
+                  {focusedTranscript ? `${focusedTranscript} expression` : 'Select a gene to color cells by expression'}
+                </Typography>
+                {expressionLoading ? (
+                  <CustomLoadingCircle size={20} text="Loading expression..." />
+                ) : expressionRange ? (
+                  <ContinuousColorBar range={expressionRange} />
+                ) : focusedTranscript ? (
+                  <Alert severity="info" sx={{ fontSize: '0.8125rem' }}>
+                    No per-cell gene expression found for this data set. Consider using the heat map.
+                  </Alert>
+                ) : null}
+                <Alert severity="info" sx={{ mt: 1, fontSize: '0.8125rem' }}>
+                  Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the Cells layer settings.
+                </Alert>
+              </Box>
+            ) : menuAlignment !== 'points' && (
               <TranscriptHeatmapColorBar
                 transcriptHeatmapCountRange={heatmapCountRange}
                 transcriptsMenuAlignment={menuAlignment}
@@ -810,6 +923,17 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   // Settings (sliders + button groups) rendered in the separate settings panel.
   const renderSettings = () => {
     if (!isAvailable || selection.length === 0) return null;
+    // Counts mode has no transcript-specific settings — the relevant controls
+    // (polygon opacity / outline / resolution) live in the Cells layer settings.
+    if (isCountsMode) {
+      return (
+        <Box sx={{ p: 1 }}>
+          <Alert severity="info" sx={{ fontSize: '0.8125rem' }}>
+            Counts mode colors the cell polygons by expression. Adjust opacity, outline, and resolution in the Cells layer settings.
+          </Alert>
+        </Box>
+      );
+    }
     return (
       <Box sx={{ p: 1 }}>
         <ViewTranscriptsAsToggle
@@ -846,6 +970,13 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     colorMap,
     isLoading: namesLoading || dataLoading,
     pairedTranscripts,
-    shareSlice
+    shareSlice,
+    // "View as counts" expression overlay, consumed by App → useCellsLayer to
+    // color the cell polygons by the focused gene's per-cell expression.
+    expressionActive: isCountsMode,
+    expressionGene: focusedTranscript,
+    expressionValues,
+    expressionRange,
+    exitCountsMode,
   };
 };

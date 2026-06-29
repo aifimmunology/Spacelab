@@ -1,7 +1,7 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 import { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
 
-export const APP_VERSION = '0.15.0';
+export const APP_VERSION = '0.16.0';
 
 // ui
 export const ICON_HEIGHT: number = 25;
@@ -89,6 +89,20 @@ export const polygonResolutionOptions = {
   high: [50, 1],
 } as polygonResolutionOptionsType;
 
+
+// Default per-channel colors for the OME-Zarr image layer, applied by channel
+// index — overrides the color baked into each dataset's omero metadata, so the
+// default palette is configured here (app-level) rather than at data-prep time.
+// Channels beyond this list fall back to the dataset's own omero color. Users can
+// still recolor any channel via the Tissue layer color swatch.
+export const CHANNEL_DEFAULT_COLORS: [number, number, number][] = [
+  [0, 26, 255],    // blue
+  [0, 255, 0],     // green
+  [255, 0, 255],   // pink / magenta
+  [255, 255, 0],   // yellow
+  [0, 255, 255],   // cyan
+  [255, 0, 0],     // red
+];
 
 export const ALLEN_COLORS = [
   [255, 255, 255], // white

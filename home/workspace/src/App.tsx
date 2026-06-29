@@ -178,10 +178,6 @@ const App: React.FC = () => {
   // here and is passed in.
   const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible, sliceValue('image'));
 
-  // Cells layer (state, polygon worker, layer construction, sidebar UI) lives in
-  // its own hook; cellsLayerVisible (the eye toggle) stays here and is passed in.
-  const cells = useCellsLayer(selectedDatasetUUID, cellsLayerVisible, sliceValue('cells'));
-
   const {
     layers: transcriptLayers,
     renderControls: renderTranscriptControls,
@@ -191,7 +187,23 @@ const App: React.FC = () => {
     countRange: transcriptHeatmapCountRange,
     pairedTranscripts,
     shareSlice: transcriptsShareSlice,
+    expressionActive,
+    expressionGene,
+    expressionValues,
+    expressionRange,
+    exitCountsMode,
   } = useTranscriptsLayer(dataVisibility.transcripts, selectedDatasetUUID, sliceValue('transcripts'));
+
+  // Cells layer (state, polygon worker, layer construction, sidebar UI) lives in
+  // its own hook; cellsLayerVisible (the eye toggle) stays here and is passed in.
+  // The transcripts "view as counts" mode drives the expression override below;
+  // selecting a cell annotation exits counts mode (most-recent action wins).
+  const cells = useCellsLayer(selectedDatasetUUID, cellsLayerVisible, sliceValue('cells'), {
+    active: expressionActive,
+    values: expressionValues,
+    range: expressionRange,
+    gene: expressionGene,
+  }, exitCountsMode);
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
   // layer hook, so it gets its own slice. serialize captures the current toggles;
@@ -286,7 +298,8 @@ const App: React.FC = () => {
     cells.cellsDataState.cellAnnotationsSelection, cells.cellsDataState.cellAnnotationsCats, cells.cellAnnotationsColorMap,
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, cells.layerVisibility, pairedTranscripts,
     cells.cellColorOverrides, cells.celltypeHierarchy, tissueManifestEntry,
-    cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange);
+    cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange,
+    expressionGene, expressionRange);
 
   return (
     <ThemeProvider theme={theme}>

@@ -154,6 +154,11 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
 
   const [transcriptColorOverrides, setTranscriptColorOverrides] = usePerDatasetState<Record<string, [number, number, number]>>(selectedDatasetUUID, {});
 
+  // Genes from a pasted list that didn't match the panel — surfaced as an alert
+  // below the gene picker that persists until the user dismisses it (or the next
+  // paste replaces it).
+  const [pasteNotFound, setPasteNotFound] = useState<string[]>([]);
+
 
   // Paired Mode State
   const [pairedTranscripts, setPairedTranscripts] = usePerDatasetState<string[]>(selectedDatasetUUID, []);
@@ -609,7 +614,43 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                   label="Genes"
                   variant="outlined"
                   disabled={namesLoading}
-                  placeholder="Select Genes"
+                  placeholder="Select or paste genes"
+                  // Paste a delimited list to add every gene that matches the panel
+                  // at once. Handles commas / semicolons / whitespace / newlines as
+                  // well as Python-style quoted lists, e.g. "AIM2", "MS4A1" or
+                  // ['AIM2', 'MS4A1']. A single bare token with no delimiter/quote
+                  // falls through to normal paste-to-filter.
+                  onPaste={(e) => {
+                    const text = e.clipboardData.getData('text');
+                    if (!text || !/[\s,;'"[\]]/.test(text)) return;
+                    e.preventDefault();
+                    // strip surrounding quotes/brackets/parens from each token
+                    const tokens = text
+                      .split(/[\s,;]+/)
+                      .map(t => t.replace(/^["'[\]()]+|["'[\]()]+$/g, '').trim())
+                      .filter(Boolean);
+                    if (tokens.length === 0) return;
+                    const byLower = new Map<string, number>();
+                    transcriptNames.forEach((n, i) => byLower.set(n.toLowerCase(), i));
+                    const notFound: string[] = [];
+                    const seenMissing = new Set<string>();
+                    setSelection(prev => {
+                      const next = [...prev];
+                      const have = new Set(next.map(s => s.value));
+                      for (const tok of tokens) {
+                        const idx = byLower.get(tok.toLowerCase());
+                        if (idx === undefined) {
+                          const key = tok.toLowerCase();
+                          if (!seenMissing.has(key)) { seenMissing.add(key); notFound.push(tok); }
+                        } else if (!have.has(idx)) {
+                          next.push({ label: transcriptNames[idx], value: idx });
+                          have.add(idx);
+                        }
+                      }
+                      return next;
+                    });
+                    setPasteNotFound(notFound);
+                  }}
                 />
               )}
               disabled={namesLoading}
@@ -617,6 +658,19 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
               size="small"
             />
           </FormControl>
+
+          {/* Notice listing pasted genes not in the panel; persists until closed. */}
+          {pasteNotFound.length > 0 && (
+            <Alert
+              severity="warning"
+              onClose={() => setPasteNotFound([])}
+              sx={{ mt: 1, fontSize: '0.8125rem', py: 0 }}
+            >
+              {pasteNotFound.length === 1
+                ? `1 gene not in this panel: ${pasteNotFound[0]}`
+                : `${pasteNotFound.length} genes not in this panel: ${pasteNotFound.join(', ')}`}
+            </Alert>
+          )}
         </Box>
 
         {!hasSelection ? (
@@ -630,7 +684,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
           }}>
             <IconifyIcon icon="ph:dna-light" width={40} height={40} />
             <Typography variant="body2" sx={{ mt: 1 }}>
-              Select genes to begin
+              Select or paste genes above to view transcripts
             </Typography>
           </Box>
         ) : (

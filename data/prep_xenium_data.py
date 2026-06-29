@@ -324,7 +324,169 @@ def run_self_tests():
     logger.info("=== All Self-Tests Passed Successfully ===")
 
 
-def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: str, label_arg: str = None, hierarchy_levels: list | None = None) -> int:
+def _read_cell_feature_matrix(uuid: str, input_dir: str) -> sc.AnnData | None:
+    """
+    Load the Xenium run's cell_feature_matrix (10x mtx directory or .h5) as a
+    cells x genes AnnData. This is the source of the per-cell gene-expression
+    counts written to the cells zarr X. Returns None if neither form is found /
+    readable.
+    """
+    cfm_dir = os.path.join(input_dir, "cell_feature_matrix")
+    cfm_h5 = os.path.join(input_dir, "cell_feature_matrix.h5")
+    try:
+        if os.path.isdir(cfm_dir):
+            ex = sc.read_10x_mtx(cfm_dir)
+        elif os.path.exists(cfm_h5):
+            ex = sc.read_10x_h5(cfm_h5)
+        else:
+            logger.warning(f"[{uuid}] No cell_feature_matrix (dir or .h5) under {input_dir}; cannot build cells AnnData.")
+            return None
+    except Exception as e:
+        logger.error(f"[{uuid}] Failed to read cell_feature_matrix in {input_dir}: {e}")
+        return None
+    ex.var_names_make_unique()
+    return ex
+
+
+def _looks_normalized_log1p(X) -> bool:
+    """
+    Heuristic check for whether a count matrix has already been
+    normalized + log1p-transformed. Raw Xenium counts are non-negative
+    integers, so an all-integral (sampled) matrix is treated as raw and still
+    needs normalize_total + log1p.
+    """
+    data = X.data if scipy.sparse.issparse(X) else np.asarray(X).ravel()
+    if data.size == 0:
+        return True  # nothing to transform
+    sample = np.asarray(data[:100000], dtype=np.float64)
+    return not np.allclose(sample, np.round(sample))
+
+
+def attach_expression_matrix(
+    uuid: str,
+    input_dir: str,
+    base_adata: sc.AnnData,
+    barcodes: list,
+) -> sc.AnnData:
+    """
+    Replace the placeholder X with the run's actual per-cell gene-expression
+    counts from cell_feature_matrix, dense and normalized + log1p.
+
+    These are the same counts cellcharter stores in its adata.X, so this runs
+    whether or not a cellcharter h5ad was available. Rows are aligned to
+    `barcodes` (the surviving zarr cells, in zarr order); cells missing from the
+    matrix are filled with zeros so the row count stays in lockstep with obs and
+    the polygon vertices. Obs columns and obsm already on `base_adata` are
+    preserved positionally. Returns `base_adata` unchanged if the matrix can't be
+    read or the cell counts don't line up.
+    """
+    ex = _read_cell_feature_matrix(uuid, input_dir)
+    if ex is None:
+        return base_adata
+
+    if len(barcodes) != base_adata.n_obs:
+        logger.warning(
+            f"[{uuid}] surviving cell count ({len(barcodes)}) != existing obs rows "
+            f"({base_adata.n_obs}); skipping cell_feature_matrix expression to stay consistent."
+        )
+        return base_adata
+
+    # normalize + log1p only if the matrix still holds raw integer counts
+    if not _looks_normalized_log1p(ex.X):
+        logger.info(f"[{uuid}] cell_feature_matrix looks like raw counts; running normalize_total + log1p.")
+        sc.pp.normalize_total(ex)
+        sc.pp.log1p(ex)
+    else:
+        logger.info(f"[{uuid}] cell_feature_matrix already normalized/log1p; skipping transform.")
+
+    # align expression rows to the surviving barcodes (cells missing from the
+    # matrix are filled with zeros so row counts stay consistent)
+    row_of = {bc: r for r, bc in enumerate(ex.obs_names)}
+    src_rows = np.array([row_of.get(bc, -1) for bc in barcodes])
+    matched = src_rows >= 0
+    n_missing = int((~matched).sum())
+    if n_missing:
+        logger.warning(f"[{uuid}] {n_missing}/{len(barcodes)} cells missing from cell_feature_matrix; filling with zeros.")
+
+    exX = ex.X.tocsr() if scipy.sparse.issparse(ex.X) else scipy.sparse.csr_matrix(ex.X)
+    safe_rows = np.where(matched, src_rows, 0)
+    Xd = np.asarray(exX[safe_rows].todense(), dtype=np.float32)
+    if n_missing:
+        Xd[~matched] = 0.0
+
+    # preserve obs columns already built (labels / clustering), positionally, and
+    # re-key the index to the surviving barcodes
+    new_obs = base_adata.obs.reset_index(drop=True).copy()
+    new_obs.index = pd.Index(barcodes, name='cell_id')
+
+    adata = sc.AnnData(X=Xd, obs=new_obs, var=ex.var.copy())
+    for k, v in base_adata.obsm.items():
+        adata.obsm[k] = v
+    adata.uns.update(base_adata.uns)
+
+    logger.info(
+        f"[{uuid}] Attached cell_feature_matrix expression to cells AnnData: "
+        f"{adata.shape[0]} cells x {adata.shape[1]} genes."
+    )
+    return adata
+
+
+def add_clustering_and_umap_from_analysis(
+    uuid: str,
+    input_dir: str,
+    adata: sc.AnnData,
+    barcodes: list,
+    annotation_options: list,
+) -> sc.AnnData:
+    """
+    When no cellcharter h5ad is available, take the per-cell clustering labels
+    and UMAP from the run's own analysis/ outputs instead of the merged labels
+    CSV: each analysis/clustering/* folder becomes a categorical obs column and
+    analysis/umap/* becomes obsm['X_umap']. Values are aligned to `barcodes`
+    (surviving zarr cells, in zarr order); cells absent from a file get 'NA'
+    (clustering) or NaN (umap).
+    """
+    if len(barcodes) != adata.n_obs:
+        logger.warning(
+            f"[{uuid}] surviving cell count ({len(barcodes)}) != obs rows ({adata.n_obs}); "
+            f"skipping analysis/ clustering + umap to stay consistent."
+        )
+        return adata
+
+    # clustering labels -> one categorical obs column per analysis/clustering/* folder
+    clustering_dir = os.path.join(input_dir, "analysis", "clustering")
+    if os.path.isdir(clustering_dir):
+        for sub in sorted(os.listdir(clustering_dir)):
+            csv_path = os.path.join(clustering_dir, sub, "clusters.csv")
+            if not os.path.isfile(csv_path):
+                continue
+            try:
+                cdf = pd.read_csv(csv_path)
+                label_of = dict(zip(cdf['Barcode'].astype(str), cdf['Cluster'].astype(str)))
+                adata.obs[sub] = pd.Categorical([label_of.get(bc, 'NA') for bc in barcodes])
+                if sub not in annotation_options:
+                    annotation_options.append(sub)
+            except Exception as e:
+                logger.warning(f"[{uuid}] Failed to add clustering '{sub}' from {csv_path}: {e}")
+    else:
+        logger.warning(f"[{uuid}] No analysis/clustering directory under {input_dir}.")
+
+    # UMAP -> obsm['X_umap'] (rows missing from the projection become NaN)
+    umap_matches = glob.glob(os.path.join(input_dir, "analysis", "umap", "*", "projection.csv"))
+    if umap_matches:
+        try:
+            udf = pd.read_csv(umap_matches[0]).set_index('Barcode')
+            coord_cols = [c for c in udf.columns if str(c).upper().startswith('UMAP')]
+            adata.obsm['X_umap'] = udf[coord_cols].reindex(barcodes).to_numpy(dtype=np.float32)
+        except Exception as e:
+            logger.warning(f"[{uuid}] Failed to add UMAP from {umap_matches[0]}: {e}")
+    else:
+        logger.warning(f"[{uuid}] No analysis/umap/*/projection.csv under {input_dir}.")
+
+    return adata
+
+
+def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: str, label_arg: str = None, hierarchy_levels: list | None = None, input_dir: str | None = None, cellcharter_present: bool = True) -> int:
     """Generates cells INSIDE the master OME-Zarr directory."""
     logger.info(f"[{uuid}] Generating cells inside master Zarr...")
     
@@ -432,6 +594,30 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
     if not label_arg:
         adata = sc.AnnData(X=scipy.sparse.csr_matrix((n_cells, 1), dtype=np.float32))
 
+    # Surviving zarr cells, in zarr order, encoded back to Xenium barcodes. Cells
+    # not present in the labels (e.g. filtered out by cellcharter) were recorded
+    # in indices_to_drop above and are excluded here, so X / obs / polygon
+    # vertices all describe the same cells in the same order.
+    drop_set = set(indices_to_drop)
+    surviving_barcodes = [
+        encode_int_to_cell_id(zarr_cell_ids[i][0], zarr_cell_ids[i][1])
+        for i in range(n_cells) if i not in drop_set
+    ]
+
+    # Without a cellcharter h5ad, the clustering labels + UMAP come from the run's
+    # own analysis/ outputs rather than the merged labels CSV.
+    if not cellcharter_present and input_dir:
+        adata = add_clustering_and_umap_from_analysis(
+            uuid, input_dir, adata, surviving_barcodes, annotation_options
+        )
+
+    # In every case, populate X with the real per-cell gene-expression counts
+    # (dense, normalized+log1p) from cell_feature_matrix, replacing the 1-column
+    # placeholder. This must happen before the polygon/obs bookkeeping and the
+    # zarr write below so the fully-assembled AnnData is what gets persisted.
+    if input_dir:
+        adata = attach_expression_matrix(uuid, input_dir, adata, surviving_barcodes)
+
     adata.obs['None'] = 'All cells'
     adata.obs['None'] = adata.obs['None'].astype('category')
         
@@ -442,6 +628,26 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
     adata.uns['polygon_vertices'] = trimmed_cell_boundaries_data.flatten()
     
     n_unique_obs = [len(pd.unique(adata.obs[obs])) for obs in adata.obs.columns.tolist()]
+
+
+    # The custom-labels path drops cells not present in the labels (e.g. cells
+    # filtered out by cellcharter): assigning obs.index shrinks obs to the label
+    # count while the placeholder X was sized to the full segmentation, leaving
+    # AnnData internally inconsistent. The polygon vertices were already trimmed
+    # by indices_to_drop above, so resize the placeholder X to match the surviving
+    # obs before writing. (The fallback path already builds X at the surviving size.)
+    if adata.X is not None and scipy.sparse.issparse(adata.X) and adata.X.shape[0] != adata.n_obs:
+        adata.X = scipy.sparse.csr_matrix((adata.n_obs, adata.X.shape[1]), dtype=np.float32)
+
+    # densify (adata.X may already be a dense ndarray from the cell_feature_matrix fallback)
+    if adata.X is not None:
+        if scipy.sparse.issparse(adata.X):
+            adata.X = adata.X.toarray().astype(np.float32)
+        else:
+            adata.X = np.asarray(adata.X, dtype=np.float32)
+
+    if adata.raw is not None:
+        del adata.raw
 
     if os.path.exists(out_zarr_path):
         try:
@@ -484,8 +690,10 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
     except Exception as e:
         logger.error(f"[{uuid}] Failed to open or update metadata on the created cells zarr: {e}")
         return 0
-    
-    return n_cells
+
+    # report the number of cells actually written (after any cells dropped for
+    # missing labels), not the full segmentation count
+    return adata.n_obs
 
 
 def process_gene_worker(gene_idx, pos_data, qv_data, positions_group, q_scores_group, compressor):
@@ -1620,8 +1828,14 @@ def main():
         logger.error("Must provide either --uuids or --dirs argument.")
         return
 
-    # At this point, we have either cached and copied files from HISE based on --uuids, or validated local directories based on --dirs. 
+    # At this point, we have either cached and copied files from HISE based on --uuids, or validated local directories based on --dirs.
     # so we don't need to reprocess
+
+    # Track which uuids actually had a cellcharter h5ad (from HISE or --cellcharter).
+    # When one is absent, generate_cell_info_zarr builds the cells AnnData from the
+    # run's own cell_feature_matrix instead.
+    uuids_with_cellcharter = set()
+
     if not all_files_accounted_for:
 
         adatas = {}
@@ -1658,6 +1872,7 @@ def main():
                 try:
                     adata = sc.read_h5ad(path)
                     adatas[file] = adata
+                    uuids_with_cellcharter.add(uuid)
 
                     # include ALL obs columns from the cellcharter anndata
                     # (not just cluster_cellcharter); the celltypist CSV labels
@@ -1852,6 +2067,19 @@ def main():
             labels_arg = custom_labels
         cell_levels = tissue.get("cell_levels")
 
+        # Did this tissue have a cellcharter h5ad? If not, generate_cell_info_zarr
+        # builds the cells AnnData from cell_feature_matrix. On reruns where files
+        # were already processed, the merged labels CSV carries the cellcharter
+        # UMAP columns (X_umap_*), which is a reliable "cellcharter was present"
+        # signal even though the obs-merge loop above was skipped.
+        cellcharter_present = uuid in uuids_with_cellcharter
+        if not cellcharter_present and custom_labels_path and os.path.exists(custom_labels_path):
+            try:
+                header_cols = pd.read_csv(custom_labels_path, nrows=0).columns
+                cellcharter_present = any(str(c).startswith('X_umap_') for c in header_cols)
+            except Exception:
+                pass
+
         # process image first to create the master directory
         master_zarr_dir = os.path.join(output_dir, f"{uuid}-spatial-viz.zarr")
         
@@ -1879,7 +2107,10 @@ def main():
         print(f"master_zarr_dir: {master_zarr_dir}")
 
         if cells_zarr:
-            n_cells = generate_cell_info_zarr(uuid, cells_zarr, master_zarr_dir, labels_arg, cell_levels)
+            n_cells = generate_cell_info_zarr(
+                uuid, cells_zarr, master_zarr_dir, labels_arg, cell_levels,
+                input_dir=input_dir, cellcharter_present=cellcharter_present
+            )
 
         if transcripts_pq:
             reformat_and_update_transcripts(uuid, transcripts_pq, transcripts_zarr, master_zarr_dir, threads)

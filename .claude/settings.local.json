@@ -4,7 +4,11 @@
       "Bash(xxd AllenInstitutePlusText-Medium.woff2)",
       "Bash(xxd AllenInstitutePlusText-Regular.woff2)",
       "Bash(find /Users/christian.lafrance/projects/data-apps-vis -name \"prep_xenium_data.py\" 2>/dev/null)",
-      "Read(//Users/christian.lafrance/projects/data-apps-vis/**)"
+      "Read(//Users/christian.lafrance/projects/data-apps-vis/**)",
+      "Bash(docker build *)",
+      "Bash(docker run *)",
+      "Bash(curl -fsS http://localhost:3000/health)",
+      "Bash(curl -fsS http://localhost:3000/tissue-set-manifest.json)"
     ]
   }
 }

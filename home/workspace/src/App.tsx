@@ -298,7 +298,8 @@ const App: React.FC = () => {
     cells.cellsDataState.cellAnnotationsSelection, cells.cellsDataState.cellAnnotationsCats, cells.cellAnnotationsColorMap,
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, cells.layerVisibility, pairedTranscripts,
     cells.cellColorOverrides, cells.celltypeHierarchy, tissueManifestEntry,
-    cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange);
+    cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange,
+    expressionGene, expressionRange);
 
   return (
     <ThemeProvider theme={theme}>

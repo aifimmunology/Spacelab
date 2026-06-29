@@ -62,7 +62,11 @@ export const handleImageDownload = async (
     filterableMetadata?: Record<string, string | string[]>;
   } | null,
   cellsAnnotationType?: 'categorical' | 'continuous',
-  cellsContinuousRange?: [number, number] | null
+  cellsContinuousRange?: [number, number] | null,
+  // "View as counts": the focused gene whose per-cell expression colors the
+  // polygons, plus its value range — used to draw a viridis scale legend.
+  expressionGene?: string | null,
+  expressionRange?: [number, number] | null
 ) => {
   const deckComponent = deckRef.current;
   if (!deckComponent) {
@@ -122,7 +126,7 @@ export const handleImageDownload = async (
     cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
     layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy,
-    cellsAnnotationType, cellsContinuousRange);
+    cellsAnnotationType, cellsContinuousRange, expressionGene, expressionRange);
 
   // generate filename
   const now = new Date();
@@ -199,8 +203,15 @@ const drawLegendsPanel = async (
   cellColorOverrides: Record<string, [number, number, number]>,
   celltypeHierarchy: any,
   cellsAnnotationType?: 'categorical' | 'continuous',
-  cellsContinuousRange?: [number, number] | null
+  cellsContinuousRange?: [number, number] | null,
+  expressionGene?: string | null,
+  expressionRange?: [number, number] | null
 ) => {
+  // In "counts" mode the polygons are colored by the focused gene's expression,
+  // which OVERRIDES the cell annotation — so only the expression scale legend is
+  // shown (no cell-annotation legend), similar to the heatmap.
+  const isCounts = transcriptsViewType === 'counts';
+
   // only draw panel if there are legends to show
   if (!cellAnnotationsSelection && transcriptSelection.length === 0) {
     // Still draw logo even if no legends
@@ -213,7 +224,7 @@ const drawLegendsPanel = async (
   if (transcriptSelection.length > 0) {
     if (transcriptsViewType === 'paired') {
       transcriptsNeededHeight = 200;
-    } else if (transcriptsViewType === 'heatmap') {
+    } else if (transcriptsViewType === 'heatmap' || isCounts) {
       transcriptsNeededHeight = 250;
     } else {
       transcriptsNeededHeight = transcriptSelection.length * 30 + 60;
@@ -229,7 +240,8 @@ const drawLegendsPanel = async (
 
   // Continuous cell annotations are drawn as a viridis gradient bar (below),
   // not as per-category rows, so skip building categorical legend elements.
-  if (cellAnnotationsSelection && cellsAnnotationType !== 'continuous') {
+  // In counts mode the annotation is overridden by expression — skip it entirely.
+  if (!isCounts && cellAnnotationsSelection && cellsAnnotationType !== 'continuous') {
     const hierarchyLevels: any = celltypeHierarchy?.celltype_hierarchy_levels || [];
     const hierarchyKeys = celltypeHierarchy?.keys || {};
     const l1Keys = Object.keys(hierarchyKeys);
@@ -375,7 +387,7 @@ const drawLegendsPanel = async (
   }
 
   // Continuous cell annotation legend (viridis gradient + numeric range)
-  if (cellAnnotationsSelection && cellsAnnotationType === 'continuous' && cellsContinuousRange) {
+  if (!isCounts && cellAnnotationsSelection && cellsAnnotationType === 'continuous' && cellsContinuousRange) {
     drawSectionTitle(ctx, cellAnnotationsSelection.label, 15, currentY);
 
     const barX = 20;
@@ -407,8 +419,8 @@ const drawLegendsPanel = async (
   // Transcripts section (only if there are transcripts, drawn at the bottom left)
   if (transcriptSelection.length > 0) {
     const transcriptsStartY = canvas.height - transcriptsNeededHeight - 20;
-    drawSectionTitle(ctx, "Transcripts", 15, transcriptsStartY);
-    drawTranscriptItems(ctx, transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, 20, transcriptsStartY + 30, pairedTranscripts);
+    drawSectionTitle(ctx, isCounts ? "Expression" : "Transcripts", 15, transcriptsStartY);
+    drawTranscriptItems(ctx, transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, 20, transcriptsStartY + 30, pairedTranscripts, expressionGene, expressionRange);
   }
 };
 
@@ -461,9 +473,51 @@ const drawTranscriptItems = (
   TRANSCRIPT_COLORS: number[][],
   startX: number,
   startY: number,
-  pairedTranscripts: string[] // <-- ADDED THIS
+  pairedTranscripts: string[], // <-- ADDED THIS
+  expressionGene?: string | null,
+  expressionRange?: [number, number] | null
 ) => {
-  if (transcriptsViewType === 'paired') {
+  if (transcriptsViewType === 'counts') {
+    // --- EXPRESSION (counts) LEGEND ---
+    // Vertical viridis bar for the focused gene, matching the on-screen cell
+    // expression coloring. Top = high, bottom = low; labels show the value range.
+    const colorRange = [...VIRIDIS_STOPS].reverse();
+
+    const barWidth = 30;
+    const barHeight = 175;
+
+    const geneName = expressionGene || (transcriptSelection.length > 0 ? transcriptSelection[0].label : "");
+
+    ctx.fillStyle = "white";
+    ctx.font = "14px 'AllenInstitutePlusText', sans-serif";
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
+    ctx.fillText(geneName, startX, startY);
+
+    ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
+    ctx.fillText("Normalized counts", startX, startY + 25);
+
+    const gradient = ctx.createLinearGradient(startX, startY + 45, startX, startY + 45 + barHeight);
+    colorRange.forEach((color, idx) => {
+      const position = idx / (colorRange.length - 1);
+      gradient.addColorStop(position, `rgba(${color[0]}, ${color[1]}, ${color[2]}, 1)`);
+    });
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.roundRect(startX, startY + 45, barWidth, barHeight, 4);
+    ctx.fill();
+
+    // Range labels (max on top, min on bottom; fall back to High/Low).
+    ctx.fillStyle = "white";
+    ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
+    ctx.textBaseline = "middle";
+    const hasRange = !!expressionRange && Number.isFinite(expressionRange[0]) && Number.isFinite(expressionRange[1]);
+    const topLabel = hasRange ? formatContinuousValue(expressionRange![1]) : "High";
+    const bottomLabel = hasRange ? formatContinuousValue(expressionRange![0]) : "Low";
+    ctx.fillText(topLabel, startX + barWidth + 8, startY + 45);
+    ctx.fillText(bottomLabel, startX + barWidth + 8, startY + 45 + barHeight);
+
+  } else if (transcriptsViewType === 'paired') {
     // --- 2D PAIRED HEATMAP LEGEND ---
     const sortedNames = [...pairedTranscripts].sort();
     const name1 = sortedNames[0] || 'Transcript 1';

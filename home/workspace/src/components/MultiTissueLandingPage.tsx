@@ -18,7 +18,7 @@ import { useTheme } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 
 import { ROOT_URL, HEADER_HEIGHT } from '../config/constants';
-import { SHARE_PARAM, type SavedView } from '../utils/shareState';
+import { SHARE_PARAM, MAX_SAVED_VIEWS, type SavedView } from '../utils/shareState';
 
 // Shape of the tissue-set manifest, keyed by dataset UUID.
 // A filterable metadata value may be a single value or a list of values
@@ -367,6 +367,27 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
             >
               Clear all
             </Button>
+          </Box>
+
+          {/* Slots used out of the per-browser cap. Warn as it fills up; once full,
+              note that saving evicts the oldest view. */}
+          <Box sx={{ mb: 2 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              {savedViews.length >= MAX_SAVED_VIEWS && (
+                <Icon icon="material-symbols-light:warning" width={20} height={20} color={theme.palette.error.main} />
+              )}
+              {savedViews.length >= MAX_SAVED_VIEWS - 2 && savedViews.length < MAX_SAVED_VIEWS && (
+                <Icon icon="material-symbols-light:warning" width={20} height={20} color={theme.palette.warning.main} />
+              )}
+              <Typography variant="body2" color="text.secondary">
+                {savedViews.length}/{MAX_SAVED_VIEWS} slots used
+              </Typography>
+            </Box>
+            {savedViews.length >= MAX_SAVED_VIEWS && (
+              <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
+                Adding a new saved view will delete the oldest one.
+              </Typography>
+            )}
           </Box>
 
           <Stack spacing={2}>

@@ -6,7 +6,7 @@ import {
   DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType,
   TiffConfig, TranscriptsData, OmeTiffDataType
 } from '../config/types';
-import { omeTiffScaleFactor, nObsCutoff, DefaultTiffConfig, CHANNEL_DEFAULT_COLORS } from '../config/constants';
+import { omeTiffScaleFactor, nObsCutoff, CHANNEL_DEFAULT_COLORS } from '../config/constants';
 import {
   TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION,
   CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION

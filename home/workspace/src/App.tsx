@@ -191,17 +191,19 @@ const App: React.FC = () => {
     expressionGene,
     expressionValues,
     expressionRange,
+    exitCountsMode,
   } = useTranscriptsLayer(dataVisibility.transcripts, selectedDatasetUUID, sliceValue('transcripts'));
 
   // Cells layer (state, polygon worker, layer construction, sidebar UI) lives in
   // its own hook; cellsLayerVisible (the eye toggle) stays here and is passed in.
-  // The transcripts "view as counts" mode drives the expression override below.
+  // The transcripts "view as counts" mode drives the expression override below;
+  // selecting a cell annotation exits counts mode (most-recent action wins).
   const cells = useCellsLayer(selectedDatasetUUID, cellsLayerVisible, sliceValue('cells'), {
     active: expressionActive,
     values: expressionValues,
     range: expressionRange,
     gene: expressionGene,
-  });
+  }, exitCountsMode);
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
   // layer hook, so it gets its own slice. serialize captures the current toggles;

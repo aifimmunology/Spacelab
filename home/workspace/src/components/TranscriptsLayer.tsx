@@ -392,6 +392,14 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     }
   }, [setMenuAlignment, setViewType]);
 
+  // Leave counts mode, defaulting the transcripts view back to points. Called when
+  // the user (re)selects a cell annotation so that the most recent of "counts" vs
+  // "cell annotation" is what's plotted on the polygons. No-op outside counts mode.
+  const exitCountsMode = useCallback(() => {
+    setViewType(prev => (prev === 'counts' ? 'points' : prev));
+    setMenuAlignment(prev => (prev === 'counts' ? 'points' : prev));
+  }, [setViewType, setMenuAlignment]);
+
   // --- LAYERS ---
   const layers = useMemo(() => {
     if (!isAvailable || !visible) return [];
@@ -658,17 +666,22 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
               </Box>
 
               {/* stacked proportion bar (same colors/order as the gene legend) */}
-              <Box sx={{ mt: 1.5 }}>
-                <ProportionBar
-                  segments={selection.map((sel) => {
-                    const info = transcriptsData?.[sel.label];
-                    return {
-                      label: sel.label,
-                      count: info ? info.nTotalTranscripts : 0,
-                      color: (transcriptColorOverrides[sel.label] || colorMap[sel.label] || [128, 128, 128]) as [number, number, number],
-                    };
-                  })}
-                />
+              <Box sx={{ mt: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
+                  Proportions
+                </Typography>
+                <Box sx={{ flexGrow: 1 }}>
+                  <ProportionBar
+                    segments={selection.map((sel) => {
+                      const info = transcriptsData?.[sel.label];
+                      return {
+                        label: sel.label,
+                        count: info ? info.nTotalTranscripts : 0,
+                        color: (transcriptColorOverrides[sel.label] || colorMap[sel.label] || [128, 128, 128]) as [number, number, number],
+                      };
+                    })}
+                  />
+                </Box>
               </Box>
               
             {isPairedMode && (
@@ -910,5 +923,6 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     expressionGene: focusedTranscript,
     expressionValues,
     expressionRange,
+    exitCountsMode,
   };
 };

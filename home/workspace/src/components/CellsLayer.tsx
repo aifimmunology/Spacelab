@@ -94,6 +94,10 @@ export const useCellsLayer = (
   cellsLayerVisible: boolean,
   sharedValue?: unknown,
   expressionOverride?: CellExpressionOverride,
+  // Called when the user actively changes the cell annotation, so the caller can
+  // exit the transcripts "counts" expression overlay — the most recent of the two
+  // is what colors the polygons.
+  onCellAnnotationSelected?: () => void,
 ) => {
   const expressionActive = !!expressionOverride?.active;
   const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
@@ -732,6 +736,9 @@ export const useCellsLayer = (
             _event: React.SyntheticEvent,
             newValue: CellAnnotationOptionType | null
           ) => {
+            // A user annotation change is the "most recent" coloring action — exit
+            // the counts/expression overlay so the annotation is what's plotted.
+            onCellAnnotationSelected?.();
             if (!newValue) {
               setCellsDataState(prev => ({
                 ...prev,

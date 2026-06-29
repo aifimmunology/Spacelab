@@ -6,7 +6,7 @@ import {
   DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType,
   TiffConfig, TranscriptsData, OmeTiffDataType
 } from '../config/types';
-import { omeTiffScaleFactor, nObsCutoff, DefaultTiffConfig } from '../config/constants';
+import { omeTiffScaleFactor, nObsCutoff, DefaultTiffConfig, CHANNEL_DEFAULT_COLORS } from '../config/constants';
 import {
   TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION,
   CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION
@@ -431,10 +431,14 @@ export const useOMEZarrConfig = (loader: any) => {
         const g = parseInt(hex.substring(2, 4), 16);
         const b = parseInt(hex.substring(4, 6), 16);
 
+        // Prefer the app-level default palette (by channel index); fall back to the
+        // dataset's own omero color for channels beyond the palette.
+        const color = CHANNEL_DEFAULT_COLORS[idx] ?? [r, g, b];
+
         return {
           channel_number: idx,
           channel_name: ch.label || `Channel ${idx}`,
-          color: [r, g, b],
+          color,
           contrast: {
             min: ch.window?.min ?? 0,
             max: ch.window?.max ?? 65535,

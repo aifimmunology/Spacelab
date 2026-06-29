@@ -670,6 +670,9 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
         z_out.attrs['obs_groups'] = adata.obs.columns.tolist()
         z_out.attrs['n_unique_obs'] = n_unique_obs
         z_out.attrs['annotation_dropdown_options'] = ['None'] + annotation_options
+        # Gene-name ordering for the columns of X (the dense per-cell expression
+        # matrix), so the app can map a gene to its column for "view as counts".
+        z_out.attrs['X_gene_names'] = adata.var_names.tolist()
 
         for obs in z_out.attrs['obs_groups']:
             try:

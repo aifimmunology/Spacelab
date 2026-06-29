@@ -77,6 +77,14 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.16.0
+- Added a "Counts" option to the transcripts view: color the cell polygons by a gene's per-cell expression (from `cells.X`) with the viridis scale, overriding the current cell annotation. Click a gene in the legend to show it, and the downloaded image includes that gene's expression scale legend.
+- The most recent of "counts" vs. a cell annotation always wins — selecting a cell annotation exits counts mode (defaulting the transcripts view back to points).
+- Paste a list of genes into the transcripts gene picker — commas, semicolons, whitespace, newlines, and Python-style quoted lists (e.g. `"AIM2", "MS4A1"`) all work; any pasted genes not in the panel are listed in a dismissible alert.
+- Saved views now show how many slots are used (e.g. 3/10), with a warning as it fills up and a notice that saving past the cap evicts the oldest view.
+- Image-layer channel default colors are now configured in the app (the third channel now defaults to pink).
+- Data prep: write the dense per-cell expression matrix with its gene-name list (`X_gene_names`) to support the counts view, plus CSR handling and other updates.
+
 ### 0.15.0
 - Reworked the Share menu UI/UX with smoother menu open/close animations.
 - Refreshed several UI labels and the browser tab name.

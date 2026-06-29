@@ -156,8 +156,11 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
 
   // Genes from a pasted list that didn't match the panel — surfaced as an alert
   // below the gene picker that persists until the user dismisses it (or the next
-  // paste replaces it).
+  // paste replaces it). Not per-dataset, so clear it when the tissue changes.
   const [pasteNotFound, setPasteNotFound] = useState<string[]>([]);
+  useEffect(() => {
+    setPasteNotFound([]);
+  }, [selectedDatasetUUID]);
 
 
   // Paired Mode State

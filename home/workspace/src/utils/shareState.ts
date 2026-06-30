@@ -307,7 +307,7 @@ export function parseCellsSlice(value: unknown): CellsShareValue | null {
   return out;
 }
 
-export type TranscriptsViewType = 'points' | 'heatmap' | 'paired' | 'counts';
+export type TranscriptsViewType = 'points' | 'heatmap' | 'paired' | 'counts' | 'scores';
 
 export interface TranscriptsShareValue {
   genes: string[];
@@ -321,13 +321,14 @@ export interface TranscriptsShareValue {
   gridSize?: number; // heatmap grid / radius size
   blendedUpperBound?: number; // paired-heatmap upper bound
   colors?: Record<string, [number, number, number]>; // per-gene color overrides (by name)
+  weights?: Record<string, number>; // per-gene score weights (only when viewType === 'scores')
 }
 
 export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | null {
   if (!isPlainObject(value)) return null;
   const { genes, viewType, paired, focused } = value;
   if (!Array.isArray(genes) || !genes.every((g) => typeof g === 'string')) return null;
-  if (viewType !== 'points' && viewType !== 'heatmap' && viewType !== 'paired' && viewType !== 'counts') return null;
+  if (viewType !== 'points' && viewType !== 'heatmap' && viewType !== 'paired' && viewType !== 'counts' && viewType !== 'scores') return null;
   const out: TranscriptsShareValue = { genes: genes as string[], viewType };
   if (viewType === 'paired') {
     if (!Array.isArray(paired) || paired.length !== 2 || !paired.every((p) => typeof p === 'string')) {
@@ -350,6 +351,14 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
   if (blendedUpperBound !== undefined) out.blendedUpperBound = blendedUpperBound;
   const colors = asColorMap(value.colors);
   if (colors) out.colors = colors;
+  if (isPlainObject(value.weights)) {
+    const weights: Record<string, number> = {};
+    Object.entries(value.weights).forEach(([k, v]) => {
+      const n = asFiniteNumber(v);
+      if (n !== undefined) weights[k] = n;
+    });
+    if (Object.keys(weights).length) out.weights = weights;
+  }
   return out;
 }
 

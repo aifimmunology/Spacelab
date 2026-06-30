@@ -8,6 +8,8 @@ import {
   Tooltip,
   Checkbox,
   Alert,
+  Button,
+  Link,
   ToggleButton,
   ToggleButtonGroup
 } from '@mui/material';
@@ -27,7 +29,7 @@ import {
 } from '../config/constants';
 
 import { ColorSwatchPicker } from './ColorSwatchPicker';
-import { useTranscriptsData, useCellExpressionData } from './dataLoaders';
+import { useTranscriptsData, useCellExpressionData, loadCellScores } from './dataLoaders';
 import ContinuousColorBar from '../ui/ContinuousColorBar';
 import { makeBlendedHeatmapPolygons, generateBlendedHeatmapColors, getTranscriptCounts } from './BlendedHeatmap';
 import CustomLoadingCircle from '../ui/Loading';
@@ -154,6 +156,18 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
 
   const [transcriptColorOverrides, setTranscriptColorOverrides] = usePerDatasetState<Record<string, [number, number, number]>>(selectedDatasetUUID, {});
 
+  // --- "VIEW AS SCORES" state: weighted-average expression across selected genes ---
+  // geneWeights is per-dataset; a selected gene with no entry uses weight 1.0.
+  // The score itself is computed only on the "Calculate" click (or once on share
+  // restore), so it lives in component state, not derived from selection/weights.
+  const [geneWeights, setGeneWeights] = usePerDatasetState<Record<string, number>>(selectedDatasetUUID, {});
+  const [scoreValues, setScoreValues] = useState<Float32Array | null>(null);
+  const [scoreRange, setScoreRange] = useState<[number, number] | null>(null);
+  const [scoreCalculating, setScoreCalculating] = useState(false);
+  const [scoreMissing, setScoreMissing] = useState<string[]>([]);
+  // Free-text buffer for the paste-weights input; applied only on Confirm.
+  const [pasteWeightsText, setPasteWeightsText] = useState('');
+
   // Genes from a pasted list that didn't match the panel — surfaced as an alert
   // below the gene picker that persists until the user dismisses it (or the next
   // paste replaces it). Not per-dataset, so clear it when the tissue changes.
@@ -254,6 +268,9 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   const [shareDropped, setShareDropped] = useState<string[]>([]);
   const parsedTranscriptsShare = useMemo(() => parseTranscriptsSlice(sharedValue), [sharedValue]);
   const transcriptsRestoredRef = useRef(false);
+  // One-shot flag: set during share-restore in scores mode, consumed by the
+  // auto-Calculate effect once selection + weights have applied.
+  const scoreRestorePendingRef = useRef(false);
   useEffect(() => {
     if (!parsedTranscriptsShare || transcriptsRestoredRef.current || !selectedDatasetUUID) return;
     if (!transcriptNames || transcriptNames.length === 0) return; // wait for the gene panel
@@ -294,6 +311,19 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     if (parsedTranscriptsShare.blendedUpperBound !== undefined) setBlendedHeatmapUpperBound(parsedTranscriptsShare.blendedUpperBound);
     if (parsedTranscriptsShare.colors) setTranscriptColorOverrides(parsedTranscriptsShare.colors);
 
+    // Scores mode: restore weights for genes still in the panel, then flag a
+    // one-shot auto-Calculate (handled by the effect below once selection/weights
+    // have settled) so the overlay appears without a manual click.
+    if (parsedTranscriptsShare.viewType === 'scores' && parsedTranscriptsShare.weights) {
+      const resolvedNames = new Set(resolved.map(r => r.label));
+      const restoredWeights: Record<string, number> = {};
+      Object.entries(parsedTranscriptsShare.weights).forEach(([g, w]) => {
+        if (resolvedNames.has(g)) restoredWeights[g] = w;
+      });
+      setGeneWeights(restoredWeights);
+      if (resolved.length >= 2) scoreRestorePendingRef.current = true;
+    }
+
     if (dropped.size > 0) setShareDropped(Array.from(dropped));
   }, [parsedTranscriptsShare, transcriptNames, selectedDatasetUUID, setSelection, setViewType, setMenuAlignment, setPairedTranscripts, setFocusedTranscript, setPointSize, setMaxPoints, setQScoreThreshold, setHeatmapOpacity, setHeatmapGridSize, setBlendedHeatmapUpperBound, setTranscriptColorOverrides]);
 
@@ -307,6 +337,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       pointSize: number; maxPoints: number; qScore: number;
       heatmapOpacity: number; gridSize: number; blendedUpperBound: number;
       paired?: string[]; focused?: string; colors?: Record<string, [number, number, number]>;
+      weights?: Record<string, number>;
     } = {
       genes: selection.map(s => s.label),
       viewType,
@@ -320,8 +351,11 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     if (viewType === 'paired') base.paired = pairedTranscripts.slice(0, 2);
     if (focusedTranscript) base.focused = focusedTranscript;
     if (Object.keys(transcriptColorOverrides).length) base.colors = transcriptColorOverrides;
+    // Scores mode: persist the per-gene weights (not the computed score array — it
+    // is recomputed on restore). Restore auto-runs Calculate.
+    if (viewType === 'scores' && Object.keys(geneWeights).length) base.weights = geneWeights;
     return base;
-  }, [selection, viewType, pointSize, maxPoints, qScoreThreshold, heatmapOpacity, heatmapGridSize, blendedHeatmapUpperBound, pairedTranscripts, focusedTranscript, transcriptColorOverrides]);
+  }, [selection, viewType, pointSize, maxPoints, qScoreThreshold, heatmapOpacity, heatmapGridSize, blendedHeatmapUpperBound, pairedTranscripts, focusedTranscript, transcriptColorOverrides, geneWeights]);
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'transcripts', serialize: serializeTranscriptsShare, dropped: shareDropped }),
     [serializeTranscriptsShare, shareDropped]
@@ -349,6 +383,94 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     selectedDatasetUUID,
     isCountsMode ? focusedTranscript : null
   );
+
+  // --- "VIEW AS SCORES": per-cell weighted-average expression overlay ---
+  // Computed on demand (Calculate click), then fed into the same expression
+  // overlay outputs as counts mode.
+  const isScoresMode = viewType === 'scores';
+
+  // Keep geneWeights pruned to the current selection (mirrors the paired cleanup
+  // above) so stale weights don't linger and don't get serialized.
+  useEffect(() => {
+    const names = new Set(selection.map(s => s.label));
+    setGeneWeights(prev => {
+      const next: Record<string, number> = {};
+      let changed = false;
+      Object.keys(prev).forEach(k => {
+        if (names.has(k)) next[k] = prev[k];
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [selection, setGeneWeights]);
+
+  // Invalidate a computed score whenever its inputs (gene set / weights / dataset)
+  // change, so we never show a score that doesn't match them. Deliberately NOT
+  // keyed on viewType: toggling away from scores and back preserves the last
+  // result. Re-Calculate (or share-restore) recomputes it.
+  useEffect(() => {
+    setScoreValues(null);
+    setScoreRange(null);
+    setScoreMissing([]);
+  }, [selection, geneWeights, selectedDatasetUUID]);
+
+  const handleCalculateScore = useCallback(() => {
+    if (!selectedDatasetUUID || selection.length < 2) return;
+    const genes = selection.map(s => s.label);
+    setScoreCalculating(true);
+    loadCellScores(ROOT_URL, selectedDatasetUUID, genes, geneWeights)
+      .then(({ scoreValues: vals, scoreRange: range, missingGenes }) => {
+        setScoreValues(vals.length > 0 ? vals : null);
+        setScoreRange(vals.length > 0 ? range : null);
+        setScoreMissing(missingGenes);
+      })
+      .catch((err) => {
+        console.error('Failed to compute gene scores:', err);
+        setScoreValues(null);
+        setScoreRange(null);
+      })
+      .finally(() => setScoreCalculating(false));
+  }, [selectedDatasetUUID, selection, geneWeights]);
+
+  // Reset every weight back to the default (1.0 = equal weighting).
+  const handleResetWeights = useCallback(() => setGeneWeights({}), [setGeneWeights]);
+
+  // Bulk-set weights from a pasted string. Accepts "gene:weight" / "gene=weight"
+  // pairs (case-insensitive gene match), or a plain delimited list of numbers
+  // assigned positionally to the current selection order.
+  const applyPastedWeights = useCallback((text: string) => {
+    const labels = selection.map(s => s.label);
+    const lowerMap = new Map(labels.map(l => [l.toLowerCase(), l]));
+    const tokens = text.split(/[\s,;\n]+/).map(t => t.trim()).filter(Boolean);
+    const pairRe = /^(.+?)[:=]\s*(-?\d*\.?\d+)$/;
+    const next: Record<string, number> = { ...geneWeights };
+    let positional = 0;
+    let applied = false;
+    tokens.forEach(tok => {
+      const m = tok.match(pairRe);
+      if (m) {
+        const gene = lowerMap.get(m[1].trim().toLowerCase());
+        const w = parseFloat(m[2]);
+        if (gene && Number.isFinite(w)) { next[gene] = w; applied = true; }
+      } else {
+        const w = parseFloat(tok);
+        if (Number.isFinite(w) && positional < labels.length) {
+          next[labels[positional]] = w; positional += 1; applied = true;
+        }
+      }
+    });
+    if (applied) setGeneWeights(next);
+  }, [selection, geneWeights, setGeneWeights]);
+
+  // Auto-Calculate once after a share-restore lands us in scores mode (the only
+  // time the score computes without a manual click). Waits until selection has
+  // applied; the ref guard prevents StrictMode / re-render double-fires.
+  useEffect(() => {
+    if (!scoreRestorePendingRef.current) return;
+    if (!isScoresMode || selection.length < 2) return;
+    scoreRestorePendingRef.current = false;
+    handleCalculateScore();
+  }, [isScoresMode, selection, handleCalculateScore]);
 
   // --- HANDLERS ---
 
@@ -383,6 +505,10 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       return;
     }
 
+    // Scores mode: gene rows aren't interactive (all selected genes contribute to
+    // the score; weights are edited in the "Customize weights" panel).
+    if (viewType === 'scores') return;
+
     if (focusedTranscript === clickedName && viewType === 'heatmap') {
       setViewType('points');
       setMenuAlignment('points');
@@ -400,21 +526,23 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     }
   }, [setMenuAlignment, setViewType]);
 
-  // Leave counts mode, defaulting the transcripts view back to points. Called when
-  // the user (re)selects a cell annotation so that the most recent of "counts" vs
-  // "cell annotation" is what's plotted on the polygons. No-op outside counts mode.
+  // Leave an expression-overlay mode (counts or scores), defaulting the transcripts
+  // view back to points. Called when the user (re)selects a cell annotation so that
+  // the most recent of "overlay" vs "cell annotation" is what's plotted on the
+  // polygons. No-op outside an overlay mode.
   const exitCountsMode = useCallback(() => {
-    setViewType(prev => (prev === 'counts' ? 'points' : prev));
-    setMenuAlignment(prev => (prev === 'counts' ? 'points' : prev));
+    const isOverlay = (v: string) => v === 'counts' || v === 'scores';
+    setViewType(prev => (isOverlay(prev) ? 'points' : prev));
+    setMenuAlignment(prev => (isOverlay(prev) ? 'points' : prev));
   }, [setViewType, setMenuAlignment]);
 
   // --- LAYERS ---
   const layers = useMemo(() => {
     if (!isAvailable || !visible) return [];
 
-    // Counts mode draws nothing on the transcript canvas — the cell polygons are
-    // colored by expression on the cells layer instead.
-    if (viewType === 'counts') return [];
+    // Counts and scores modes draw nothing on the transcript canvas — the cell
+    // polygons are colored by expression on the cells layer instead.
+    if (viewType === 'counts' || viewType === 'scores') return [];
 
     if (viewType === 'heatmap') {
       if (!transcriptsData || Object.keys(transcriptsData).length === 0) return [];
@@ -710,6 +838,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                 <ToggleButton value="heatmap">Heatmap</ToggleButton>
                 <ToggleButton value="paired">Paired</ToggleButton>
                 <ToggleButton value="counts">Counts</ToggleButton>
+                <ToggleButton value="scores">Scores</ToggleButton>
               </ToggleButtonGroup>
             </Box>
 
@@ -722,25 +851,13 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                 </Typography>
               </Box>
 
-              {/* stacked proportion bar (same colors/order as the gene legend) */}
-              <Box sx={{ mt: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
-                  Proportions
-                </Typography>
-                <Box sx={{ flexGrow: 1 }}>
-                  <ProportionBar
-                    segments={selection.map((sel) => {
-                      const info = transcriptsData?.[sel.label];
-                      return {
-                        label: sel.label,
-                        count: info ? info.nTotalTranscripts : 0,
-                        color: (transcriptColorOverrides[sel.label] || colorMap[sel.label] || [128, 128, 128]) as [number, number, number],
-                      };
-                    })}
-                  />
-                </Box>
-              </Box>
-              
+            {isScoresMode && (
+              <Alert severity="info" sx={{ mt: 1, mb: 0.5, py: 0, fontSize: '0.8125rem' }}>
+                Gene score is calculated as a weighted average. Weights default to 1.0
+                (a simple average); adjust them per gene below. 
+              </Alert>
+            )}
+
             {isPairedMode && (
               <Box sx={{ mb: 1.5 }}>
                 <Alert
@@ -751,6 +868,42 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                     ? "2 genes selected."
                     : "Select 2 genes to view paired heatmap."}
                 </Alert>
+              </Box>
+            )}
+
+            {isScoresMode && selection.length >= 2 && (
+              <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
+                <TextField
+                  size="small"
+                  placeholder="Weights: 1, 2, 0.5 or CD3E:2, EGFR:0.5"
+                  fullWidth
+                  value={pasteWeightsText}
+                  onChange={(e) => setPasteWeightsText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      applyPastedWeights(pasteWeightsText);
+                      setPasteWeightsText('');
+                    }
+                  }}
+                  slotProps={{ htmlInput: { style: { fontSize: '0.75rem', padding: '4px 8px' } } }}
+                />
+                <Button
+                  variant="contained"
+                  size="small"
+                  onClick={() => { applyPastedWeights(pasteWeightsText); setPasteWeightsText(''); }}
+                  disabled={!pasteWeightsText.trim()}
+                  sx={{ ml: 1, whiteSpace: 'nowrap' }}
+                >
+                  Done
+                </Button>
+                <Link
+                  component="button"
+                  variant="caption"
+                  onClick={handleResetWeights}
+                  sx={{ ml: 1, whiteSpace: 'nowrap' }}
+                >
+                  Reset all
+                </Link>
               </Box>
             )}
 
@@ -796,12 +949,12 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                       display: 'flex',
                       alignItems: 'center',
                       mb: 1,
-                      cursor: isPairDisabled ? 'not-allowed' : 'pointer',
+                      cursor: isScoresMode ? 'default' : isPairDisabled ? 'not-allowed' : 'pointer',
                       p: '2px 8px',
                       borderRadius: '4px',
                       backgroundColor: isFocused && isSingleGeneMode ? 'rgba(144, 202, 249, 0.1)' : 'transparent',
                       '&:hover': {
-                        backgroundColor: isPairDisabled ? 'transparent' : 'action.hover'
+                        backgroundColor: (isPairDisabled || isScoresMode) ? 'transparent' : 'action.hover'
                       },
                     }}
                   >
@@ -883,6 +1036,22 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                               sx={{ ml: 'auto', p: 0 }}
                             />
                           )}
+
+                          {isScoresMode && (
+                            <TextField
+                              type="number"
+                              size="small"
+                              label="Weight"
+                              value={geneWeights[name] ?? 1.0}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => {
+                                const v = parseFloat(e.target.value);
+                                setGeneWeights(prev => ({ ...prev, [name]: Number.isFinite(v) ? v : 1.0 }));
+                              }}
+                              slotProps={{ htmlInput: { step: 0.1 } }}
+                              sx={{ ml: 'auto', width: 90, '& input': { py: 0.5 } }}
+                            />
+                          )}
                         </Box>
                       )}
                     </Typography>
@@ -910,6 +1079,39 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                   Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the Cells layer settings.
                 </Alert>
               </Box>
+            ) : isScoresMode ? (
+              <Box sx={{ mt: 2 }}>
+                {selection.length < 2 ? (
+                  <Alert severity="info" sx={{ fontSize: '0.8125rem' }}>
+                    Select 2+ genes to compute a per-cell gene score.
+                  </Alert>
+                ) : (
+                  <>
+                    <Button
+                      variant="contained"
+                      size="small"
+                      fullWidth
+                      disabled={scoreCalculating}
+                      onClick={handleCalculateScore}
+                    >
+                      {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
+                    </Button>
+                    {scoreCalculating ? (
+                      <Box sx={{ mt: 1 }}><CustomLoadingCircle size={20} text="Computing scores..." /></Box>
+                    ) : scoreRange ? (
+                      <Box sx={{ mt: 1 }}>
+                        <Typography variant="body2" sx={{ mb: 1 }}>Gene score</Typography>
+                        <ContinuousColorBar range={scoreRange} />
+                      </Box>
+                    ) : null}
+                    {scoreMissing.length > 0 && (
+                      <Alert severity="warning" sx={{ mt: 1, fontSize: '0.8125rem' }} onClose={() => setScoreMissing([])}>
+                        Not in the per-cell expression matrix (excluded from the score): {scoreMissing.join(', ')}
+                      </Alert>
+                    )}
+                  </>
+                )}
+              </Box>
             ) : menuAlignment !== 'points' && (
               <TranscriptHeatmapColorBar
                 transcriptHeatmapCountRange={heatmapCountRange}
@@ -928,11 +1130,11 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     if (!isAvailable || selection.length === 0) return null;
     // Counts mode has no transcript-specific settings — the relevant controls
     // (polygon opacity / outline / resolution) live in the Cells layer settings.
-    if (isCountsMode) {
+    if (isCountsMode || isScoresMode) {
       return (
         <Box sx={{ p: 1 }}>
           <Alert severity="info" sx={{ fontSize: '0.8125rem' }}>
-            Counts mode colors the cell polygons by expression. Adjust opacity, outline, and resolution in the Cells layer settings.
+            {isScoresMode ? 'Scores' : 'Counts'} mode colors the cell polygons by expression. Adjust opacity, outline, and resolution in the Cells layer settings.
           </Alert>
         </Box>
       );
@@ -974,12 +1176,13 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     isLoading: namesLoading || dataLoading,
     pairedTranscripts,
     shareSlice,
-    // "View as counts" expression overlay, consumed by App → useCellsLayer to
-    // color the cell polygons by the focused gene's per-cell expression.
-    expressionActive: isCountsMode,
-    expressionGene: focusedTranscript,
-    expressionValues,
-    expressionRange,
+    // Expression overlay, consumed by App → useCellsLayer to color the cell
+    // polygons. Sourced from "counts" (single focused gene) or "scores" (computed
+    // weighted-average across selected genes); both feed the same viridis overlay.
+    expressionActive: isCountsMode || (isScoresMode && scoreValues != null),
+    expressionGene: isScoresMode ? 'Gene score' : focusedTranscript,
+    expressionValues: isScoresMode ? scoreValues : expressionValues,
+    expressionRange: isScoresMode ? scoreRange : expressionRange,
     exitCountsMode,
   };
 };

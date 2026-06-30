@@ -211,6 +211,11 @@ const drawLegendsPanel = async (
   // which OVERRIDES the cell annotation — so only the expression scale legend is
   // shown (no cell-annotation legend), similar to the heatmap.
   const isCounts = transcriptsViewType === 'counts';
+  // Scores mode colors polygons only once a score has been computed (a finite
+  // range is present). Like counts, it overrides the cell-annotation legend.
+  const scoresActive = transcriptsViewType === 'scores'
+    && !!expressionRange && Number.isFinite(expressionRange[0]) && Number.isFinite(expressionRange[1]);
+  const isExpressionOverlay = isCounts || scoresActive;
 
   // only draw panel if there are legends to show
   if (!cellAnnotationsSelection && transcriptSelection.length === 0) {
@@ -224,6 +229,9 @@ const drawLegendsPanel = async (
   if (transcriptSelection.length > 0) {
     if (transcriptsViewType === 'paired') {
       transcriptsNeededHeight = 200;
+    } else if (transcriptsViewType === 'scores') {
+      // gene-name list + viridis bar + labels (only once a score is computed)
+      transcriptsNeededHeight = scoresActive ? transcriptSelection.length * 15 + 240 : 0;
     } else if (transcriptsViewType === 'heatmap' || isCounts) {
       transcriptsNeededHeight = 250;
     } else {
@@ -240,8 +248,8 @@ const drawLegendsPanel = async (
 
   // Continuous cell annotations are drawn as a viridis gradient bar (below),
   // not as per-category rows, so skip building categorical legend elements.
-  // In counts mode the annotation is overridden by expression — skip it entirely.
-  if (!isCounts && cellAnnotationsSelection && cellsAnnotationType !== 'continuous') {
+  // In counts/scores mode the annotation is overridden by expression — skip it entirely.
+  if (!isExpressionOverlay && cellAnnotationsSelection && cellsAnnotationType !== 'continuous') {
     const hierarchyLevels: any = celltypeHierarchy?.celltype_hierarchy_levels || [];
     const hierarchyKeys = celltypeHierarchy?.keys || {};
     const l1Keys = Object.keys(hierarchyKeys);
@@ -387,7 +395,7 @@ const drawLegendsPanel = async (
   }
 
   // Continuous cell annotation legend (viridis gradient + numeric range)
-  if (!isCounts && cellAnnotationsSelection && cellsAnnotationType === 'continuous' && cellsContinuousRange) {
+  if (!isExpressionOverlay && cellAnnotationsSelection && cellsAnnotationType === 'continuous' && cellsContinuousRange) {
     drawSectionTitle(ctx, cellAnnotationsSelection.label, 15, currentY);
 
     const barX = 20;
@@ -416,10 +424,12 @@ const drawLegendsPanel = async (
     ctx.textAlign = "left"; // reset for subsequent drawing
   }
 
-  // Transcripts section (only if there are transcripts, drawn at the bottom left)
-  if (transcriptSelection.length > 0) {
+  // Transcripts section (only if there are transcripts, drawn at the bottom left).
+  // In scores mode, only draw it once a score has been computed (otherwise the
+  // polygons show the cell annotation, whose legend is drawn above instead).
+  if (transcriptSelection.length > 0 && !(transcriptsViewType === 'scores' && !scoresActive)) {
     const transcriptsStartY = canvas.height - transcriptsNeededHeight - 20;
-    drawSectionTitle(ctx, isCounts ? "Expression" : "Transcripts", 15, transcriptsStartY);
+    drawSectionTitle(ctx, isCounts ? "Expression" : transcriptsViewType === 'scores' ? "Gene scores" : "Transcripts", 15, transcriptsStartY);
     drawTranscriptItems(ctx, transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, 20, transcriptsStartY + 30, pairedTranscripts, expressionGene, expressionRange);
   }
 };
@@ -516,6 +526,49 @@ const drawTranscriptItems = (
     const bottomLabel = hasRange ? formatContinuousValue(expressionRange![0]) : "Low";
     ctx.fillText(topLabel, startX + barWidth + 8, startY + 45);
     ctx.fillText(bottomLabel, startX + barWidth + 8, startY + 45 + barHeight);
+
+  } else if (transcriptsViewType === 'scores') {
+    // --- GENE SCORE LEGEND ---
+    // Lists the genes contributing to the per-cell weighted-average score, then a
+    // vertical viridis bar (top = high, bottom = low) labeled with the score range.
+    // The "Gene scores" section title is drawn by the caller.
+    const colorRange = [...VIRIDIS_STOPS].reverse();
+    const barWidth = 30;
+    const barHeight = 175;
+
+    ctx.fillStyle = "white";
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
+
+    // Contributing gene names
+    ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
+    let lineY = startY;
+    transcriptSelection.forEach((sel) => {
+      ctx.fillText(sel.label, startX, lineY);
+      lineY += 15;
+    });
+
+    // Vertical viridis bar below the gene list
+    const barTop = lineY + 10;
+    const gradient = ctx.createLinearGradient(startX, barTop, startX, barTop + barHeight);
+    colorRange.forEach((color, idx) => {
+      const position = idx / (colorRange.length - 1);
+      gradient.addColorStop(position, `rgba(${color[0]}, ${color[1]}, ${color[2]}, 1)`);
+    });
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.roundRect(startX, barTop, barWidth, barHeight, 4);
+    ctx.fill();
+
+    // Range labels (max on top, min on bottom; fall back to High/Low).
+    ctx.fillStyle = "white";
+    ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
+    ctx.textBaseline = "middle";
+    const hasRange = !!expressionRange && Number.isFinite(expressionRange[0]) && Number.isFinite(expressionRange[1]);
+    const topLabel = hasRange ? formatContinuousValue(expressionRange![1]) : "High";
+    const bottomLabel = hasRange ? formatContinuousValue(expressionRange![0]) : "Low";
+    ctx.fillText(topLabel, startX + barWidth + 8, barTop);
+    ctx.fillText(bottomLabel, startX + barWidth + 8, barTop + barHeight);
 
   } else if (transcriptsViewType === 'paired') {
     // --- 2D PAIRED HEATMAP LEGEND ---

@@ -395,7 +395,6 @@ def attach_expression_matrix(
     if not _looks_normalized_log1p(ex.X):
         logger.info(f"[{uuid}] cell_feature_matrix looks like raw counts; running normalize_total + log1p.")
         sc.pp.normalize_total(ex)
-        sc.pp.log1p(ex)
     else:
         logger.info(f"[{uuid}] cell_feature_matrix already normalized/log1p; skipping transform.")
 

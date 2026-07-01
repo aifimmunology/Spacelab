@@ -171,11 +171,25 @@ export const useCellsLayer = (
         const hierarchy = attrs['celltype_hierarchy'] || {};
 
         if (isMounted) {
-          const formattedOptions = options
-            .filter((cat: string) => !HIDDEN_CELL_ANNOTATION_FIELDS.includes(cat))
-            .map((cat: string) => ({
-              label: cat, value: cat,
-            }));
+          let visibleOptions = options.filter(
+            (cat: string) => !HIDDEN_CELL_ANNOTATION_FIELDS.includes(cat)
+          );
+
+          // If the dataset declares a celltype hierarchy, surface those levels
+          // first (in their declared order), then the remaining options as-is.
+          const hierarchyLevels = hierarchy?.['celltype_hierarchy_levels'];
+          if (Array.isArray(hierarchyLevels)) {
+            const ordered = hierarchyLevels.filter(
+              (lvl: unknown): lvl is string =>
+                typeof lvl === 'string' && visibleOptions.includes(lvl)
+            );
+            const rest = visibleOptions.filter((cat: string) => !ordered.includes(cat));
+            visibleOptions = [...ordered, ...rest];
+          }
+
+          const formattedOptions = visibleOptions.map((cat: string) => ({
+            label: cat, value: cat,
+          }));
 
           setCellAnnotationDropdownOptions(formattedOptions);
           setCelltypeHierarchy(hierarchy);
@@ -960,15 +974,15 @@ export const useCellsLayer = (
 
               const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
 
-              type HierarchyLevel = {
-                label_L2?: string[];
-                label_L3?: string[];
-              };
-
+              // Level names vary per dataset (e.g. label_L2/label_L3 or
+              // label_coarse/label_medium/label_fine), so match catName against
+              // any child-level array under each top-level parent.
               const getParentL1 = (catName: string) => {
-                for (const [l1, levels] of Object.entries(hierarchyKeys as Record<string, HierarchyLevel>)) {
-                  if (levels.label_L2?.includes(catName) || levels.label_L3?.includes(catName)) {
-                    return l1;
+                for (const [l1, levels] of Object.entries(hierarchyKeys as Record<string, Record<string, string[]>>)) {
+                  for (const values of Object.values(levels)) {
+                    if (Array.isArray(values) && values.includes(catName)) {
+                      return l1;
+                    }
                   }
                 }
                 return catName;

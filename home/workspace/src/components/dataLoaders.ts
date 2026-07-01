@@ -176,9 +176,20 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
 
         const obsGroups: string[] = attrs['obs_groups'] || [];
         const nUniqueObs: number[] = attrs['n_unique_obs'] || [];
-        const obsKeysForPlottingAnnotations = obsGroups.filter(
+        let obsKeysForPlottingAnnotations = obsGroups.filter(
           (_group, idx) => nUniqueObs[idx] <= nObsCutoff
         );
+
+        // If the dataset declares a celltype hierarchy, surface those levels first
+        // (in their declared order), then the remaining annotations as-is.
+        const hierarchyLevels = attrs['celltype_hierarchy']?.['celltype_hierarchy_levels'];
+        if (Array.isArray(hierarchyLevels)) {
+          const ordered = hierarchyLevels.filter(
+            (lvl): lvl is string => typeof lvl === 'string' && obsKeysForPlottingAnnotations.includes(lvl)
+          );
+          const rest = obsKeysForPlottingAnnotations.filter((k) => !ordered.includes(k));
+          obsKeysForPlottingAnnotations = [...ordered, ...rest];
+        }
 
         if (isMounted) {
           setPolygonCoords(rawData);

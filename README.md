@@ -30,7 +30,7 @@ Point at local Xenium run output directories. This mode requires the supporting 
 python ./data/prep_xenium_data.py \
   -d /path/to/run1 [/path/to/run2 ...] \
   -t TIS-001 [TIS-002 ...] \
-  -c /path/to/run1_cellcharter.h5ad [...] \
+  -a /path/to/combined.h5ad \
   -g /path/to/run1_gene_panel.json [...] \
   -l /path/to/labels.csv=cell_id
 ```
@@ -46,14 +46,14 @@ python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app
 ### Arguments
 | Flag | Description |
 | --- | --- |
-| `-u`, `--uuids` | HISE file UUIDs of `xenium-ranger-output` runs. Supporting files are fetched automatically. Mutually exclusive with `-d`/`-t`/`-c`/`-l`/`-g`. |
-| `-d`, `--dirs` | Local directories containing Xenium run output. Requires `-t`, `-c`, `-l`, and `-g`. |
+| `-u`, `--uuids` | HISE file UUIDs of `xenium-ranger-output` runs. Supporting files are fetched automatically. Mutually exclusive with `-d`/`-t`/`-a`/`-l`/`-g`. |
+| `-d`, `--dirs` | Local directories containing Xenium run output. Requires `-t`, `-a`, `-l`, and `-g`. |
 | `-t`, `--tissue-ids` | Tissue / batch IDs (used as the displayed tissue ID). |
-| `-c`, `--cellcharter` | Paths to CellCharter `.h5ad` files. |
+| `-a`, `--anndata` | Path to a single AnnData object (`.h5ad`) containing all tissues. Split into per-tissue objects by the `sample` obs column (one unique sample id per input dir, equal to its tissue ID) and mapped to each `-d`/`-u` input. |
 | `-g`, `--gene-panel` | Paths to gene panel JSON files. |
 | `-l`, `--cell-labels` | Path to a celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
 | `-i`, `--ome-tiff-image` | Paths to custom OME-TIFF images (overrides auto-discovery). |
-| `-m`, `--metadata` | HISE descriptor column names to expose as filters on the tissue selection page (e.g. `sample.visitName`). |
+| `-m`, `--metadata` | Column names to expose as filter chips on the tissue selection page (e.g. `sample.visitName`). Resolved from HISE descriptors (`-u` runs) and/or from `--anndata` obs columns. |
 | `--cell-levels` | Cell hierarchy level names (e.g. `aifi_l1 aifi_l2 aifi_l3`); must exist in `--cell-labels`. |
 | `--skip-tiff-processing` | Skip OME-TIFF → OME-Zarr conversion (use when images are already processed). |
 | `--manifest <dir>` | Regenerate only `tissue-set-manifest.json` from a processed directory; no conversion or other writes. |

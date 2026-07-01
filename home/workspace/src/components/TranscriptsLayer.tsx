@@ -167,6 +167,10 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   const [scoreMissing, setScoreMissing] = useState<string[]>([]);
   // Free-text buffer for the paste-weights input; applied only on Confirm.
   const [pasteWeightsText, setPasteWeightsText] = useState('');
+  // Per-gene raw text drafts for the inline weight fields, so a field can be
+  // emptied/retyped freely; only valid numbers commit to geneWeights, and the
+  // draft is dropped on blur (falling back to the committed/default value).
+  const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
 
   // Genes from a pasted list that didn't match the panel — surfaced as an alert
   // below the gene picker that persists until the user dismisses it (or the next
@@ -433,7 +437,10 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   }, [selectedDatasetUUID, selection, geneWeights]);
 
   // Reset every weight back to the default (1.0 = equal weighting).
-  const handleResetWeights = useCallback(() => setGeneWeights({}), [setGeneWeights]);
+  const handleResetWeights = useCallback(() => {
+    setGeneWeights({});
+    setWeightDrafts({});
+  }, [setGeneWeights]);
 
   // Bulk-set weights from a pasted string. Accepts "gene:weight" / "gene=weight"
   // pairs (case-insensitive gene match), or a plain delimited list of numbers
@@ -459,7 +466,10 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
         }
       }
     });
-    if (applied) setGeneWeights(next);
+    if (applied) {
+      setGeneWeights(next);
+      setWeightDrafts({});
+    }
   }, [selection, geneWeights, setGeneWeights]);
 
   // Auto-Calculate once after a share-restore lands us in scores mode (the only
@@ -795,7 +805,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
             <Alert
               severity="warning"
               onClose={() => setPasteNotFound([])}
-              sx={{ mt: 1, fontSize: '0.8125rem', py: 0 }}
+              sx={{ mt: 1, py: 0 }}
             >
               {pasteNotFound.length === 1
                 ? `1 gene not in this panel: ${pasteNotFound[0]}`
@@ -822,7 +832,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
           <>
             <Box sx={{ mb: 2 }}>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-                View transcripts as
+                View transcripts as:
               </Typography>
               <ToggleButtonGroup
                 color="primary"
@@ -852,7 +862,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
               </Box>
 
             {isScoresMode && (
-              <Alert severity="info" sx={{ mt: 1, mb: 0.5, py: 0, fontSize: '0.8125rem' }}>
+              <Alert severity="info" sx={{ mt: 1, mb: 0.5, py: 0, }}>
                 Gene score is calculated as a weighted average. Weights default to 1.0
                 (a simple average); adjust them per gene below. 
               </Alert>
@@ -862,7 +872,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
               <Box sx={{ mb: 1.5 }}>
                 <Alert
                   severity={pairCount === 2 ? "success" : "warning"}
-                  sx={{ py: 0, fontSize: '0.8125rem', alignItems: 'center' }}
+                  sx={{ py: 0, alignItems: 'center' }}
                 >
                   {pairCount === 2
                     ? "2 genes selected."
@@ -875,7 +885,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
               <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
                 <TextField
                   size="small"
-                  placeholder="Weights: 1, 2, 0.5 or CD3E:2, EGFR:0.5"
+                  placeholder="Paste or type weights (0.5, GeneA:0.5, GeneB=0.7)"
                   fullWidth
                   value={pasteWeightsText}
                   onChange={(e) => setPasteWeightsText(e.target.value)}
@@ -896,14 +906,6 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                 >
                   Done
                 </Button>
-                <Link
-                  component="button"
-                  variant="caption"
-                  onClick={handleResetWeights}
-                  sx={{ ml: 1, whiteSpace: 'nowrap' }}
-                >
-                  Reset all
-                </Link>
               </Box>
             )}
 
@@ -1042,11 +1044,23 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                               type="number"
                               size="small"
                               label="Weight"
-                              value={geneWeights[name] ?? 1.0}
+                              value={weightDrafts[name] ?? String(geneWeights[name] ?? 1)}
                               onClick={(e) => e.stopPropagation()}
                               onChange={(e) => {
-                                const v = parseFloat(e.target.value);
-                                setGeneWeights(prev => ({ ...prev, [name]: Number.isFinite(v) ? v : 1.0 }));
+                                const raw = e.target.value;
+                                setWeightDrafts(prev => ({ ...prev, [name]: raw }));
+                                const v = parseFloat(raw);
+                                // commit only a valid number; leave geneWeights as-is while empty
+                                if (raw !== '' && Number.isFinite(v)) {
+                                  setGeneWeights(prev => ({ ...prev, [name]: v }));
+                                }
+                              }}
+                              onBlur={() => {
+                                setWeightDrafts(prev => {
+                                  const next = { ...prev };
+                                  delete next[name];
+                                  return next;
+                                });
                               }}
                               slotProps={{ htmlInput: { step: 0.1 } }}
                               sx={{ ml: 'auto', width: 90, '& input': { py: 0.5 } }}
@@ -1071,31 +1085,40 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                 ) : expressionRange ? (
                   <ContinuousColorBar range={expressionRange} />
                 ) : focusedTranscript ? (
-                  <Alert severity="info" sx={{ fontSize: '0.8125rem' }}>
+                  <Alert severity="info">
                     No per-cell gene expression found for this data set. Consider using the heat map.
                   </Alert>
                 ) : null}
-                <Alert severity="info" sx={{ mt: 1, fontSize: '0.8125rem' }}>
+                <Alert severity="info" sx={{ mt: 1}}>
                   Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the Cells layer settings.
                 </Alert>
               </Box>
             ) : isScoresMode ? (
               <Box sx={{ mt: 2 }}>
                 {selection.length < 2 ? (
-                  <Alert severity="info" sx={{ fontSize: '0.8125rem' }}>
+                  <Alert severity="info">
                     Select 2+ genes to compute a per-cell gene score.
                   </Alert>
                 ) : (
                   <>
-                    <Button
-                      variant="contained"
-                      size="small"
-                      fullWidth
-                      disabled={scoreCalculating}
-                      onClick={handleCalculateScore}
-                    >
-                      {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
-                    </Button>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                      <Button
+                        variant="contained"
+                        size="small"
+                        disabled={scoreCalculating}
+                        onClick={handleCalculateScore}
+                      >
+                        {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
+                      </Button>
+                      <Link
+                        component="button"
+                        variant="caption"
+                        onClick={handleResetWeights}
+                        sx={{ whiteSpace: 'nowrap' }}
+                      >
+                        Reset weights
+                      </Link>
+                    </Box>
                     {scoreCalculating ? (
                       <Box sx={{ mt: 1 }}><CustomLoadingCircle size={20} text="Computing scores..." /></Box>
                     ) : scoreRange ? (
@@ -1105,7 +1128,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                       </Box>
                     ) : null}
                     {scoreMissing.length > 0 && (
-                      <Alert severity="warning" sx={{ mt: 1, fontSize: '0.8125rem' }} onClose={() => setScoreMissing([])}>
+                      <Alert severity="warning" sx={{ mt: 1 }} onClose={() => setScoreMissing([])}>
                         Not in the per-cell expression matrix (excluded from the score): {scoreMissing.join(', ')}
                       </Alert>
                     )}
@@ -1133,7 +1156,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     if (isCountsMode || isScoresMode) {
       return (
         <Box sx={{ p: 1 }}>
-          <Alert severity="info" sx={{ fontSize: '0.8125rem' }}>
+          <Alert severity="info" >
             {isScoresMode ? 'Scores' : 'Counts'} mode colors the cell polygons by expression. Adjust opacity, outline, and resolution in the Cells layer settings.
           </Alert>
         </Box>

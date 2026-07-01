@@ -1609,6 +1609,77 @@ def extract_dir_if_tarred(path: str, staging_dir: str) -> str | None:
     return dest
 
 
+def split_anndata_by_sample(
+    anndata_path: str,
+    tis_to_uuid: dict,
+    obs_dfs: dict,
+    uuids_with_anndata: set,
+) -> None:
+    """
+    Load a single combined AnnData object and split it into per-tissue obs
+    DataFrames using the 'sample' obs column.
+
+    Each input dir / uuid corresponds to exactly one sample id (the tissue ID),
+    so each split is keyed into `obs_dfs` by the uuid whose tissue ID matches the
+    sample value. This replaces passing one per-tissue h5ad per --dirs entry.
+
+    Mirrors the per-tissue h5ad handling done inline in main(): all obs columns
+    are carried through, the obs index (the cell barcode) is renamed to
+    'cell_id' for downstream merging, and any obsm['X_umap'] is unpacked into
+    X_umap_* columns (later reassembled into obsm by generate_cell_info_zarr).
+    """
+    print(f"----- Reading AnnData object {anndata_path} -----")
+    try:
+        adata = sc.read_h5ad(anndata_path)
+    except Exception as e:
+        logger.error(f"Failed to read AnnData object '{anndata_path}': {e}")
+        return
+
+    if 'sample' not in adata.obs.columns:
+        logger.error(
+            f"AnnData object '{anndata_path}' has no 'sample' obs column; "
+            f"cannot split it into per-tissue objects."
+        )
+        return
+
+    sample_vals = adata.obs['sample'].astype(str)
+    umap = np.asarray(adata.obsm['X_umap']) if 'X_umap' in adata.obsm else None
+
+    for sample_id in sample_vals.unique():
+        uuid = tis_to_uuid.get(sample_id)
+        if uuid is None:
+            logger.warning(
+                f"Sample '{sample_id}' in the AnnData object does not match any "
+                f"tissue ID / input dir; skipping those cells."
+            )
+            continue
+
+        mask = (sample_vals == sample_id).to_numpy()
+        df_h5ad = adata.obs.loc[mask].copy()
+        # the split key is constant within a tissue; drop it so it isn't surfaced
+        # as an annotation option in the app
+        df_h5ad = df_h5ad.drop(columns='sample')
+        df_h5ad.index.name = 'cell_id'  # obs index is the cell barcode; standardize for merging
+        # When the combined AnnData was built with anndata.concat(..., index_unique=...),
+        # a per-sample suffix (e.g. '_0', '_1') was appended to every barcode to keep
+        # obs_names unique. The zarr-derived Xenium barcodes (encode_int_to_cell_id) have
+        # no such suffix, so strip a trailing '_<digits>' here or every label lookup misses.
+        df_h5ad.index = df_h5ad.index.str.replace(r'_\d+$', '', regex=True)
+        # drop a redundant cell_id column so it doesn't clash with the
+        # (now cell_id-named) index when written/merged
+        if 'cell_id' in df_h5ad.columns:
+            df_h5ad = df_h5ad.drop(columns='cell_id')
+
+        if umap is not None:
+            umap_sub = umap[mask]
+            for i in range(umap_sub.shape[1]):
+                df_h5ad[f'X_umap_{i}'] = umap_sub[:, i]
+
+        obs_dfs.setdefault(uuid, []).append(df_h5ad)
+        uuids_with_anndata.add(uuid)
+        logger.info(f"Split sample '{sample_id}' -> uuid {uuid}: {df_h5ad.shape[0]} cells")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI", formatter_class=argparse.RawTextHelpFormatter )
     parser.add_argument("-u", "--uuids", nargs='+', required=False, help="list of uuids to xenium run output directories")
@@ -1616,7 +1687,7 @@ def main():
     parser.add_argument("-o", "--output", default='spatial-viz-tmp', help="Output directory path.")
     parser.add_argument("-t", "--tissue-ids", nargs='+', required=False, help="list of tissue IDs (batch IDs)")
     parser.add_argument("-d", "--dirs", nargs='+', required=False, help="list of directories (or .tar/.tar.gz/.tgz archives) containing xenium run output")
-    parser.add_argument("-c", "--cellcharter", nargs='+', required=False, help="list of paths to cellcharter h5ad files")
+    parser.add_argument("-a", "--anndata", required=False, help="path to a single AnnData object (.h5ad) containing all tissues; split into per-tissue objects by the 'sample' obs column and mapped to each --dirs/--uuids input")
     parser.add_argument("-l", "--cell-labels", required=False, help="path to celltypist (or custom) CSV file in format /path/=cell_id")
     parser.add_argument("-g", "--gene-panel", nargs='+', required=False, help="list of paths to gene panel json files")
     parser.add_argument("-i", "--ome-tiff-image", nargs='+', required=False, help="list of paths to custom ome-tiff images")
@@ -1650,9 +1721,9 @@ def main():
 
     # This is for deploying from a HISE IDE to a collab space
     if args.uuids:
-        if any([args.tissue_ids, args.dirs, args.cellcharter, args.cell_labels, args.gene_panel]):
+        if any([args.tissue_ids, args.dirs, args.anndata, args.cell_labels, args.gene_panel]):
             logger.error("""
-                         When using --uuids, you should not provide --tissue-ids, --dirs, --cellcharter, --cell-labels, or --gene-panel arguments. 
+                         When using --uuids, you should not provide --tissue-ids, --dirs, --anndata, --cell-labels, or --gene-panel arguments.
                          These will be automatically retrieved based on the UUIDs provided.""")
             return
 
@@ -1780,12 +1851,11 @@ def main():
             logger.error(f"--tissue-ids count ({len(args.tissue_ids)}) does not match --dirs count ({len(paths)}).")
             return
 
-        # --cellcharter and --cell-labels are optional; validate any that were given.
-        if args.cellcharter:
-            for cc_file in args.cellcharter:
-                if not os.path.isfile(cc_file):
-                    logger.error(f"Cellcharter file does not exist: '{cc_file}'")
-                    return
+        # --anndata and --cell-labels are optional; validate any that were given.
+        if args.anndata:
+            if not os.path.isfile(args.anndata):
+                logger.error(f"AnnData object does not exist: '{args.anndata}'")
+                return
 
         cell_labels_path = None
         if args.cell_labels:
@@ -1817,9 +1887,10 @@ def main():
 
         uuids = [str(uuid_lib.uuid4()) for _ in paths]
         additional_files_tissue_ids = args.tissue_ids
+        # The combined AnnData object (--anndata) is handled separately (loaded
+        # once and split by 'sample'), so it is not listed here.
         additional_files_paths = (
-            (args.cellcharter or [])
-            + ([cell_labels_path] if cell_labels_path else [])
+            ([cell_labels_path] if cell_labels_path else [])
             + (args.gene_panel or [])
         )
         tis_to_uuid = dict(zip(additional_files_tissue_ids, uuids))
@@ -1844,7 +1915,14 @@ def main():
         adatas = {}
         # { 'uuid1': [df_from_h5ad, df_from_csv], 'uuid2': [...] }
         obs_dfs = {}
-        
+
+        # A single combined AnnData object (--anndata) is loaded once and split
+        # into per-tissue obs by its 'sample' column, then mapped to each input
+        # dir's uuid (sample id == tissue ID). Any --cell-labels CSV is merged in
+        # alongside these splits in the loop/merge below.
+        if args.anndata:
+            split_anndata_by_sample(args.anndata, tis_to_uuid, obs_dfs, uuids_with_cellcharter)
+
         for i, path in enumerate(additional_files_paths):
             file = path.split('/')[-1]
             if not args.tissue_ids:
@@ -1858,7 +1936,7 @@ def main():
                     tis = get_tissue_id_for_path(
                         path=path,
                         tissue_ids=args.tissue_ids,
-                        cellcharter_paths=args.cellcharter or [],
+                        cellcharter_paths=[],
                         cell_labels_paths=[cell_labels_path] if cell_labels_path else [],
                         gene_panel_paths=args.gene_panel or []
                     )

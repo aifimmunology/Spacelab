@@ -104,6 +104,11 @@ export const CHANNEL_DEFAULT_COLORS: [number, number, number][] = [
   [255, 0, 0],     // red
 ];
 
+// Max number of marker channels that can be displayed at once in the tissue image
+// layer. Mirrors viv's MAX_CHANNELS (@vivjs/constants), which is the hard shader
+// limit — viv throws if more than this many selections/contrastLimits are passed.
+export const MAX_ACTIVE_CHANNELS = 10;
+
 export const ALLEN_COLORS = [
   [255, 255, 255], // white
   [130, 70, 255],  // Purple

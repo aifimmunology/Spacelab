@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Box, Typography, Slider, Checkbox, FormControlLabel } from '@mui/material';
+import { Box, Typography, Slider, Checkbox, FormControlLabel, IconButton, MenuItem, Select, Tooltip } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 
 import { PathLayer } from '@deck.gl/layers';
 import { OrthographicViewport } from '@deck.gl/core';
@@ -12,7 +13,7 @@ import {
 
 import type { Channel, OmeTiffDataType } from '../config/types';
 import { useOMEZarrConfig } from './dataLoaders';
-import { ROOT_URL } from '../config/constants';
+import { ROOT_URL, MAX_ACTIVE_CHANNELS } from '../config/constants';
 import { formatScaleBarDistance } from '../utils/functions';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
@@ -139,17 +140,26 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
       : { width: MAX * (rasterWidth / rasterHeight), height: MAX };
   }, [loader]);
 
+  // Ordered channel_numbers of the markers currently DISPLAYED (fed to viv). A
+  // subset of all available channels — users add/remove markers, capped at
+  // MAX_ACTIVE_CHANNELS (viv's hard shader limit). channelVisibility is the quick
+  // eye toggle for an active marker; contrast/colors are keyed by channel_number.
+  const [activeChannels, setActiveChannels] = usePerDatasetState<number[]>(selectedDatasetUUID, []);
   const [channelVisibility, setChannelVisibility] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
   const [channelContrast, setChannelContrast] = usePerDatasetState<Record<number, [number, number]>>(selectedDatasetUUID, {});
   const [channelColorOverrides, setChannelColorOverrides] = usePerDatasetState<Record<number, [number, number, number]>>(selectedDatasetUUID, {});
 
   useEffect(() => {
     if (omeTiffConfig?.channels) {
-      setChannelVisibility(prev => {
-        if (Object.keys(prev).length > 0) return prev;
-        const initialVis: Record<number, boolean> = {};
-        omeTiffConfig.channels.forEach((ch: Channel) => initialVis[ch.channel_number] = true);
-        return initialVis;
+      setActiveChannels(prev => {
+        if (prev.length > 0) return prev;
+        // Seed with the channels prep marked active (falling back to all channels
+        // when none are flagged), capped at viv's channel limit.
+        const flagged = omeTiffConfig.channels.filter((ch: Channel) => ch.active);
+        const seed = (flagged.length > 0 ? flagged : omeTiffConfig.channels)
+          .slice(0, MAX_ACTIVE_CHANNELS)
+          .map((ch: Channel) => ch.channel_number);
+        return seed;
       });
 
       setChannelContrast(prev => {
@@ -182,10 +192,11 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
   useEffect(() => {
     if (!parsedImageShare || imageRestoreDoneRef.current || !omeTiffConfig?.channels) return;
     imageRestoreDoneRef.current = true;
+    setActiveChannels(parsedImageShare.active.slice(0, MAX_ACTIVE_CHANNELS));
     setChannelVisibility(parsedImageShare.visibility);
     setChannelContrast(parsedImageShare.contrast);
     if (parsedImageShare.colors) setChannelColorOverrides(parsedImageShare.colors);
-  }, [parsedImageShare, omeTiffConfig, setChannelVisibility, setChannelContrast, setChannelColorOverrides]);
+  }, [parsedImageShare, omeTiffConfig, setActiveChannels, setChannelVisibility, setChannelContrast, setChannelColorOverrides]);
 
   // Serializes the live per-channel visibility + contrast + color overrides (all
   // keyed by channel_number) plus the detail-view camera (pan + zoom). Color
@@ -200,39 +211,45 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
           }
         : undefined;
       return {
+        active: activeChannels,
         visibility: channelVisibility,
         contrast: channelContrast,
         ...(Object.keys(channelColorOverrides).length ? { colors: channelColorOverrides } : {}),
         ...(viewport ? { viewport } : {}),
       };
     },
-    [channelVisibility, channelContrast, channelColorOverrides, viewState]
+    [activeChannels, channelVisibility, channelContrast, channelColorOverrides, viewState]
   );
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'image', serialize: serializeImageShare, dropped: NO_DROPPED }),
     [serializeImageShare]
   );
 
+  // Build the viv props from ONLY the active (displayed) channels, mapping each
+  // channel_number back to its Channel. This keeps the arrays within viv's
+  // MAX_CHANNELS limit regardless of how many markers the dataset carries.
   const imageChannelProps = useMemo(() => {
     if (!omeTiffConfig?.channels) {
       return { selections: [], colors: [], contrastLimits: [], channelsVisible: [] };
     }
 
+    const byNumber = new Map<number, Channel>(
+      omeTiffConfig.channels.map((ch: Channel) => [ch.channel_number, ch])
+    );
+    const active = activeChannels
+      .map((n) => byNumber.get(n))
+      .filter((ch): ch is Channel => ch !== undefined)
+      .slice(0, MAX_ACTIVE_CHANNELS);
+
     return {
-      selections: omeTiffConfig?.channels?.map((ch: Channel) => ({
-        z: 0, t: 0, c: ch.channel_number
-      })),
-      colors: omeTiffConfig?.channels?.map((ch: Channel) =>
-        channelColorOverrides[ch.channel_number] || ch.color
-      ),
-      contrastLimits: omeTiffConfig?.channels?.map((ch: Channel) =>
+      selections: active.map((ch) => ({ z: 0, t: 0, c: ch.channel_number })),
+      colors: active.map((ch) => channelColorOverrides[ch.channel_number] || ch.color),
+      contrastLimits: active.map((ch) =>
         channelContrast[ch.channel_number] || [ch.contrast.defaultLower, ch.contrast.defaultUpper]
       ),
-      channelsVisible: omeTiffConfig?.channels?.map((ch: Channel) =>
-        channelVisibility[ch.channel_number] ?? true
-      ),
+      channelsVisible: active.map((ch) => channelVisibility[ch.channel_number] ?? true),
     };
-  }, [omeTiffConfig, channelContrast, channelVisibility, channelColorOverrides]);
+  }, [omeTiffConfig, activeChannels, channelContrast, channelVisibility, channelColorOverrides]);
 
   // The detail + overview image layers. The layerFilter in deckLayers routes
   // each to its view by id; the bounding box is returned separately.
@@ -282,13 +299,67 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     }
   }, [omeTiffConfig]);
 
-  // ---- Tissue sidebar panel (per-channel color, visibility, contrast) ----
-  const renderControls = () => (
-    <Box sx={{ p: 2, overflowY: 'auto' }}>
-      <Box sx={{ mb: 1 }}>
-        <Box>
+  const addChannel = useCallback((channelNumber: number) => {
+    setActiveChannels(prev =>
+      prev.includes(channelNumber) || prev.length >= MAX_ACTIVE_CHANNELS
+        ? prev
+        : [...prev, channelNumber]
+    );
+    // Adding a marker (re)enables its eye toggle so it renders immediately.
+    setChannelVisibility(prev => ({ ...prev, [channelNumber]: true }));
+  }, [setActiveChannels, setChannelVisibility]);
 
-          {omeTiffConfig?.channels?.map((channel: Channel) => {
+  const removeChannel = useCallback((channelNumber: number) => {
+    setActiveChannels(prev => prev.filter(n => n !== channelNumber));
+  }, [setActiveChannels]);
+
+  // ---- Tissue sidebar panel: displayed markers (color, visibility, contrast,
+  // remove) + an "add marker" picker over the channels available in the data ----
+  const renderControls = () => {
+    const channels: Channel[] = omeTiffConfig?.channels ?? [];
+    const byNumber = new Map<number, Channel>(channels.map((ch) => [ch.channel_number, ch]));
+    const activeList = activeChannels
+      .map((n) => byNumber.get(n))
+      .filter((ch): ch is Channel => ch !== undefined);
+    const available = channels.filter((ch) => !activeChannels.includes(ch.channel_number));
+    const atMax = activeChannels.length >= MAX_ACTIVE_CHANNELS;
+
+    return (
+      <Box sx={{ p: 2, overflowY: 'auto' }}>
+
+        {/* Add marker picker */}
+        <Box sx={{ mb: 2 }}>
+          <Typography variant="body2" sx={{ mb: 0.5 }}>Add marker</Typography>
+          <Select
+            size="small"
+            fullWidth
+            displayEmpty
+            value=""
+            disabled={atMax || available.length === 0}
+            onChange={(e) => {
+              if (e.target.value !== '') addChannel(Number(e.target.value));
+            }}
+            renderValue={() => (
+              <Typography variant="body2" sx={{ opacity: 0.7 }}>
+                {atMax
+                  ? `Maximum ${MAX_ACTIVE_CHANNELS} markers displayed`
+                  : available.length === 0
+                    ? 'All markers added'
+                    : 'Select a marker to add…'}
+              </Typography>
+            )}
+          >
+            {available.map((channel) => (
+              <MenuItem key={channel.channel_number} value={channel.channel_number}>
+                {channel.channel_name}
+              </MenuItem>
+            ))}
+          </Select>
+        </Box>
+
+        {/* Displayed markers */}
+        <Box>
+          {activeList.map((channel: Channel) => {
             const isVisible = channelVisibility[channel.channel_number] ?? true;
             const contrastRange = channelContrast[channel.channel_number] ?? [
               channel.contrast.defaultLower,
@@ -310,9 +381,19 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                     }}
                   />
 
-                  <Typography variant="body1" sx={{ opacity: 1 }}>
+                  <Typography variant="body1" sx={{ opacity: 1, flexGrow: 1 }}>
                     {channel.channel_name}
                   </Typography>
+
+                  <Tooltip title="Remove marker">
+                    <IconButton
+                      size="small"
+                      aria-label={`Remove ${channel.channel_name}`}
+                      onClick={() => removeChannel(channel.channel_number)}
+                    >
+                      <CloseIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
                 </Box>
 
                 <Box sx={{ ml: 2, mb: 1 }}>
@@ -356,11 +437,10 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
               </Box>
             );
           })}
-
         </Box>
       </Box>
-    </Box>
-  );
+    );
+  };
 
   return {
     imageLayers,

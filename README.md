@@ -77,6 +77,11 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.17.0
+- Cell annotation hierarchies now group correctly regardless of level naming: fine-grained cell types are nested under their parent labels for any hierarchy scheme (e.g. `label_L1/L2/L3` or `label_coarser/coarse/medium/fine`), instead of each fine label rendering as its own group.
+- Hierarchy levels are surfaced at the top of the cell annotation dropdown in their declared order.
+- Data prep: use processed adata and metadata.
+
 ### 0.16.0
 - Added a "Counts" option to the transcripts view: color the cell polygons by a gene's per-cell expression (from `cells.X`) with the viridis scale, overriding the current cell annotation. Click a gene in the legend to show it, and the downloaded image includes that gene's expression scale legend.
 - The most recent of "counts" vs. a cell annotation always wins — selecting a cell annotation exits counts mode (defaulting the transcripts view back to points).

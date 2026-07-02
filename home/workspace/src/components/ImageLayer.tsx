@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Alert, Autocomplete, Box, Typography, Slider, Checkbox, IconButton, TextField, Tooltip } from '@mui/material';
+import { Alert, Autocomplete, Box, Typography, Slider, Checkbox, Collapse, IconButton, TextField, Tooltip } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
+import { Icon as IconifyIcon } from '@iconify/react';
 
 import { PathLayer } from '@deck.gl/layers';
 import { OrthographicViewport } from '@deck.gl/core';
@@ -150,6 +151,8 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
   const [channelContrast, setChannelContrast] = usePerDatasetState<Record<number, [number, number]>>(selectedDatasetUUID, {});
   const [channelColorOverrides, setChannelColorOverrides] = usePerDatasetState<Record<number, [number, number, number]>>(selectedDatasetUUID, {});
   const [channelGamma, setChannelGamma] = usePerDatasetState<Record<number, number>>(selectedDatasetUUID, {});
+  // Which markers have their contrast/gamma sliders expanded (collapsed by default).
+  const [channelControlsExpanded, setChannelControlsExpanded] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
 
   useEffect(() => {
     if (omeTiffConfig?.channels) {
@@ -412,6 +415,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
               channel.contrast.defaultUpper
             ];
             const gammaValue = channelGamma[channel.channel_number] ?? 1;
+            const isExpanded = channelControlsExpanded[channel.channel_number] ?? false;
 
             return (
               <Box key={channel.channel_number} sx={{ mb: 2 }}>
@@ -446,6 +450,23 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                     {channel.channel_name}
                   </Typography>
 
+                  <Tooltip title="Adjust contrast & gamma">
+                    <IconButton
+                      size="small"
+                      aria-label={`Adjust contrast and gamma for ${channel.channel_name}`}
+                      aria-expanded={isExpanded}
+                      onClick={() =>
+                        setChannelControlsExpanded(prev => ({
+                          ...prev,
+                          [channel.channel_number]: !isExpanded
+                        }))
+                      }
+                      sx={{ color: 'text.primary', ...(isExpanded ? { bgcolor: 'action.selected' } : {}) }}
+                    >
+                      <IconifyIcon icon="material-symbols-light:instant-mix-rounded" width={20} height={20} />
+                    </IconButton>
+                  </Tooltip>
+
                   <Tooltip title="Remove marker">
                     <IconButton
                       size="small"
@@ -457,46 +478,60 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                   </Tooltip>
                 </Box>
 
-                <Box sx={{ ml: 2, mb: 1 }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
-                    <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-                      Contrast limits:
-                    </Typography>
-                    <Slider
-                      value={contrastRange}
-                      onChange={(_event, value) => {
-                        setChannelContrast(prev => ({
-                          ...prev,
-                          [channel.channel_number]: value as [number, number]
-                        }))
-                      }}
-                      valueLabelDisplay="auto"
-                      min={1}
-                      max={channel.contrast.defaultUpper * 3}
-                      sx={{ flexGrow: 1 }}
-                    />
-                  </Box>
+                <Collapse orientation="vertical" in={isExpanded} timeout={{ enter: 300, exit: 180 }} unmountOnExit>
+                  <Box
+                    sx={{
+                      mt: 1,
+                      px: 1.5,
+                      py: 1,
+                      borderRadius: 1,
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      // very slightly lighter than the sidebar background
+                      bgcolor: (theme) =>
+                        theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.02)',
+                    }}
+                  >
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                      <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                        Contrast limits:
+                      </Typography>
+                      <Slider
+                        value={contrastRange}
+                        onChange={(_event, value) => {
+                          setChannelContrast(prev => ({
+                            ...prev,
+                            [channel.channel_number]: value as [number, number]
+                          }))
+                        }}
+                        valueLabelDisplay="auto"
+                        min={1}
+                        max={channel.contrast.defaultUpper * 3}
+                        sx={{ flexGrow: 1 }}
+                      />
+                    </Box>
 
-                  <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
-                    <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-                      Gamma:
-                    </Typography>
-                    <Slider
-                      value={gammaValue}
-                      onChange={(_event, value) => {
-                        setChannelGamma(prev => ({
-                          ...prev,
-                          [channel.channel_number]: value as number
-                        }))
-                      }}
-                      valueLabelDisplay="auto"
-                      min={0.1}
-                      max={5}
-                      step={0.1}
-                      sx={{ flexGrow: 1 }}
-                    />
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                      <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                        Gamma correction:
+                      </Typography>
+                      <Slider
+                        value={gammaValue}
+                        onChange={(_event, value) => {
+                          setChannelGamma(prev => ({
+                            ...prev,
+                            [channel.channel_number]: value as number
+                          }))
+                        }}
+                        valueLabelDisplay="auto"
+                        min={0.1}
+                        max={5}
+                        step={0.1}
+                        sx={{ flexGrow: 1 }}
+                      />
+                    </Box>
                   </Box>
-                </Box>
+                </Collapse>
 
               </Box>
             );

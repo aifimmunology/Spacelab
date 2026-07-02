@@ -66,7 +66,10 @@ export const handleImageDownload = async (
   // "View as counts": the focused gene whose per-cell expression colors the
   // polygons, plus its value range — used to draw a viridis scale legend.
   expressionGene?: string | null,
-  expressionRange?: [number, number] | null
+  expressionRange?: [number, number] | null,
+  // Tissue image markers currently displayed (visible active channels): the
+  // marker name + the color it's rendered with. Empty when the layer is hidden.
+  imageMarkers: { name: string; color: [number, number, number] }[] = []
 ) => {
   const deckComponent = deckRef.current;
   if (!deckComponent) {
@@ -126,7 +129,7 @@ export const handleImageDownload = async (
     cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
     layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy,
-    cellsAnnotationType, cellsContinuousRange, expressionGene, expressionRange);
+    cellsAnnotationType, cellsContinuousRange, expressionGene, expressionRange, imageMarkers);
 
   // generate filename
   const now = new Date();
@@ -205,7 +208,8 @@ const drawLegendsPanel = async (
   cellsAnnotationType?: 'categorical' | 'continuous',
   cellsContinuousRange?: [number, number] | null,
   expressionGene?: string | null,
-  expressionRange?: [number, number] | null
+  expressionRange?: [number, number] | null,
+  imageMarkers: { name: string; color: [number, number, number] }[] = []
 ) => {
   // In "counts" mode the polygons are colored by the focused gene's expression,
   // which OVERRIDES the cell annotation — so only the expression scale legend is
@@ -213,7 +217,7 @@ const drawLegendsPanel = async (
   const isCounts = transcriptsViewType === 'counts';
 
   // only draw panel if there are legends to show
-  if (!cellAnnotationsSelection && transcriptSelection.length === 0) {
+  if (!cellAnnotationsSelection && transcriptSelection.length === 0 && imageMarkers.length === 0) {
     // Still draw logo even if no legends
     await drawLogos(ctx, canvas);
     return;
@@ -334,7 +338,11 @@ const drawLegendsPanel = async (
   });
 
   const totalColumns = elements.length > 0 ? columnIndex + 1 : 0;
-  const panelWidth = Math.max(280, startX + totalColumns * columnWidth + 10);
+  // Tissue markers get their own column to the right of the cell columns (or the
+  // first column when there are no cell annotations).
+  const markersColumnIndex = totalColumns;
+  const columnsWithMarkers = totalColumns + (imageMarkers.length > 0 ? 1 : 0);
+  const panelWidth = Math.max(280, startX + columnsWithMarkers * columnWidth + 10);
 
   // Background panel
   ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
@@ -419,6 +427,21 @@ const drawLegendsPanel = async (
     ctx.textAlign = "right";
     ctx.fillText(formatContinuousValue(max), barX + barWidth, barY + barHeight + 4);
     ctx.textAlign = "left"; // reset for subsequent drawing
+  }
+
+  // Tissue markers section — a color swatch + marker name per displayed channel,
+  // in its own column (top-aligned with the cell annotations title).
+  if (imageMarkers.length > 0) {
+    const markersX = startX + markersColumnIndex * columnWidth;
+    drawSectionTitle(ctx, "Markers", markersX - 5, currentY);
+    drawLegendItems(
+      ctx,
+      imageMarkers.map((m) => m.name),
+      imageMarkers.map((m) => m.color),
+      markersX,
+      currentY + 35,
+      true
+    );
   }
 
   // Transcripts section (only if there are transcripts, drawn at the bottom left)

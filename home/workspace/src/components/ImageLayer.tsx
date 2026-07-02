@@ -251,6 +251,26 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     };
   }, [omeTiffConfig, activeChannels, channelContrast, channelVisibility, channelColorOverrides]);
 
+  // Marker legend for the exported image: the active channels that are actually
+  // rendered right now — i.e. the whole tissue layer is on (tissueLayerVisible)
+  // AND the channel's own eye toggle is on. Each entry carries the color the
+  // channel is drawn with (override or default). Empty when the layer is hidden.
+  const imageLegend = useMemo(() => {
+    if (!tissueLayerVisible || !omeTiffConfig?.channels) return [];
+    const byNumber = new Map<number, Channel>(
+      omeTiffConfig.channels.map((ch: Channel) => [ch.channel_number, ch])
+    );
+    return activeChannels
+      .map((n) => byNumber.get(n))
+      .filter((ch): ch is Channel => ch !== undefined)
+      .slice(0, MAX_ACTIVE_CHANNELS)
+      .filter((ch) => channelVisibility[ch.channel_number] ?? true)
+      .map((ch) => ({
+        name: ch.channel_name,
+        color: (channelColorOverrides[ch.channel_number] || ch.color) as [number, number, number],
+      }));
+  }, [tissueLayerVisible, omeTiffConfig, activeChannels, channelVisibility, channelColorOverrides]);
+
   // The detail + overview image layers. The layerFilter in deckLayers routes
   // each to its view by id; the bounding box is returned separately.
   const imageLayers = useMemo(() => {
@@ -362,9 +382,11 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
             )}
           />
 
-          <Typography variant="caption" sx={{ display: 'block', mt: 0.5, opacity: 0.7 }}>
-            {activeChannels.length} of {MAX_ACTIVE_CHANNELS} markers displayed
-          </Typography>
+          {channels.length > MAX_ACTIVE_CHANNELS && (
+            <Typography variant="caption" sx={{ display: 'block', mt: 0.5, opacity: 0.7 }}>
+              Display up to {MAX_ACTIVE_CHANNELS} markers
+            </Typography>
+          )}
 
           {atMax && (
             <Alert severity="info" sx={{ mt: 1, fontSize: '0.8125rem' }}>
@@ -466,5 +488,6 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     handleViewStateChange,
     renderControls,
     shareSlice,
+    imageLegend,
   };
 };

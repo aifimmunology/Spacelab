@@ -153,6 +153,19 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
   const [channelGamma, setChannelGamma] = usePerDatasetState<Record<number, number>>(selectedDatasetUUID, {});
   // Which markers have their contrast/gamma sliders expanded (collapsed by default).
   const [channelControlsExpanded, setChannelControlsExpanded] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
+  // Quick-isolate: the channel_number currently isolated (all others hidden), or
+  // null. preIsolationVisibility snapshots the eye-toggle state from just before
+  // isolation so turning it off restores it — channels already unchecked stay
+  // unchecked. Both are per-dataset so they reset on tissue switch.
+  const [isolatedChannel, setIsolatedChannel] = usePerDatasetState<number | null>(selectedDatasetUUID, null);
+  const [preIsolationVisibility, setPreIsolationVisibility] = usePerDatasetState<Record<number, boolean> | null>(selectedDatasetUUID, null);
+  // Whether the "max markers reached" alert has been dismissed. Re-armed whenever
+  // the user drops back below the cap, so it shows again the next time they hit it.
+  const [maxAlertDismissed, setMaxAlertDismissed] = usePerDatasetState<boolean>(selectedDatasetUUID, false);
+
+  useEffect(() => {
+    if (activeChannels.length < MAX_ACTIVE_CHANNELS) setMaxAlertDismissed(false);
+  }, [activeChannels, setMaxAlertDismissed]);
 
   useEffect(() => {
     if (omeTiffConfig?.channels) {
@@ -335,13 +348,52 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
         ? prev
         : [...prev, channelNumber]
     );
-    // Adding a marker (re)enables its eye toggle so it renders immediately.
-    setChannelVisibility(prev => ({ ...prev, [channelNumber]: true }));
-  }, [setActiveChannels, setChannelVisibility]);
+    if (isolatedChannel !== null) {
+      // A marker is isolated: the newly added one stays hidden for now, but is
+      // recorded as visible in the restore snapshot so it appears once isolation
+      // ends (matching the normal "added markers start visible" behavior).
+      setChannelVisibility(prev => ({ ...prev, [channelNumber]: false }));
+      setPreIsolationVisibility(prev => ({ ...(prev || {}), [channelNumber]: true }));
+    } else {
+      // Adding a marker (re)enables its eye toggle so it renders immediately.
+      setChannelVisibility(prev => ({ ...prev, [channelNumber]: true }));
+    }
+  }, [setActiveChannels, setChannelVisibility, isolatedChannel, setPreIsolationVisibility]);
 
   const removeChannel = useCallback((channelNumber: number) => {
     setActiveChannels(prev => prev.filter(n => n !== channelNumber));
-  }, [setActiveChannels]);
+    // Removing the isolated marker ends isolation (nothing left to restore to).
+    if (isolatedChannel === channelNumber) {
+      setIsolatedChannel(null);
+      setPreIsolationVisibility(null);
+    }
+  }, [setActiveChannels, isolatedChannel, setIsolatedChannel, setPreIsolationVisibility]);
+
+  // Quick-isolate a marker: hide every other active channel, keep this one on.
+  // Re-clicking the isolated marker restores the pre-isolation eye-toggle state
+  // (channels that were already unchecked stay unchecked). Isolating a different
+  // marker while one is active keeps the ORIGINAL snapshot as the restore point.
+  const toggleIsolate = useCallback((channelNumber: number) => {
+    if (isolatedChannel === channelNumber) {
+      if (preIsolationVisibility) setChannelVisibility(preIsolationVisibility);
+      setIsolatedChannel(null);
+      setPreIsolationVisibility(null);
+      return;
+    }
+    // Snapshot the effective visibility (default true) of the active channels the
+    // first time we enter isolation; preserve it when switching between markers.
+    if (isolatedChannel === null) {
+      const snapshot: Record<number, boolean> = {};
+      activeChannels.forEach(n => { snapshot[n] = channelVisibility[n] ?? true; });
+      setPreIsolationVisibility(snapshot);
+    }
+    setChannelVisibility(prev => {
+      const next = { ...prev };
+      activeChannels.forEach(n => { next[n] = n === channelNumber; });
+      return next;
+    });
+    setIsolatedChannel(channelNumber);
+  }, [isolatedChannel, preIsolationVisibility, activeChannels, channelVisibility, setChannelVisibility, setIsolatedChannel, setPreIsolationVisibility]);
 
   // ---- Tissue sidebar panel: displayed markers (color, visibility, contrast,
   // remove) + an "add marker" picker over the channels available in the data ----
@@ -398,8 +450,12 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
             </Typography>
           )}
 
-          {atMax && (
-            <Alert severity="info" sx={{ mt: 1, fontSize: '0.8125rem' }}>
+          {atMax && !maxAlertDismissed && (
+            <Alert
+              severity="info"
+              onClose={() => setMaxAlertDismissed(true)}
+              sx={{ mt: 1, fontSize: '0.8125rem' }}
+            >
               You're displaying the maximum of {MAX_ACTIVE_CHANNELS} markers. Remove
               a marker below before adding another.
             </Alert>
@@ -416,6 +472,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
             ];
             const gammaValue = channelGamma[channel.channel_number] ?? 1;
             const isExpanded = channelControlsExpanded[channel.channel_number] ?? false;
+            const isIsolated = isolatedChannel === channel.channel_number;
 
             return (
               <Box key={channel.channel_number} sx={{ mb: 2 }}>
@@ -446,9 +503,27 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                     />
                   </Tooltip>
 
-                  <Typography variant="body1" sx={{ opacity: 1, flexGrow: 1, lineHeight: 1 }}>
-                    {channel.channel_name}
-                  </Typography>
+                  <Tooltip title={channel.channel_name} enterDelay={1000} enterNextDelay={1000}>
+                    <Typography
+                      variant="body1"
+                      noWrap
+                      sx={{ opacity: 1, flexGrow: 1, minWidth: 0, lineHeight: 1 }}
+                    >
+                      {channel.channel_name}
+                    </Typography>
+                  </Tooltip>
+
+                  <Tooltip title={isIsolated ? 'Show all markers' : 'Isolate marker'}>
+                    <IconButton
+                      size="small"
+                      aria-label={isIsolated ? `Show all markers` : `Isolate ${channel.channel_name}`}
+                      aria-pressed={isIsolated}
+                      onClick={() => toggleIsolate(channel.channel_number)}
+                      sx={{ color: 'text.primary', ...(isIsolated ? { bgcolor: 'action.selected' } : {}) }}
+                    >
+                      <IconifyIcon icon="lucide:spotlight" width={20} height={20} />
+                    </IconButton>
+                  </Tooltip>
 
                   <Tooltip title="Adjust contrast & gamma">
                     <IconButton

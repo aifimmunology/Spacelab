@@ -390,6 +390,7 @@ const App: React.FC = () => {
               transcriptsAvailable={transcriptsAvailable}
               transcriptSelectionCount={transcriptSelection.length}
               cellsBadgeContent={cells.cellsDataState.cellAnnotationsSelection ? 1 : 0}
+              tissueBadgeContent={image.imageLegend.length}
               onReturnToSelection={() => {
                 setSelectedDatasetUUID(null);
                 setActiveSection(null);

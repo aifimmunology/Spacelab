@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 
 // ui imports
 import {
-  Box, Container, Typography, CircularProgress, Snackbar, Alert
+  Box, Container, Snackbar, Alert
 } from '@mui/material';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
@@ -19,7 +19,8 @@ import { useImageLayer } from './components/ImageLayer';
 import {
   ROOT_URL, HEADER_HEIGHT, TRANSCRIPT_COLORS
 } from './config/constants';
-import HeaderBar, { PulsingText } from './ui/Header';
+import HeaderBar from './ui/Header';
+import TissueLoadingScreen from './ui/TissueLoadingScreen';
 import SideBarMenu from './ui/SideBarMenu';
 import DatasetInfoDisplay from './components/Info';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
@@ -361,20 +362,7 @@ const App: React.FC = () => {
             onClearSavedViews={onClearSavedViews}
           />
         ) : cells.polygonLoading || !image.loader || !image.viewState ? (
-          <Box sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: 2,
-            height: `calc(100vh - ${HEADER_HEIGHT}px)`,
-            backgroundColor: theme.palette.background.default
-          }}>
-            <CircularProgress />
-            <Typography variant="h6">
-              <PulsingText>loading data...</PulsingText>
-            </Typography>
-          </Box>
+          <TissueLoadingScreen heightOffset={HEADER_HEIGHT} />
         ) : (
           <Box sx={{ position: 'relative', width: '100vw', height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>
             <SideBarMenu

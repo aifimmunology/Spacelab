@@ -1,0 +1,44 @@
+import { useEffect, useState } from 'react';
+import { Box, useTheme } from '@mui/material';
+
+import CustomLoadingCircle from './Loading';
+
+// Messages cycled slowly while loading, in the rough order things resolve.
+const LOADING_MESSAGES = [
+  'loading tissue...',
+  'fetching markers...',
+  'finding cells...',
+  'counting transcripts...',
+];
+
+const MESSAGE_INTERVAL_MS = 2500;
+
+// Loading state shown while a selected tissue's OME-Zarr image + cell polygons
+// load. Deliberately minimal: the app's existing single-arc spinner, centered,
+// with a slowly cycling status message.
+export default function TissueLoadingScreen({ heightOffset = 0 }: { heightOffset?: number }) {
+  const theme = useTheme();
+  const [messageIndex, setMessageIndex] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setMessageIndex((prev) => (prev + 1) % LOADING_MESSAGES.length);
+    }, MESSAGE_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, []);
+
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        width: '100%',
+        height: `calc(100vh - ${heightOffset}px)`,
+        backgroundColor: theme.palette.background.default,
+      }}
+    >
+      <CustomLoadingCircle size={28} text={LOADING_MESSAGES[messageIndex]} />
+    </Box>
+  );
+}

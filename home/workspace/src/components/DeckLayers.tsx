@@ -19,11 +19,14 @@ interface DeckLayersProps {
   image: ReturnType<typeof useImageLayer>;
   cellsLayers: any;
   transcriptLayers: any;
+  // When false, the minimap (overview view + its border box) is hidden — used by
+  // the "hide UI" clean view. The scale bar always stays.
+  showMinimap?: boolean;
 }
 
 // Renders the DeckGL canvas: composes the image, cells, and transcript layers
 // into the detail/overview views, plus the minimap box and scale-bar overlays.
-const DeckLayers: React.FC<DeckLayersProps> = ({ deckRef, image, cellsLayers, transcriptLayers }) => {
+const DeckLayers: React.FC<DeckLayersProps> = ({ deckRef, image, cellsLayers, transcriptLayers, showMinimap = true }) => {
 
   const layers = useMemo(
     () => [...toLayerArray(cellsLayers), ...toLayerArray(transcriptLayers)],
@@ -61,25 +64,27 @@ const DeckLayers: React.FC<DeckLayersProps> = ({ deckRef, image, cellsLayers, tr
               controller: true
             } as any).getDeckGlView(),
 
-            new OverviewView({
-              id: 'overview',
-              loader: image.loader?.data,
-              detailHeight: window.innerHeight,
-              detailWidth: window.innerWidth,
-              margin: 10,
-              scale: 2,
-              position: 'top-right',
-              // Bound both dimensions to the same range so the minimap's
-              // longer side is always 200px regardless of image aspect
-              // ratio. Without matching height bounds, portrait images
-              // fall back to viv's 350px maximumHeight default and the
-              // minimap renders oversized.
-              minimumWidth: 100,
-              maximumWidth: 200,
-              minimumHeight: 100,
-              maximumHeight: 200,
-              controller: false
-            } as any).getDeckGlView()
+            ...(showMinimap ? [
+              new OverviewView({
+                id: 'overview',
+                loader: image.loader?.data,
+                detailHeight: window.innerHeight,
+                detailWidth: window.innerWidth,
+                margin: 10,
+                scale: 2,
+                position: 'top-right',
+                // Bound both dimensions to the same range so the minimap's
+                // longer side is always 200px regardless of image aspect
+                // ratio. Without matching height bounds, portrait images
+                // fall back to viv's 350px maximumHeight default and the
+                // minimap renders oversized.
+                minimumWidth: 100,
+                maximumWidth: 200,
+                minimumHeight: 100,
+                maximumHeight: 200,
+                controller: false
+              } as any).getDeckGlView()
+            ] : [])
           ]}
           viewState={image.viewState}
           onViewStateChange={image.handleViewStateChange}
@@ -88,7 +93,7 @@ const DeckLayers: React.FC<DeckLayersProps> = ({ deckRef, image, cellsLayers, tr
           useDevicePixels={false}
         />
       </div>
-      {image.minimapBox && (
+      {showMinimap && image.minimapBox && (
         <div
           style={{
             position: 'absolute',

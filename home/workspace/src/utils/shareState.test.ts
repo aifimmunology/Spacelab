@@ -158,6 +158,18 @@ describe('image slice guard', () => {
     expect(parseImageSlice({ visibility: {}, contrast: {}, colors: 'nope' })).toEqual({ active: [], visibility: {}, contrast: {} });
   });
 
+  it('accepts gamma overrides; drops non-positive / non-numeric entries', () => {
+    expect(parseImageSlice({ visibility: {}, contrast: {}, gamma: { '0': 2.2, '1': 0.5 } })).toEqual({
+      active: [], visibility: {}, contrast: {}, gamma: { '0': 2.2, '1': 0.5 },
+    });
+    // 0, negative, and non-number entries dropped; valid ones kept
+    expect(parseImageSlice({ visibility: {}, contrast: {}, gamma: { '0': 1.5, '1': 0, '2': -3, '3': 'x' } })).toEqual({
+      active: [], visibility: {}, contrast: {}, gamma: { '0': 1.5 },
+    });
+    // gamma not an object → omitted entirely, core slice still valid
+    expect(parseImageSlice({ visibility: {}, contrast: {}, gamma: 'nope' })).toEqual({ active: [], visibility: {}, contrast: {} });
+  });
+
   it('accepts a viewport (target + zoom); drops malformed ones', () => {
     expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: { target: [3500, 7600], zoom: -2.5 } })).toEqual({
       active: [], visibility: {}, contrast: {}, viewport: { target: [3500, 7600], zoom: -2.5 },

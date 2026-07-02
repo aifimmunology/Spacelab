@@ -251,7 +251,18 @@ export interface ImageShareValue {
   visibility: Record<string, boolean>; // eye toggle per active channel (by channel_number)
   contrast: Record<string, [number, number]>;
   colors?: Record<string, [number, number, number]>; // per-channel color overrides
+  gamma?: Record<string, number>; // per-channel gamma correction (by channel_number)
   viewport?: ViewportShareValue; // detail-view camera (pan + zoom) over the whole scene
+}
+
+function asGammaMap(x: unknown): Record<string, number> | undefined {
+  if (!isPlainObject(x)) return undefined;
+  const out: Record<string, number> = {};
+  for (const k of Object.keys(x)) {
+    const g = x[k];
+    if (typeof g === 'number' && Number.isFinite(g) && g > 0) out[k] = g;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 export function parseImageSlice(value: unknown): ImageShareValue | null {
@@ -284,6 +295,8 @@ export function parseImageSlice(value: unknown): ImageShareValue | null {
   };
   const colors = asColorMap(value.colors);
   if (colors) out.colors = colors;
+  const gamma = asGammaMap(value.gamma);
+  if (gamma) out.gamma = gamma;
   const viewport = asViewport(value.viewport);
   if (viewport) out.viewport = viewport;
   return out;

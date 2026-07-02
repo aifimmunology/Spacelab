@@ -16,6 +16,7 @@ import { useOMEZarrConfig } from './dataLoaders';
 import { ROOT_URL, MAX_ACTIVE_CHANNELS } from '../config/constants';
 import { formatScaleBarDistance } from '../utils/functions';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
+import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
 
 const NO_DROPPED: string[] = []; // image channels are uuid-stable, so nothing is ever dropped
@@ -50,7 +51,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
   const { omeTiffConfig } = useOMEZarrConfig(loader);
   const [viewState, setViewState] = useState<any>(null);
 
-  const extensions = useMemo(() => [new ColorPaletteExtension()], []);
+  const extensions = useMemo(() => [new ColorPaletteExtension(), new GammaExtension()], []);
 
   // Shared-view restore: parse the image slice once (channels + camera). The
   // viewport is applied in the initial setViewState below so the shared camera
@@ -148,6 +149,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
   const [channelVisibility, setChannelVisibility] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
   const [channelContrast, setChannelContrast] = usePerDatasetState<Record<number, [number, number]>>(selectedDatasetUUID, {});
   const [channelColorOverrides, setChannelColorOverrides] = usePerDatasetState<Record<number, [number, number, number]>>(selectedDatasetUUID, {});
+  const [channelGamma, setChannelGamma] = usePerDatasetState<Record<number, number>>(selectedDatasetUUID, {});
 
   useEffect(() => {
     if (omeTiffConfig?.channels) {
@@ -196,7 +198,8 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     setChannelVisibility(parsedImageShare.visibility);
     setChannelContrast(parsedImageShare.contrast);
     if (parsedImageShare.colors) setChannelColorOverrides(parsedImageShare.colors);
-  }, [parsedImageShare, omeTiffConfig, setActiveChannels, setChannelVisibility, setChannelContrast, setChannelColorOverrides]);
+    if (parsedImageShare.gamma) setChannelGamma(parsedImageShare.gamma);
+  }, [parsedImageShare, omeTiffConfig, setActiveChannels, setChannelVisibility, setChannelContrast, setChannelColorOverrides, setChannelGamma]);
 
   // Serializes the live per-channel visibility + contrast + color overrides (all
   // keyed by channel_number) plus the detail-view camera (pan + zoom). Color
@@ -215,10 +218,11 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
         visibility: channelVisibility,
         contrast: channelContrast,
         ...(Object.keys(channelColorOverrides).length ? { colors: channelColorOverrides } : {}),
+        ...(Object.keys(channelGamma).length ? { 'gamma correction': channelGamma } : {}),
         ...(viewport ? { viewport } : {}),
       };
     },
-    [activeChannels, channelVisibility, channelContrast, channelColorOverrides, viewState]
+    [activeChannels, channelVisibility, channelContrast, channelColorOverrides, channelGamma, viewState]
   );
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'image', serialize: serializeImageShare, dropped: NO_DROPPED }),
@@ -230,7 +234,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
   // MAX_CHANNELS limit regardless of how many markers the dataset carries.
   const imageChannelProps = useMemo(() => {
     if (!omeTiffConfig?.channels) {
-      return { selections: [], colors: [], contrastLimits: [], channelsVisible: [] };
+      return { selections: [], colors: [], contrastLimits: [], channelsVisible: [], gammas: [] };
     }
 
     const byNumber = new Map<number, Channel>(
@@ -248,8 +252,9 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
         channelContrast[ch.channel_number] || [ch.contrast.defaultLower, ch.contrast.defaultUpper]
       ),
       channelsVisible: active.map((ch) => channelVisibility[ch.channel_number] ?? true),
+      gammas: active.map((ch) => channelGamma[ch.channel_number] ?? 1),
     };
-  }, [omeTiffConfig, activeChannels, channelContrast, channelVisibility, channelColorOverrides]);
+  }, [omeTiffConfig, activeChannels, channelContrast, channelVisibility, channelColorOverrides, channelGamma]);
 
   // Marker legend for the exported image: the active channels that are actually
   // rendered right now — i.e. the whole tissue layer is on (tissueLayerVisible)
@@ -283,6 +288,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
         colors: imageChannelProps.colors,
         channelsVisible: imageChannelProps.channelsVisible,
         selections: imageChannelProps.selections,
+        gammas: imageChannelProps.gammas,
         opacity: tissueLayerVisible ? 1 : 0,
         extensions: extensions,
       } as any),
@@ -294,6 +300,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
         colors: imageChannelProps.colors,
         channelsVisible: imageChannelProps.channelsVisible,
         selections: imageChannelProps.selections,
+        gammas: imageChannelProps.gammas,
         extensions: extensions,
         visible: true,
       } as any),
@@ -404,6 +411,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
               channel.contrast.defaultLower,
               channel.contrast.defaultUpper
             ];
+            const gammaValue = channelGamma[channel.channel_number] ?? 1;
 
             return (
               <Box key={channel.channel_number} sx={{ mb: 2 }}>
@@ -465,6 +473,26 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                       valueLabelDisplay="auto"
                       min={1}
                       max={channel.contrast.defaultUpper * 3}
+                      sx={{ flexGrow: 1 }}
+                    />
+                  </Box>
+
+                  <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                    <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                      Gamma:
+                    </Typography>
+                    <Slider
+                      value={gammaValue}
+                      onChange={(_event, value) => {
+                        setChannelGamma(prev => ({
+                          ...prev,
+                          [channel.channel_number]: value as number
+                        }))
+                      }}
+                      valueLabelDisplay="auto"
+                      min={0.1}
+                      max={5}
+                      step={0.1}
                       sx={{ flexGrow: 1 }}
                     />
                   </Box>

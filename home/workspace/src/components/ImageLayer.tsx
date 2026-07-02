@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Box, Typography, Slider, Checkbox, FormControlLabel, IconButton, MenuItem, Select, Tooltip } from '@mui/material';
+import { Alert, Autocomplete, Box, Typography, Slider, Checkbox, IconButton, TextField, Tooltip } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 
 import { PathLayer } from '@deck.gl/layers';
@@ -321,7 +321,9 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     const activeList = activeChannels
       .map((n) => byNumber.get(n))
       .filter((ch): ch is Channel => ch !== undefined);
-    const available = channels.filter((ch) => !activeChannels.includes(ch.channel_number));
+    const available = channels
+      .filter((ch) => !activeChannels.includes(ch.channel_number))
+      .sort((a, b) => a.channel_name.localeCompare(b.channel_name));
     const atMax = activeChannels.length >= MAX_ACTIVE_CHANNELS;
 
     return (
@@ -329,32 +331,47 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
 
         {/* Add marker picker */}
         <Box sx={{ mb: 2 }}>
-          <Typography variant="body2" sx={{ mb: 0.5 }}>Add marker</Typography>
-          <Select
+          <Autocomplete
             size="small"
             fullWidth
-            displayEmpty
-            value=""
             disabled={atMax || available.length === 0}
-            onChange={(e) => {
-              if (e.target.value !== '') addChannel(Number(e.target.value));
+            options={available.map((channel) => ({
+              label: channel.channel_name,
+              value: channel.channel_number,
+            }))}
+            value={null}
+            blurOnSelect
+            clearOnBlur
+            onChange={(_, newValue) => {
+              if (newValue) addChannel(newValue.value);
             }}
-            renderValue={() => (
-              <Typography variant="body2" sx={{ opacity: 0.7 }}>
-                {atMax
-                  ? `Maximum ${MAX_ACTIVE_CHANNELS} markers displayed`
-                  : available.length === 0
-                    ? 'All markers added'
-                    : 'Select a marker to add…'}
-              </Typography>
+            isOptionEqualToValue={(option, val) => option.value === val.value}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label="Add marker"
+                variant="outlined"
+                placeholder={
+                  atMax
+                    ? 'Maximum markers reached'
+                    : available.length === 0
+                      ? 'All markers added'
+                      : 'Select a marker to add…'
+                }
+              />
             )}
-          >
-            {available.map((channel) => (
-              <MenuItem key={channel.channel_number} value={channel.channel_number}>
-                {channel.channel_name}
-              </MenuItem>
-            ))}
-          </Select>
+          />
+
+          <Typography variant="caption" sx={{ display: 'block', mt: 0.5, opacity: 0.7 }}>
+            {activeChannels.length} of {MAX_ACTIVE_CHANNELS} markers displayed
+          </Typography>
+
+          {atMax && (
+            <Alert severity="info" sx={{ mt: 1, fontSize: '0.8125rem' }}>
+              You're displaying the maximum of {MAX_ACTIVE_CHANNELS} markers. Remove
+              a marker below before adding another.
+            </Alert>
+          )}
         </Box>
 
         {/* Displayed markers */}
@@ -381,7 +398,21 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                     }}
                   />
 
-                  <Typography variant="body1" sx={{ opacity: 1, flexGrow: 1 }}>
+                  <Tooltip title="Marker visibility">
+                    <Checkbox
+                      checked={isVisible}
+                      onChange={(e) =>
+                        setChannelVisibility(prev => ({
+                          ...prev,
+                          [channel.channel_number]: e.target.checked
+                        }))
+                      }
+                      size="small"
+                      sx={{ p: 0.25, ml: -0.5, mr: 0.25 }}
+                    />
+                  </Tooltip>
+
+                  <Typography variant="body1" sx={{ opacity: 1, flexGrow: 1, lineHeight: 1 }}>
                     {channel.channel_name}
                   </Typography>
 
@@ -397,23 +428,6 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                 </Box>
 
                 <Box sx={{ ml: 2, mb: 1 }}>
-                  <FormControlLabel
-                    label="Channel visible"
-                    control={
-                      <Checkbox
-                        checked={isVisible}
-                        onChange={(e) =>
-                          setChannelVisibility(prev => ({
-                            ...prev,
-                            [channel.channel_number]: e.target.checked
-                          }))
-                        }
-                        size="small"
-                        sx={{ p: 0.5, mr: 0.5 }}
-                      />
-                    }
-                  />
-
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
                     <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
                       Contrast limits:

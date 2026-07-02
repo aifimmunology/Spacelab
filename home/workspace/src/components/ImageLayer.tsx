@@ -52,6 +52,46 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
   const { omeTiffConfig } = useOMEZarrConfig(loader);
   const [viewState, setViewState] = useState<any>(null);
 
+  // True while viv is actually fetching tiles for the current viewport (e.g. after
+  // a pan/zoom, while high-res tiles stream in over the low-res placeholder).
+  // Drives a small on-canvas indicator so the app doesn't look frozen/stuck at low
+  // res. Driven by real tile-load events (NOT the pan/zoom event) — a pan that
+  // needs no new tiles fires no tile loads, so the indicator never appears/sticks.
+  const [tilesLoading, setTilesLoading] = useState(false);
+  const loadingRef = useRef(false);       // mirrors tilesLoading for stale-free checks
+  const showTimerRef = useRef<number | null>(null);   // debounce before showing
+  const settleTimerRef = useRef<number | null>(null); // safety hide if loads go quiet
+
+  const SHOW_DELAY_MS = 120;  // ignore tile loads that resolve almost instantly
+  const SETTLE_MS = 800;      // hide if no tile has loaded for this long (no onViewportLoad)
+
+  const endTileLoad = useCallback(() => {
+    if (showTimerRef.current != null) { clearTimeout(showTimerRef.current); showTimerRef.current = null; }
+    if (settleTimerRef.current != null) { clearTimeout(settleTimerRef.current); settleTimerRef.current = null; }
+    loadingRef.current = false;
+    setTilesLoading(false);
+  }, []);
+
+  // Called on each tile load: show the indicator (debounced) and (re)arm the
+  // settle timer so it force-hides if tiles stop arriving without onViewportLoad.
+  const handleTileLoad = useCallback(() => {
+    if (settleTimerRef.current != null) clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = window.setTimeout(() => { endTileLoad(); }, SETTLE_MS);
+
+    if (loadingRef.current || showTimerRef.current != null) return;
+    showTimerRef.current = window.setTimeout(() => {
+      showTimerRef.current = null;
+      loadingRef.current = true;
+      setTilesLoading(true);
+    }, SHOW_DELAY_MS);
+  }, [endTileLoad]);
+
+  // Clear any pending timers on unmount.
+  useEffect(() => () => {
+    if (showTimerRef.current != null) clearTimeout(showTimerRef.current);
+    if (settleTimerRef.current != null) clearTimeout(settleTimerRef.current);
+  }, []);
+
   const extensions = useMemo(() => [new ColorPaletteExtension(), new GammaExtension()], []);
 
   // Shared-view restore: parse the image slice once (channels + camera). The
@@ -307,6 +347,11 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
         gammas: imageChannelProps.gammas,
         opacity: tissueLayerVisible ? 1 : 0,
         extensions: extensions,
+        // Show the indicator while tiles stream in; clear it once the viewport's
+        // tiles have all finished. onTileLoad also drives the settle-timer safety
+        // net so the indicator can never stick when onViewportLoad doesn't fire.
+        onTileLoad: handleTileLoad,
+        onViewportLoad: endTileLoad,
       } as any),
 
       new MultiscaleImageLayer({
@@ -321,7 +366,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
         visible: true,
       } as any),
     ];
-  }, [loader, imageChannelProps, extensions, tissueLayerVisible]);
+  }, [loader, imageChannelProps, extensions, tissueLayerVisible, handleTileLoad, endTileLoad]);
 
   // Detail-view pan/zoom handler. Owns the live scale-bar legend update since
   // the conversion depends on the image's physical pixel size.
@@ -627,5 +672,6 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     renderControls,
     shareSlice,
     imageLegend,
+    tilesLoading,
   };
 };

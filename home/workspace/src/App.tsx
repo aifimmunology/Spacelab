@@ -21,6 +21,7 @@ import {
 } from './config/constants';
 import HeaderBar from './ui/Header';
 import TissueLoadingScreen from './ui/TissueLoadingScreen';
+import CustomLoadingCircle from './ui/Loading';
 import SideBarMenu from './ui/SideBarMenu';
 import DatasetInfoDisplay from './components/Info';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
@@ -365,6 +366,26 @@ const App: React.FC = () => {
           <TissueLoadingScreen heightOffset={HEADER_HEIGHT} />
         ) : (
           <Box sx={{ position: 'relative', width: '100vw', height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>
+            {image.tilesLoading && (
+              <Box
+                sx={{
+                  position: 'absolute',
+                  top: 12,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  zIndex: 10,
+                  px: 1.5,
+                  py: 0.75,
+                  borderRadius: 2,
+                  backgroundColor: 'background.paper',
+                  boxShadow: 3,
+                  opacity: 0.92,
+                  pointerEvents: 'none',
+                }}
+              >
+                <CustomLoadingCircle size={16} text="loading image tiles…" />
+              </Box>
+            )}
             <SideBarMenu
               theme={theme}
               sidebarVisible={sidebarVisible}

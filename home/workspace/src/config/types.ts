@@ -49,6 +49,7 @@ export interface Channel {
   channel_name: string;
   color: number[];
   contrast: Contrast;
+  active?: boolean; // omero "active" flag — seeds the default displayed marker set
 }
 
 export interface TiffConfig {

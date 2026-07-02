@@ -1,7 +1,7 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 import { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
 
-export const APP_VERSION = '0.17.0';
+export const APP_VERSION = '0.18.0';
 
 // ui
 export const ICON_HEIGHT: number = 25;
@@ -103,6 +103,14 @@ export const CHANNEL_DEFAULT_COLORS: [number, number, number][] = [
   [0, 255, 255],   // cyan
   [255, 0, 0],     // red
 ];
+
+// Max number of marker channels that can be displayed at once in the tissue image
+// layer. This is viv's hard shader limit (MAX_CHANNELS) — viv throws
+// ("N channels passed in, but only M are allowed") if more selections are passed.
+// The app builds against @hms-dbmi/viv 0.18 (see home/workspace/package.json,
+// which wins the merge in merge_dependencies.js), whose limit is 6. Bump this only
+// alongside a viv upgrade whose MAX_CHANNELS is higher.
+export const MAX_ACTIVE_CHANNELS = 6;
 
 export const ALLEN_COLORS = [
   [255, 255, 255], // white

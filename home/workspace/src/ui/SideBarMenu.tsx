@@ -21,6 +21,7 @@ interface SideBarMenuProps {
   transcriptsAvailable: boolean;
   transcriptSelectionCount: number;
   cellsBadgeContent: number;
+  tissueBadgeContent: number;
 
   onReturnToSelection: () => void;
 
@@ -49,6 +50,7 @@ export default function SideBarMenu({
   transcriptsAvailable,
   transcriptSelectionCount,
   cellsBadgeContent,
+  tissueBadgeContent,
   onReturnToSelection,
   renderDatasetInfo,
   renderTissueControls,
@@ -143,7 +145,9 @@ export default function SideBarMenu({
               },
             }}
           >
-            <Icon icon="hugeicons:image-02" width={ICON_WIDTH} height={ICON_HEIGHT} />
+            <Badge badgeContent={tissueBadgeContent} color="primary">
+              <Icon icon="hugeicons:image-02" width={ICON_WIDTH} height={ICON_HEIGHT} />
+            </Badge>
           </IconButton>
         </Tooltip>
 

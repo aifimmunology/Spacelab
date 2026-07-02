@@ -41,6 +41,10 @@ interface HeaderBarProps {
   // corresponding sections in the help drawer.
   cellsAvailable: boolean;
   transcriptsAvailable: boolean;
+  // Hides the entire UI chrome (header, sidebar, minimap) for a clean view; the
+  // scale bar stays and a floating button brings the UI back. Shown only when a
+  // tissue is selected.
+  onHideUI?: () => void;
 }
 
 // 1. Dynamically generate the CSS keyframe string based on the array length
@@ -78,7 +82,7 @@ export const PulsingText = ({ children = 'immunology/' }: { children?: React.Rea
   );
 };
 
-export default function HeaderBar({ theme, mode, setMode, isTissueSelected, platform, getShareUrl, onSaveView, onDownloadImage, cellsAvailable, transcriptsAvailable }: HeaderBarProps) {
+export default function HeaderBar({ theme, mode, setMode, isTissueSelected, platform, getShareUrl, onSaveView, onDownloadImage, cellsAvailable, transcriptsAvailable, onHideUI }: HeaderBarProps) {
 
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
@@ -236,6 +240,15 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
             </>
           )}
 
+
+          {/* Hide UI (clean view) */}
+          {isTissueSelected && onHideUI && (
+            <Tooltip title="Hide interface (clean view)" arrow>
+              <IconButton onClick={onHideUI} sx={{ color: 'white' }}>
+                <Icon icon="material-symbols-light:fullscreen" height={ICON_HEIGHT} />
+              </IconButton>
+            </Tooltip>
+          )}
 
           {/* Dark Mode Toggle */}
           <IconButton

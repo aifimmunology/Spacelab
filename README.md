@@ -77,6 +77,14 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.18.0
+- Tissue markers: choose which marker channels are displayed (add/remove via a searchable, alphabetized list), quickly isolate a single marker, and adjust per-channel contrast and gamma from a controls toggle on each marker.
+- Sidebar badge showing the number of currently visible markers, matching the cells and transcripts layers.
+- Downloaded images now include a marker legend (color + name) for the visible markers.
+- New animated loading screen with cycling status messages, plus an on-canvas indicator while image tiles stream in during pan/zoom.
+- Added a "hide interface" clean view (toggle in the header; restore button in the top-right) that keeps only the image and scale bar.
+- Fixed a channel-overload error that could occur on datasets with many markers.
+
 ### 0.17.0
 - Cell annotation hierarchies now group correctly regardless of level naming: fine-grained cell types are nested under their parent labels for any hierarchy scheme (e.g. `label_L1/L2/L3` or `label_coarser/coarse/medium/fine`), instead of each fine label rendering as its own group.
 - Hierarchy levels are surfaced at the top of the cell annotation dropdown in their declared order.

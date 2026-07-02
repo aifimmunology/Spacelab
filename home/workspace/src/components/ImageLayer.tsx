@@ -458,36 +458,44 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
 
         {/* Add marker picker */}
         <Box sx={{ mb: 2 }}>
-          <Autocomplete
-            size="small"
-            fullWidth
-            disabled={atMax || available.length === 0}
-            options={available.map((channel) => ({
-              label: channel.channel_name,
-              value: channel.channel_number,
-            }))}
-            value={null}
-            blurOnSelect
-            clearOnBlur
-            onChange={(_, newValue) => {
-              if (newValue) addChannel(newValue.value);
-            }}
-            isOptionEqualToValue={(option, val) => option.value === val.value}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                label="Add marker"
-                variant="outlined"
-                placeholder={
-                  atMax
-                    ? 'Maximum markers reached'
-                    : available.length === 0
-                      ? 'All markers added'
-                      : 'Select a marker to add…'
-                }
-              />
-            )}
-          />
+          {available.length === 0 ? (
+            // Every marker in the data is displayed — no dropdown needed. (A
+            // disabled Autocomplete hides its placeholder, so show a read-only
+            // field with the message as its value instead.)
+            <TextField
+              size="small"
+              fullWidth
+              disabled
+              label="Markers"
+              value={atMax ? 'Maximum markers reached' : 'All available markers are displayed'}
+              InputLabelProps={{ shrink: true }}
+            />
+          ) : (
+            <Autocomplete
+              size="small"
+              fullWidth
+              disabled={atMax}
+              options={available.map((channel) => ({
+                label: channel.channel_name,
+                value: channel.channel_number,
+              }))}
+              value={null}
+              blurOnSelect
+              clearOnBlur
+              onChange={(_, newValue) => {
+                if (newValue) addChannel(newValue.value);
+              }}
+              isOptionEqualToValue={(option, val) => option.value === val.value}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label="Add marker"
+                  variant="outlined"
+                  placeholder={atMax ? 'Maximum markers reached' : 'Select a marker to add…'}
+                />
+              )}
+            />
+          )}
 
           {channels.length > MAX_ACTIVE_CHANNELS && (
             <Typography variant="caption" sx={{ display: 'block', mt: 0.5, opacity: 0.7 }}>

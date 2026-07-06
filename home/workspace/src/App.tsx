@@ -374,7 +374,7 @@ const App: React.FC = () => {
           <Box sx={{ position: 'relative', width: '100vw', height: `calc(100vh - ${uiHidden ? 0 : HEADER_HEIGHT}px)` }}>
             {/* Restore-UI button — only shown in the clean/hidden view. */}
             {uiHidden && (
-              <Tooltip title="Show interface" arrow>
+              <Tooltip enterDelay={250} title="Show interface" arrow>
                 <IconButton
                   onClick={() => setUiHidden(false)}
                   sx={{

@@ -11,7 +11,10 @@
       "Bash(curl -fsS http://localhost:3000/tissue-set-manifest.json)",
       "Bash(python3 -c ' *)",
       "Bash(gh pr *)",
-      "Bash(gh pr create --base development --title v0.17.0 --body ' *)"
+      "Bash(gh pr create --base development --title v0.17.0 --body ' *)",
+      "Bash(git add *)",
+      "Bash(git commit -m 'version, readme *)",
+      "Bash(git push *)"
     ]
   }
 }

@@ -77,6 +77,9 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.18.1
+- Fresh datasets now seed with 4 markers displayed by default (down from the hard cap) so the initial view isn't overloaded, falling back to however many markers exist when fewer are available.
+
 ### 0.18.0
 - Tissue markers: choose which marker channels are displayed (add/remove via a searchable, alphabetized list), quickly isolate a single marker, and adjust per-channel contrast and gamma from a controls toggle on each marker.
 - Sidebar badge showing the number of currently visible markers, matching the cells and transcripts layers.

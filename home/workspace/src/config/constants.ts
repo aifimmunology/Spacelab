@@ -1,7 +1,7 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 import { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
 
-export const APP_VERSION = '0.18.0';
+export const APP_VERSION = '0.18.1';
 
 // ui
 export const ICON_HEIGHT: number = 25;
@@ -111,6 +111,11 @@ export const CHANNEL_DEFAULT_COLORS: [number, number, number][] = [
 // which wins the merge in merge_dependencies.js), whose limit is 6. Bump this only
 // alongside a viv upgrade whose MAX_CHANNELS is higher.
 export const MAX_ACTIVE_CHANNELS = 6;
+
+// How many markers to display by default when seeding a fresh dataset. Fewer than
+// the hard cap so the initial view isn't overloaded; falls back to whatever markers
+// exist when the dataset carries fewer than this.
+export const DEFAULT_ACTIVE_CHANNELS = 4;
 
 export const ALLEN_COLORS = [
   [255, 255, 255], // white

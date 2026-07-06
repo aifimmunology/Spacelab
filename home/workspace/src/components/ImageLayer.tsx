@@ -14,7 +14,7 @@ import {
 
 import type { Channel, OmeTiffDataType } from '../config/types';
 import { useOMEZarrConfig } from './dataLoaders';
-import { ROOT_URL, MAX_ACTIVE_CHANNELS } from '../config/constants';
+import { ROOT_URL, MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../config/constants';
 import { formatScaleBarDistance } from '../utils/functions';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
 import { GammaExtension } from './GammaExtension';
@@ -212,10 +212,11 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
       setActiveChannels(prev => {
         if (prev.length > 0) return prev;
         // Seed with the channels prep marked active (falling back to all channels
-        // when none are flagged), capped at viv's channel limit.
+        // when none are flagged), showing the default number of markers (fewer than
+        // viv's hard cap; slice naturally shows all when fewer exist).
         const flagged = omeTiffConfig.channels.filter((ch: Channel) => ch.active);
         const seed = (flagged.length > 0 ? flagged : omeTiffConfig.channels)
-          .slice(0, MAX_ACTIVE_CHANNELS)
+          .slice(0, DEFAULT_ACTIVE_CHANNELS)
           .map((ch: Channel) => ch.channel_number);
         return seed;
       });

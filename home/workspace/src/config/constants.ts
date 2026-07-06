@@ -112,6 +112,11 @@ export const CHANNEL_DEFAULT_COLORS: [number, number, number][] = [
 // alongside a viv upgrade whose MAX_CHANNELS is higher.
 export const MAX_ACTIVE_CHANNELS = 6;
 
+// How many markers to display by default when seeding a fresh dataset. Fewer than
+// the hard cap so the initial view isn't overloaded; falls back to whatever markers
+// exist when the dataset carries fewer than this.
+export const DEFAULT_ACTIVE_CHANNELS = 4;
+
 export const ALLEN_COLORS = [
   [255, 255, 255], // white
   [130, 70, 255],  // Purple

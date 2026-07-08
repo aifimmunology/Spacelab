@@ -174,6 +174,9 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   const [scoreMissing, setScoreMissing] = useState<string[]>([]);
   // Free-text buffer for the paste-weights input; applied only on Confirm.
   const [pasteWeightsText, setPasteWeightsText] = useState('');
+  // Whether the bulk paste-weights input is revealed (kept collapsed by default
+  // to reduce clutter — most users just tweak the per-gene fields).
+  const [showBulkWeights, setShowBulkWeights] = useState(false);
   // Per-gene raw text drafts for the inline weight fields, so a field can be
   // emptied/retyped freely; only valid numbers commit to geneWeights, and the
   // draft is dropped on blur (falling back to the committed/default value).
@@ -871,48 +874,95 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
               </Box>
 
             {isScoresMode && (
-              <FormControl sx={{ mt: 1, mb: 0.5 }}>
-                <FormLabel sx={{ fontSize: '0.8rem' }}>Score genes as:</FormLabel>
-                <RadioGroup
-                  value={useZScore ? 'zscore' : 'expression'}
-                  onChange={(e) => setUseZScore(e.target.value === 'zscore')}
-                >
-                  <FormControlLabel
-                    value="expression"
-                    control={<Radio size="small" sx={{ py: 0.25 }} />}
-                    label={
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                        <Typography variant="body2">Weighted mean of expression</Typography>
-                        <Tooltip
-                          arrow
-                          title="Each cell's score is the weighted mean of the selected genes' expression. Weights default to 1.0 (a simple average); adjust them per gene below."
-                        >
-                          <Box sx={{ display: 'flex', color: 'text.secondary' }}>
-                            <IconifyIcon icon="mdi:information-outline" width={16} height={16} />
-                          </Box>
-                        </Tooltip>
+              <Box sx={{ mt: 1, mb: 1.5, p: 1, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+                <FormControl>
+                  <FormLabel sx={{ fontSize: '0.8rem', mb: 0.25 }}>Score genes as</FormLabel>
+                  <RadioGroup
+                    value={useZScore ? 'zscore' : 'expression'}
+                    onChange={(e) => setUseZScore(e.target.value === 'zscore')}
+                  >
+                    <FormControlLabel
+                      value="expression"
+                      control={<Radio size="small" sx={{ py: 0.25 }} />}
+                      label={
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                          <Typography variant="body2">Weighted mean of expression</Typography>
+                          <Tooltip
+                            arrow
+                            title="Each cell's score is the weighted mean of the selected genes' expression. Weights default to 1.0 (a simple average); adjust them per gene below."
+                          >
+                            <Box sx={{ display: 'flex', color: 'text.secondary' }}>
+                              <IconifyIcon icon="mdi:information-outline" width={16} height={16} />
+                            </Box>
+                          </Tooltip>
+                        </Box>
+                      }
+                    />
+                    <FormControlLabel
+                      value="zscore"
+                      control={<Radio size="small" sx={{ py: 0.25 }} />}
+                      label={
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                          <Typography variant="body2">Weighted mean of Z scores</Typography>
+                          <Tooltip
+                            arrow
+                            title="Each gene is first standardized across all cells (subtract its mean, divide by its standard deviation), then the weighted mean is taken. This lets genes on different expression scales contribute comparably. Weights default to 1.0; adjust them per gene below."
+                          >
+                            <Box sx={{ display: 'flex', color: 'text.secondary' }}>
+                              <IconifyIcon icon="mdi:information-outline" width={16} height={16} />
+                            </Box>
+                          </Tooltip>
+                        </Box>
+                      }
+                    />
+                  </RadioGroup>
+                </FormControl>
+
+                {selection.length >= 2 && (
+                  <>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0.5 }}>
+                      <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.secondary' }}>
+                        Gene weights
+                      </Typography>
+                      <Box sx={{ display: 'flex', gap: 1.5 }}>
+                        <Link component="button" variant="caption" onClick={() => setShowBulkWeights(v => !v)}>
+                          {showBulkWeights ? 'Hide bulk edit' : 'Bulk edit'}
+                        </Link>
+                        <Link component="button" variant="caption" onClick={handleResetWeights}>
+                          Reset
+                        </Link>
                       </Box>
-                    }
-                  />
-                  <FormControlLabel
-                    value="zscore"
-                    control={<Radio size="small" sx={{ py: 0.25 }} />}
-                    label={
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                        <Typography variant="body2">Weighted mean of Z scores</Typography>
-                        <Tooltip
-                          arrow
-                          title="Each gene is first standardized across all cells (subtract its mean, divide by its standard deviation), then the weighted mean is taken. This lets genes on different expression scales contribute comparably. Weights default to 1.0; adjust them per gene below."
+                    </Box>
+                    {showBulkWeights && (
+                      <Box sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
+                        <TextField
+                          size="small"
+                          placeholder="0.5, GeneA:0.5, GeneB=0.7"
+                          fullWidth
+                          value={pasteWeightsText}
+                          onChange={(e) => setPasteWeightsText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              applyPastedWeights(pasteWeightsText);
+                              setPasteWeightsText('');
+                            }
+                          }}
+                          slotProps={{ htmlInput: { style: { fontSize: '0.75rem', padding: '4px 8px' } } }}
+                        />
+                        <Button
+                          variant="contained"
+                          size="small"
+                          onClick={() => { applyPastedWeights(pasteWeightsText); setPasteWeightsText(''); }}
+                          disabled={!pasteWeightsText.trim()}
+                          sx={{ ml: 1, whiteSpace: 'nowrap' }}
                         >
-                          <Box sx={{ display: 'flex', color: 'text.secondary' }}>
-                            <IconifyIcon icon="mdi:information-outline" width={16} height={16} />
-                          </Box>
-                        </Tooltip>
+                          Apply
+                        </Button>
                       </Box>
-                    }
-                  />
-                </RadioGroup>
-              </FormControl>
+                    )}
+                  </>
+                )}
+              </Box>
             )}
 
             {isPairedMode && (
@@ -925,34 +975,6 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                     ? "2 genes selected."
                     : "Select 2 genes to view paired heatmap."}
                 </Alert>
-              </Box>
-            )}
-
-            {isScoresMode && selection.length >= 2 && (
-              <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
-                <TextField
-                  size="small"
-                  placeholder="Paste or type weights (0.5, GeneA:0.5, GeneB=0.7)"
-                  fullWidth
-                  value={pasteWeightsText}
-                  onChange={(e) => setPasteWeightsText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      applyPastedWeights(pasteWeightsText);
-                      setPasteWeightsText('');
-                    }
-                  }}
-                  slotProps={{ htmlInput: { style: { fontSize: '0.75rem', padding: '4px 8px' } } }}
-                />
-                <Button
-                  variant="contained"
-                  size="small"
-                  onClick={() => { applyPastedWeights(pasteWeightsText); setPasteWeightsText(''); }}
-                  disabled={!pasteWeightsText.trim()}
-                  sx={{ ml: 1, whiteSpace: 'nowrap' }}
-                >
-                  Done
-                </Button>
               </Box>
             )}
 
@@ -1148,28 +1170,18 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                   </Alert>
                 ) : (
                   <>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                      <Button
-                        variant="contained"
-                        size="small"
-                        disabled={scoreCalculating}
-                        onClick={handleCalculateScore}
-                      >
-                        {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
-                      </Button>
-                      <Link
-                        component="button"
-                        variant="caption"
-                        onClick={handleResetWeights}
-                        sx={{ whiteSpace: 'nowrap' }}
-                      >
-                        Reset weights
-                      </Link>
-                    </Box>
+                    <Button
+                      variant="contained"
+                      size="small"
+                      disabled={scoreCalculating}
+                      onClick={handleCalculateScore}
+                    >
+                      {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
+                    </Button>
                     {scoreCalculating ? (
                       <Box sx={{ mt: 1 }}><CustomLoadingCircle size={20} text="Computing scores..." /></Box>
                     ) : scoreRange ? (
-                      <Box sx={{ mt: 1 }}>
+                      <Box sx={{ mt: 1, maxWidth: 260 }}>
                         <Typography variant="body2" sx={{ mb: 1 }}>Gene score</Typography>
                         <ContinuousColorBar range={scoreRange} />
                       </Box>

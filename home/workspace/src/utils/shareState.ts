@@ -322,6 +322,7 @@ export interface TranscriptsShareValue {
   blendedUpperBound?: number; // paired-heatmap upper bound
   colors?: Record<string, [number, number, number]>; // per-gene color overrides (by name)
   weights?: Record<string, number>; // per-gene score weights (only when viewType === 'scores')
+  zScore?: boolean; // standardize genes before averaging (only when viewType === 'scores')
 }
 
 export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | null {
@@ -359,6 +360,7 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
     });
     if (Object.keys(weights).length) out.weights = weights;
   }
+  if (typeof value.zScore === 'boolean') out.zScore = value.zScore;
   return out;
 }
 

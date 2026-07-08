@@ -11,7 +11,11 @@ import {
   Button,
   Link,
   ToggleButton,
-  ToggleButtonGroup
+  ToggleButtonGroup,
+  FormControlLabel,
+  FormLabel,
+  Radio,
+  RadioGroup
 } from '@mui/material';
 import { ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
@@ -161,6 +165,9 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   // The score itself is computed only on the "Calculate" click (or once on share
   // restore), so it lives in component state, not derived from selection/weights.
   const [geneWeights, setGeneWeights] = usePerDatasetState<Record<string, number>>(selectedDatasetUUID, {});
+  // When true, each gene's expression is standardized (z-scored across cells)
+  // before the weighted average, so genes on different scales contribute equally.
+  const [useZScore, setUseZScore] = usePerDatasetState<boolean>(selectedDatasetUUID, false);
   const [scoreValues, setScoreValues] = useState<Float32Array | null>(null);
   const [scoreRange, setScoreRange] = useState<[number, number] | null>(null);
   const [scoreCalculating, setScoreCalculating] = useState(false);
@@ -325,6 +332,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
         if (resolvedNames.has(g)) restoredWeights[g] = w;
       });
       setGeneWeights(restoredWeights);
+      if (parsedTranscriptsShare.zScore !== undefined) setUseZScore(parsedTranscriptsShare.zScore);
       if (resolved.length >= 2) scoreRestorePendingRef.current = true;
     }
 
@@ -341,7 +349,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
       pointSize: number; maxPoints: number; qScore: number;
       heatmapOpacity: number; gridSize: number; blendedUpperBound: number;
       paired?: string[]; focused?: string; colors?: Record<string, [number, number, number]>;
-      weights?: Record<string, number>;
+      weights?: Record<string, number>; zScore?: boolean;
     } = {
       genes: selection.map(s => s.label),
       viewType,
@@ -358,8 +366,9 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     // Scores mode: persist the per-gene weights (not the computed score array — it
     // is recomputed on restore). Restore auto-runs Calculate.
     if (viewType === 'scores' && Object.keys(geneWeights).length) base.weights = geneWeights;
+    if (viewType === 'scores' && useZScore) base.zScore = true;
     return base;
-  }, [selection, viewType, pointSize, maxPoints, qScoreThreshold, heatmapOpacity, heatmapGridSize, blendedHeatmapUpperBound, pairedTranscripts, focusedTranscript, transcriptColorOverrides, geneWeights]);
+  }, [selection, viewType, pointSize, maxPoints, qScoreThreshold, heatmapOpacity, heatmapGridSize, blendedHeatmapUpperBound, pairedTranscripts, focusedTranscript, transcriptColorOverrides, geneWeights, useZScore]);
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'transcripts', serialize: serializeTranscriptsShare, dropped: shareDropped }),
     [serializeTranscriptsShare, shareDropped]
@@ -416,13 +425,13 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     setScoreValues(null);
     setScoreRange(null);
     setScoreMissing([]);
-  }, [selection, geneWeights, selectedDatasetUUID]);
+  }, [selection, geneWeights, useZScore, selectedDatasetUUID]);
 
   const handleCalculateScore = useCallback(() => {
     if (!selectedDatasetUUID || selection.length < 2) return;
     const genes = selection.map(s => s.label);
     setScoreCalculating(true);
-    loadCellScores(ROOT_URL, selectedDatasetUUID, genes, geneWeights)
+    loadCellScores(ROOT_URL, selectedDatasetUUID, genes, geneWeights, useZScore)
       .then(({ scoreValues: vals, scoreRange: range, missingGenes }) => {
         setScoreValues(vals.length > 0 ? vals : null);
         setScoreRange(vals.length > 0 ? range : null);
@@ -434,7 +443,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
         setScoreRange(null);
       })
       .finally(() => setScoreCalculating(false));
-  }, [selectedDatasetUUID, selection, geneWeights]);
+  }, [selectedDatasetUUID, selection, geneWeights, useZScore]);
 
   // Reset every weight back to the default (1.0 = equal weighting).
   const handleResetWeights = useCallback(() => {
@@ -862,10 +871,48 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
               </Box>
 
             {isScoresMode && (
-              <Alert severity="info" sx={{ mt: 1, mb: 0.5, py: 0, }}>
-                Gene score is calculated as a weighted average. Weights default to 1.0
-                (a simple average); adjust them per gene below. 
-              </Alert>
+              <FormControl sx={{ mt: 1, mb: 0.5 }}>
+                <FormLabel sx={{ fontSize: '0.8rem' }}>Score genes as:</FormLabel>
+                <RadioGroup
+                  value={useZScore ? 'zscore' : 'expression'}
+                  onChange={(e) => setUseZScore(e.target.value === 'zscore')}
+                >
+                  <FormControlLabel
+                    value="expression"
+                    control={<Radio size="small" sx={{ py: 0.25 }} />}
+                    label={
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <Typography variant="body2">Weighted mean of expression</Typography>
+                        <Tooltip
+                          arrow
+                          title="Each cell's score is the weighted mean of the selected genes' expression. Weights default to 1.0 (a simple average); adjust them per gene below."
+                        >
+                          <Box sx={{ display: 'flex', color: 'text.secondary' }}>
+                            <IconifyIcon icon="mdi:information-outline" width={16} height={16} />
+                          </Box>
+                        </Tooltip>
+                      </Box>
+                    }
+                  />
+                  <FormControlLabel
+                    value="zscore"
+                    control={<Radio size="small" sx={{ py: 0.25 }} />}
+                    label={
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <Typography variant="body2">Weighted mean of Z scores</Typography>
+                        <Tooltip
+                          arrow
+                          title="Each gene is first standardized across all cells (subtract its mean, divide by its standard deviation), then the weighted mean is taken. This lets genes on different expression scales contribute comparably. Weights default to 1.0; adjust them per gene below."
+                        >
+                          <Box sx={{ display: 'flex', color: 'text.secondary' }}>
+                            <IconifyIcon icon="mdi:information-outline" width={16} height={16} />
+                          </Box>
+                        </Tooltip>
+                      </Box>
+                    }
+                  />
+                </RadioGroup>
+              </FormControl>
             )}
 
             {isPairedMode && (

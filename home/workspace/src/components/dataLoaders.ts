@@ -424,11 +424,16 @@ export const useCellExpressionData = (ROOT_URL: string, uuid: string | null, gen
 // - Per cell, non-finite expression entries are skipped (their weight excluded
 //   from that cell's denominator) so NaNs don't poison a cell.
 // - A cell with no finite contributions is left as NaN (rendered grey by viridis).
+// - When `useZScore` is true, each gene's expression is standardized across cells
+//   (subtract the gene's mean, divide by its population std) BEFORE the weighted
+//   average, so genes on different expression scales contribute comparably. Genes
+//   with zero variance contribute 0 (their std is treated as 1 to avoid /0).
 export const loadCellScores = async (
   ROOT_URL: string,
   uuid: string,
   genes: string[],
-  weights: Record<string, number>
+  weights: Record<string, number>,
+  useZScore = false
 ): Promise<{ scoreValues: Float32Array; scoreRange: [number, number]; missingGenes: string[] }> => {
   const names = await loadCellExpressionGeneNames(ROOT_URL, uuid);
 
@@ -463,10 +468,35 @@ export const loadCellScores = async (
       weightedSum = new Float64Array(nCells);
       weightTotal = new Float64Array(nCells);
     }
+
+    // When standardizing, first pass computes this gene's mean/std over finite
+    // cells; zero variance falls back to std=1 so a flat gene contributes 0.
+    let mean = 0;
+    let std = 1;
+    if (useZScore) {
+      let sum = 0;
+      let sumSq = 0;
+      let count = 0;
+      for (let i = 0; i < nCells; i++) {
+        const v = values[i];
+        if (Number.isFinite(v)) {
+          sum += v;
+          sumSq += v * v;
+          count += 1;
+        }
+      }
+      if (count > 0) {
+        mean = sum / count;
+        const variance = sumSq / count - mean * mean;
+        std = variance > 0 ? Math.sqrt(variance) : 1;
+      }
+    }
+
     for (let i = 0; i < nCells; i++) {
       const v = values[i];
       if (Number.isFinite(v)) {
-        weightedSum![i] += weight * v;
+        const contribution = useZScore ? (v - mean) / std : v;
+        weightedSum![i] += weight * contribution;
         weightTotal![i] += weight;
       }
     }

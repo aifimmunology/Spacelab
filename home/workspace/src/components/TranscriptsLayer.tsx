@@ -9,6 +9,7 @@ import {
   Checkbox,
   Alert,
   Button,
+  IconButton,
   Link,
   ToggleButton,
   ToggleButtonGroup,
@@ -189,6 +190,24 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
   useEffect(() => {
     setPasteNotFound([]);
   }, [selectedDatasetUUID]);
+
+  // Dismissible mode-specific notices. Keyed by a short id; reset whenever the
+  // view type changes so a re-entered mode shows its notice again.
+  const [dismissedAlerts, setDismissedAlerts] = useState<Record<string, boolean>>({});
+  const dismissAlert = useCallback((key: string) => {
+    setDismissedAlerts(prev => ({ ...prev, [key]: true }));
+  }, []);
+  useEffect(() => {
+    setDismissedAlerts({});
+  }, [viewType]);
+
+  // Whether the mode-specific help notice (heatmap / paired / counts) is revealed.
+  // Hidden by default behind the info button next to the view-mode toggle, and
+  // collapsed again whenever the view type changes.
+  const [showModeHelp, setShowModeHelp] = useState(false);
+  useEffect(() => {
+    setShowModeHelp(false);
+  }, [viewType]);
 
 
   // Paired Mode State
@@ -843,9 +862,23 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
         ) : (
           <>
             <Box sx={{ mb: 2 }}>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-                View transcripts as:
-              </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                <Typography variant="body2" color="text.secondary">
+                  View transcripts as:
+                </Typography>
+                {(viewType === 'heatmap' || isPairedMode || isCountsMode || isScoresMode) && (
+                  <Tooltip title={showModeHelp ? 'Hide info' : 'About this view'} arrow>
+                    <IconButton
+                      size="small"
+                      onClick={() => setShowModeHelp(v => !v)}
+                      color={showModeHelp ? 'primary' : 'default'}
+                      sx={{ ml: 0.5, p: 0.25 }}
+                    >
+                      <IconifyIcon icon="mdi:information-outline" width={16} height={16} />
+                    </IconButton>
+                  </Tooltip>
+                )}
+              </Box>
               <ToggleButtonGroup
                 color="primary"
                 value={menuAlignment}
@@ -863,6 +896,31 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                 <ToggleButton value="scores">Scores</ToggleButton>
               </ToggleButtonGroup>
             </Box>
+
+            {/* Mode-specific help notice, revealed by the info button above. */}
+            {showModeHelp && (isPairedMode || viewType === 'heatmap' || isCountsMode || isScoresMode) && (
+              <Alert severity="info" onClose={() => setShowModeHelp(false)} sx={{ mb: 1, py: 0 }}>
+                {isPairedMode
+                  ? "The paired heatmap bins and normalizes counts for each gene to show overlaping regions of high expression. Increasing the bin size or decreasing the upper bound in the settings may help visualize weaker signals."
+                  : viewType === 'heatmap'
+                    ? "The heatmap aggregates counts in real-time to show local transcript density based on the current view."
+                    : isScoresMode
+                      ? "Cell polygons are colored by a per-cell gene score: the weighted mean of the selected genes' expression (or Z scores). Adjust each gene's weight below, then click Calculate."
+                      : "Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the Cells layer settings."}
+              </Alert>
+            )}
+            {/* Paired selection status stays visible (it's live feedback, not help). */}
+            {isPairedMode && !dismissedAlerts.paired && (
+              <Alert
+                severity={pairCount === 2 ? "success" : "warning"}
+                onClose={() => dismissAlert('paired')}
+                sx={{ mb: 1, py: 0, alignItems: 'center' }}
+              >
+                {pairCount === 2
+                  ? "2 genes selected."
+                  : "Select 2 genes to view paired heatmap."}
+              </Alert>
+            )}
 
               <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
                 <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
@@ -962,19 +1020,6 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                     )}
                   </>
                 )}
-              </Box>
-            )}
-
-            {isPairedMode && (
-              <Box sx={{ mb: 1.5 }}>
-                <Alert
-                  severity={pairCount === 2 ? "success" : "warning"}
-                  sx={{ py: 0, alignItems: 'center' }}
-                >
-                  {pairCount === 2
-                    ? "2 genes selected."
-                    : "Select 2 genes to view paired heatmap."}
-                </Alert>
               </Box>
             )}
 
@@ -1152,22 +1197,23 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                 {expressionLoading ? (
                   <CustomLoadingCircle size={20} text="Loading expression..." />
                 ) : expressionRange ? (
-                  <ContinuousColorBar range={expressionRange} />
-                ) : focusedTranscript ? (
-                  <Alert severity="info">
+                  <Box sx={{ maxWidth: 260 }}>
+                    <ContinuousColorBar range={expressionRange} />
+                  </Box>
+                ) : focusedTranscript && !dismissedAlerts.countsNoExpr ? (
+                  <Alert severity="info" onClose={() => dismissAlert('countsNoExpr')}>
                     No per-cell gene expression found for this data set. Consider using the heat map.
                   </Alert>
                 ) : null}
-                <Alert severity="info" sx={{ mt: 1}}>
-                  Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the Cells layer settings.
-                </Alert>
               </Box>
             ) : isScoresMode ? (
               <Box sx={{ mt: 2 }}>
                 {selection.length < 2 ? (
-                  <Alert severity="info">
-                    Select 2+ genes to compute a per-cell gene score.
-                  </Alert>
+                  !dismissedAlerts.scoresSelect && (
+                    <Alert severity="info" onClose={() => dismissAlert('scoresSelect')}>
+                      Select 2+ genes to compute a per-cell gene score.
+                    </Alert>
+                  )
                 ) : (
                   <>
                     <Button
@@ -1213,9 +1259,10 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
     // Counts mode has no transcript-specific settings — the relevant controls
     // (polygon opacity / outline / resolution) live in the Cells layer settings.
     if (isCountsMode || isScoresMode) {
+      if (dismissedAlerts.settingsInfo) return null;
       return (
         <Box sx={{ p: 1 }}>
-          <Alert severity="info" >
+          <Alert severity="info" onClose={() => dismissAlert('settingsInfo')}>
             {isScoresMode ? 'Scores' : 'Counts'} mode colors the cell polygons by expression. Adjust opacity, outline, and resolution in the Cells layer settings.
           </Alert>
         </Box>

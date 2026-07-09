@@ -414,6 +414,110 @@ export const useCellExpressionData = (ROOT_URL: string, uuid: string | null, gen
   return { expressionValues, expressionRange, loading };
 };
 
+// Computes a per-cell gene score = weighted mean of the selected genes'
+// per-cell expression from cells/X: score(cell) = Σ(wᵢ·exprᵢ) / Σ(wᵢ), over the
+// genes that resolve to a column in X. Used by the transcripts "Scores" view to
+// color cell polygons (same viridis overlay as "Counts"). Unlike the live counts
+// hook, this is a plain async fn invoked on a "Calculate" click.
+// - Genes absent from cells/X are dropped entirely (returned in `missingGenes`)
+//   and never contribute to numerator or denominator.
+// - Per cell, non-finite expression entries are skipped (their weight excluded
+//   from that cell's denominator) so NaNs don't poison a cell.
+// - A cell with no finite contributions is left as NaN (rendered grey by viridis).
+// - When `useZScore` is true, each gene's expression is standardized across cells
+//   (subtract the gene's mean, divide by its population std) BEFORE the weighted
+//   average, so genes on different expression scales contribute comparably. Genes
+//   with zero variance contribute 0 (their std is treated as 1 to avoid /0).
+export const loadCellScores = async (
+  ROOT_URL: string,
+  uuid: string,
+  genes: string[],
+  weights: Record<string, number>,
+  useZScore = false
+): Promise<{ scoreValues: Float32Array; scoreRange: [number, number]; missingGenes: string[] }> => {
+  const names = await loadCellExpressionGeneNames(ROOT_URL, uuid);
+
+  const missingGenes: string[] = [];
+  const resolved: { col: number; weight: number }[] = [];
+  for (const gene of genes) {
+    const colIdx = names.indexOf(gene);
+    if (colIdx === -1) {
+      missingGenes.push(gene);
+      continue;
+    }
+    const w = weights[gene];
+    resolved.push({ col: colIdx, weight: Number.isFinite(w) ? w : 1.0 });
+  }
+
+  if (resolved.length === 0) {
+    return { scoreValues: new Float32Array(0), scoreRange: [0, 1], missingGenes };
+  }
+
+  const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/X/`);
+  const xArr = await zarr.open(xStore, { kind: 'array' });
+
+  let nCells = 0;
+  let weightedSum: Float64Array | null = null;
+  let weightTotal: Float64Array | null = null;
+
+  for (const { col, weight } of resolved) {
+    const colData = await zarr.get(xArr, [null, col]);
+    const values = colData.data as ArrayLike<number>;
+    if (!weightedSum) {
+      nCells = values.length;
+      weightedSum = new Float64Array(nCells);
+      weightTotal = new Float64Array(nCells);
+    }
+
+    // When standardizing, first pass computes this gene's mean/std over finite
+    // cells; zero variance falls back to std=1 so a flat gene contributes 0.
+    let mean = 0;
+    let std = 1;
+    if (useZScore) {
+      let sum = 0;
+      let sumSq = 0;
+      let count = 0;
+      for (let i = 0; i < nCells; i++) {
+        const v = values[i];
+        if (Number.isFinite(v)) {
+          sum += v;
+          sumSq += v * v;
+          count += 1;
+        }
+      }
+      if (count > 0) {
+        mean = sum / count;
+        const variance = sumSq / count - mean * mean;
+        std = variance > 0 ? Math.sqrt(variance) : 1;
+      }
+    }
+
+    for (let i = 0; i < nCells; i++) {
+      const v = values[i];
+      if (Number.isFinite(v)) {
+        const contribution = useZScore ? (v - mean) / std : v;
+        weightedSum![i] += weight * contribution;
+        weightTotal![i] += weight;
+      }
+    }
+  }
+
+  const scoreValues = new Float32Array(nCells);
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < nCells; i++) {
+    const denom = weightTotal![i];
+    const score = denom > 0 ? weightedSum![i] / denom : NaN;
+    scoreValues[i] = score;
+    if (Number.isFinite(score)) {
+      if (score < min) min = score;
+      if (score > max) max = score;
+    }
+  }
+
+  return { scoreValues, scoreRange: min <= max ? [min, max] : [0, 1], missingGenes };
+};
+
 export const useOMEZarrConfig = (loader: any) => {
   const [config, setConfig] = useState<TiffConfig | undefined>();
 

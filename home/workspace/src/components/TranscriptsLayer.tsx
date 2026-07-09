@@ -872,6 +872,8 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                       size="small"
                       onClick={() => setShowModeHelp(v => !v)}
                       color={showModeHelp ? 'primary' : 'default'}
+                      aria-label={showModeHelp ? 'Hide info about this view' : 'About this view'}
+                      aria-pressed={showModeHelp}
                       sx={{ ml: 0.5, p: 0.25 }}
                     >
                       <IconifyIcon icon="mdi:information-outline" width={16} height={16} />

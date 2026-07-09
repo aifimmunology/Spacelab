@@ -115,6 +115,8 @@ export const useCellsLayer = (
   });
 
   const [polygonOpacity, setPolygonOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.75);
+  // Outline line width (pixels), used when cells are shown as outlines.
+  const [polygonLineWidth, setPolygonLineWidth] = usePerDatasetState<number>(selectedDatasetUUID, 2);
   const [layerVisibility, setLayerVisibility] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
   const [cellsMenuAlignment, setCellsMenuAlignment] = usePerDatasetState<string>(selectedDatasetUUID, 'solid');
   const [polygonResolutionLevel, setPolygonResolutionLevel] = usePerDatasetState<PolygonResolutionLevelType>(selectedDatasetUUID, "medium");
@@ -261,7 +263,13 @@ export const useCellsLayer = (
           isCategorical = false;
         }
 
-        if (!isCategorical) {
+        // Cluster annotations are cluster IDs, not measurements: even when the
+        // data are stored as a plain numeric array (no `categories`), any option
+        // whose name contains "cluster" (clusters, clustering, leiden_clusters,
+        // …) must be colored as discrete categories, never as a continuous scale.
+        const isClusterName = /cluster/i.test(selectedKey);
+
+        if (!isCategorical && !isClusterName) {
           // --- CONTINUOUS PATH ---
           const valStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
           const valArr = await zarr.open(valStore, { kind: 'array' });
@@ -294,12 +302,32 @@ export const useCellsLayer = (
           return;
         }
 
-        cats = attrs['categories'];
+        if (!isCategorical && isClusterName) {
+          // --- NUMERIC CLUSTER → SYNTHESIZED CATEGORICAL ---
+          // No stored `categories`, so build them from the distinct integer
+          // cluster IDs (sorted ascending) and remap each cell to that category's
+          // index, mirroring the shape of a real categorical column.
+          const valStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
+          const valArr = await zarr.open(valStore, { kind: 'array' });
+          const valChunk = await zarr.get(valArr);
+          const raw = valChunk.data as ArrayLike<number>;
 
-        const codeStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`);
-        const codeArrZarr = await zarr.open(codeStore, { kind: 'array' });
-        const codes = await zarr.get(codeArrZarr);
-        codeData = codes.data as Uint8Array;
+          const uniqueSorted = Array.from(new Set(Array.from(raw as ArrayLike<number>)))
+            .filter((v) => Number.isFinite(v))
+            .sort((a, b) => a - b);
+          const codeOf = new Map<number, number>(uniqueSorted.map((v, i) => [v, i]));
+
+          cats = uniqueSorted.map((v) => String(v));
+          codeData = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) codeData[i] = codeOf.get(raw[i]) ?? 0;
+        } else {
+          cats = attrs['categories'];
+
+          const codeStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`);
+          const codeArrZarr = await zarr.open(codeStore, { kind: 'array' });
+          const codes = await zarr.get(codeArrZarr);
+          codeData = codes.data as Uint8Array;
+        }
 
       } else {
         const obsStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`);
@@ -429,13 +457,14 @@ export const useCellsLayer = (
     if (!parsedCellsShare || cellsSettingsRestoredRef.current || !selectedDatasetUUID) return;
     cellsSettingsRestoredRef.current = true;
     if (parsedCellsShare.opacity !== undefined) setPolygonOpacity(parsedCellsShare.opacity);
+    if (parsedCellsShare.lineWidth !== undefined) setPolygonLineWidth(parsedCellsShare.lineWidth);
     if (parsedCellsShare.renderAs !== undefined) setCellsMenuAlignment(parsedCellsShare.renderAs);
     if (parsedCellsShare.resolution !== undefined) {
       setPolygonResolutionLevel(parsedCellsShare.resolution);
       resolutionDefaultedRef.current.add(selectedDatasetUUID);
     }
     if (parsedCellsShare.colors) setCellColorOverrides(parsedCellsShare.colors);
-  }, [parsedCellsShare, selectedDatasetUUID, setPolygonOpacity, setCellsMenuAlignment, setPolygonResolutionLevel, setCellColorOverrides]);
+  }, [parsedCellsShare, selectedDatasetUUID, setPolygonOpacity, setPolygonLineWidth, setCellsMenuAlignment, setPolygonResolutionLevel, setCellColorOverrides]);
 
   // Serializes the annotation dropdown value, the categories toggled off (by name),
   // and the cell display settings. Color overrides are omitted when none are set.
@@ -443,10 +472,11 @@ export const useCellsLayer = (
     annotation: cellsDataState.cellAnnotationsSelection?.value ?? null,
     hidden: cellsDataState.cellAnnotationsCats.filter((_, i) => layerVisibility[i] === false),
     opacity: polygonOpacity,
+    lineWidth: polygonLineWidth,
     renderAs: cellsMenuAlignment,
     resolution: polygonResolutionLevel,
     ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
-  }), [cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, layerVisibility, polygonOpacity, cellsMenuAlignment, polygonResolutionLevel, cellColorOverrides]);
+  }), [cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, polygonResolutionLevel, cellColorOverrides]);
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'cells', serialize: serializeCellsShare, dropped: shareDropped }),
     [serializeCellsShare, shareDropped]
@@ -594,10 +624,10 @@ export const useCellsLayer = (
         visible: cellsLayerVisible,
         //@ts-ignore
         getColor: getExpressionColor,
+        widthUnits: 'pixels',
         widthMinPixels: 0.5,
-        widthMaxPixels: 5,
-        widthScale: 2,
-        getWidth: 3,
+        widthMaxPixels: 20,
+        getWidth: polygonLineWidth,
         opacity: polygonOpacity,
         jointRounded: false,
         miterLimit: 0,
@@ -659,10 +689,10 @@ export const useCellsLayer = (
           visible: cellsLayerVisible,
           //@ts-ignore
           getColor: getContinuousColor,
+          widthUnits: 'pixels',
           widthMinPixels: 0.5,
-          widthMaxPixels: 5,
-          widthScale: 2,
-          getWidth: 3,
+          widthMaxPixels: 20,
+          getWidth: polygonLineWidth,
           opacity: polygonOpacity,
           jointRounded: false,
           miterLimit: 0,
@@ -719,10 +749,10 @@ export const useCellsLayer = (
           _pathType: 'open',
           visible: cellsLayerVisible,
           getColor: fillColor,
+          widthUnits: 'pixels',
           widthMinPixels: 0.5,
-          widthMaxPixels: 5,
-          widthScale: 2,
-          getWidth: 3,
+          widthMaxPixels: 20,
+          getWidth: polygonLineWidth,
           opacity: polygonOpacity,
           jointRounded: false,
           miterLimit: 0,
@@ -736,7 +766,7 @@ export const useCellsLayer = (
     }
 
     return layers;
-  }, [binaryPolygonData, layerVisibility, polygonOpacity, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType, expressionActive, expressionColors, expressionBinaryPolygonData, expressionOverride?.values, expressionOverride?.gene]);
+  }, [binaryPolygonData, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType, expressionActive, expressionColors, expressionBinaryPolygonData, expressionOverride?.values, expressionOverride?.gene]);
 
   // ---- Cells sidebar panel (annotation dropdown, legend, proportion bars) ----
   const renderControls = () => (
@@ -1008,10 +1038,21 @@ export const useCellsLayer = (
                 .map((parentKey) => (
                   <Box key={parentKey} sx={{ mb: 1.5 }}>
                     <Box
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={!collapsedCellGroups[parentKey]}
+                      aria-label={`${collapsedCellGroups[parentKey] ? 'Expand' : 'Collapse'} ${parentKey}`}
                       onClick={() => setCollapsedCellGroups(prev => ({ ...prev, [parentKey]: !prev[parentKey] }))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setCollapsedCellGroups(prev => ({ ...prev, [parentKey]: !prev[parentKey] }));
+                        }
+                      }}
                       sx={{ display: 'flex', alignItems: 'center', cursor: 'pointer', mt: 1 }}
                     >
-                      <IconButton size="small" sx={{ p: 0, mr: 0.5 }}>
+                      {/* Decorative chevron — the row above is the real toggle control. */}
+                      <IconButton size="small" tabIndex={-1} aria-hidden sx={{ p: 0, mr: 0.5 }}>
                         <Icon
                           icon={collapsedCellGroups[parentKey] ? 'material-symbols-light:chevron-right' : 'material-symbols-light:keyboard-arrow-down'}
                           width={20}
@@ -1062,6 +1103,24 @@ export const useCellsLayer = (
         setCellsMenuAlignment={setCellsMenuAlignment}
         handleCellsMenuTypeChange={handleCellsMenuTypeChange}
       />
+
+      {cellsMenuAlignment === 'outline' && (
+        <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+          <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+            Line width
+          </Typography>
+          <Slider
+            value={polygonLineWidth}
+            onChange={(_, value) => setPolygonLineWidth(value as number)}
+            aria-label="Outline line width"
+            valueLabelDisplay="auto"
+            step={0.5}
+            min={0.5}
+            max={10}
+            sx={{ flexGrow: 1 }}
+          />
+        </Box>
+      )}
 
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
         <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>

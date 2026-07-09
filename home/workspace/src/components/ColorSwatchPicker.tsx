@@ -46,6 +46,7 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({ color, onC
                     <IconButton
                         size="small"
                         onClick={handleIconClick}
+                        aria-label="Change color"
                         sx={{ p: 0.25, mr: iconOnly ? 0 : 1 }}
                     >
                         <IconifyIcon icon="material-symbols-light:palette-outline" width={20} height={20} />

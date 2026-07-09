@@ -120,10 +120,32 @@ const App: React.FC = () => {
   }, []);
 
   const theme = useMemo(() => createTheme({
-    palette: { mode },
+    palette: {
+      mode,
+      // In dark mode MUI's default primary is a light blue (#90caf9); use a
+      // deeper blue instead so buttons, selected chips and active states read
+      // better against the dark surfaces. Light mode keeps the default blue.
+      ...(mode === 'dark'
+        ? { primary: { main: '#1976d2', contrastText: '#fff' } }
+        : {}),
+    },
+    shape: { borderRadius: 8 },
     typography: {
       fontFamily: '"AllenInstitutePlusText", "Roboto", "Helvetica", "Arial", sans-serif',
-    }
+      // Buttons read as UI labels, not shouted headings.
+      button: { textTransform: 'none', fontWeight: 600 },
+    },
+    components: {
+      // A single consistent tooltip delay app-wide (was repeated inline everywhere).
+      MuiTooltip: {
+        defaultProps: { arrow: true, enterDelay: 250 },
+      },
+      // Slightly calmer default elevation for the many paper surfaces (panels,
+      // menus, cards) — consistent instead of ad-hoc boxShadow values.
+      MuiButton: {
+        defaultProps: { disableElevation: true },
+      },
+    },
   }), [mode]);
 
   const [sidebarVisible] = useState(true);
@@ -305,11 +327,12 @@ const App: React.FC = () => {
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, cells.layerVisibility, pairedTranscripts,
     cells.cellColorOverrides, cells.celltypeHierarchy, tissueManifestEntry,
     cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange,
-    expressionGene, expressionRange, image.imageLegend);
+    expressionGene, expressionRange, image.imageLegend,
+    cellsLayerVisible, dataVisibility.transcripts !== false);
 
   return (
     <ThemeProvider theme={theme}>
-      <CssBaseline />
+      <CssBaseline enableColorScheme />
       <Container
         disableGutters
         maxWidth={false}
@@ -317,7 +340,9 @@ const App: React.FC = () => {
           padding: 0,
           margin: 0,
           width: '100vw',
-          height: '100vh',
+          // dvh tracks the *visible* viewport as mobile browser chrome shows/hides,
+          // so the canvas isn't cut off behind the address bar (100vh overshoots).
+          height: '100dvh',
           backgroundColor: 'black',
         }}
       >
@@ -371,12 +396,13 @@ const App: React.FC = () => {
         ) : cells.polygonLoading || !image.loader || !image.viewState ? (
           <TissueLoadingScreen heightOffset={HEADER_HEIGHT} />
         ) : (
-          <Box sx={{ position: 'relative', width: '100vw', height: `calc(100vh - ${uiHidden ? 0 : HEADER_HEIGHT}px)` }}>
+          <Box sx={{ position: 'relative', width: '100vw', height: `calc(100dvh - ${uiHidden ? 0 : HEADER_HEIGHT}px)` }}>
             {/* Restore-UI button — only shown in the clean/hidden view. */}
             {uiHidden && (
               <Tooltip enterDelay={250} title="Show interface" arrow>
                 <IconButton
                   onClick={() => setUiHidden(false)}
+                  aria-label="Show interface"
                   sx={{
                     position: 'absolute',
                     top: 12,
@@ -401,7 +427,7 @@ const App: React.FC = () => {
                   zIndex: 10,
                   px: 1.5,
                   py: 0.75,
-                  borderRadius: 2,
+                  borderRadius: 1,
                   backgroundColor: 'background.paper',
                   boxShadow: 3,
                   opacity: 0.92,

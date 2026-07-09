@@ -69,7 +69,11 @@ export const handleImageDownload = async (
   expressionRange?: [number, number] | null,
   // Tissue image markers currently displayed (visible active channels): the
   // marker name + the color it's rendered with. Empty when the layer is hidden.
-  imageMarkers: { name: string; color: [number, number, number] }[] = []
+  imageMarkers: { name: string; color: [number, number, number] }[] = [],
+  // Whole-layer visibility (the sidebar eye toggles). When a data layer is
+  // hidden it's dropped from the legend, mirroring the on-screen view.
+  cellsLayerVisible: boolean = true,
+  transcriptsLayerVisible: boolean = true
 ) => {
   const deckComponent = deckRef.current;
   if (!deckComponent) {
@@ -129,7 +133,8 @@ export const handleImageDownload = async (
     cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
     layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy,
-    cellsAnnotationType, cellsContinuousRange, expressionGene, expressionRange, imageMarkers);
+    cellsAnnotationType, cellsContinuousRange, expressionGene, expressionRange, imageMarkers,
+    cellsLayerVisible, transcriptsLayerVisible);
 
   // generate filename
   const now = new Date();
@@ -210,12 +215,12 @@ const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement
 const drawLegendsPanel = async (
   ctx: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
-  cellAnnotationsSelection: { label: string; value: string } | null,
+  cellAnnotationsSelectionArg: { label: string; value: string } | null,
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMapType,
   transcriptsViewType: string,
   transcriptHeatmapCountRange: [number, number],
-  transcriptSelection: TranscriptsDropdownSelectionType,
+  transcriptSelectionArg: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][],
   layerVisibility: Record<string, boolean>,
   pairedTranscripts: string[],
@@ -225,8 +230,16 @@ const drawLegendsPanel = async (
   cellsContinuousRange?: [number, number] | null,
   expressionGene?: string | null,
   expressionRange?: [number, number] | null,
-  imageMarkers: { name: string; color: [number, number, number] }[] = []
+  imageMarkers: { name: string; color: [number, number, number] }[] = [],
+  cellsLayerVisible: boolean = true,
+  transcriptsLayerVisible: boolean = true
 ) => {
+  // A hidden data layer (sidebar eye toggle off) is dropped from the legend, so
+  // treat its selection as empty — mirroring the tissue markers, which arrive
+  // empty when their layer is hidden.
+  const cellAnnotationsSelection = cellsLayerVisible ? cellAnnotationsSelectionArg : null;
+  const transcriptSelection = transcriptsLayerVisible ? transcriptSelectionArg : ([] as typeof transcriptSelectionArg);
+
   // In "counts" mode the polygons are colored by the focused gene's expression,
   // which OVERRIDES the cell annotation — so only the expression scale legend is
   // shown (no cell-annotation legend), similar to the heatmap.
@@ -451,6 +464,23 @@ const drawLegendsPanel = async (
     ctx.textAlign = "right";
     ctx.fillText(formatContinuousValue(max), barX + barWidth, barY + barHeight + 4);
     ctx.textAlign = "left"; // reset for subsequent drawing
+  }
+
+  // Tissue markers section — a color swatch + marker name per displayed channel,
+  // in its own column (top-aligned with the cell annotations title). Mirrors the
+  // on-screen tissue-image legend; only the currently visible active markers are
+  // passed in (see useImageLayer's imageLegend).
+  if (imageMarkers.length > 0) {
+    const markersX = startX + markersColumnIndex * columnWidth;
+    drawSectionTitle(ctx, "Markers", markersX - 5, currentY);
+    drawLegendItems(
+      ctx,
+      imageMarkers.map((m) => m.name),
+      imageMarkers.map((m) => m.color),
+      markersX,
+      currentY + 35,
+      true
+    );
   }
 
   // Transcripts section (only if there are transcripts, drawn at the bottom left).

@@ -305,7 +305,8 @@ const App: React.FC = () => {
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, cells.layerVisibility, pairedTranscripts,
     cells.cellColorOverrides, cells.celltypeHierarchy, tissueManifestEntry,
     cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange,
-    expressionGene, expressionRange, image.imageLegend);
+    expressionGene, expressionRange, image.imageLegend,
+    cellsLayerVisible, dataVisibility.transcripts !== false);
 
   return (
     <ThemeProvider theme={theme}>

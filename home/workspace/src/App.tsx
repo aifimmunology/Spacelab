@@ -120,7 +120,15 @@ const App: React.FC = () => {
   }, []);
 
   const theme = useMemo(() => createTheme({
-    palette: { mode },
+    palette: {
+      mode,
+      // In dark mode MUI's default primary is a light blue (#90caf9); use a
+      // deeper blue instead so buttons, selected chips and active states read
+      // better against the dark surfaces. Light mode keeps the default blue.
+      ...(mode === 'dark'
+        ? { primary: { main: '#1976d2', contrastText: '#fff' } }
+        : {}),
+    },
     shape: { borderRadius: 8 },
     typography: {
       fontFamily: '"AllenInstitutePlusText", "Roboto", "Helvetica", "Arial", sans-serif',

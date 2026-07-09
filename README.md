@@ -77,6 +77,13 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.17.0
+- Score cell polygons by a weighted gene signature in the transcripts view: enter a set of genes (with optional per-gene weights) to color cells by their combined gene score, with the score scale included in the downloaded image.
+- Added an option to calculate gene scores as the mean of per-gene z-scores.
+- Improved the gene-weights UX and various transcripts-view refinements, plus clearer alert messages.
+- Updated the header icons.
+- Data prep: use log1p normalization for expression (and skip it for gene-score inputs).
+
 ### 0.16.0
 - Added a "Counts" option to the transcripts view: color the cell polygons by a gene's per-cell expression (from `cells.X`) with the viridis scale, overriding the current cell annotation. Click a gene in the legend to show it, and the downloaded image includes that gene's expression scale legend.
 - The most recent of "counts" vs. a cell annotation always wins — selecting a cell annotation exits counts mode (defaulting the transcripts view back to points).

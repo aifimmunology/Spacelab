@@ -64,7 +64,7 @@ function TissueViewerHelp({
         </LayerSection>
 
         <LayerSection
-          icon="material-symbols-light:share"
+          icon="material-symbols-light:content-copy"
           title="Share View"
         >
           Copy a shareable link that reproduces the current view — the selected

@@ -1,12 +1,31 @@
 import React from 'react';
-import { formatScaleBarDistance } from '../utils/functions';
+import { niceScaleBarDistance } from '../utils/functions';
 
 interface SizeLegendProps {
   viewState: any;
   omeTiffConfig: any;
 }
 
+// Target on-screen bar length (px). The bar snaps to whatever "nice" round
+// distance sits closest to this, so its actual rendered width breathes around
+// this value (roughly 0.67x–1.33x) as you zoom — the transition below animates
+// those changes so they grow/shrink smoothly rather than jumping.
+const TARGET_PX = 150;
+
 const SizeLegend: React.FC<SizeLegendProps> = ({ viewState, omeTiffConfig }) => {
+  const zoom = viewState?.detail?.zoom;
+  const ready = zoom !== undefined;
+
+  // µm represented by a single screen pixel at the current zoom.
+  const physicalSizeX = omeTiffConfig?.physical_size_x || 0.2125;
+  const umPerPixel = ready ? physicalSizeX / Math.pow(2, zoom) : 0;
+
+  // Snap the ~TARGET_PX-worth of distance to a clean round number, then derive
+  // the bar's pixel width from that snapped distance so the label and the bar
+  // always agree.
+  const { distanceUm, label } = niceScaleBarDistance(umPerPixel * TARGET_PX);
+  const barWidthPx = ready && umPerPixel > 0 ? distanceUm / umPerPixel : TARGET_PX;
+
   return (
     <div
       style={{
@@ -24,24 +43,18 @@ const SizeLegend: React.FC<SizeLegendProps> = ({ viewState, omeTiffConfig }) => 
         fontSize: "14px",
       }}
     >
-      <div id="size-legend-text">
-        {(() => {
-          if (viewState?.detail?.zoom === undefined) return '... μm';
-
-          const physicalSizeX = omeTiffConfig?.physical_size_x || 0.2125;
-          const distanceUm = (physicalSizeX * 300) / Math.pow(2, viewState.detail.zoom);
-
-          return formatScaleBarDistance(distanceUm);
-        })()}
-      </div>
+      <div id="size-legend-text">{ready ? label : '… μm'}</div>
 
       <div
+        id="size-legend-bar"
         style={{
-          width: '300px',
-          height: "10px",
-          borderRight: "1px solid white",
-          borderLeft: "1px solid white",
-          borderBottom: "1px solid white",
+          width: `${barWidthPx}px`,
+          height: "4px",
+          backgroundColor: "white",
+          borderRadius: "2px",
+          // Smoothly grow/shrink the bar as the snapped distance steps between
+          // nice values during zoom, instead of snapping instantly.
+          transition: "width 250ms ease",
         }}
       />
     </div>

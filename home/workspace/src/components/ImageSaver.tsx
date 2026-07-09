@@ -157,38 +157,54 @@ export const handleImageDownload = async (
 };
 
 
+// Mirrors the on-screen SizeLegend exactly: the same snapped label and the same
+// rendered bar length (read straight off the DOM so the exported bar matches
+// whatever is currently displayed), drawn as a rounded pill with the text beside
+// a thick rounded white line. Layout constants match SizeLegend's inline styles.
 const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement) => {
   const legend = document.getElementById("size-legend-text");
-  if (!legend) return;
+  const bar = document.getElementById("size-legend-bar");
+  if (!legend || !bar) return;
 
-  const legendX = canvas.width - 320;
-  const legendY = canvas.height - 50;
-  const legendWidth = 300;
-  const legendHeight = 10;
+  const label = legend.textContent || "";
+  const barWidth = bar.getBoundingClientRect().width || 150;
+  const barHeight = 4;   // matches SizeLegend's bar height
+  const fontSize = 14;   // matches SizeLegend's fontSize
+  const padX = 10;       // matches SizeLegend padding "5px 10px" (horizontal)
+  const padY = 8;
+  const gap = 10;        // matches SizeLegend's flex gap
 
-  // background for the entire legend
+  ctx.font = `${fontSize}px 'AllenInstitutePlusText', sans-serif`;
+  const textWidth = ctx.measureText(label).width;
+
+  const contentWidth = textWidth + gap + barWidth;
+  const boxWidth = contentWidth + padX * 2;
+  const boxHeight = Math.max(fontSize, barHeight) + padY * 2;
+
+  // Anchored bottom-right, 10px from each edge (matching SizeLegend's position).
+  const boxX = canvas.width - 10 - boxWidth;
+  const boxY = canvas.height - 10 - boxHeight;
+  const centerY = boxY + boxHeight / 2;
+
+  // Background pill
   ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
   ctx.beginPath();
-  ctx.roundRect(legendX - 90, legendY - 10, legendWidth + 100, legendHeight + 20, 5);
+  ctx.roundRect(boxX, boxY, boxWidth, boxHeight, 5);
   ctx.fill();
 
-  // Text
+  // Label text (vertically centered)
+  const textX = boxX + padX;
   ctx.fillStyle = "white";
-  ctx.font = "14px 'AllenInstitutePlusText', sans-serif";
-  ctx.textBaseline = "top";
-  ctx.fillText(legend.textContent || "", legendX - 80, legendY - 1);
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillText(label, textX, centerY);
 
-  // Bar lines
-  ctx.strokeStyle = "white";
-  ctx.lineWidth = 1;
-
-  // Left, right, and bottom lines
+  // Thick rounded white line
+  const barX = textX + textWidth + gap;
+  ctx.fillStyle = "white";
   ctx.beginPath();
-  ctx.moveTo(legendX, legendY);
-  ctx.lineTo(legendX, legendY + legendHeight);
-  ctx.lineTo(legendX + legendWidth, legendY + legendHeight);
-  ctx.lineTo(legendX + legendWidth, legendY);
-  ctx.stroke();
+  ctx.roundRect(barX, centerY - barHeight / 2, barWidth, barHeight, barHeight / 2);
+  ctx.fill();
 };
 
 const drawLegendsPanel = async (

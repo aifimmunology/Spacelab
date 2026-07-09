@@ -44,6 +44,33 @@ export const formatScaleBarDistance = (distanceUm: number): string => {
   }
 };
 
+/**
+ * Snap a raw µm distance to a "nice" single-significant-figure value
+ * (…, 2 mm, 1 mm, 900 µm, 800 µm, …, 10 µm, 900 nm, …) so the scale bar always
+ * reads as a clean round number. Returns the snapped distance (in µm) — which the
+ * bar's pixel length is derived from — alongside its formatted label.
+ */
+export const niceScaleBarDistance = (
+  distanceUm: number
+): { distanceUm: number; label: string } => {
+  if (!(distanceUm > 0) || !isFinite(distanceUm)) {
+    return { distanceUm: 0, label: '… μm' };
+  }
+  const pow = Math.pow(10, Math.floor(Math.log10(distanceUm)));
+  const lead = Math.round(distanceUm / pow); // leading digit, 1..10
+  const nice = lead * pow;
+
+  let label: string;
+  if (nice >= 1000) {
+    label = `${Math.round(nice / 1000)} mm`;
+  } else if (nice < 1) {
+    label = `${Math.round(nice * 1000)} nm`;
+  } else {
+    label = `${Math.round(nice)} μm`;
+  }
+  return { distanceUm: nice, label };
+};
+
 export const rgbToHex = (r: number, g: number, b: number): string => {
   return "#" + (1 << 24 | r << 16 | g << 8 | b).toString(16).slice(1).toUpperCase();
 };

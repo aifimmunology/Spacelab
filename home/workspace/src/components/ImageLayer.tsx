@@ -14,7 +14,6 @@ import {
 import type { Channel, OmeTiffDataType } from '../config/types';
 import { useOMEZarrConfig } from './dataLoaders';
 import { ROOT_URL, MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../config/constants';
-import { formatScaleBarDistance } from '../utils/functions';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
 import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
@@ -368,24 +367,16 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     ];
   }, [loader, imageChannelProps, extensions, tissueLayerVisible, handleTileLoad, endTileLoad]);
 
-  // Detail-view pan/zoom handler. Owns the live scale-bar legend update since
-  // the conversion depends on the image's physical pixel size.
+  // Detail-view pan/zoom handler. The scale-bar legend derives its label and bar
+  // length from this view state on re-render (see SizeLegend), so we just store it.
   const handleViewStateChange = useCallback(({ viewId, viewState: newViewState }: any) => {
     if (viewId === 'detail') {
       setViewState((prev: any) => ({
         ...prev,
         detail: newViewState
       }));
-
-      const legend = document.getElementById('size-legend-text');
-      if (legend) {
-        const currentZoom = newViewState.zoom ?? 0;
-        const physicalSizeX = omeTiffConfig?.physical_size_x || 1.0;
-        const convertedDistance = physicalSizeX * 300 / Math.pow(2, currentZoom);
-        legend.textContent = formatScaleBarDistance(convertedDistance);
-      }
     }
-  }, [omeTiffConfig]);
+  }, []);
 
   const addChannel = useCallback((channelNumber: number) => {
     setActiveChannels(prev =>

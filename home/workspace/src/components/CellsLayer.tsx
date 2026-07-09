@@ -115,6 +115,8 @@ export const useCellsLayer = (
   });
 
   const [polygonOpacity, setPolygonOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.75);
+  // Outline line width (pixels), used when cells are shown as outlines.
+  const [polygonLineWidth, setPolygonLineWidth] = usePerDatasetState<number>(selectedDatasetUUID, 2);
   const [layerVisibility, setLayerVisibility] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
   const [cellsMenuAlignment, setCellsMenuAlignment] = usePerDatasetState<string>(selectedDatasetUUID, 'solid');
   const [polygonResolutionLevel, setPolygonResolutionLevel] = usePerDatasetState<PolygonResolutionLevelType>(selectedDatasetUUID, "medium");
@@ -455,13 +457,14 @@ export const useCellsLayer = (
     if (!parsedCellsShare || cellsSettingsRestoredRef.current || !selectedDatasetUUID) return;
     cellsSettingsRestoredRef.current = true;
     if (parsedCellsShare.opacity !== undefined) setPolygonOpacity(parsedCellsShare.opacity);
+    if (parsedCellsShare.lineWidth !== undefined) setPolygonLineWidth(parsedCellsShare.lineWidth);
     if (parsedCellsShare.renderAs !== undefined) setCellsMenuAlignment(parsedCellsShare.renderAs);
     if (parsedCellsShare.resolution !== undefined) {
       setPolygonResolutionLevel(parsedCellsShare.resolution);
       resolutionDefaultedRef.current.add(selectedDatasetUUID);
     }
     if (parsedCellsShare.colors) setCellColorOverrides(parsedCellsShare.colors);
-  }, [parsedCellsShare, selectedDatasetUUID, setPolygonOpacity, setCellsMenuAlignment, setPolygonResolutionLevel, setCellColorOverrides]);
+  }, [parsedCellsShare, selectedDatasetUUID, setPolygonOpacity, setPolygonLineWidth, setCellsMenuAlignment, setPolygonResolutionLevel, setCellColorOverrides]);
 
   // Serializes the annotation dropdown value, the categories toggled off (by name),
   // and the cell display settings. Color overrides are omitted when none are set.
@@ -469,10 +472,11 @@ export const useCellsLayer = (
     annotation: cellsDataState.cellAnnotationsSelection?.value ?? null,
     hidden: cellsDataState.cellAnnotationsCats.filter((_, i) => layerVisibility[i] === false),
     opacity: polygonOpacity,
+    lineWidth: polygonLineWidth,
     renderAs: cellsMenuAlignment,
     resolution: polygonResolutionLevel,
     ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
-  }), [cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, layerVisibility, polygonOpacity, cellsMenuAlignment, polygonResolutionLevel, cellColorOverrides]);
+  }), [cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, polygonResolutionLevel, cellColorOverrides]);
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'cells', serialize: serializeCellsShare, dropped: shareDropped }),
     [serializeCellsShare, shareDropped]
@@ -620,10 +624,10 @@ export const useCellsLayer = (
         visible: cellsLayerVisible,
         //@ts-ignore
         getColor: getExpressionColor,
+        widthUnits: 'pixels',
         widthMinPixels: 0.5,
-        widthMaxPixels: 5,
-        widthScale: 2,
-        getWidth: 3,
+        widthMaxPixels: 20,
+        getWidth: polygonLineWidth,
         opacity: polygonOpacity,
         jointRounded: false,
         miterLimit: 0,
@@ -685,10 +689,10 @@ export const useCellsLayer = (
           visible: cellsLayerVisible,
           //@ts-ignore
           getColor: getContinuousColor,
+          widthUnits: 'pixels',
           widthMinPixels: 0.5,
-          widthMaxPixels: 5,
-          widthScale: 2,
-          getWidth: 3,
+          widthMaxPixels: 20,
+          getWidth: polygonLineWidth,
           opacity: polygonOpacity,
           jointRounded: false,
           miterLimit: 0,
@@ -745,10 +749,10 @@ export const useCellsLayer = (
           _pathType: 'open',
           visible: cellsLayerVisible,
           getColor: fillColor,
+          widthUnits: 'pixels',
           widthMinPixels: 0.5,
-          widthMaxPixels: 5,
-          widthScale: 2,
-          getWidth: 3,
+          widthMaxPixels: 20,
+          getWidth: polygonLineWidth,
           opacity: polygonOpacity,
           jointRounded: false,
           miterLimit: 0,
@@ -762,7 +766,7 @@ export const useCellsLayer = (
     }
 
     return layers;
-  }, [binaryPolygonData, layerVisibility, polygonOpacity, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType, expressionActive, expressionColors, expressionBinaryPolygonData, expressionOverride?.values, expressionOverride?.gene]);
+  }, [binaryPolygonData, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType, expressionActive, expressionColors, expressionBinaryPolygonData, expressionOverride?.values, expressionOverride?.gene]);
 
   // ---- Cells sidebar panel (annotation dropdown, legend, proportion bars) ----
   const renderControls = () => (
@@ -1099,6 +1103,24 @@ export const useCellsLayer = (
         setCellsMenuAlignment={setCellsMenuAlignment}
         handleCellsMenuTypeChange={handleCellsMenuTypeChange}
       />
+
+      {cellsMenuAlignment === 'outline' && (
+        <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+          <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+            Line width
+          </Typography>
+          <Slider
+            value={polygonLineWidth}
+            onChange={(_, value) => setPolygonLineWidth(value as number)}
+            aria-label="Outline line width"
+            valueLabelDisplay="auto"
+            step={0.5}
+            min={0.5}
+            max={10}
+            sx={{ flexGrow: 1 }}
+          />
+        </Box>
+      )}
 
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
         <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>

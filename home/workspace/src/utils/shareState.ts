@@ -311,6 +311,7 @@ export interface CellsShareValue {
   opacity?: number; // polygon opacity slider
   renderAs?: CellsRenderAs; // "view cells as": solid fill vs. outline
   resolution?: PolygonResolution; // polygon resolution level
+  lineWidth?: number; // outline line width (pixels), used in outline mode
   colors?: Record<string, [number, number, number]>; // per-celltype color overrides (by name)
 }
 
@@ -327,6 +328,8 @@ export function parseCellsSlice(value: unknown): CellsShareValue | null {
   if (opacity !== undefined) out.opacity = opacity;
   if (renderAs === 'solid' || renderAs === 'outline') out.renderAs = renderAs;
   if (resolution === 'low' || resolution === 'medium' || resolution === 'high') out.resolution = resolution;
+  const lineWidth = asFiniteNumber(value.lineWidth);
+  if (lineWidth !== undefined) out.lineWidth = lineWidth;
   const colors = asColorMap(value.colors);
   if (colors) out.colors = colors;
   return out;

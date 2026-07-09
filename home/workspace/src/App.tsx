@@ -332,7 +332,7 @@ const App: React.FC = () => {
 
   return (
     <ThemeProvider theme={theme}>
-      <CssBaseline />
+      <CssBaseline enableColorScheme />
       <Container
         disableGutters
         maxWidth={false}

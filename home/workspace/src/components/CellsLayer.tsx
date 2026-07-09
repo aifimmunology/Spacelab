@@ -261,7 +261,13 @@ export const useCellsLayer = (
           isCategorical = false;
         }
 
-        if (!isCategorical) {
+        // Cluster annotations are cluster IDs, not measurements: even when the
+        // data are stored as a plain numeric array (no `categories`), any option
+        // whose name contains "cluster" (clusters, clustering, leiden_clusters,
+        // …) must be colored as discrete categories, never as a continuous scale.
+        const isClusterName = /cluster/i.test(selectedKey);
+
+        if (!isCategorical && !isClusterName) {
           // --- CONTINUOUS PATH ---
           const valStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
           const valArr = await zarr.open(valStore, { kind: 'array' });
@@ -294,12 +300,32 @@ export const useCellsLayer = (
           return;
         }
 
-        cats = attrs['categories'];
+        if (!isCategorical && isClusterName) {
+          // --- NUMERIC CLUSTER → SYNTHESIZED CATEGORICAL ---
+          // No stored `categories`, so build them from the distinct integer
+          // cluster IDs (sorted ascending) and remap each cell to that category's
+          // index, mirroring the shape of a real categorical column.
+          const valStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
+          const valArr = await zarr.open(valStore, { kind: 'array' });
+          const valChunk = await zarr.get(valArr);
+          const raw = valChunk.data as ArrayLike<number>;
 
-        const codeStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`);
-        const codeArrZarr = await zarr.open(codeStore, { kind: 'array' });
-        const codes = await zarr.get(codeArrZarr);
-        codeData = codes.data as Uint8Array;
+          const uniqueSorted = Array.from(new Set(Array.from(raw as ArrayLike<number>)))
+            .filter((v) => Number.isFinite(v))
+            .sort((a, b) => a - b);
+          const codeOf = new Map<number, number>(uniqueSorted.map((v, i) => [v, i]));
+
+          cats = uniqueSorted.map((v) => String(v));
+          codeData = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) codeData[i] = codeOf.get(raw[i]) ?? 0;
+        } else {
+          cats = attrs['categories'];
+
+          const codeStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`);
+          const codeArrZarr = await zarr.open(codeStore, { kind: 'array' });
+          const codes = await zarr.get(codeArrZarr);
+          codeData = codes.data as Uint8Array;
+        }
 
       } else {
         const obsStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`);

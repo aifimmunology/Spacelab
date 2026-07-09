@@ -2,8 +2,9 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 
 // ui imports
 import {
-  Box, Container, Typography, CircularProgress, Snackbar, Alert
+  Box, Container, Snackbar, Alert, Tooltip, IconButton
 } from '@mui/material';
+import { Icon } from '@iconify/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 
@@ -17,9 +18,11 @@ import { useTranscriptsLayer } from './components/TranscriptsLayer';
 import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';
 import {
-  ROOT_URL, HEADER_HEIGHT, TRANSCRIPT_COLORS
+  ROOT_URL, HEADER_HEIGHT, TRANSCRIPT_COLORS, ICON_HEIGHT
 } from './config/constants';
-import HeaderBar, { PulsingText } from './ui/Header';
+import HeaderBar from './ui/Header';
+import TissueLoadingScreen from './ui/TissueLoadingScreen';
+import CustomLoadingCircle from './ui/Loading';
 import SideBarMenu from './ui/SideBarMenu';
 import DatasetInfoDisplay from './components/Info';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
@@ -124,6 +127,9 @@ const App: React.FC = () => {
   }), [mode]);
 
   const [sidebarVisible] = useState(true);
+  // Clean view: hides all UI chrome (header, sidebar, minimap); the scale bar
+  // stays and a floating button restores the UI.
+  const [uiHidden, setUiHidden] = useState(false);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable } = useDatssetInfo(selectedDatasetUUID);
@@ -299,7 +305,7 @@ const App: React.FC = () => {
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, cells.layerVisibility, pairedTranscripts,
     cells.cellColorOverrides, cells.celltypeHierarchy, tissueManifestEntry,
     cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange,
-    expressionGene, expressionRange);
+    expressionGene, expressionRange, image.imageLegend);
 
   return (
     <ThemeProvider theme={theme}>
@@ -315,7 +321,9 @@ const App: React.FC = () => {
           backgroundColor: 'black',
         }}
       >
-        <HeaderBar theme={theme} mode={mode} setMode={setMode} isTissueSelected={!!selectedDatasetUUID} platform={platform} getShareUrl={getShareUrl} onSaveView={onSaveView} onDownloadImage={onDownloadImage} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
+        {!uiHidden && (
+          <HeaderBar theme={theme} mode={mode} setMode={setMode} isTissueSelected={!!selectedDatasetUUID} platform={platform} getShareUrl={getShareUrl} onSaveView={onSaveView} onDownloadImage={onDownloadImage} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} onHideUI={() => setUiHidden(true)} />
+        )}
 
         <Snackbar
           open={shareDecodeFailedOpen}
@@ -361,22 +369,49 @@ const App: React.FC = () => {
             onClearSavedViews={onClearSavedViews}
           />
         ) : cells.polygonLoading || !image.loader || !image.viewState ? (
-          <Box sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: 2,
-            height: `calc(100vh - ${HEADER_HEIGHT}px)`,
-            backgroundColor: theme.palette.background.default
-          }}>
-            <CircularProgress />
-            <Typography variant="h6">
-              <PulsingText>loading data...</PulsingText>
-            </Typography>
-          </Box>
+          <TissueLoadingScreen heightOffset={HEADER_HEIGHT} />
         ) : (
-          <Box sx={{ position: 'relative', width: '100vw', height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>
+          <Box sx={{ position: 'relative', width: '100vw', height: `calc(100vh - ${uiHidden ? 0 : HEADER_HEIGHT}px)` }}>
+            {/* Restore-UI button — only shown in the clean/hidden view. */}
+            {uiHidden && (
+              <Tooltip title="Show interface" arrow>
+                <IconButton
+                  onClick={() => setUiHidden(false)}
+                  sx={{
+                    position: 'absolute',
+                    top: 12,
+                    right: 12,
+                    zIndex: 20,
+                    color: 'white',
+                    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+                    '&:hover': { backgroundColor: 'rgba(0, 0, 0, 0.75)' },
+                  }}
+                >
+                  <Icon icon="material-symbols-light:fullscreen-exit" height={ICON_HEIGHT} />
+                </IconButton>
+              </Tooltip>
+            )}
+            {image.tilesLoading && (
+              <Box
+                sx={{
+                  position: 'absolute',
+                  top: 12,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  zIndex: 10,
+                  px: 1.5,
+                  py: 0.75,
+                  borderRadius: 2,
+                  backgroundColor: 'background.paper',
+                  boxShadow: 3,
+                  opacity: 0.92,
+                  pointerEvents: 'none',
+                }}
+              >
+                <CustomLoadingCircle size={16} text="loading image tiles…" />
+              </Box>
+            )}
+            {!uiHidden && (
             <SideBarMenu
               theme={theme}
               sidebarVisible={sidebarVisible}
@@ -390,9 +425,11 @@ const App: React.FC = () => {
               transcriptsAvailable={transcriptsAvailable}
               transcriptSelectionCount={transcriptSelection.length}
               cellsBadgeContent={cells.cellsDataState.cellAnnotationsSelection ? 1 : 0}
+              tissueBadgeContent={image.imageLegend.length}
               onReturnToSelection={() => {
                 setSelectedDatasetUUID(null);
                 setActiveSection(null);
+                setUiHidden(false);
               }}
               renderDatasetInfo={() => DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable, platform }) as React.ReactNode}
               renderTissueControls={image.renderControls}
@@ -401,11 +438,13 @@ const App: React.FC = () => {
               renderTranscriptControls={renderTranscriptControls}
               renderTranscriptSettings={renderTranscriptSettings}
             />
+            )}
             <DeckLayers
               deckRef={deckRef}
               image={image}
               cellsLayers={cells.layers}
               transcriptLayers={transcriptLayers}
+              showMinimap={!uiHidden}
             />
           </Box>
         )}

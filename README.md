@@ -30,7 +30,7 @@ Point at local Xenium run output directories. This mode requires the supporting 
 python ./data/prep_xenium_data.py \
   -d /path/to/run1 [/path/to/run2 ...] \
   -t TIS-001 [TIS-002 ...] \
-  -c /path/to/run1_cellcharter.h5ad [...] \
+  -a /path/to/combined.h5ad \
   -g /path/to/run1_gene_panel.json [...] \
   -l /path/to/labels.csv=cell_id
 ```
@@ -46,14 +46,14 @@ python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app
 ### Arguments
 | Flag | Description |
 | --- | --- |
-| `-u`, `--uuids` | HISE file UUIDs of `xenium-ranger-output` runs. Supporting files are fetched automatically. Mutually exclusive with `-d`/`-t`/`-c`/`-l`/`-g`. |
-| `-d`, `--dirs` | Local directories containing Xenium run output. Requires `-t`, `-c`, `-l`, and `-g`. |
+| `-u`, `--uuids` | HISE file UUIDs of `xenium-ranger-output` runs. Supporting files are fetched automatically. Mutually exclusive with `-d`/`-t`/`-a`/`-l`/`-g`. |
+| `-d`, `--dirs` | Local directories containing Xenium run output. Requires `-t`, `-a`, `-l`, and `-g`. |
 | `-t`, `--tissue-ids` | Tissue / batch IDs (used as the displayed tissue ID). |
-| `-c`, `--cellcharter` | Paths to CellCharter `.h5ad` files. |
+| `-a`, `--anndata` | Path to a single AnnData object (`.h5ad`) containing all tissues. Split into per-tissue objects by the `sample` obs column (one unique sample id per input dir, equal to its tissue ID) and mapped to each `-d`/`-u` input. |
 | `-g`, `--gene-panel` | Paths to gene panel JSON files. |
 | `-l`, `--cell-labels` | Path to a celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
 | `-i`, `--ome-tiff-image` | Paths to custom OME-TIFF images (overrides auto-discovery). |
-| `-m`, `--metadata` | HISE descriptor column names to expose as filters on the tissue selection page (e.g. `sample.visitName`). |
+| `-m`, `--metadata` | Column names to expose as filter chips on the tissue selection page (e.g. `sample.visitName`). Resolved from HISE descriptors (`-u` runs) and/or from `--anndata` obs columns. |
 | `--cell-levels` | Cell hierarchy level names (e.g. `aifi_l1 aifi_l2 aifi_l3`); must exist in `--cell-labels`. |
 | `--skip-tiff-processing` | Skip OME-TIFF → OME-Zarr conversion (use when images are already processed). |
 | `--manifest <dir>` | Regenerate only `tissue-set-manifest.json` from a processed directory; no conversion or other writes. |
@@ -77,7 +77,22 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.18.1
+- Fresh datasets now seed with 4 markers displayed by default (down from the hard cap) so the initial view isn't overloaded, falling back to however many markers exist when fewer are available.
+
+### 0.18.0
+- Tissue markers: choose which marker channels are displayed (add/remove via a searchable, alphabetized list), quickly isolate a single marker, and adjust per-channel contrast and gamma from a controls toggle on each marker.
+- Sidebar badge showing the number of currently visible markers, matching the cells and transcripts layers.
+- Downloaded images now include a marker legend (color + name) for the visible markers.
+- New animated loading screen with cycling status messages, plus an on-canvas indicator while image tiles stream in during pan/zoom.
+- Added a "hide interface" clean view (toggle in the header; restore button in the top-right) that keeps only the image and scale bar.
+- Fixed a channel-overload error that could occur on datasets with many markers.
+
 ### 0.17.0
+- Cell annotation hierarchies now group correctly regardless of level naming: fine-grained cell types are nested under their parent labels for any hierarchy scheme (e.g. `label_L1/L2/L3` or `label_coarser/coarse/medium/fine`), instead of each fine label rendering as its own group.
+- Hierarchy levels are surfaced at the top of the cell annotation dropdown in their declared order.
+- Data prep: use processed adata and metadata.
+
 - Score cell polygons by a weighted gene signature in the transcripts view: enter a set of genes (with optional per-gene weights) to color cells by their combined gene score, with the score scale included in the downloaded image.
 - Added an option to calculate gene scores as the mean of per-gene z-scores.
 - Improved the gene-weights UX and various transcripts-view refinements, plus clearer alert messages.

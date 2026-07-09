@@ -247,15 +247,27 @@ function asViewport(x: unknown): ViewportShareValue | undefined {
 }
 
 export interface ImageShareValue {
-  visibility: Record<string, boolean>; // by channel_number (JSON object keys are strings)
+  active: number[]; // ordered channel_numbers of the displayed marker channels
+  visibility: Record<string, boolean>; // eye toggle per active channel (by channel_number)
   contrast: Record<string, [number, number]>;
   colors?: Record<string, [number, number, number]>; // per-channel color overrides
+  gamma?: Record<string, number>; // per-channel gamma correction (by channel_number)
   viewport?: ViewportShareValue; // detail-view camera (pan + zoom) over the whole scene
+}
+
+function asGammaMap(x: unknown): Record<string, number> | undefined {
+  if (!isPlainObject(x)) return undefined;
+  const out: Record<string, number> = {};
+  for (const k of Object.keys(x)) {
+    const g = x[k];
+    if (typeof g === 'number' && Number.isFinite(g) && g > 0) out[k] = g;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 export function parseImageSlice(value: unknown): ImageShareValue | null {
   if (!isPlainObject(value)) return null;
-  const { visibility, contrast } = value;
+  const { visibility, contrast, active } = value;
   if (!isPlainObject(visibility) || !isPlainObject(contrast)) return null;
   for (const k of Object.keys(visibility)) {
     if (typeof visibility[k] !== 'boolean') return null;
@@ -266,12 +278,25 @@ export function parseImageSlice(value: unknown): ImageShareValue | null {
       return null;
     }
   }
+  // `active` is the current shape. Older share links predate it — derive the
+  // active set from the channels whose visibility was toggled on.
+  let activeList: number[];
+  if (Array.isArray(active) && active.every((n) => typeof n === 'number')) {
+    activeList = active as number[];
+  } else {
+    activeList = Object.keys(visibility)
+      .filter((k) => visibility[k])
+      .map(Number);
+  }
   const out: ImageShareValue = {
+    active: activeList,
     visibility: visibility as Record<string, boolean>,
     contrast: contrast as Record<string, [number, number]>,
   };
   const colors = asColorMap(value.colors);
   if (colors) out.colors = colors;
+  const gamma = asGammaMap(value.gamma);
+  if (gamma) out.gamma = gamma;
   const viewport = asViewport(value.viewport);
   if (viewport) out.viewport = viewport;
   return out;

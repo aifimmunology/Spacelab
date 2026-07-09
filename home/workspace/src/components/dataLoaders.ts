@@ -543,6 +543,7 @@ export const useOMEZarrConfig = (loader: any) => {
           channel_number: idx,
           channel_name: ch.label || `Channel ${idx}`,
           color,
+          active: ch.active ?? true,
           contrast: {
             min: ch.window?.min ?? 0,
             max: ch.window?.max ?? 65535,

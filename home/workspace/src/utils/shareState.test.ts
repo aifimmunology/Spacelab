@@ -120,9 +120,18 @@ describe('decode envelope validation', () => {
 });
 
 describe('image slice guard', () => {
-  it('accepts a well-formed value', () => {
-    expect(parseImageSlice({ visibility: { '0': true, '1': false }, contrast: { '0': [1, 2] } })).toEqual({
-      visibility: { '0': true, '1': false },
+  it('accepts a well-formed value with an explicit active list', () => {
+    expect(parseImageSlice({ active: [0, 2], visibility: { '0': true, '2': true }, contrast: { '0': [1, 2] } })).toEqual({
+      active: [0, 2],
+      visibility: { '0': true, '2': true },
+      contrast: { '0': [1, 2] },
+    });
+  });
+
+  it('derives active from visible channels for legacy (pre-active) share links', () => {
+    expect(parseImageSlice({ visibility: { '0': true, '1': false, '2': true }, contrast: { '0': [1, 2] } })).toEqual({
+      active: [0, 2],
+      visibility: { '0': true, '1': false, '2': true },
       contrast: { '0': [1, 2] },
     });
   });
@@ -139,30 +148,42 @@ describe('image slice guard', () => {
 
   it('accepts color overrides; drops bad entries but keeps the slice', () => {
     expect(parseImageSlice({ visibility: {}, contrast: {}, colors: { '0': [255, 0, 0] } })).toEqual({
-      visibility: {}, contrast: {}, colors: { '0': [255, 0, 0] },
+      active: [], visibility: {}, contrast: {}, colors: { '0': [255, 0, 0] },
     });
     // bad individual color entries dropped; valid ones kept
     expect(parseImageSlice({ visibility: { '0': true }, contrast: {}, colors: { '0': [1, 2, 3], '1': 'bad', '2': [1, 2] } })).toEqual({
-      visibility: { '0': true }, contrast: {}, colors: { '0': [1, 2, 3] },
+      active: [0], visibility: { '0': true }, contrast: {}, colors: { '0': [1, 2, 3] },
     });
     // colors not an object → omitted entirely, core slice still valid
-    expect(parseImageSlice({ visibility: {}, contrast: {}, colors: 'nope' })).toEqual({ visibility: {}, contrast: {} });
+    expect(parseImageSlice({ visibility: {}, contrast: {}, colors: 'nope' })).toEqual({ active: [], visibility: {}, contrast: {} });
+  });
+
+  it('accepts gamma overrides; drops non-positive / non-numeric entries', () => {
+    expect(parseImageSlice({ visibility: {}, contrast: {}, gamma: { '0': 2.2, '1': 0.5 } })).toEqual({
+      active: [], visibility: {}, contrast: {}, gamma: { '0': 2.2, '1': 0.5 },
+    });
+    // 0, negative, and non-number entries dropped; valid ones kept
+    expect(parseImageSlice({ visibility: {}, contrast: {}, gamma: { '0': 1.5, '1': 0, '2': -3, '3': 'x' } })).toEqual({
+      active: [], visibility: {}, contrast: {}, gamma: { '0': 1.5 },
+    });
+    // gamma not an object → omitted entirely, core slice still valid
+    expect(parseImageSlice({ visibility: {}, contrast: {}, gamma: 'nope' })).toEqual({ active: [], visibility: {}, contrast: {} });
   });
 
   it('accepts a viewport (target + zoom); drops malformed ones', () => {
     expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: { target: [3500, 7600], zoom: -2.5 } })).toEqual({
-      visibility: {}, contrast: {}, viewport: { target: [3500, 7600], zoom: -2.5 },
+      active: [], visibility: {}, contrast: {}, viewport: { target: [3500, 7600], zoom: -2.5 },
     });
     // partial viewport (zoom only) is fine
     expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: { zoom: 1 } })).toEqual({
-      visibility: {}, contrast: {}, viewport: { zoom: 1 },
+      active: [], visibility: {}, contrast: {}, viewport: { zoom: 1 },
     });
     // bad target (too short / non-numeric) and bad zoom drop those fields; an
     // empty viewport is omitted entirely, core slice still valid
     expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: { target: [1], zoom: 'x' } })).toEqual({
-      visibility: {}, contrast: {},
+      active: [], visibility: {}, contrast: {},
     });
-    expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: 'nope' })).toEqual({ visibility: {}, contrast: {} });
+    expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: 'nope' })).toEqual({ active: [], visibility: {}, contrast: {} });
   });
 });
 

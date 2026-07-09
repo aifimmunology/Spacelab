@@ -1034,10 +1034,21 @@ export const useCellsLayer = (
                 .map((parentKey) => (
                   <Box key={parentKey} sx={{ mb: 1.5 }}>
                     <Box
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={!collapsedCellGroups[parentKey]}
+                      aria-label={`${collapsedCellGroups[parentKey] ? 'Expand' : 'Collapse'} ${parentKey}`}
                       onClick={() => setCollapsedCellGroups(prev => ({ ...prev, [parentKey]: !prev[parentKey] }))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setCollapsedCellGroups(prev => ({ ...prev, [parentKey]: !prev[parentKey] }));
+                        }
+                      }}
                       sx={{ display: 'flex', alignItems: 'center', cursor: 'pointer', mt: 1 }}
                     >
-                      <IconButton size="small" sx={{ p: 0, mr: 0.5 }}>
+                      {/* Decorative chevron — the row above is the real toggle control. */}
+                      <IconButton size="small" tabIndex={-1} aria-hidden sx={{ p: 0, mr: 0.5 }}>
                         <Icon
                           icon={collapsedCellGroups[parentKey] ? 'material-symbols-light:chevron-right' : 'material-symbols-light:keyboard-arrow-down'}
                           width={20}

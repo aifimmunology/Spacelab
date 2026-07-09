@@ -95,6 +95,7 @@ export default function SideBarMenu({
         <Tooltip enterDelay={250} title="Return to tissue selection screen" placement="right" arrow>
           <IconButton
             onClick={onReturnToSelection}
+            aria-label="Return to tissue selection screen"
             sx={{
               width: HEADER_HEIGHT,
               height: 48,
@@ -114,6 +115,8 @@ export default function SideBarMenu({
         <Tooltip enterDelay={250} title="Data info" placement="right" arrow>
           <IconButton
             onClick={() => setActiveSection(activeSection === 'dataset-info' ? null : 'dataset-info')}
+            aria-label="Data info"
+            aria-pressed={activeSection === 'dataset-info'}
             sx={{
               width: HEADER_HEIGHT,
               height: 48,
@@ -134,6 +137,8 @@ export default function SideBarMenu({
         <Tooltip enterDelay={250} title="Tissue image layer" placement="right" arrow>
           <IconButton
             onClick={() => setActiveSection(activeSection === 'tissue' ? null : 'tissue')}
+            aria-label="Tissue image layer"
+            aria-pressed={activeSection === 'tissue'}
             sx={{
               width: HEADER_HEIGHT,
               height: 48,
@@ -161,6 +166,8 @@ export default function SideBarMenu({
             <IconButton
               disabled={!cellsAvailable}
               onClick={() => setActiveSection(activeSection === 'cells' ? null : 'cells')}
+              aria-label="Cells layer"
+              aria-pressed={activeSection === 'cells'}
               sx={{
                 width: HEADER_HEIGHT,
                 height: 48,
@@ -192,6 +199,8 @@ export default function SideBarMenu({
             <IconButton
               disabled={!transcriptsAvailable}
               onClick={() => setActiveSection(activeSection === 'transcripts' ? null : 'transcripts')}
+              aria-label="Transcripts layer"
+              aria-pressed={activeSection === 'transcripts'}
               sx={{
                 width: HEADER_HEIGHT,
                 height: 48,
@@ -250,9 +259,11 @@ export default function SideBarMenu({
             borderRadius: 0,
             borderRight: `1px solid ${theme.palette.divider}`,
             boxShadow: 3,
-            width: '30.8vw',
-            minWidth: '330px',
-            maxWidth: '440px',
+            // On phones the panel becomes a near-full-width drawer (leaving the
+            // icon rail visible); on tablet/desktop it keeps its fixed sizing.
+            width: { xs: `calc(100vw - ${HEADER_HEIGHT}px)`, sm: '30.8vw' },
+            minWidth: { xs: 0, sm: '330px' },
+            maxWidth: { xs: 'none', sm: '440px' },
             height: '100%',
             overflow: 'hidden',
             display: 'flex',
@@ -282,6 +293,8 @@ export default function SideBarMenu({
                   <IconButton
                     onClick={() => setSettingsOpen(prev => !prev)}
                     size="small"
+                    aria-label="Settings"
+                    aria-pressed={settingsOpen}
                     sx={{
                       color: settingsOpen ? theme.palette.primary.main : theme.palette.text.primary,
                     }}
@@ -296,6 +309,7 @@ export default function SideBarMenu({
                   <IconButton
                     onClick={() => handleDataVisibility(displaySection, !dataVisibility[displaySection])}
                     size="small"
+                    aria-label={dataVisibility[displaySection] ? "Hide layer" : "Show layer"}
                   >
                     <Icon
                       icon={dataVisibility[displaySection] ? "material-symbols-light:visibility-outline" : "material-symbols-light:visibility-off-outline"}
@@ -310,6 +324,7 @@ export default function SideBarMenu({
                 <IconButton
                   onClick={() => setActiveSection(null)}
                   size="small"
+                  aria-label="Hide sidebar"
                 >
                   <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} />
                 </IconButton>
@@ -352,16 +367,24 @@ export default function SideBarMenu({
           {/* END MAIN PANEL */}
 
           {/* SETTINGS PANEL — stacks horizontally beside the main panel */}
-          <Collapse orientation="horizontal" in={settingsVisible} timeout={{ enter: 10, exit: 180 }} unmountOnExit sx={{ height: '100%' }}>
+          {/* On phones the settings panel overlays the main panel (absolute) so the
+              two don't add up past the viewport width; on sm+ it stacks beside it. */}
+          <Collapse
+            orientation="horizontal"
+            in={settingsVisible}
+            timeout={{ enter: 10, exit: 180 }}
+            unmountOnExit
+            sx={{ height: '100%', position: { xs: 'absolute', sm: 'static' }, top: 0, left: 0, zIndex: 2 }}
+          >
             <Box sx={{
               backgroundColor: theme.palette.background.paper,
               // Outline the outer (right) edge; the seam against the main panel
               // is already drawn by that panel's borderRight.
               borderRight: `1px solid ${theme.palette.divider}`,
               boxShadow: 3,
-              width: '24vw',
-              minWidth: '280px',
-              maxWidth: '360px',
+              width: { xs: `calc(100vw - ${HEADER_HEIGHT}px)`, sm: '24vw' },
+              minWidth: { xs: 0, sm: '280px' },
+              maxWidth: { xs: 'none', sm: '360px' },
               height: '100%',
               overflow: 'hidden',
               display: 'flex',
@@ -370,7 +393,7 @@ export default function SideBarMenu({
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', p: 2 }}>
                 <Typography variant="h6">Settings</Typography>
                 <Tooltip enterDelay={250} title="Close settings" placement="bottom" arrow>
-                  <IconButton onClick={() => setSettingsOpen(false)} size="small">
+                  <IconButton onClick={() => setSettingsOpen(false)} size="small" aria-label="Close settings">
                     <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} />
                   </IconButton>
                 </Tooltip>

@@ -77,6 +77,13 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.20.0
+- Overhauled the UI/UX with a responsive layout that adapts to phones and small screens, plus accessibility improvements (screen-reader labels, keyboard navigation, and reduced-motion support).
+- Dark mode polish: deeper blue accent for buttons and controls, and scroll bars / native controls now follow the light/dark theme.
+- Added a Cells setting to adjust the outline line width when viewing cell polygons as outlines.
+- Reorganized the header menus — "Download view as image" now lives in the Save menu.
+- Fixes: hidden cell categories no longer appear in the downloaded image legend, and cluster annotations are always treated as categorical.
+
 ### 0.19.0
 - Scale bar now snaps to clean, rounded distances (e.g. 2 mm, 900 µm, 900 nm) and its bar length grows/shrinks with a smooth animation as you zoom, drawn as a thick rounded line; downloaded images reproduce it exactly.
 - Refreshed UI icons across the app using Material Symbols.

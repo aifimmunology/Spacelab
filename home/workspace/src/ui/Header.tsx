@@ -10,7 +10,6 @@ import {
   Button,
   Menu,
   MenuItem,
-  Tooltip,
   Popover,
   TextField,
   Stack
@@ -110,13 +109,21 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
     setShareSnack({ open: true, copied: false, url });
   };
 
+  // Anchor for the "Save" dropdown menu (null when closed).
+  const [saveAnchor, setSaveAnchor] = useState<null | HTMLElement>(null);
+  const saveOpen = Boolean(saveAnchor);
+  // Ref to the Save button so the bookmark popover can anchor to it once the
+  // dropdown menu has closed (the menu item is gone by then).
+  const saveButtonRef = React.useRef<HTMLButtonElement>(null);
+
   // Bookmark popover: anchor + the in-progress optional name.
   const [bookmarkAnchor, setBookmarkAnchor] = useState<null | HTMLElement>(null);
   const [bookmarkName, setBookmarkName] = useState('');
 
-  const openBookmark = (e: React.MouseEvent<HTMLElement>) => {
+  const openBookmark = () => {
+    setSaveAnchor(null);
     setBookmarkName('');
-    setBookmarkAnchor(e.currentTarget);
+    setBookmarkAnchor(saveButtonRef.current);
   };
 
   const cancelBookmark = () => setBookmarkAnchor(null);
@@ -206,11 +213,27 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
 
           {isTissueSelected && onSaveView && (
             <>
-              <Tooltip enterDelay={250} title="Bookmark view to homepage" arrow>
-                <IconButton onClick={openBookmark} sx={{ gap: 1, color: 'white' }}>
-                  <Icon icon="material-symbols-light:bookmark-outline" height={ICON_HEIGHT} />
-                </IconButton>
-              </Tooltip>
+              <Button
+                ref={saveButtonRef}
+                onClick={(e) => setSaveAnchor(e.currentTarget)}
+                endIcon={<Icon icon="ph:caret-down" height={16} style={{ display: 'block' }} />}
+                sx={{ color: 'white', textTransform: 'none' }}
+              >
+                Save
+              </Button>
+              <Menu
+                anchorEl={saveAnchor}
+                open={saveOpen}
+                onClose={() => setSaveAnchor(null)}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                slotProps={{ paper: { sx: { border: '1px solid rgba(255, 255, 255, 0.12)' } } }}
+              >
+                <MenuItem onClick={openBookmark} sx={{ gap: 1, alignItems: 'center' }}>
+                  <Icon icon="ph:bookmark-simple" height={ICON_HEIGHT} />
+                  Bookmark view to homepage
+                </MenuItem>
+              </Menu>
               <Popover
                 open={Boolean(bookmarkAnchor)}
                 anchorEl={bookmarkAnchor}

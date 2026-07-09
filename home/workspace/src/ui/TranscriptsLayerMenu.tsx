@@ -78,19 +78,8 @@ export const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps>
     rgb(0, 0, 0)
   `;
 
-  const blendedHeatmapAlertText: string = `
-    Paired heatmap counts are binned and normalized for each gene independently to 
-    show co-localization. Increasing the bin size or decreasing the upper bound may
-    help visualize weaker signals.
-  `;
-
-  const heatmapAlert = React.useMemo(() => (
-    <Alert severity="info">
-      {transcriptsMenuAlignment === 'paired'
-        ? blendedHeatmapAlertText
-        : 'The heatmap counts are binned and aggregated in real-time to show local transcript density based on the current view.'}
-    </Alert>
-  ), [transcriptsMenuAlignment]);
+  // The paired explanation is rendered higher up (above "Total transcripts") in
+  // TranscriptsLayer, so only the non-paired heatmap notice is shown here.
 
   return (
     <Box>
@@ -179,7 +168,6 @@ export const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps>
           </Box>
         )}
       </Box>
-      {heatmapAlert}
     </Box>
   );
 };

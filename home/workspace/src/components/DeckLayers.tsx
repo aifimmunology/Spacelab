@@ -102,7 +102,6 @@ const DeckLayers: React.FC<DeckLayersProps> = ({ deckRef, image, cellsLayers, tr
             width: image.minimapBox.width,
             height: image.minimapBox.height,
             border: '1px solid white',
-            borderRadius: 6,
             boxSizing: 'border-box',
             pointerEvents: 'none',
             zIndex: 1,

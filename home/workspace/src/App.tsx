@@ -427,7 +427,7 @@ const App: React.FC = () => {
                   zIndex: 10,
                   px: 1.5,
                   py: 0.75,
-                  borderRadius: 2,
+                  borderRadius: 1,
                   backgroundColor: 'background.paper',
                   boxShadow: 3,
                   opacity: 0.92,

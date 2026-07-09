@@ -92,7 +92,7 @@ export default function SideBarMenu({
         gap: 0,
       }}>
 
-        <Tooltip title="Return to tissue selection screen" placement="right" arrow>
+        <Tooltip enterDelay={250} title="Return to tissue selection screen" placement="right" arrow>
           <IconButton
             onClick={onReturnToSelection}
             sx={{
@@ -111,7 +111,7 @@ export default function SideBarMenu({
           </IconButton>
         </Tooltip>
 
-        <Tooltip title="Data info" placement="right" arrow>
+        <Tooltip enterDelay={250} title="Data info" placement="right" arrow>
           <IconButton
             onClick={() => setActiveSection(activeSection === 'dataset-info' ? null : 'dataset-info')}
             sx={{
@@ -131,7 +131,7 @@ export default function SideBarMenu({
 
         <Box sx={{ width: HEADER_HEIGHT, borderBottom: `1px solid ${theme.palette.divider}` }}> </Box>
 
-        <Tooltip title="Tissue image layer" placement="right" arrow>
+        <Tooltip enterDelay={250} title="Tissue image layer" placement="right" arrow>
           <IconButton
             onClick={() => setActiveSection(activeSection === 'tissue' ? null : 'tissue')}
             sx={{
@@ -146,12 +146,12 @@ export default function SideBarMenu({
             }}
           >
             <Badge badgeContent={tissueBadgeContent} color="primary">
-              <Icon icon="hugeicons:image-02" width={ICON_WIDTH} height={ICON_HEIGHT} />
+              <Icon icon="material-symbols-light:image-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
             </Badge>
           </IconButton>
         </Tooltip>
 
-        <Tooltip
+        <Tooltip enterDelay={250}
           title={cellsAvailable ? "Cells layer" : "Cell segmentations are not available for this data set"}
           placement="right"
           arrow
@@ -182,7 +182,7 @@ export default function SideBarMenu({
           </span>
         </Tooltip>
 
-        <Tooltip
+        <Tooltip enterDelay={250}
           title={transcriptsAvailable ? "Transcripts layer" : "Transcriptomic data are not available for this data set"}
           placement="right"
           arrow
@@ -207,7 +207,7 @@ export default function SideBarMenu({
               }}
             >
               <Badge badgeContent={transcriptsAvailable ? transcriptSelectionCount : 0} color="primary">
-                <Icon icon="ph:dna-light" width={ICON_WIDTH} height={ICON_HEIGHT} />
+                <Icon icon="material-symbols-light:genetics" width={ICON_WIDTH} height={ICON_HEIGHT} />
               </Badge>
             </IconButton>
           </span>
@@ -278,7 +278,7 @@ export default function SideBarMenu({
 
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
               {(displaySection === 'cells' || displaySection === 'transcripts') && (
-                <Tooltip title="Settings" placement="bottom" arrow>
+                <Tooltip enterDelay={250} title="Settings" placement="bottom" arrow>
                   <IconButton
                     onClick={() => setSettingsOpen(prev => !prev)}
                     size="small"
@@ -292,7 +292,7 @@ export default function SideBarMenu({
               )}
 
               {displaySection && displaySection !== "dataset-info" && (
-                <Tooltip title={dataVisibility[displaySection] ? "Hide layer" : "Show layer"} placement="bottom" arrow>
+                <Tooltip enterDelay={250} title={dataVisibility[displaySection] ? "Hide layer" : "Show layer"} placement="bottom" arrow>
                   <IconButton
                     onClick={() => handleDataVisibility(displaySection, !dataVisibility[displaySection])}
                     size="small"
@@ -306,7 +306,7 @@ export default function SideBarMenu({
                 </Tooltip>
               )}
 
-              <Tooltip title="Hide sidebar" placement="bottom" arrow>
+              <Tooltip enterDelay={250} title="Hide sidebar" placement="bottom" arrow>
                 <IconButton
                   onClick={() => setActiveSection(null)}
                   size="small"
@@ -369,7 +369,7 @@ export default function SideBarMenu({
             }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', p: 2 }}>
                 <Typography variant="h6">Settings</Typography>
-                <Tooltip title="Close settings" placement="bottom" arrow>
+                <Tooltip enterDelay={250} title="Close settings" placement="bottom" arrow>
                   <IconButton onClick={() => setSettingsOpen(false)} size="small">
                     <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} />
                   </IconButton>

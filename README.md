@@ -77,6 +77,10 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.19.0
+- Scale bar now snaps to clean, rounded distances (e.g. 2 mm, 900 µm, 900 nm) and its bar length grows/shrinks with a smooth animation as you zoom, drawn as a thick rounded line; downloaded images reproduce it exactly.
+- Refreshed UI icons across the app using Material Symbols.
+
 ### 0.18.1
 - Fresh datasets now seed with 4 markers displayed by default (down from the hard cap) so the initial view isn't overloaded, falling back to however many markers exist when fewer are available.
 

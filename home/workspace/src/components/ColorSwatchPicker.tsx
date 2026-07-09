@@ -42,13 +42,13 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({ color, onC
 
             {/* 2. The explicit edit icon */}
             {!disabled && (
-                <Tooltip title="Change color" placement="top" arrow>
+                <Tooltip enterDelay={250} title="Change color" placement="top" arrow>
                     <IconButton
                         size="small"
                         onClick={handleIconClick}
                         sx={{ p: 0.25, mr: iconOnly ? 0 : 1 }}
                     >
-                        <IconifyIcon icon="material-symbols:palette-outline" width={20} height={20} />
+                        <IconifyIcon icon="material-symbols-light:palette-outline" width={20} height={20} />
                     </IconButton>
                 </Tooltip>
             )}

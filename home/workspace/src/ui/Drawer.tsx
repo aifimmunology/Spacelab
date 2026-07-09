@@ -56,7 +56,7 @@ function TissueViewerHelp({
         </LayerSection>
 
         <LayerSection
-          icon="hugeicons:image-download-02"
+          icon="material-symbols-light:download"
           title="Download Image"
         >
           Download the current view as an image, including the color legends for
@@ -64,7 +64,7 @@ function TissueViewerHelp({
         </LayerSection>
 
         <LayerSection
-          icon="ph:share-network"
+          icon="material-symbols-light:content-copy"
           title="Share View"
         >
           Copy a shareable link that reproduces the current view — the selected
@@ -72,7 +72,7 @@ function TissueViewerHelp({
         </LayerSection>
 
         <LayerSection
-          icon="ph:bookmark-simple"
+          icon="material-symbols-light:bookmark-outline"
           title="Save View"
         >
           Save the current view (with a thumbnail) to your browser to revisit later.
@@ -101,7 +101,7 @@ function TissueViewerHelp({
         )}
 
         {transcriptsAvailable && (
-          <LayerSection icon="ph:dna-light" title="Transcripts Layer">
+          <LayerSection icon="material-symbols-light:genetics" title="Transcripts Layer">
             Transcripts are plotted on the top layer as individual points or as
             a density map. Use the transcript layer controls to modify the
             transcript display.
@@ -146,7 +146,7 @@ function TissueGalleryHelp() {
         </LayerSection>
 
         <LayerSection
-          icon="ph:bookmark-simple"
+          icon="material-symbols-light:bookmark-outline"
           title="Saved views"
         >
           Views you saved with the bookmark button in the viewer appear in a panel
@@ -176,7 +176,7 @@ export default function InfoDrawer({
   return (
     <>
       <IconButton sx={{ color: "white" }} onClick={toggleDrawer(true)}>
-        <Icon icon="material-symbols:help-outline" height={ICON_HEIGHT} />
+        <Icon icon="material-symbols-light:help-outline" height={ICON_HEIGHT} />
       </IconButton>
 
       <Drawer anchor="right" open={open} onClose={toggleDrawer(false)}>
@@ -215,7 +215,7 @@ export default function InfoDrawer({
           >
             Support
             <Icon
-              icon="akar-icons:link-out"
+              icon="material-symbols-light:open-in-new"
               height={14}
               style={{ marginLeft: 4 }}
             />

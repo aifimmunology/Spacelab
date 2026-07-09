@@ -854,7 +854,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
             py: 4,
             opacity: 0.6
           }}>
-            <IconifyIcon icon="ph:dna-light" width={40} height={40} />
+            <IconifyIcon icon="material-symbols-light:genetics" width={40} height={40} />
             <Typography variant="body2" sx={{ mt: 1 }}>
               Select or paste genes above to view transcripts
             </Typography>

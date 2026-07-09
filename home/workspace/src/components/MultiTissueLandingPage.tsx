@@ -181,9 +181,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           borderRight: `1px solid ${theme.palette.divider}`,
           p: 1,
         }}>
-          <Tooltip title="Show filters" arrow placement="right">
+          <Tooltip enterDelay={250} title="Show filters" arrow placement="right">
             <IconButton onClick={() => setFiltersHidden(false)} size="small">
-              <Icon icon="ph:caret-right" width={22} height={22} />
+              <Icon icon="material-symbols-light:chevron-right" width={22} height={22} />
             </IconButton>
           </Tooltip>
         </Box>
@@ -201,9 +201,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           <Typography variant="h6" component="h6" sx={{ fontWeight: 'bold' }}>
             Filters
           </Typography>
-          <Tooltip title="Hide filters" arrow>
+          <Tooltip enterDelay={250} title="Hide filters" arrow>
             <IconButton onClick={() => setFiltersHidden(true)} size="small">
-              <Icon icon="ph:caret-left" width={22} height={22} />
+              <Icon icon="material-symbols-light:chevron-left" width={22} height={22} />
             </IconButton>
           </Tooltip>
         </Box>
@@ -331,9 +331,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           borderLeft: `1px solid ${theme.palette.divider}`,
           p: 1,
         }}>
-          <Tooltip title="Show saved views" arrow placement="left">
+          <Tooltip enterDelay={250} title="Show saved views" arrow placement="left">
             <IconButton onClick={() => setSavedViewsHidden(false)} size="small">
-              <Icon icon="ph:caret-left" width={22} height={22} />
+              <Icon icon="material-symbols-light:chevron-left" width={22} height={22} />
             </IconButton>
           </Tooltip>
         </Box>
@@ -349,9 +349,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
         }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
-              <Tooltip title="Hide saved views" arrow>
+              <Tooltip enterDelay={250} title="Hide saved views" arrow>
                 <IconButton onClick={() => setSavedViewsHidden(true)} size="small" sx={{ mr: 1 }}>
-                  <Icon icon="ph:caret-right" width={22} height={22} />
+                  <Icon icon="material-symbols-light:chevron-right" width={22} height={22} />
                 </IconButton>
               </Tooltip>
               <Typography variant="h6" component="h6" sx={{ fontWeight: 'bold' }}>
@@ -435,12 +435,12 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                       Load View
                     </Button>
                   <Box>
-                    <Tooltip title="Copy a shareable link to this view" arrow>
+                    <Tooltip enterDelay={250} title="Copy a shareable link to this view" arrow>
                       <IconButton onClick={() => handleCopyLink(view.blob)} size="small">
-                        <Icon icon="ic:baseline-content-copy" width={22} height={22} />
+                        <Icon icon="material-symbols-light:content-copy" width={22} height={22} />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Delete this saved view" arrow>
+                    <Tooltip enterDelay={250} title="Delete this saved view" arrow>
                       <IconButton onClick={() => onDeleteSavedView(view.id)} size="small">
                         <Icon icon="material-symbols-light:delete-outline" width={22} height={22} />
                       </IconButton>

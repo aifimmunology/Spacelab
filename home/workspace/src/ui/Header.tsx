@@ -176,7 +176,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
             color="inherit"
             sx={{ display: 'flex', alignItems: 'center' }}
           >
-            <Icon icon="fluent:document-one-page-beaker-16-regular" height={ICON_HEIGHT} />
+            <Icon icon="material-symbols-light:science-outline" height={ICON_HEIGHT} />
             Study Overview
           </Link> */}
           {/* Share dropdown — download image, copy link and bookmark view */}
@@ -184,7 +184,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
             <>
               <Button
                 onClick={(e) => setShareAnchor(e.currentTarget)}
-                endIcon={<Icon icon="ph:caret-down" height={16} style={{ display: 'block' }} />}
+                endIcon={<Icon icon="material-symbols-light:keyboard-arrow-down" height={16} style={{ display: 'block' }} />}
                 sx={{ color: 'white', textTransform: 'none' }}
               >
                 Share
@@ -197,13 +197,13 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
                 transformOrigin={{ vertical: 'top', horizontal: 'right' }}
                 slotProps={{ paper: { sx: { border: '1px solid rgba(255, 255, 255, 0.12)' } } }}
               >
-                <MenuItem onClick={handleDownloadImage} sx={{ gap: 1, alignItems: 'center' }}>
-                  <Icon icon="hugeicons:image-download-02" width={ICON_WIDTH} height={ICON_HEIGHT} />
+                <MenuItem onClick={handleDownloadImage} sx={{ gap: 1 }}>
+                  <Icon icon="material-symbols-light:download" width={ICON_WIDTH} height={ICON_HEIGHT} />
                   Download view as image
                 </MenuItem>
                 {getShareUrl && (
-                  <MenuItem onClick={handleShare} sx={{ gap: 1, alignItems: 'center' }}>
-                    <Icon icon="ic:baseline-content-copy" height={ICON_HEIGHT} />
+                  <MenuItem onClick={handleShare} sx={{ gap: 1 }}>
+                    <Icon icon="material-symbols-light:content-copy" height={ICON_HEIGHT} />
                     Copy sharable link to view
                   </MenuItem>
                 )}
@@ -266,7 +266,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
 
           {/* Hide UI (clean view) */}
           {isTissueSelected && onHideUI && (
-            <Tooltip title="Hide interface (clean view)" arrow>
+            <Tooltip enterDelay={250} title="Hide interface (clean view)" arrow>
               <IconButton onClick={onHideUI} sx={{ color: 'white' }}>
                 <Icon icon="material-symbols-light:fullscreen" height={ICON_HEIGHT} />
               </IconButton>
@@ -277,7 +277,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
           <IconButton
             onClick={() => setMode((prev: 'light' | 'dark') => (prev === 'light' ? 'dark' : 'light'))}
             sx={{ color: 'white', }}>
-            <Icon icon={mode === 'dark' ? 'ph:sun' : 'ph:moon'} height={ICON_HEIGHT}
+            <Icon icon={mode === 'dark' ? 'material-symbols-light:light-mode-outline' : 'material-symbols-light:dark-mode-outline'} height={ICON_HEIGHT}
             />
           </IconButton>
 

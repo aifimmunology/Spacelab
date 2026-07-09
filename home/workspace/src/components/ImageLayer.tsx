@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Alert, Autocomplete, Box, Typography, Slider, Checkbox, Collapse, IconButton, TextField, Tooltip } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
 import { Icon as IconifyIcon } from '@iconify/react';
 
 import { PathLayer } from '@deck.gl/layers';
@@ -15,7 +14,6 @@ import {
 import type { Channel, OmeTiffDataType } from '../config/types';
 import { useOMEZarrConfig } from './dataLoaders';
 import { ROOT_URL, MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../config/constants';
-import { formatScaleBarDistance } from '../utils/functions';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
 import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
@@ -369,24 +367,16 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     ];
   }, [loader, imageChannelProps, extensions, tissueLayerVisible, handleTileLoad, endTileLoad]);
 
-  // Detail-view pan/zoom handler. Owns the live scale-bar legend update since
-  // the conversion depends on the image's physical pixel size.
+  // Detail-view pan/zoom handler. The scale-bar legend derives its label and bar
+  // length from this view state on re-render (see SizeLegend), so we just store it.
   const handleViewStateChange = useCallback(({ viewId, viewState: newViewState }: any) => {
     if (viewId === 'detail') {
       setViewState((prev: any) => ({
         ...prev,
         detail: newViewState
       }));
-
-      const legend = document.getElementById('size-legend-text');
-      if (legend) {
-        const currentZoom = newViewState.zoom ?? 0;
-        const physicalSizeX = omeTiffConfig?.physical_size_x || 1.0;
-        const convertedDistance = physicalSizeX * 300 / Math.pow(2, currentZoom);
-        legend.textContent = formatScaleBarDistance(convertedDistance);
-      }
     }
-  }, [omeTiffConfig]);
+  }, []);
 
   const addChannel = useCallback((channelNumber: number) => {
     setActiveChannels(prev =>
@@ -530,19 +520,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
 
             return (
               <Box key={channel.channel_number} sx={{ mb: 2 }}>
-
                 <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-
-                  <ColorSwatchPicker
-                    color={channelColorOverrides[channel.channel_number] || channel.color}
-                    onColorChange={(newRgb) => {
-                      setChannelColorOverrides(prev => ({
-                        ...prev,
-                        [channel.channel_number]: newRgb
-                      }));
-                    }}
-                  />
-
                   <Tooltip title="Marker visibility">
                     <Checkbox
                       checked={isVisible}
@@ -557,6 +535,16 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                     />
                   </Tooltip>
 
+                  <ColorSwatchPicker
+                    color={channelColorOverrides[channel.channel_number] || channel.color}
+                    onColorChange={(newRgb) => {
+                      setChannelColorOverrides(prev => ({
+                        ...prev,
+                        [channel.channel_number]: newRgb
+                      }));
+                    }}
+                  />
+
                   <Tooltip title={channel.channel_name} enterDelay={1000} enterNextDelay={1000}>
                     <Typography
                       variant="body1"
@@ -567,7 +555,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                     </Typography>
                   </Tooltip>
 
-                  <Tooltip title={isIsolated ? 'Show all markers' : 'Isolate marker'}>
+                  <Tooltip enterDelay={250} title={isIsolated ? 'Show all markers' : 'Isolate marker'}>
                     <IconButton
                       size="small"
                       aria-label={isIsolated ? `Show all markers` : `Isolate ${channel.channel_name}`}
@@ -575,11 +563,11 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                       onClick={() => toggleIsolate(channel.channel_number)}
                       sx={{ color: 'text.primary', ...(isIsolated ? { bgcolor: 'action.selected' } : {}) }}
                     >
-                      <IconifyIcon icon="lucide:spotlight" width={20} height={20} />
+                      <IconifyIcon icon="material-symbols-light:highlight-outline" width={20} height={20} />
                     </IconButton>
                   </Tooltip>
 
-                  <Tooltip title="Adjust contrast & gamma">
+                  <Tooltip enterDelay={250} title="Adjust contrast & gamma">
                     <IconButton
                       size="small"
                       aria-label={`Adjust contrast and gamma for ${channel.channel_name}`}
@@ -592,17 +580,17 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                       }
                       sx={{ color: 'text.primary', ...(isExpanded ? { bgcolor: 'action.selected' } : {}) }}
                     >
-                      <IconifyIcon icon="material-symbols-light:instant-mix-rounded" width={20} height={20} />
+                      <IconifyIcon icon="material-symbols-light:tune-rounded" width={20} height={20} />
                     </IconButton>
                   </Tooltip>
 
-                  <Tooltip title="Remove marker">
+                  <Tooltip enterDelay={250} title="Remove marker">
                     <IconButton
                       size="small"
                       aria-label={`Remove ${channel.channel_name}`}
                       onClick={() => removeChannel(channel.channel_number)}
                     >
-                      <CloseIcon fontSize="small" />
+                      <IconifyIcon icon="material-symbols-light:close" width={20} height={20} />
                     </IconButton>
                   </Tooltip>
                 </Box>

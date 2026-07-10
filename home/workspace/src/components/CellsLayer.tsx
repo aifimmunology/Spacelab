@@ -768,6 +768,52 @@ export const useCellsLayer = (
     return layers;
   }, [binaryPolygonData, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType, expressionActive, expressionColors, expressionBinaryPolygonData, expressionOverride?.values, expressionOverride?.gene]);
 
+  // Parent-level accordion grouping, hoisted so the legend header can offer
+  // collapse/expand-all controls (only meaningful when groups are present).
+  const cellGroupParentKeys = useMemo<string[]>(() => {
+    const hierarchyLevels: any = celltypeHierarchy.celltype_hierarchy_levels || [];
+    const hierarchyKeys = celltypeHierarchy.keys || {};
+    const l1Keys = Object.keys(hierarchyKeys);
+
+    const selectionValue = cellsDataState.cellAnnotationsSelection?.value;
+    const isHierarchyLevelSelected = selectionValue ? hierarchyLevels.includes(selectionValue) : false;
+    const isPlottingLevel1 = cellsDataState.cellAnnotationsCats.every((cat: string) => l1Keys.includes(cat));
+    const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
+    if (!shouldGroup) return [];
+
+    const getParentL1 = (catName: string) => {
+      for (const [l1, levels] of Object.entries(hierarchyKeys as Record<string, Record<string, string[]>>)) {
+        for (const values of Object.values(levels)) {
+          if (Array.isArray(values) && values.includes(catName)) {
+            return l1;
+          }
+        }
+      }
+      return catName;
+    };
+
+    const parents: string[] = [];
+    cellsDataState.cellAnnotationsCats.forEach((celltype: string) => {
+      const parent = getParentL1(celltype);
+      if (!parents.includes(parent)) parents.push(parent);
+    });
+    return parents;
+  }, [celltypeHierarchy, cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats]);
+
+  const hasCellGroups = cellGroupParentKeys.length > 0;
+
+  const allCellGroupsCollapsed = cellGroupParentKeys.length > 0
+    && cellGroupParentKeys.every(key => collapsedCellGroups[key]);
+
+  const handleToggleAllCellGroups = useCallback(() => {
+    setCollapsedCellGroups(prev => {
+      const collapse = !cellGroupParentKeys.every(key => prev[key]);
+      const next = { ...prev };
+      cellGroupParentKeys.forEach(key => { next[key] = collapse; });
+      return next;
+    });
+  }, [cellGroupParentKeys]);
+
   // ---- Cells sidebar panel (annotation dropdown, legend, proportion bars) ----
   const renderControls = () => (
     <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column'}}>
@@ -870,13 +916,42 @@ export const useCellsLayer = (
 
       {cellsDataState.annotationType !== 'continuous' && cellsDataState.cellAnnotationsCats.length > 0 && (
         <Box sx={{ mb: 2, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          <Button
-            variant="outlined" size="small"
-            sx={{ cursor: 'pointer', mb: 2, flexShrink: 0, alignSelf: 'flex-start' }}
-            onClick={handleToggleAllCellLayers}
-          >
-            {Object.values(layerVisibility).every(v => v) ? 'Hide All' : 'Show All'}
-          </Button>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, flexShrink: 0, flexWrap: 'wrap' }}>
+            <Button
+              variant="outlined" size="small"
+              sx={{ cursor: 'pointer' }}
+              onClick={handleToggleAllCellLayers}
+              startIcon={
+                <Icon
+                  icon={Object.values(layerVisibility).every(v => v)
+                    ? 'material-symbols-light:visibility-off-outline'
+                    : 'material-symbols-light:visibility-outline'}
+                  width={20}
+                  height={20}
+                />
+              }
+            >
+              {Object.values(layerVisibility).every(v => v) ? 'Hide all' : 'Show all'}
+            </Button>
+            {hasCellGroups && (
+              <Button
+                variant="outlined" size="small"
+                sx={{ cursor: 'pointer' }}
+                onClick={handleToggleAllCellGroups}
+                startIcon={
+                  <Icon
+                    icon={allCellGroupsCollapsed
+                      ? 'material-symbols-light:unfold-more'
+                      : 'material-symbols-light:unfold-less'}
+                    width={20}
+                    height={20}
+                  />
+                }
+              >
+                {allCellGroupsCollapsed ? 'Expand all' : 'Collapse all'}
+              </Button>
+            )}
+          </Box>
 
           {/* total cell count*/}
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 1, mb:1, flexShrink: 0 }}>
@@ -922,8 +997,8 @@ export const useCellsLayer = (
                     key={celltype}
                     title={`${celltype} (${count.toLocaleString()} | ${pct.toFixed(1)}%)`}
                     sx={{
-                      height: 30,
-                      mb: 0.5,
+                      height: 22,
+                      mb: 0.25,
                       display: 'flex',
                       alignItems: 'center',
                     }}
@@ -981,6 +1056,8 @@ export const useCellsLayer = (
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           px: 0.75,
+                          fontSize: '0.75rem',
+                          lineHeight: 1.2,
                         }}
                       >
                         <Box component="span" sx={{ fontWeight: 'bold' }}>{celltype}</Box>{' '}
@@ -1060,7 +1137,10 @@ export const useCellsLayer = (
                         />
                       </IconButton>
                       <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
-                        {parentKey}
+                        {parentKey}{' '}
+                        <Box component="span" sx={{ fontWeight: 'normal', opacity: 0.7 }}>
+                          ({groupedItems[parentKey].length})
+                        </Box>
                       </Typography>
                     </Box>
                     <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 1 }} />

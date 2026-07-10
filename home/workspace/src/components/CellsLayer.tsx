@@ -365,10 +365,14 @@ export const useCellsLayer = (
   const [binaryPolygonData, setBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
   const polygonWorkerRef = useRef<Worker | null>(null);
 
-  // "View as counts" expression overlay: all polygons processed in cell-index
-  // order so polygon index === cell index for per-cell expression coloring.
-  const [expressionBinaryPolygonData, setExpressionBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
-  const expressionWorkerRef = useRef<Worker | null>(null);
+  // Base polygon geometry: every cell polygon processed once in cell-index order
+  // (polygon index === cell index). This geometry is independent of any cell
+  // annotation, so it can back any coloring source — cell annotations, the
+  // "view as counts" per-cell expression overlay, or gene scores driven by the
+  // transcripts layer. It is what lets polygons render even with no annotation
+  // selected.
+  const [baseBinaryPolygonData, setBaseBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
+  const baseWorkerRef = useRef<Worker | null>(null);
 
   useEffect(() => {
     if (cellsDataState.cellAnnotationsCats.length > 0) {
@@ -466,6 +470,35 @@ export const useCellsLayer = (
     if (parsedCellsShare.colors) setCellColorOverrides(parsedCellsShare.colors);
   }, [parsedCellsShare, selectedDatasetUUID, setPolygonOpacity, setPolygonLineWidth, setCellsMenuAlignment, setPolygonResolutionLevel, setCellColorOverrides]);
 
+  // Resets the active cell-annotation coloring back to "None" (all cells).
+  const clearCellAnnotations = useCallback(() => {
+    setCellsDataState(prev => ({
+      ...prev,
+      cellAnnotationsSelection: null,
+      cellAnnotationsCodes: {},
+      cellAnnotationsCats: [],
+      annotationType: 'categorical',
+      continuousValues: null,
+      continuousRange: null,
+    }));
+    setCellAnnotationsColorMap({});
+    setBinaryPolygonData(null);
+    setIsLoadingPolygonAnnotations(false);
+  }, [setCellsDataState, setCellAnnotationsColorMap]);
+
+  // When polygons start being colored by transcript counts or gene scores, clear
+  // any active cell labels. Otherwise a shared/saved view keeps the annotation
+  // selection alongside the expression state and reopens defaulting to the
+  // annotation instead of the gene scores. Edge-triggered (false -> true) so that
+  // switching back to an annotation (which turns expression off) is not clobbered.
+  const prevExpressionActiveRef = useRef(expressionActive);
+  useEffect(() => {
+    if (expressionActive && !prevExpressionActiveRef.current) {
+      clearCellAnnotations();
+    }
+    prevExpressionActiveRef.current = expressionActive;
+  }, [expressionActive, clearCellAnnotations]);
+
   // Serializes the annotation dropdown value, the categories toggled off (by name),
   // and the cell display settings. Color overrides are omitted when none are set.
   const serializeCellsShare = useCallback(() => ({
@@ -502,22 +535,22 @@ export const useCellsLayer = (
       setIsLoadingPolygonAnnotations(false);
     }
 
-    // expression-overlay worker (in-order polygons for "view as counts")
-    expressionWorkerRef.current = expressionWorker;
+    // base-geometry worker (all polygons in cell-index order, annotation-agnostic)
+    baseWorkerRef.current = expressionWorker;
     expressionWorker.onmessage = (event) => {
       const { type, payload } = event.data;
-      if (type === 'SUCCESS') setExpressionBinaryPolygonData(payload);
-      else if (type === 'ERROR') console.error('Expression Polygon Worker Error:', payload);
+      if (type === 'SUCCESS') setBaseBinaryPolygonData(payload);
+      else if (type === 'ERROR') console.error('Base Polygon Worker Error:', payload);
     };
     expressionWorker.onerror = (err) => {
-      console.error('Expression Polygon Worker encountered an error:', err);
+      console.error('Base Polygon Worker encountered an error:', err);
     };
 
     return () => {
       polygonWorker.terminate();
       polygonWorkerRef.current = null;
       expressionWorker.terminate();
-      expressionWorkerRef.current = null;
+      baseWorkerRef.current = null;
     };
   }, []);
 
@@ -534,10 +567,13 @@ export const useCellsLayer = (
     });
   }, [polygonCoords, polygonOffset, polygonResolutionLevel, cellsDataState?.cellAnnotationsCodes]);
 
-  // Process all cell polygons in cell-index order for the expression overlay,
-  // only while counts mode is active. Independent of the annotation grouping.
+  // Build the base polygon geometry (all cells in cell-index order) whenever the
+  // polygon coordinates are available. This is annotation-agnostic and always
+  // kept ready, so any coloring source — cell annotations, the counts overlay, or
+  // transcripts-layer gene scores — can render polygons the instant it activates
+  // without waiting on annotation grouping.
   useEffect(() => {
-    if (!expressionActive || !polygonCoords || polygonCoords.length === 0 || !polygonOffset || !expressionWorkerRef.current) {
+    if (!polygonCoords || polygonCoords.length === 0 || !polygonOffset || !baseWorkerRef.current) {
       return;
     }
     const n = Math.round(polygonCoords.length / polygonOffset);
@@ -545,13 +581,13 @@ export const useCellsLayer = (
     const inOrderIndices = new Array(n);
     for (let i = 0; i < n; i++) inOrderIndices[i] = i;
     const resolution = polygonResolutionOptions[polygonResolutionLevel];
-    expressionWorkerRef.current.postMessage({
+    baseWorkerRef.current.postMessage({
       polygonCoords,
       polygonOffset,
       resolutionLevel: resolution,
       separatedCellAnnotationsCodes: { 0: inOrderIndices },
     });
-  }, [expressionActive, polygonCoords, polygonOffset, polygonResolutionLevel]);
+  }, [polygonCoords, polygonOffset, polygonResolutionLevel]);
 
 
   // Per-cell viridis RGB lookup (packed) for continuous annotations.
@@ -581,10 +617,14 @@ export const useCellsLayer = (
     // --- EXPRESSION OVERLAY ("view as counts"): one layer over all cells in
     // cell-index order, colored by the focused gene's expression. Overrides the
     // annotation coloring entirely; still hidden when the cells layer is hidden. ---
-    if (expressionActive && expressionColors && expressionBinaryPolygonData?.['0']) {
+    if (expressionActive && baseBinaryPolygonData?.['0']) {
+      // Colors may still be loading (e.g. right after a shared/saved view opens in
+      // counts or scores mode); render the base geometry in neutral grey until the
+      // per-cell values arrive so polygons are visible immediately.
       const colors = expressionColors;
-      const { positions, startIndices, length } = expressionBinaryPolygonData['0'];
+      const { positions, startIndices, length } = baseBinaryPolygonData['0'];
       const getExpressionColor = (_: unknown, info: { index: number }): [number, number, number] => {
+        if (!colors) return [128, 128, 128];
         const o = info.index * 3;
         if (o + 2 >= colors.length) return [128, 128, 128];
         return [colors[o], colors[o + 1], colors[o + 2]];
@@ -766,7 +806,7 @@ export const useCellsLayer = (
     }
 
     return layers;
-  }, [binaryPolygonData, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType, expressionActive, expressionColors, expressionBinaryPolygonData, expressionOverride?.values, expressionOverride?.gene]);
+  }, [binaryPolygonData, baseBinaryPolygonData, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType, cellsDataState.cellAnnotationsSelection, expressionActive, expressionColors, expressionOverride?.values, expressionOverride?.gene]);
 
   // Parent-level accordion grouping, hoisted so the legend header can offer
   // collapse/expand-all controls (only meaningful when groups are present).

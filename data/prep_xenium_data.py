@@ -507,26 +507,62 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
         logger.error(f"[{uuid}] Failed to open cells zarr at {cells_zarr_path}: {e}")
         return 0
     
-    if not hasattr(z_cells, 'polygon_sets') or len(z_cells.polygon_sets) == 0:
-        logger.error(f"[{uuid}] No polygon_sets found in cells zarr {cells_zarr_path}")
-        return 0
+    # Cell-boundary polygons live in different places depending on the Xenium
+    # Onboard Analysis (XOA) version:
+    #   * pre-v4: a `polygon_sets` group whose members expose `.vertices`
+    #             shaped (n_cells, n_vertices, 2).
+    #   * v4+:    a top-level `polygon_vertices` array shaped
+    #             (n_sets, n_cells, 2 * max_vertices) with the x/y pairs
+    #             interleaved per row (plus `polygon_num_vertices` for the real
+    #             per-cell vertex counts, which we don't need since the app
+    #             renders fixed-size, padded polygons).
+    # In both cases the app wants the "Cell boundaries" set (the nucleus
+    # expansion), reshaped to (n_cells, n_vertices, 2).
+    def _pick_cell_set_index(n_sets):
+        display_names = z_cells.attrs.get('polygon_set_display_names')
+        if display_names and 'Cell boundaries' in display_names:
+            return list(display_names).index('Cell boundaries')
+        return 1 if n_sets > 1 else 0
 
-    if 'polygon_set_display_names' in z_cells.attrs and 'Cell boundaries' in z_cells.attrs['polygon_set_display_names']:
-        cell_seg_index = z_cells.attrs['polygon_set_display_names'].index('Cell boundaries')
+    if hasattr(z_cells, 'polygon_sets') and len(z_cells.polygon_sets) > 0:
+        cell_seg_index = _pick_cell_set_index(len(z_cells.polygon_sets))
+        try:
+            cell_boundaries_data = z_cells.polygon_sets[cell_seg_index].vertices[:]
+        except Exception as e:
+            logger.error(f"[{uuid}] Failed to read vertices from polygon_sets[{cell_seg_index}]: {e}")
+            return 0
+    elif 'polygon_vertices' in z_cells:
+        pv = z_cells['polygon_vertices']
+        cell_seg_index = _pick_cell_set_index(pv.shape[0])
+        try:
+            flat = pv[cell_seg_index]  # (n_cells, 2 * max_vertices), x/y interleaved
+        except Exception as e:
+            logger.error(f"[{uuid}] Failed to read polygon_vertices[{cell_seg_index}]: {e}")
+            return 0
+        # de-interleave [x0, y0, x1, y1, ...] -> (n_cells, max_vertices, 2)
+        cell_boundaries_data = flat.reshape(flat.shape[0], flat.shape[1] // 2, 2)
     else:
-        cell_seg_index = 1 if len(z_cells.polygon_sets) > 1 else 0
-        
-    try:
-        cell_boundaries_data = z_cells.polygon_sets[cell_seg_index].vertices[:]
-    except Exception as e:
-        logger.error(f"[{uuid}] Failed to read vertices from polygon_sets[{cell_seg_index}]: {e}")
+        logger.error(
+            f"[{uuid}] No cell-boundary polygons found in cells zarr {cells_zarr_path} "
+            f"(neither pre-v4 'polygon_sets' group nor v4 'polygon_vertices' array)"
+        )
         return 0
 
     if 'cell_id' not in z_cells:
         logger.error(f"[{uuid}] 'cell_id' not found in cells zarr. Cannot process cells.")
         return 0
-        
+
     zarr_cell_ids = z_cells['cell_id'][:]
+    # Normalize to the pre-v4 shape (n_cells, 2) = [encoded_int, dataset_suffix].
+    # XOA v4+ stores cell_id as a 1D sequential integer array (1..n); the dataset
+    # suffix (the trailing "-N" of the Xenium barcode) is implicitly 1 for a
+    # single run. encode_int_to_cell_id() then maps id 1 -> 'aaaaaaab-1', etc.,
+    # matching cell_feature_matrix / analysis barcodes.
+    if zarr_cell_ids.ndim == 1:
+        zarr_cell_ids = np.column_stack([
+            zarr_cell_ids.astype(np.int64),
+            np.ones(len(zarr_cell_ids), dtype=np.int64),
+        ])
     n_cells = len(zarr_cell_ids)
 
     if label_arg:
@@ -738,6 +774,10 @@ def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcr
     if df.empty or 'feature_name' not in df.columns:
         logger.warning(f"[{uuid}] Transcripts DataFrame is empty or missing 'feature_name' column. Skipping transcripts formatting.")
         return
+
+    # feature_name may come in as bytes (e.g. object dtype of bytes from some Parquet writers); normalize to str
+    if df['feature_name'].map(lambda v: isinstance(v, bytes)).any():
+        df['feature_name'] = df['feature_name'].map(lambda v: v.decode('utf-8') if isinstance(v, bytes) else v)
 
     all_genes = sorted(df['feature_name'].dropna().unique().tolist())
     gene_names = [g for g in all_genes if not (g.lower().startswith('negcontrol') or g.lower().startswith('unassignedcodeword'))]
@@ -1230,6 +1270,14 @@ def process_image_and_metadata_xoa_4_plus(uuid: str, source_file_path: str, targ
         logger.error(f"[{uuid}] omeconvert.py failed: {e}")
 
     zarr_out = f"{uuid}-spatial-viz.zarr"
+
+    if not os.path.exists(merged_tiff):
+        logger.error(
+            f"[{uuid}] Converted image {merged_tiff} was not produced (see omeconvert.py "
+            f"error above); skipping bioformats2raw for this tissue."
+        )
+        return zarr_out
+
     zarr_out_path = os.path.join(target_dir, zarr_out)
     
     if os.path.exists(zarr_out_path):
@@ -2036,7 +2084,13 @@ def main():
     }
     
     
-    for tis, uuid in tis_to_uuid.items():
+    for tis_idx, (tis, uuid) in enumerate(tis_to_uuid.items()):
+        # --ome-tiff-image is a list aligned by position with the tissues; pick
+        # this tissue's image (a single path), not the whole list, so it can be
+        # consumed directly downstream.
+        tissue_ome_tiff = None
+        if args.ome_tiff_image and tis_idx < len(args.ome_tiff_image):
+            tissue_ome_tiff = args.ome_tiff_image[tis_idx]
         base_config['tissues'].append(
             {
                 "uuid": uuid,
@@ -2047,7 +2101,7 @@ def main():
                 "input_dir": os.path.join(base_dir, uuid) if args.uuids else uuid_to_dir[uuid],
                 "labels": os.path.join(base_dir, uuid, "custom_labels.csv") + "=cell_id",
                 "cell_levels": args.cell_levels,
-                "ome_tiff_image": args.ome_tiff_image if args.ome_tiff_image else None
+                "ome_tiff_image": tissue_ome_tiff
             }
         )
     
@@ -2131,7 +2185,16 @@ def main():
         cells_zarr = tissue.get("cells_zarr") or find_file(input_dir, "cells.zarr.zip")
         transcripts_pq = tissue.get("transcripts_parquet") or find_file(input_dir, "transcripts.parquet")
         transcripts_zarr = tissue.get("transcripts_zarr_zip") or find_file(input_dir, "transcripts.zarr.zip")
-        ome_tiff = tissue.get("ome_tiff") or find_file(os.path.join(input_dir, 'morphology_focus/'), "*0000*.ome.tif*")
+        # Prefer an explicit --ome-tiff-image (stored per tissue as "ome_tiff_image";
+        # "ome_tiff" kept as a legacy alias). Otherwise auto-discover under
+        # morphology_focus/: try the pre-v4 multi-file "*0000*" name first, then
+        # fall back to the XOA v4+ single-file "morphology_focus.ome.tif".
+        ome_tiff = (
+            tissue.get("ome_tiff_image")
+            or tissue.get("ome_tiff")
+            or find_file(os.path.join(input_dir, 'morphology_focus/'), "*0000*.ome.tif*")
+            or find_file(os.path.join(input_dir, 'morphology_focus/'), "*.ome.tif*")
+        )
         gene_panel = tissue.get("gene_panel") or find_file(input_dir, "gene_panel.json")
 
         # Prefer the merged custom_labels.csv (cellcharter obs + celltypist
@@ -2182,6 +2245,14 @@ def main():
                 finalize_zarr_metadata_and_thumbnail(os.path.join(output_dir, zarr_out))
         else:
             # Failsafe: if there is no image, create the directory so cells/transcripts don't crash
+            if args.skip_tiff_processing:
+                logger.info(f"[{uuid}] Skipping TIFF processing (--skip-tiff-processing).")
+            else:
+                logger.warning(
+                    f"[{uuid}] No OME-TIFF image found (no --ome-tiff-image and nothing "
+                    f"matching under {os.path.join(input_dir, 'morphology_focus/')}); "
+                    f"skipping image conversion."
+                )
             os.makedirs(master_zarr_dir, exist_ok=True)
 
         n_cells = 0
@@ -2197,9 +2268,13 @@ def main():
                 uuid, cells_zarr, master_zarr_dir, labels_arg, cell_levels,
                 input_dir=input_dir, cellcharter_present=cellcharter_present
             )
+        else:
+            logger.warning(f"[{uuid}] No cells.zarr.zip found under {input_dir}; skipping cell generation.")
 
         if transcripts_pq:
             reformat_and_update_transcripts(uuid, transcripts_pq, transcripts_zarr, master_zarr_dir, threads)
+        else:
+            logger.warning(f"[{uuid}] No transcripts.parquet found under {input_dir}; skipping transcripts.")
 
         # configs in master zarr
         species = "Unknown"

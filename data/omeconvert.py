@@ -83,15 +83,20 @@ with tf.TiffFile(sys.argv[1]) as tif:
 
     if tif.is_ome:
         meta = tf.xml2dict(tif.ome_metadata)
-        res = (meta['OME']['Image']['Pixels']['PhysicalSizeX'],meta['OME']['Image']['Pixels']['PhysicalSizeY'])
-        unit = meta['OME']['Image']['Pixels']['PhysicalSizeXUnit']
+        px_meta = meta['OME']['Image']['Pixels']
+        res = (px_meta['PhysicalSizeX'], px_meta['PhysicalSizeY'])
+        # PhysicalSizeXUnit is optional in the OME-XML; Xenium morphology images
+        # are expressed in microns, so fall back to 'µm' when it's absent/empty.
+        unit = px_meta.get('PhysicalSizeXUnit') or 'µm'
 
+        # 'Channel' is a dict for a single channel and a list for multiple.
         try:
-            channel_names=[]
-            for i, element in enumerate(meta['OME']['Image']['Pixels']['Channel']):
-                channel_names.append(meta['OME']['Image']['Pixels']['Channel'][i]['Name'])
-        except KeyError:
-            channel_names=None
+            channels = px_meta['Channel']
+            if isinstance(channels, dict):
+                channels = [channels]
+            channel_names = [c['Name'] for c in channels]
+        except (KeyError, TypeError):
+            channel_names = None
 
     metadata={
         'PhysicalSizeX': res[0],

@@ -77,6 +77,13 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.21.0
+- Hiding the tissue image layer now pauses tile fetching and clears the leftover low-res image from the viewer.
+- Fixed the sidebar panel toggle icons (filters and saved views), which now render and correctly reflect their open/closed state.
+- Cells legend UX improvements.
+- Fixed a bug affecting polygon gene score sharing.
+- Clearer "back to tissue selection" button icon.
+
 ### 0.20.0
 - Overhauled the UI/UX with a responsive layout that adapts to phones and small screens, plus accessibility improvements (screen-reader labels, keyboard navigation, and reduced-motion support).
 - Dark mode polish: deeper blue accent for buttons and controls, and scroll bars / native controls now follow the light/dark theme.

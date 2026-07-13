@@ -48,7 +48,7 @@ function TissueViewerHelp({
 
       <Stack spacing={2.5} sx={{ mt: 2, flexGrow: 1 }}>
         <LayerSection
-          icon="material-symbols-light:keyboard-return-rounded"
+          icon="material-symbols-light:arrow-back-rounded"
           title="Return to Tissue Selection"
         >
           Return to the tissue selection screen to browse and load a different

@@ -108,7 +108,7 @@ export default function SideBarMenu({
               },
             }}
           >
-            <Icon icon="material-symbols-light:keyboard-return-rounded" width={ICON_WIDTH} height={ICON_HEIGHT} />
+            <Icon icon="material-symbols-light:arrow-back-rounded" width={ICON_WIDTH} height={ICON_HEIGHT} />
           </IconButton>
         </Tooltip>
 

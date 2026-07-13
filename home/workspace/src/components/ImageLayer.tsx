@@ -344,6 +344,12 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
         channelsVisible: imageChannelProps.channelsVisible,
         selections: imageChannelProps.selections,
         gammas: imageChannelProps.gammas,
+        // Hide via BOTH visible and opacity: visible:false halts tile fetching
+        // (a hidden opacity-0 layer stays mounted and its TileLayer keeps fetching
+        // viewport tiles on every pan/zoom), while opacity:0 also clears the
+        // static low-res image left rendered on the deck.gl canvas. Re-shown tiles
+        // re-fetch, causing a brief reload flash.
+        visible: tissueLayerVisible,
         opacity: tissueLayerVisible ? 1 : 0,
         extensions: extensions,
         // Show the indicator while tiles stream in; clear it once the viewport's
@@ -362,7 +368,9 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
         selections: imageChannelProps.selections,
         gammas: imageChannelProps.gammas,
         extensions: extensions,
-        visible: true,
+        // Overview/minimap shares the same loader; gate it too so hiding the
+        // tissue layer halts ALL tile fetching, not just the detail view.
+        visible: tissueLayerVisible,
       } as any),
     ];
   }, [loader, imageChannelProps, extensions, tissueLayerVisible, handleTileLoad, endTileLoad]);

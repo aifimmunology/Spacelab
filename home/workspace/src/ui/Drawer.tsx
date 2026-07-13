@@ -122,7 +122,7 @@ function TissueGalleryHelp() {
 
       <Stack spacing={2.5} sx={{ mt: 2, flexGrow: 1 }}>
         <LayerSection
-          icon="material-symbols-light:filter-alt-outline"
+          icon="material-symbols-light:left-panel-open"
           title="Filter Tissues"
         >
           Use the metadata chips to the left of the page to narrow the gallery.
@@ -146,7 +146,7 @@ function TissueGalleryHelp() {
         </LayerSection>
 
         <LayerSection
-          icon="material-symbols-light:bookmark-outline"
+          icon="material-symbols-light:right-panel-open"
           title="Saved views"
         >
           Views you saved with the bookmark button in the viewer appear in a panel

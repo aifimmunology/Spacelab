@@ -7,11 +7,12 @@ import CustomLoadingCircle from './Loading';
 const LOADING_MESSAGES = [
   'loading tissue...',
   'fetching markers...',
-  'finding cells...',
+  'drawing cells...',
   'counting transcripts...',
+  'admiring colors...',
 ];
 
-const MESSAGE_INTERVAL_MS = 2500;
+const MESSAGE_INTERVAL_MS = 2000;
 
 // Loading state shown while a selected tissue's OME-Zarr image + cell polygons
 // load. Deliberately minimal: the app's existing single-arc spinner, centered,

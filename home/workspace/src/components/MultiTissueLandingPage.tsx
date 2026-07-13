@@ -187,7 +187,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
         }}>
           <Tooltip enterDelay={250} title="Show filters" arrow placement="right">
             <IconButton onClick={() => setFiltersHidden(false)} size="small" aria-label="Show filters">
-              <Icon icon="material-symbols-light:chevron-right" width={22} height={22} />
+              <Icon icon="material-symbols-light:left-panel-open" width={22} height={22} />
             </IconButton>
           </Tooltip>
         </Box>
@@ -208,7 +208,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           </Typography>
           <Tooltip enterDelay={250} title="Hide filters" arrow>
             <IconButton onClick={() => setFiltersHidden(true)} size="small" aria-label="Hide filters">
-              <Icon icon="material-symbols-light:chevron-left" width={22} height={22} />
+              <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
             </IconButton>
           </Tooltip>
         </Box>
@@ -338,7 +338,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
         }}>
           <Tooltip enterDelay={250} title="Show saved views" arrow placement="left">
             <IconButton onClick={() => setSavedViewsHidden(false)} size="small" aria-label="Show saved views">
-              <Icon icon="material-symbols-light:chevron-left" width={22} height={22} />
+              <Icon icon="material-symbols-light:right-panel-open" width={22} height={22} />
             </IconButton>
           </Tooltip>
         </Box>
@@ -357,7 +357,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
               <Tooltip enterDelay={250} title="Hide saved views" arrow>
                 <IconButton onClick={() => setSavedViewsHidden(true)} size="small" sx={{ mr: 1 }} aria-label="Hide saved views">
-                  <Icon icon="material-symbols-light:chevron-right" width={22} height={22} />
+                  <Icon icon="material-symbols-light:right-panel-close" width={22} height={22} />
                 </IconButton>
               </Tooltip>
               <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>

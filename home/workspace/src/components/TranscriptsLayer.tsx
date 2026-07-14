@@ -1179,7 +1179,7 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                   )
                 ) : (
                   <>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <Button
                         variant="contained"
                         size="small"
@@ -1188,12 +1188,14 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                       >
                         {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
                       </Button>
-                      <Link component="button" variant="caption" onClick={() => setShowBulkWeights(v => !v)}>
-                        {showBulkWeights ? 'Hide bulk edit' : 'Bulk edit'}
-                      </Link>
-                      <Link component="button" variant="caption" onClick={handleResetWeights}>
-                        Reset
-                      </Link>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Link component="button" variant="caption" onClick={() => setShowBulkWeights(v => !v)}>
+                          {showBulkWeights ? 'Hide bulk edit' : 'Bulk edit'}
+                        </Link>
+                        <Link component="button" variant="caption" onClick={handleResetWeights}>
+                          Reset
+                        </Link>
+                      </Box>
                     </Box>
                     {showBulkWeights && (
                       <Box sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>

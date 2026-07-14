@@ -326,7 +326,7 @@ export default function SideBarMenu({
                   size="small"
                   aria-label="Hide sidebar"
                 >
-                  <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} />
+                  <Icon icon="material-symbols-light:left-panel-close" width={ICON_WIDTH} height={ICON_HEIGHT} />
                 </IconButton>
               </Tooltip>
             </Box>

@@ -978,50 +978,6 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                   </RadioGroup>
                 </FormControl>
 
-                {selection.length >= 2 && (
-                  <>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0.5 }}>
-                      <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.secondary' }}>
-                        Gene weights
-                      </Typography>
-                      <Box sx={{ display: 'flex', gap: 1.5 }}>
-                        <Link component="button" variant="caption" onClick={() => setShowBulkWeights(v => !v)}>
-                          {showBulkWeights ? 'Hide bulk edit' : 'Bulk edit'}
-                        </Link>
-                        <Link component="button" variant="caption" onClick={handleResetWeights}>
-                          Reset
-                        </Link>
-                      </Box>
-                    </Box>
-                    {showBulkWeights && (
-                      <Box sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
-                        <TextField
-                          size="small"
-                          placeholder="0.5, GeneA:0.5, GeneB=0.7"
-                          fullWidth
-                          value={pasteWeightsText}
-                          onChange={(e) => setPasteWeightsText(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              applyPastedWeights(pasteWeightsText);
-                              setPasteWeightsText('');
-                            }
-                          }}
-                          slotProps={{ htmlInput: { style: { fontSize: '0.75rem', padding: '4px 8px' } } }}
-                        />
-                        <Button
-                          variant="contained"
-                          size="small"
-                          onClick={() => { applyPastedWeights(pasteWeightsText); setPasteWeightsText(''); }}
-                          disabled={!pasteWeightsText.trim()}
-                          sx={{ ml: 1, whiteSpace: 'nowrap' }}
-                        >
-                          Apply
-                        </Button>
-                      </Box>
-                    )}
-                  </>
-                )}
               </Box>
             )}
 
@@ -1066,7 +1022,10 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                     sx={{
                       display: 'flex',
                       alignItems: 'center',
-                      mb: 0.25,
+                      // Scores mode shows a labelled "Weight" input that is taller
+                      // than a plain row, so give those rows more breathing room to
+                      // avoid vertical overlap; keep other modes compact.
+                      mb: isScoresMode ? 1.5 : 0.25,
                       cursor: isScoresMode ? 'default' : isPairDisabled ? 'not-allowed' : 'pointer',
                       p: '0px 8px',
                       borderRadius: '4px',
@@ -1220,14 +1179,49 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                   )
                 ) : (
                   <>
-                    <Button
-                      variant="contained"
-                      size="small"
-                      disabled={scoreCalculating}
-                      onClick={handleCalculateScore}
-                    >
-                      {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
-                    </Button>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                      <Button
+                        variant="contained"
+                        size="small"
+                        disabled={scoreCalculating}
+                        onClick={handleCalculateScore}
+                      >
+                        {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
+                      </Button>
+                      <Link component="button" variant="caption" onClick={() => setShowBulkWeights(v => !v)}>
+                        {showBulkWeights ? 'Hide bulk edit' : 'Bulk edit'}
+                      </Link>
+                      <Link component="button" variant="caption" onClick={handleResetWeights}>
+                        Reset
+                      </Link>
+                    </Box>
+                    {showBulkWeights && (
+                      <Box sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
+                        <TextField
+                          size="small"
+                          placeholder="0.5, GeneA:0.5, GeneB=0.7"
+                          fullWidth
+                          value={pasteWeightsText}
+                          onChange={(e) => setPasteWeightsText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              applyPastedWeights(pasteWeightsText);
+                              setPasteWeightsText('');
+                            }
+                          }}
+                          slotProps={{ htmlInput: { style: { fontSize: '0.75rem', padding: '4px 8px' } } }}
+                        />
+                        <Button
+                          variant="contained"
+                          size="small"
+                          onClick={() => { applyPastedWeights(pasteWeightsText); setPasteWeightsText(''); }}
+                          disabled={!pasteWeightsText.trim()}
+                          sx={{ ml: 1, whiteSpace: 'nowrap' }}
+                        >
+                          Apply
+                        </Button>
+                      </Box>
+                    )}
                     {scoreCalculating ? (
                       <Box sx={{ mt: 1 }}><CustomLoadingCircle size={20} text="Computing scores..." /></Box>
                     ) : scoreRange ? (

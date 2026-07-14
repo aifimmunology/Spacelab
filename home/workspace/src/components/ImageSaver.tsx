@@ -73,7 +73,11 @@ export const handleImageDownload = async (
   // Whole-layer visibility (the sidebar eye toggles). When a data layer is
   // hidden it's dropped from the legend, mirroring the on-screen view.
   cellsLayerVisible: boolean = true,
-  transcriptsLayerVisible: boolean = true
+  transcriptsLayerVisible: boolean = true,
+  // When false, the cells/transcripts/markers legend panel is skipped entirely.
+  // The Allen Institute logo, minimap (baked into the deck canvas), and scale bar
+  // are still included.
+  includeLegend: boolean = true
 ) => {
   const deckComponent = deckRef.current;
   if (!deckComponent) {
@@ -128,13 +132,18 @@ export const handleImageDownload = async (
   // add size legend
   drawSizeLegend(ctx, canvas);
 
-  // add cells and transcript legends
-  await drawLegendsPanel(ctx, canvas,
-    cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
-    transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
-    layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy,
-    cellsAnnotationType, cellsContinuousRange, expressionGene, expressionRange, imageMarkers,
-    cellsLayerVisible, transcriptsLayerVisible);
+  if (includeLegend) {
+    // add cells and transcript legends (also draws the logo)
+    await drawLegendsPanel(ctx, canvas,
+      cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
+      transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
+      layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy,
+      cellsAnnotationType, cellsContinuousRange, expressionGene, expressionRange, imageMarkers,
+      cellsLayerVisible, transcriptsLayerVisible);
+  } else {
+    // Legend omitted: still include the logo (minimap + scale bar are already drawn).
+    await drawLogos(ctx, canvas);
+  }
 
   // generate filename
   const now = new Date();

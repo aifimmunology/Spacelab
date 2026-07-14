@@ -184,10 +184,12 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           height: '100%',
           borderRight: `1px solid ${theme.palette.divider}`,
           p: 1,
+          display: 'flex',
+          alignItems: 'center',
         }}>
           <Tooltip enterDelay={250} title="Show filters" arrow placement="right">
-            <IconButton onClick={() => setFiltersHidden(false)} size="small" aria-label="Show filters">
-              <Icon icon="material-symbols-light:left-panel-open" width={22} height={22} />
+            <IconButton onClick={() => setFiltersHidden(false)} aria-label="Show filters">
+              <Icon icon="material-symbols-light:chevron-right" width={30} height={30} />
             </IconButton>
           </Tooltip>
         </Box>
@@ -335,10 +337,12 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           height: '100%',
           borderLeft: `1px solid ${theme.palette.divider}`,
           p: 1,
+          display: 'flex',
+          alignItems: 'center',
         }}>
           <Tooltip enterDelay={250} title="Show saved views" arrow placement="left">
-            <IconButton onClick={() => setSavedViewsHidden(false)} size="small" aria-label="Show saved views">
-              <Icon icon="material-symbols-light:right-panel-open" width={22} height={22} />
+            <IconButton onClick={() => setSavedViewsHidden(false)} aria-label="Show saved views">
+              <Icon icon="material-symbols-light:chevron-left" width={30} height={30} />
             </IconButton>
           </Tooltip>
         </Box>

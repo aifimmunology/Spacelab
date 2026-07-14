@@ -216,7 +216,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
               >
                 {getShareUrl && (
                   <MenuItem onClick={handleShare} sx={{ gap: 1 }}>
-                    <Icon icon="material-symbols-light:content-copy" height={ICON_HEIGHT} />
+                    <Icon icon="material-symbols-light:link" height={ICON_HEIGHT} />
                     Copy sharable link to view
                   </MenuItem>
                 )}

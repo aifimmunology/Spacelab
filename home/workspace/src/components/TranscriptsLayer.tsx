@@ -1066,9 +1066,9 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                     sx={{
                       display: 'flex',
                       alignItems: 'center',
-                      mb: 1,
+                      mb: 0.25,
                       cursor: isScoresMode ? 'default' : isPairDisabled ? 'not-allowed' : 'pointer',
-                      p: '2px 8px',
+                      p: '0px 8px',
                       borderRadius: '4px',
                       backgroundColor: isFocused && isSingleGeneMode ? 'rgba(144, 202, 249, 0.1)' : 'transparent',
                       '&:hover': {
@@ -1109,7 +1109,9 @@ export const useTranscriptsLayer = (visible: boolean, selectedDatasetUUID: strin
                         display: 'flex',
                         alignItems: 'center',
                         gap: 0.5,
-                        flexGrow: 1
+                        flexGrow: 1,
+                        fontSize: '0.75rem',
+                        lineHeight: 1.2,
                       }}
                     >
                       {isLoading ? (

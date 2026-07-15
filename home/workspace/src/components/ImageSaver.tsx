@@ -73,7 +73,11 @@ export const handleImageDownload = async (
   // Whole-layer visibility (the sidebar eye toggles). When a data layer is
   // hidden it's dropped from the legend, mirroring the on-screen view.
   cellsLayerVisible: boolean = true,
-  transcriptsLayerVisible: boolean = true
+  transcriptsLayerVisible: boolean = true,
+  // When false, the cells/transcripts/markers legend panel is skipped entirely.
+  // The Allen Institute logo, minimap (baked into the deck canvas), and scale bar
+  // are still included.
+  includeLegend: boolean = true
 ) => {
   const deckComponent = deckRef.current;
   if (!deckComponent) {
@@ -128,13 +132,18 @@ export const handleImageDownload = async (
   // add size legend
   drawSizeLegend(ctx, canvas);
 
-  // add cells and transcript legends
-  await drawLegendsPanel(ctx, canvas,
-    cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
-    transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
-    layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy,
-    cellsAnnotationType, cellsContinuousRange, expressionGene, expressionRange, imageMarkers,
-    cellsLayerVisible, transcriptsLayerVisible);
+  if (includeLegend) {
+    // add cells and transcript legends (also draws the logo)
+    await drawLegendsPanel(ctx, canvas,
+      cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
+      transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
+      layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy,
+      cellsAnnotationType, cellsContinuousRange, expressionGene, expressionRange, imageMarkers,
+      cellsLayerVisible, transcriptsLayerVisible);
+  } else {
+    // Legend omitted: still include the logo (minimap + scale bar are already drawn).
+    await drawLogos(ctx, canvas);
+  }
 
   // generate filename
   const now = new Date();
@@ -268,7 +277,7 @@ const drawLegendsPanel = async (
     } else if (transcriptsViewType === 'heatmap' || isCounts) {
       transcriptsNeededHeight = 250;
     } else {
-      transcriptsNeededHeight = transcriptSelection.length * 30 + 60;
+      transcriptsNeededHeight = transcriptSelection.length * 17 + 45;
     }
   }
 
@@ -346,15 +355,15 @@ const drawLegendsPanel = async (
   }
 
   // Calculate layout coordinates for dynamic multi-column layout
-  const columnWidth = 250;
+  const columnWidth = 210;
   const startX = 20;
   const logoHeight = 40;
-  const logoBottomMargin = 30;
+  const logoBottomMargin = 18;
   const currentY = logoHeight + logoBottomMargin + 10;
 
   let cellAnnotationsTitleHeight = 0;
   if (cellAnnotationsSelection && elements.length > 0) {
-    cellAnnotationsTitleHeight = 35;
+    cellAnnotationsTitleHeight = 26;
   }
 
   const cellLegendStartY = currentY + cellAnnotationsTitleHeight;
@@ -363,7 +372,7 @@ const drawLegendsPanel = async (
   const maxY = canvas.height - transcriptsNeededHeight - 45;
 
   const laidOutElements = elements.map((element) => {
-    const elementHeight = element.type === 'header' ? 35 : 30;
+    const elementHeight = element.type === 'header' ? 22 : 17;
     if (colY > cellLegendStartY && colY + elementHeight > maxY) {
       columnIndex += 1;
       colY = cellLegendStartY;
@@ -375,6 +384,22 @@ const drawLegendsPanel = async (
   });
 
   const totalColumns = elements.length > 0 ? columnIndex + 1 : 0;
+
+  // Bottom of the cell-annotation content in the LEFT column, so the transcripts
+  // section can flow directly beneath it instead of being pinned to the canvas
+  // bottom (which left a large gap once categories were unchecked). Covers the
+  // categorical rows (left column only), the continuous viridis bar, and the
+  // no-cells case.
+  let cellSectionBottomLeft = currentY;
+  const leftColumnItems = laidOutElements.filter(({ x }) => x === startX);
+  if (leftColumnItems.length > 0) {
+    cellSectionBottomLeft = Math.max(
+      ...leftColumnItems.map(({ element, y }) => y + (element.type === 'header' ? 22 : 17))
+    );
+  } else if (!isExpressionOverlay && cellAnnotationsSelection && cellsAnnotationType === 'continuous' && cellsContinuousRange) {
+    cellSectionBottomLeft = currentY + 40 + 18 + 20; // bar top offset + bar height + labels
+  }
+
   // Tissue markers get their own column to the right of the cell columns (or the
   // first column when there are no cell annotations).
   const markersColumnIndex = totalColumns;
@@ -395,29 +420,29 @@ const drawLegendsPanel = async (
     laidOutElements.forEach(({ element, x, y }) => {
       if (element.type === 'header') {
         ctx.fillStyle = "white";
-        ctx.font = "bold 14px 'AllenInstitutePlusText', sans-serif";
+        ctx.font = "bold 12px 'AllenInstitutePlusText', sans-serif";
         ctx.textBaseline = "top";
-        ctx.fillText(element.text, x, y + 10);
+        ctx.fillText(element.text, x, y + 4);
 
         ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(x, y + 28);
-        ctx.lineTo(x + columnWidth - 20, y + 28);
+        ctx.moveTo(x, y + 18);
+        ctx.lineTo(x + columnWidth - 20, y + 18);
         ctx.stroke();
       } else {
-        const boxSize = 15;
+        const boxSize = 11;
         const color = element.color;
 
         ctx.fillStyle = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
-        ctx.fillRect(x, y + 5, boxSize, boxSize);
+        ctx.fillRect(x, y + 2, boxSize, boxSize);
 
         ctx.fillStyle = "white";
-        ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
+        ctx.font = "11px 'AllenInstitutePlusText', sans-serif";
         ctx.textBaseline = "top";
 
-        const labelX = x + boxSize + 10;
-        const maxTextWidth = columnWidth - boxSize - 30;
+        const labelX = x + boxSize + 8;
+        const maxTextWidth = columnWidth - boxSize - 26;
 
         let text = element.text;
         const metrics = ctx.measureText(text);
@@ -431,7 +456,7 @@ const drawLegendsPanel = async (
           }
         }
 
-        ctx.fillText(text, labelX, y + 6);
+        ctx.fillText(text, labelX, y + 2);
       }
     });
   }
@@ -478,7 +503,7 @@ const drawLegendsPanel = async (
       imageMarkers.map((m) => m.name),
       imageMarkers.map((m) => m.color),
       markersX,
-      currentY + 35,
+      currentY + 26,
       true
     );
   }
@@ -487,15 +512,19 @@ const drawLegendsPanel = async (
   // In scores mode, only draw it once a score has been computed (otherwise the
   // polygons show the cell annotation, whose legend is drawn above instead).
   if (transcriptSelection.length > 0 && !(transcriptsViewType === 'scores' && !scoresActive)) {
-    const transcriptsStartY = canvas.height - transcriptsNeededHeight - 20;
+    // Flow the transcripts right below the cell legend, but never past the point
+    // where the section would overflow the bottom of the canvas.
+    const bottomAnchoredY = canvas.height - transcriptsNeededHeight - 20;
+    const flowedY = cellSectionBottomLeft + 25;
+    const transcriptsStartY = Math.min(flowedY, bottomAnchoredY);
     drawSectionTitle(ctx, isCounts ? "Expression" : transcriptsViewType === 'scores' ? "Gene scores" : "Transcripts", 15, transcriptsStartY);
-    drawTranscriptItems(ctx, transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, 20, transcriptsStartY + 30, pairedTranscripts, expressionGene, expressionRange);
+    drawTranscriptItems(ctx, transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, 20, transcriptsStartY + 26, pairedTranscripts, expressionGene, expressionRange);
   }
 };
 
 const drawSectionTitle = (ctx: CanvasRenderingContext2D, title: string, x: number, y: number) => {
   ctx.fillStyle = "white";
-  ctx.font = "20px 'AllenInstitutePlusText', sans-serif";
+  ctx.font = "16px 'AllenInstitutePlusText', sans-serif";
   ctx.textBaseline = "top";
   ctx.fillText(title, x, y);
 };
@@ -508,8 +537,8 @@ const drawLegendItems = (
   startY: number,
   rounded: boolean = false
 ) => {
-  const boxSize = 15;
-  const itemSpacing = 30; // Increased from 25
+  const boxSize = 11;
+  const itemSpacing = 17;
 
   items.forEach((item, idx) => {
     const color = colors[idx] || [128, 128, 128];
@@ -527,9 +556,9 @@ const drawLegendItems = (
 
     // Label text
     ctx.fillStyle = "white";
-    ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
+    ctx.font = "11px 'AllenInstitutePlusText', sans-serif";
     ctx.textBaseline = "top";
-    ctx.fillText(item, startX + boxSize + 10, y + 2);
+    ctx.fillText(item, startX + boxSize + 8, y);
   });
 };
 
@@ -752,8 +781,8 @@ const drawTranscriptItems = (
 
   } else {
     // --- POINTS LEGEND ---
-    const boxSize = 15;
-    const itemSpacing = 30;
+    const boxSize = 11;
+    const itemSpacing = 17;
 
     transcriptSelection.forEach((selected, idx) => {
       const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
@@ -767,9 +796,9 @@ const drawTranscriptItems = (
 
       // Label text
       ctx.fillStyle = "white";
-      ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
+      ctx.font = "11px 'AllenInstitutePlusText', sans-serif";
       ctx.textBaseline = "top";
-      ctx.fillText(selected.label, startX + boxSize + 10, y + 2);
+      ctx.fillText(selected.label, startX + boxSize + 8, y);
     });
   }
 };

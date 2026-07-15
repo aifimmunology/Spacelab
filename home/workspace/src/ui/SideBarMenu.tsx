@@ -121,10 +121,11 @@ export default function SideBarMenu({
               width: HEADER_HEIGHT,
               height: 48,
               borderRadius: 0,
-              backgroundColor: activeSection === 'dataset-info' ? theme.palette.primary.main : 'transparent',
-              color: activeSection === 'dataset-info' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+              color: theme.palette.text.primary,
+              borderLeft: `3px solid ${activeSection === 'dataset-info' ? theme.palette.primary.main : 'transparent'}`,
+              backgroundColor: activeSection === 'dataset-info' ? theme.palette.action.selected : 'transparent',
               '&:hover': {
-                backgroundColor: activeSection === 'dataset-info' ? theme.palette.primary.dark : theme.palette.action.hover,
+                backgroundColor: theme.palette.action.hover,
               },
             }}
           >
@@ -143,10 +144,11 @@ export default function SideBarMenu({
               width: HEADER_HEIGHT,
               height: 48,
               borderRadius: 0,
-              backgroundColor: activeSection === 'tissue' ? theme.palette.primary.main : 'transparent',
-              color: activeSection === 'tissue' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+              color: theme.palette.text.primary,
+              borderLeft: `3px solid ${activeSection === 'tissue' ? theme.palette.primary.main : 'transparent'}`,
+              backgroundColor: activeSection === 'tissue' ? theme.palette.action.selected : 'transparent',
               '&:hover': {
-                backgroundColor: activeSection === 'tissue' ? theme.palette.primary.dark : theme.palette.action.hover,
+                backgroundColor: theme.palette.action.hover,
               },
             }}
           >
@@ -172,13 +174,14 @@ export default function SideBarMenu({
                 width: HEADER_HEIGHT,
                 height: 48,
                 borderRadius: 0,
-                backgroundColor: activeSection === 'cells' ? theme.palette.primary.main : 'transparent',
-                color: activeSection === 'cells' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+                color: theme.palette.text.primary,
+                borderLeft: `3px solid ${activeSection === 'cells' ? theme.palette.primary.main : 'transparent'}`,
+                backgroundColor: activeSection === 'cells' ? theme.palette.action.selected : 'transparent',
                 '&.Mui-disabled': {
                   color: theme.palette.action.disabled,
                 },
                 '&:hover': {
-                  backgroundColor: activeSection === 'cells' ? theme.palette.primary.dark : theme.palette.action.hover,
+                  backgroundColor: theme.palette.action.hover,
                 },
               }}
             >
@@ -205,13 +208,14 @@ export default function SideBarMenu({
                 width: HEADER_HEIGHT,
                 height: 48,
                 borderRadius: 0,
-                backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.main : 'transparent',
-                color: activeSection === 'transcripts' ? theme.palette.primary.contrastText : theme.palette.text.primary,
+                color: theme.palette.text.primary,
+                borderLeft: `3px solid ${activeSection === 'transcripts' ? theme.palette.primary.main : 'transparent'}`,
+                backgroundColor: activeSection === 'transcripts' ? theme.palette.action.selected : 'transparent',
                 '&.Mui-disabled': {
                   color: theme.palette.action.disabled,
                 },
                 '&:hover': {
-                  backgroundColor: activeSection === 'transcripts' ? theme.palette.primary.dark : theme.palette.action.hover,
+                  backgroundColor: theme.palette.action.hover,
                 },
               }}
             >
@@ -296,7 +300,7 @@ export default function SideBarMenu({
                     aria-label="Settings"
                     aria-pressed={settingsOpen}
                     sx={{
-                      color: settingsOpen ? theme.palette.primary.main : theme.palette.text.primary,
+                      color: settingsOpen ? theme.palette.primary.main : theme.palette.text.secondary,
                     }}
                   >
                     <Icon icon="material-symbols-light:settings-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
@@ -310,6 +314,7 @@ export default function SideBarMenu({
                     onClick={() => handleDataVisibility(displaySection, !dataVisibility[displaySection])}
                     size="small"
                     aria-label={dataVisibility[displaySection] ? "Hide layer" : "Show layer"}
+                    sx={{ color: theme.palette.text.secondary }}
                   >
                     <Icon
                       icon={dataVisibility[displaySection] ? "material-symbols-light:visibility-outline" : "material-symbols-light:visibility-off-outline"}
@@ -325,8 +330,9 @@ export default function SideBarMenu({
                   onClick={() => setActiveSection(null)}
                   size="small"
                   aria-label="Hide sidebar"
+                  sx={{ color: theme.palette.text.secondary }}
                 >
-                  <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} />
+                  <Icon icon="material-symbols-light:left-panel-close" width={ICON_WIDTH} height={ICON_HEIGHT} />
                 </IconButton>
               </Tooltip>
             </Box>

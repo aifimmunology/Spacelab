@@ -77,6 +77,12 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.22.0
+- Image save: added a toggle to show/hide the legend, and made the legend more compact.
+- Transcript/gene score weights UI refinements — button layout and spacing.
+- Sidebar button updates and improved home page icons.
+- Updated the share icon.
+
 ### 0.21.0
 - Hiding the tissue image layer now pauses tile fetching and clears the leftover low-res image from the viewer.
 - Fixed the sidebar panel toggle icons (filters and saved views), which now render and correctly reflect their open/closed state.

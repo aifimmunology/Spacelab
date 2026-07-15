@@ -13,7 +13,9 @@ import {
   Popover,
   TextField,
   Stack,
-  Tooltip
+  Tooltip,
+  Checkbox,
+  FormControlLabel
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
@@ -30,7 +32,7 @@ interface HeaderBarProps {
   isTissueSelected: boolean;
   // Platform name of the selected tissue (e.g. "Xenium"); appended to the title.
   platform?: string;
-  onDownloadImage: () => void;
+  onDownloadImage: (includeLegend: boolean) => void;
   // Builds the shareable URL for the current view. When present and a tissue is
   // selected, a share button is shown that copies it to the clipboard.
   getShareUrl?: () => string;
@@ -139,9 +141,21 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
     setBookmarkAnchor(null);
   };
 
-  const handleDownloadImage = () => {
+  // Download-image popover: anchor + whether to include the legend in the export.
+  const [downloadAnchor, setDownloadAnchor] = useState<null | HTMLElement>(null);
+  const [includeLegend, setIncludeLegend] = useState(true);
+
+  const openDownload = () => {
     setSaveAnchor(null);
-    onDownloadImage();
+    setIncludeLegend(true);
+    setDownloadAnchor(saveButtonRef.current);
+  };
+
+  const cancelDownload = () => setDownloadAnchor(null);
+
+  const confirmDownload = () => {
+    onDownloadImage(includeLegend);
+    setDownloadAnchor(null);
   };
 
   const closeShareSnack = () => setShareSnack(prev => ({ ...prev, open: false }));
@@ -216,7 +230,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
               >
                 {getShareUrl && (
                   <MenuItem onClick={handleShare} sx={{ gap: 1 }}>
-                    <Icon icon="material-symbols-light:content-copy" height={ICON_HEIGHT} />
+                    <Icon icon="material-symbols-light:link" height={ICON_HEIGHT} />
                     Copy sharable link to view
                   </MenuItem>
                 )}
@@ -244,7 +258,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
                 transformOrigin={{ vertical: 'top', horizontal: 'right' }}
                 slotProps={{ paper: { sx: { border: '1px solid rgba(255, 255, 255, 0.12)' } } }}
               >
-                <MenuItem onClick={handleDownloadImage} sx={{ gap: 1 }}>
+                <MenuItem onClick={openDownload} sx={{ gap: 1 }}>
                   <Icon icon="material-symbols-light:download" width={ICON_WIDTH} height={ICON_HEIGHT} />
                   Download view as image
                 </MenuItem>
@@ -253,6 +267,34 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
                   Bookmark view to homepage
                 </MenuItem>
               </Menu>
+              <Popover
+                open={Boolean(downloadAnchor)}
+                anchorEl={downloadAnchor}
+                onClose={cancelDownload}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                slotProps={{ paper: { sx: { border: '1px solid rgba(255, 255, 255, 0.12)', p: 2, width: 260 } } }}
+              >
+                <Stack spacing={1.5}>
+                  <Typography variant="subtitle2">Download image</Typography>
+                  <FormControlLabel
+                    sx={{ ml: 0 }}
+                    control={
+                      <Checkbox
+                        checked={includeLegend}
+                        onChange={(e) => setIncludeLegend(e.target.checked)}
+                        size="small"
+                        sx={{ p: 0.5, ml: -0.5 }}
+                      />
+                    }
+                    label={<Typography variant="body2">Include legend</Typography>}
+                  />
+                  <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+                    <Button onClick={cancelDownload} color="inherit" size="small">Cancel</Button>
+                    <Button onClick={confirmDownload} variant="contained" size="small">Download</Button>
+                  </Stack>
+                </Stack>
+              </Popover>
               <Popover
                 open={Boolean(bookmarkAnchor)}
                 anchorEl={bookmarkAnchor}

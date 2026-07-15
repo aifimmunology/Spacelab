@@ -321,14 +321,14 @@ const App: React.FC = () => {
   // Capture the current DeckGL view (with legends) as a downloadable image.
   // Triggered from the header's image-saver button; no-ops safely if the deck
   // isn't mounted yet.
-  const onDownloadImage = () => handleImageDownload(
+  const onDownloadImage = (includeLegend: boolean = true) => handleImageDownload(
     deckRef,
     cells.cellsDataState.cellAnnotationsSelection, cells.cellsDataState.cellAnnotationsCats, cells.cellAnnotationsColorMap,
     transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, cells.layerVisibility, pairedTranscripts,
     cells.cellColorOverrides, cells.celltypeHierarchy, tissueManifestEntry,
     cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange,
     expressionGene, expressionRange, image.imageLegend,
-    cellsLayerVisible, dataVisibility.transcripts !== false);
+    cellsLayerVisible, dataVisibility.transcripts !== false, includeLegend);
 
   return (
     <ThemeProvider theme={theme}>

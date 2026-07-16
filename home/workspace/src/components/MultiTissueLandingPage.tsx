@@ -26,7 +26,9 @@ import { SHARE_PARAM, MAX_SAVED_VIEWS, type SavedView } from '../utils/shareStat
 // (e.g. a tissue with multiple disease states); a list becomes several chips.
 interface TissueSet {
   [uuid: string]: {
-    tissueID: string;
+    // Primary card heading; generalized from the old `tissueID` so it can be
+    // customized to any label (tissue ID, sample name, condition, etc.).
+    majorLabel: string;
     description: string;
     nCells?: string;
     filterableMetadata?: Record<string, string | string[]>;
@@ -281,7 +283,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
 
                 <CardContent sx={{ flexGrow: 1 }}>
                   <Typography variant="h5" component="div" gutterBottom >
-                    {tissue.tissueID}
+                    {tissue.majorLabel}
                   </Typography>
 
                   {/* DYNAMIC CARD METADATA CHIPS */}

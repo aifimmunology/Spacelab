@@ -58,7 +58,7 @@ export const handleImageDownload = async (
   cellColorOverrides: Record<string, [number, number, number]>,
   celltypeHierarchy: any,
   tissueManifestEntry?: {
-    tissueID?: string;
+    majorLabel?: string;
     filterableMetadata?: Record<string, string | string[]>;
   } | null,
   cellsAnnotationType?: 'categorical' | 'continuous',
@@ -150,13 +150,13 @@ export const handleImageDownload = async (
   const pad = (n: number) => n.toString().padStart(2, '0');
   const formattedDateTime = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 
-  // pull tissueID + filterable metadata from the manifest entry; a list value
+  // pull majorLabel + filterable metadata from the manifest entry; a list value
   // is joined so it stays in a single filename segment
   const flat = (v: string | string[] | undefined): string =>
     Array.isArray(v) ? v.join('-') : (v ?? '');
   const meta = tissueManifestEntry?.filterableMetadata;
   const fileNameParts = [
-    tissueManifestEntry?.tissueID,
+    tissueManifestEntry?.majorLabel,
     flat(meta?.species),
     flat(meta?.platform),
     flat(meta?.tissueType),

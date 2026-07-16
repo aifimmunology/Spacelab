@@ -1462,9 +1462,10 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
       - description: the `description` argument (empty if not provided), applied
                      to every tissue card
 
-    The tissueID is resolved from HISE: the zarr uuid matches the descriptor
-    'file.id', whose 'file.batchID' is used as the tissue ID. If HISE is
-    unavailable, tissueID falls back to the uuid.
+    The majorLabel (primary card heading, generalized from the old tissueID)
+    is resolved from HISE: the zarr uuid matches the descriptor 'file.id',
+    whose 'file.batchID' is used as the label. If HISE is unavailable,
+    majorLabel falls back to the uuid. Customize manually as needed.
 
     When `metadata_columns` (from -m/--metadata) is provided, those descriptor
     columns are added to each tissue's filterableMetadata from HISE.
@@ -1485,7 +1486,7 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
 
     uuids = [os.path.basename(zarr_dir)[: -len(suffix)] for zarr_dir in zarr_dirs]
 
-    # Single HISE query feeds both the tissueID lookup and the optional
+    # Single HISE query feeds both the majorLabel lookup and the optional
     # additional filterable metadata columns.
     descriptors_df = fetch_hise_descriptors(uuids)
     fileid_to_batch = {}
@@ -1499,7 +1500,7 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
         else:
             logger.warning(
                 "HISE descriptors missing 'file.id' or 'file.batchID' "
-                f"(available columns: {list(descriptors_df.columns)}); tissueID falls back to uuid."
+                f"(available columns: {list(descriptors_df.columns)}); majorLabel falls back to uuid."
             )
 
         if metadata_columns:
@@ -1542,8 +1543,9 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
         n_cells = count_cells_in_zarr(zarr_dir)
 
         tissue_set_metadata[uuid] = {
-            # tissue/sample ID resolved from HISE (file.batchID), else uuid
-            "tissueID": fileid_to_batch.get(uuid, uuid),
+            # Primary card heading (generalized from tissueID); resolved from
+            # HISE (file.batchID), else uuid. Customize manually as needed.
+            "majorLabel": fileid_to_batch.get(uuid, uuid),
             "description": description,
             "nCells": format_cell_count(n_cells),
             "filterableMetadata": {
@@ -2094,7 +2096,7 @@ def main():
         base_config['tissues'].append(
             {
                 "uuid": uuid,
-                "tissueID": tis,
+                "majorLabel": tis,
                 "tissueType": None, # added later
                 "chemistry": "Xenium",
                 "description": args.description,
@@ -2296,7 +2298,7 @@ def main():
 
         formatted_n_cells = format_cell_count(n_cells)
         tissue_set_metadata[uuid] = {
-            "tissueID": tissue.get("tissueID", "Unknown Tissue"),
+            "majorLabel": tissue.get("majorLabel", tissue.get("tissueID", "Unknown Tissue")),
             "description": tissue.get("description", ""),
             "nCells": formatted_n_cells,
             "filterableMetadata": {

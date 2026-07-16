@@ -156,10 +156,10 @@ const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable } = useDatssetInfo(selectedDatasetUUID);
 
-  // Current tissue's manifest entry (tissueID + filterableMetadata), used to
+  // Current tissue's manifest entry (majorLabel + filterableMetadata), used to
   // name downloaded images.
   const [tissueManifestEntry, setTissueManifestEntry] = useState<{
-    tissueID?: string;
+    majorLabel?: string;
     filterableMetadata?: Record<string, string | string[]>;
   } | null>(null);
 

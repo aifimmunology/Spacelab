@@ -159,19 +159,27 @@ export const useCellsLayer = (
   const [cellColorOverrides, setCellColorOverrides] = usePerDatasetState<Record<string, [number, number, number]>>(selectedDatasetUUID, {});
 
   // Optional per-tissue custom colors from tissue-set-manifest.json, keyed by
-  // obs column. Each column's value is EITHER:
-  //   - CATEGORICAL: an object of { <category>: [r, g, b] }, e.g.
-  //       "cellType": { "T cell": [150, 150, 150] }
-  //   - CONTINUOUS: an ordered list of >= 2 [r, g, b] stops forming a gradient
-  //     (smoothed to be linear in-app), e.g.
-  //       "expressionScore": [[13, 8, 135], [156, 23, 158], [240, 249, 33]]
-  // Purely optional; when a tissue, column, category, or gradient is absent or
-  // malformed we fall back to the defaults (ANNOTATION_COLORS / viridis).
+  // obs column. Each column's value is an object:
+  //   { "continuous": <bool>, "colors": <dict | list> }
+  //   - continuous:false → CATEGORICAL. `colors` is { <category>: [r,g,b] }.
+  //       Also FORCES the column to be colored categorically even when its data
+  //       are numeric (e.g. tls_index). `colors` may be omitted/empty to just
+  //       force categorical with the default palette.
+  //   - continuous:true  → CONTINUOUS. `colors` is an ordered list of >= 2
+  //       [r,g,b] stops forming a gradient (smoothed to be linear in-app).
+  // Colors are [r,g,b] integers 0–255. Purely optional; when a tissue, column,
+  // category, or gradient is absent or malformed we fall back to the defaults
+  // (ANNOTATION_COLORS / viridis).
   const [customColors, setCustomColors] = useState<Record<string, unknown>>({});
+
+  // Optional per-tissue allowlist of obs columns to expose in the annotation
+  // dropdown (manifest key "obsColumnsToKeep"). null → show all columns.
+  const [obsColumnsToKeep, setObsColumnsToKeep] = useState<string[] | null>(null);
 
   useEffect(() => {
     if (!selectedDatasetUUID) {
       setCustomColors({});
+      setObsColumnsToKeep(null);
       return;
     }
     let cancelled = false;
@@ -179,10 +187,13 @@ export const useCellsLayer = (
       .then(res => res.json())
       .then(data => {
         if (cancelled) return;
-        const raw = data?.[selectedDatasetUUID]?.customColors;
+        const entry = data?.[selectedDatasetUUID];
+        const raw = entry?.customColors;
         setCustomColors(raw && typeof raw === 'object' ? raw : {});
+        const keep = entry?.obsColumnsToKeep;
+        setObsColumnsToKeep(Array.isArray(keep) ? keep.filter((c: unknown) => typeof c === 'string') : null);
       })
-      .catch(() => { if (!cancelled) setCustomColors({}); });
+      .catch(() => { if (!cancelled) { setCustomColors({}); setObsColumnsToKeep(null); } });
     return () => { cancelled = true; };
   }, [selectedDatasetUUID]);
 
@@ -203,10 +214,16 @@ export const useCellsLayer = (
     return stops.some(s => s === null) ? null : (stops as [number, number, number][]);
   };
 
-  // A categorical column's custom colors: a plain { category: color } object
-  // (arrays are gradients for continuous columns, so they are excluded here).
+  // A categorical color dict: a plain { category: color } object.
   const asCategoryMap = (v: unknown): Record<string, unknown> | null =>
     v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+  // The raw { continuous, colors } custom-color entry for a column, or null.
+  const customEntry = (key: string | undefined): { continuous?: unknown; colors?: unknown } | null => {
+    if (!key) return null;
+    const e = customColors?.[key];
+    return e && typeof e === 'object' && !Array.isArray(e) ? (e as { continuous?: unknown; colors?: unknown }) : null;
+  };
 
   useEffect(() => {
     if (!selectedDatasetUUID) return;
@@ -239,6 +256,12 @@ export const useCellsLayer = (
             visibleOptions = [...ordered, ...rest];
           }
 
+          // Manifest allowlist: when present, keep only these columns (order
+          // preserved from the list above). Absent → show everything.
+          if (obsColumnsToKeep) {
+            visibleOptions = visibleOptions.filter((cat: string) => obsColumnsToKeep.includes(cat));
+          }
+
           const formattedOptions = visibleOptions.map((cat: string) => ({
             label: cat, value: cat,
           }));
@@ -256,7 +279,7 @@ export const useCellsLayer = (
 
     fetchAnnotationDropdownOptions();
     return () => { isMounted = false; };
-  }, [selectedDatasetUUID]);
+  }, [selectedDatasetUUID, obsColumnsToKeep]);
 
   const handleOpacityChange = useCallback((event: Event, value: number | number[]) => {
     setPolygonOpacity(value as number);
@@ -319,7 +342,16 @@ export const useCellsLayer = (
         // …) must be colored as discrete categories, never as a continuous scale.
         const isClusterName = /cluster/i.test(selectedKey);
 
-        if (!isCategorical && !isClusterName) {
+        // The manifest's customColors may force a column's coloring mode:
+        // continuous:false forces categorical (even for numeric columns, e.g.
+        // tls_index); continuous:true forces a continuous gradient.
+        const entry = customEntry(selectedKey);
+        const forceCategorical = entry?.continuous === false;
+        const forceContinuous = entry?.continuous === true;
+
+        const useContinuous = forceContinuous || (!forceCategorical && !isCategorical && !isClusterName);
+
+        if (useContinuous) {
           // --- CONTINUOUS PATH ---
           const valStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
           const valArr = await zarr.open(valStore, { kind: 'array' });
@@ -352,11 +384,13 @@ export const useCellsLayer = (
           return;
         }
 
-        if (!isCategorical && isClusterName) {
-          // --- NUMERIC CLUSTER → SYNTHESIZED CATEGORICAL ---
-          // No stored `categories`, so build them from the distinct integer
-          // cluster IDs (sorted ascending) and remap each cell to that category's
-          // index, mirroring the shape of a real categorical column.
+        if (!isCategorical) {
+          // --- NUMERIC → SYNTHESIZED CATEGORICAL ---
+          // Reached for numeric columns colored categorically (cluster names, or
+          // a manifest continuous:false override like tls_index). No stored
+          // `categories`, so build them from the distinct integer values (sorted
+          // ascending) and remap each cell to that category's index, mirroring
+          // the shape of a real categorical column.
           const valStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
           const valArr = await zarr.open(valStore, { kind: 'array' });
           const valChunk = await zarr.get(valArr);
@@ -400,8 +434,10 @@ export const useCellsLayer = (
 
       const cellColorMap = {} as Record<string, [number, number, number]>
       const cellKeys = Object.keys(separatedCellAnnotationsCodes) as string[]
-      // Optional per-category overrides for this obs column from the manifest.
-      const columnCustomColors = asCategoryMap(customColors?.[selectedKey]);
+      // Optional per-category overrides for this obs column from the manifest
+      // (customColors[col].colors when the column is categorical).
+      const entryForColors = customEntry(selectedKey);
+      const columnCustomColors = entryForColors?.continuous === false ? asCategoryMap(entryForColors.colors) : null;
       cellKeys.forEach((_key, i) => {
         const category = cats[i];
         // Use a valid manifest color for this category if present; otherwise
@@ -425,7 +461,8 @@ export const useCellsLayer = (
     const cats = cellsDataState.cellAnnotationsCats;
     if (!selectedKey || cellsDataState.annotationType !== 'categorical' || !cats?.length) return;
 
-    const columnCustomColors = asCategoryMap(customColors?.[selectedKey]);
+    const entryForColors = customEntry(selectedKey);
+    const columnCustomColors = entryForColors?.continuous === false ? asCategoryMap(entryForColors.colors) : null;
     const cellColorMap = {} as Record<string, [number, number, number]>;
     cats.forEach((category, i) => {
       const custom = columnCustomColors ? asRgb(columnCustomColors[category]) : null;
@@ -668,7 +705,8 @@ export const useCellsLayer = (
   const continuousScale = useMemo<[number, number, number][]>(() => {
     const selectedKey = cellsDataState.cellAnnotationsSelection?.value;
     if (cellsDataState.annotationType !== 'continuous' || !selectedKey) return VIRIDIS_STOPS;
-    return asGradient(customColors?.[selectedKey]) ?? VIRIDIS_STOPS;
+    const entry = customEntry(selectedKey);
+    return (entry?.continuous === true ? asGradient(entry.colors) : null) ?? VIRIDIS_STOPS;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customColors, cellsDataState.cellAnnotationsSelection?.value, cellsDataState.annotationType]);
 

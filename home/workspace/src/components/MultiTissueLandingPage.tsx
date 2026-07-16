@@ -29,6 +29,8 @@ interface TissueSet {
     // Primary card heading; generalized from the old `tissueID` so it can be
     // customized to any label (tissue ID, sample name, condition, etc.).
     majorLabel: string;
+    // Legacy key — still honored as a fallback for older manifests.
+    tissueID?: string;
     description: string;
     nCells?: string;
     filterableMetadata?: Record<string, string | string[]>;
@@ -285,7 +287,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
 
                 <CardContent sx={{ flexGrow: 1 }}>
                   <Typography variant="h5" component="div" gutterBottom >
-                    {tissue.majorLabel}
+                    {tissue.majorLabel ?? tissue.tissueID}
                   </Typography>
 
                   {/* DYNAMIC CARD METADATA CHIPS */}

@@ -85,36 +85,57 @@ to the default behavior, so a bad edit only affects the one thing it touches.
       { "label": "Disease",       "value": "N/A" }
     ],
 
+    // OPTIONAL — allowlist of obs columns to expose in the cell-annotation
+    // dropdown (by their obs name). Omit the field to show ALL columns.
+    "obsColumnsToKeep": ["label_fine", "zone_consol", "tls_index", "distance_to_tls"],
+
     // OPTIONAL — custom colors, keyed by obs annotation column (same name the
-    // app shows in the cell-annotation dropdown). The value's TYPE selects the
-    // behavior for that column:
+    // app shows in the cell-annotation dropdown). Each column is an object with
+    // a `continuous` flag and a `colors` payload:
     "customColors": {
 
-      // CATEGORICAL column (must be present in `obs`) → an object of { category: [R, G, B] } (0–255).
-      // Any category you omit keeps its default palette color.
+      // continuous:false → CATEGORICAL. `colors` is { category: [R, G, B] } (0–255).
+      // Any category you omit keeps its default palette color. `colors` may be
+      // omitted entirely to just use the default palette (see tls_index below).
       "cellType": {
-        "T cell": [150, 150, 150],
-        "B cell": [200, 50, 50]
+        "continuous": false,
+        "colors": {
+          "T cell": [150, 150, 150],
+          "B cell": [200, 50, 50]
+        }
       },
 
-      // CONTINUOUS column → an ordered list of >= 2 [R, G, B] stops (0–255),
-      // low → high. The app smooths them into a linear gradient. Omit a column
-      // (or provide fewer than 2 valid stops) to fall back to the viridis scale.
-      "distanceToGroup": [[13, 8, 135], [156, 23, 158], [237, 121, 83], [240, 249, 33]]
+      // continuous:false also FORCES categorical coloring on a numeric column
+      // (e.g. an integer ID). Here with no `colors`, so the default palette is used.
+      "tls_index": { "continuous": false },
+
+      // continuous:true → CONTINUOUS. `colors` is an ordered list of >= 2
+      // [R, G, B] stops (0–255), low → high, smoothed into a linear gradient.
+      // Omit the column (or give fewer than 2 valid stops) to fall back to viridis.
+      "distance_to_tls": {
+        "continuous": true,
+        "colors": [[13, 8, 135], [156, 23, 158], [237, 121, 83], [240, 249, 33]]
+      }
     }
   }
 }
 ```
 
 Notes:
-- `majorLabel` is the generalized card heading — set it to anything (sample name,
-  condition, donor, etc.), not just a tissue ID.
+- `majorLabel` is the generalized card heading (the large text on the card) — set
+  it to anything (sample name, condition, donor, etc.), not just a tissue ID.
 - `sampleInfo` is an ordered list of `{ "label", "value" }` rows shown in the
   Data info tab (between Platform and Gene Panel Info). Omit it, or leave it empty,
   to show nothing; rows missing a `label` are skipped.
-- `customColors` is per-tissue and per-obs-column. A column mapped to an **object**
-  is treated as categorical; a column mapped to a **list** is treated as a
-  continuous gradient.
+- `obsColumnsToKeep` restricts the annotation dropdown to the listed obs columns.
+  Omit the field entirely to show every available column.
+- `customColors` is per-tissue and per-obs-column. Each entry is
+  `{ "continuous": <bool>, "colors": <dict | list> }`:
+  `continuous:false` → categorical, `colors` is `{ category: [R,G,B] }`;
+  `continuous:true` → gradient, `colors` is a list of `[R,G,B]` stops.
+  The `continuous` flag also overrides the app's automatic type detection —
+  set `continuous:false` to color a numeric column (like an integer ID) as
+  discrete categories.
 - Custom continuous gradients apply to continuous cell annotations only — the
   gene-expression ("view as counts") overlay and transcript heatmap stay viridis.
 - Colors are `[R, G, B]` integers in `0–255`. Malformed values are ignored

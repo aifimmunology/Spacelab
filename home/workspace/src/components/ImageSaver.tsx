@@ -77,7 +77,11 @@ export const handleImageDownload = async (
   // When false, the cells/transcripts/markers legend panel is skipped entirely.
   // The Allen Institute logo, minimap (baked into the deck canvas), and scale bar
   // are still included.
-  includeLegend: boolean = true
+  includeLegend: boolean = true,
+  // Optional custom color gradient for continuous obs annotations (viridis
+  // default). Applies only to the continuous annotation legend, not the
+  // expression overlay.
+  continuousScaleStops: [number, number, number][] = VIRIDIS_STOPS
 ) => {
   const deckComponent = deckRef.current;
   if (!deckComponent) {
@@ -139,7 +143,7 @@ export const handleImageDownload = async (
       transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
       layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy,
       cellsAnnotationType, cellsContinuousRange, expressionGene, expressionRange, imageMarkers,
-      cellsLayerVisible, transcriptsLayerVisible);
+      cellsLayerVisible, transcriptsLayerVisible, continuousScaleStops);
   } else {
     // Legend omitted: still include the logo (minimap + scale bar are already drawn).
     await drawLogos(ctx, canvas);
@@ -241,7 +245,9 @@ const drawLegendsPanel = async (
   expressionRange?: [number, number] | null,
   imageMarkers: { name: string; color: [number, number, number] }[] = [],
   cellsLayerVisible: boolean = true,
-  transcriptsLayerVisible: boolean = true
+  transcriptsLayerVisible: boolean = true,
+  // Optional custom color gradient for continuous obs annotations (viridis default).
+  continuousScaleStops: [number, number, number][] = VIRIDIS_STOPS
 ) => {
   // A hidden data layer (sidebar eye toggle off) is dropped from the legend, so
   // treat its selection as empty — mirroring the tissue markers, which arrive
@@ -461,7 +467,7 @@ const drawLegendsPanel = async (
     });
   }
 
-  // Continuous cell annotation legend (viridis gradient + numeric range)
+  // Continuous cell annotation legend (custom/viridis gradient + numeric range)
   if (!isExpressionOverlay && cellAnnotationsSelection && cellsAnnotationType === 'continuous' && cellsContinuousRange) {
     drawSectionTitle(ctx, cellAnnotationsSelection.label, 15, currentY);
 
@@ -471,8 +477,8 @@ const drawLegendsPanel = async (
     const barHeight = 18;
 
     const grad = ctx.createLinearGradient(barX, barY, barX + barWidth, barY);
-    VIRIDIS_STOPS.forEach((c, i) => {
-      grad.addColorStop(i / (VIRIDIS_STOPS.length - 1), `rgb(${c[0]}, ${c[1]}, ${c[2]})`);
+    continuousScaleStops.forEach((c, i) => {
+      grad.addColorStop(i / (continuousScaleStops.length - 1), `rgb(${c[0]}, ${c[1]}, ${c[2]})`);
     });
     ctx.fillStyle = grad;
     ctx.beginPath();

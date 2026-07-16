@@ -328,7 +328,8 @@ const App: React.FC = () => {
     cells.cellColorOverrides, cells.celltypeHierarchy, tissueManifestEntry,
     cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange,
     expressionGene, expressionRange, image.imageLegend,
-    cellsLayerVisible, dataVisibility.transcripts !== false, includeLegend);
+    cellsLayerVisible, dataVisibility.transcripts !== false, includeLegend,
+    cells.continuousScale);
 
   return (
     <ThemeProvider theme={theme}>

@@ -7,21 +7,25 @@ interface ContinuousColorBarProps {
   range: [number, number];
   label?: string;
   height?: number;
+  // Color stops (low -> high); defaults to viridis when omitted.
+  stops?: [number, number, number][];
 }
 
-// Viridis scale-bar legend for continuous cell annotations. Spans the full
-// width of its container, with numeric min/max labels.
+// Scale-bar legend for continuous cell annotations. Spans the full width of its
+// container, with numeric min/max labels. Uses the optional custom gradient
+// (viridis by default).
 const ContinuousColorBar: React.FC<ContinuousColorBarProps> = ({
   range,
   label,
   height = 30,
+  stops = VIRIDIS_STOPS,
 }) => {
   const [min, max] = range;
 
   const linearGradient = React.useMemo(() => {
-    const rgb = VIRIDIS_STOPS.map(([r, g, b]) => `rgb(${r}, ${g}, ${b})`);
+    const rgb = stops.map(([r, g, b]) => `rgb(${r}, ${g}, ${b})`);
     return `linear-gradient(to right, ${rgb.join(', ')})`;
-  }, []);
+  }, [stops]);
 
   const rangeIsValid = Number.isFinite(min) && Number.isFinite(max);
   const singleValue = rangeIsValid && min === max;

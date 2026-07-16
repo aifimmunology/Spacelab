@@ -61,6 +61,52 @@ python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app
 
 **Next:** download the prepared `*_app_ready` data locally (and untar if needed).
 
+### Customizing the tissue manifest
+`tissue-set-manifest.json` is keyed by dataset UUID, one entry per tissue. After
+it is generated you can hand-edit any entry to customize how the tissue appears.
+All of the fields below are optional — anything missing or malformed falls back
+to the default behavior, so a bad edit only affects the one thing it touches.
+
+```jsonc
+{
+  "<dataset-uuid>": {
+    "majorLabel": "Healthy Donor 3",          // primary heading on the tissue card
+    "description": "…",
+    "nCells": "123,456",
+    "filterableMetadata": { "species": "Human", "platform": "Xenium", "tissueType": "PBMC" },
+
+    // OPTIONAL — custom colors, keyed by obs annotation column (same name the
+    // app shows in the cell-annotation dropdown). The value's TYPE selects the
+    // behavior for that column:
+    "customColors": {
+
+      // CATEGORICAL column → an object of { category: [R, G, B] } (0–255).
+      // Any category you omit keeps its default palette color.
+      "cellType": {
+        "T cell": [150, 150, 150],
+        "B cell": [200, 50, 50]
+      },
+
+      // CONTINUOUS column → an ordered list of >= 2 [R, G, B] stops (0–255),
+      // low → high. The app smooths them into a linear gradient. Omit a column
+      // (or provide fewer than 2 valid stops) to fall back to the viridis scale.
+      "expressionScore": [[13, 8, 135], [156, 23, 158], [237, 121, 83], [240, 249, 33]]
+    }
+  }
+}
+```
+
+Notes:
+- `majorLabel` is the generalized card heading — set it to anything (sample name,
+  condition, donor, etc.), not just a tissue ID.
+- `customColors` is per-tissue and per-obs-column. A column mapped to an **object**
+  is treated as categorical; a column mapped to a **list** is treated as a
+  continuous gradient.
+- Custom continuous gradients apply to continuous cell annotations only — the
+  gene-expression ("view as counts") overlay and transcript heatmap stay viridis.
+- Colors are `[R, G, B]` integers in `0–255`. Malformed values are ignored
+  individually and fall back to the default color/scale.
+
 ## Build Docker image  
 
 ```bash

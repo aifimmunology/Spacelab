@@ -87,20 +87,51 @@ export const VIRIDIS_STOPS: [number, number, number][] = [
   [224, 227, 30],
 ];
 
-/** Map t in [0,1] to an interpolated viridis RGB color. */
-export const viridisColor = (t: number): [number, number, number] => {
+/**
+ * Map t in [0,1] to an interpolated RGB color over an arbitrary ordered list of
+ * color stops (low -> high). Generalizes the viridis interpolation so a custom
+ * continuous scale can reuse the exact same logic (smoothed to be linear).
+ */
+export const interpolateStops = (
+  t: number,
+  stops: [number, number, number][] = VIRIDIS_STOPS
+): [number, number, number] => {
+  // A single (or empty) stop list has nothing to interpolate; return it as-is.
+  if (!stops || stops.length < 2) return stops?.[0] ?? [128, 128, 128];
   const clamped = t < 0 ? 0 : t > 1 ? 1 : t;
-  const segments = VIRIDIS_STOPS.length - 1;
+  const segments = stops.length - 1;
   const scaled = clamped * segments;
   const i = Math.min(Math.floor(scaled), segments - 1);
   const f = scaled - i;
-  const [r0, g0, b0] = VIRIDIS_STOPS[i];
-  const [r1, g1, b1] = VIRIDIS_STOPS[i + 1];
+  const [r0, g0, b0] = stops[i];
+  const [r1, g1, b1] = stops[i + 1];
   return [
     Math.round(r0 + (r1 - r0) * f),
     Math.round(g0 + (g1 - g0) * f),
     Math.round(b0 + (b1 - b0) * f),
   ];
+};
+
+/** Map t in [0,1] to an interpolated viridis RGB color. */
+export const viridisColor = (t: number): [number, number, number] =>
+  interpolateStops(t, VIRIDIS_STOPS);
+
+/**
+ * Map a continuous value to a color over [min, max] using the given stops
+ * (viridis by default). Returns gray for NaN/non-finite values; uses the mid
+ * color when min === max.
+ */
+export const valueToScale = (
+  value: number,
+  min: number,
+  max: number,
+  stops: [number, number, number][] = VIRIDIS_STOPS
+): [number, number, number] => {
+  if (!Number.isFinite(value)) return [128, 128, 128];
+  if (max === min || !Number.isFinite(max) || !Number.isFinite(min)) {
+    return interpolateStops(0.5, stops);
+  }
+  return interpolateStops((value - min) / (max - min), stops);
 };
 
 /**
@@ -111,13 +142,7 @@ export const valueToViridis = (
   value: number,
   min: number,
   max: number
-): [number, number, number] => {
-  if (!Number.isFinite(value)) return [128, 128, 128];
-  if (max === min || !Number.isFinite(max) || !Number.isFinite(min)) {
-    return viridisColor(0.5);
-  }
-  return viridisColor((value - min) / (max - min));
-};
+): [number, number, number] => valueToScale(value, min, max, VIRIDIS_STOPS);
 
 export const hexToRgb = (hex: string): [number, number, number] => {
   const bigint = parseInt(hex.replace('#', ''), 16);

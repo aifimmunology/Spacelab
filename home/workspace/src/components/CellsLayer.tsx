@@ -17,7 +17,7 @@ import {
   ROOT_URL, ANNOTATION_COLORS, polygonResolutionOptions, HIDDEN_CELL_ANNOTATION_FIELDS
 } from '../config/constants';
 import {
-  separateGroups, sumCellCountsOfVisibleGroups, valueToViridis, formatContinuousValue, getPolygonTooltip
+  separateGroups, sumCellCountsOfVisibleGroups, valueToViridis, valueToScale, VIRIDIS_STOPS, formatContinuousValue, getPolygonTooltip
 } from '../utils/functions';
 import CustomLoadingCircle from '../ui/Loading';
 import ContinuousColorBar from '../ui/ContinuousColorBar';
@@ -159,11 +159,15 @@ export const useCellsLayer = (
   const [cellColorOverrides, setCellColorOverrides] = usePerDatasetState<Record<string, [number, number, number]>>(selectedDatasetUUID, {});
 
   // Optional per-tissue custom colors from tissue-set-manifest.json, keyed by
-  // obs column, then category:
-  //   { customColors: { "cellType": { "T cell": [150, 150, 150] }, ... } }
-  // Purely optional; when a tissue, column, or category is absent (or the value
-  // is malformed) we fall back to the default ANNOTATION_COLORS assignment.
-  const [customColors, setCustomColors] = useState<Record<string, Record<string, [number, number, number]>>>({});
+  // obs column. Each column's value is EITHER:
+  //   - CATEGORICAL: an object of { <category>: [r, g, b] }, e.g.
+  //       "cellType": { "T cell": [150, 150, 150] }
+  //   - CONTINUOUS: an ordered list of >= 2 [r, g, b] stops forming a gradient
+  //     (smoothed to be linear in-app), e.g.
+  //       "expressionScore": [[13, 8, 135], [156, 23, 158], [240, 249, 33]]
+  // Purely optional; when a tissue, column, category, or gradient is absent or
+  // malformed we fall back to the defaults (ANNOTATION_COLORS / viridis).
+  const [customColors, setCustomColors] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
     if (!selectedDatasetUUID) {
@@ -190,6 +194,19 @@ export const useCellsLayer = (
     const ok = [r, g, b].every(c => typeof c === 'number' && Number.isFinite(c) && c >= 0 && c <= 255);
     return ok ? [r, g, b] : null;
   };
+
+  // Validate a continuous gradient: an array of >= 2 valid [r, g, b] stops.
+  // Returns null for anything else so continuous coloring falls back to viridis.
+  const asGradient = (v: unknown): [number, number, number][] | null => {
+    if (!Array.isArray(v) || v.length < 2) return null;
+    const stops = v.map(asRgb);
+    return stops.some(s => s === null) ? null : (stops as [number, number, number][]);
+  };
+
+  // A categorical column's custom colors: a plain { category: color } object
+  // (arrays are gradients for continuous columns, so they are excluded here).
+  const asCategoryMap = (v: unknown): Record<string, unknown> | null =>
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
   useEffect(() => {
     if (!selectedDatasetUUID) return;
@@ -384,7 +401,7 @@ export const useCellsLayer = (
       const cellColorMap = {} as Record<string, [number, number, number]>
       const cellKeys = Object.keys(separatedCellAnnotationsCodes) as string[]
       // Optional per-category overrides for this obs column from the manifest.
-      const columnCustomColors = customColors?.[selectedKey];
+      const columnCustomColors = asCategoryMap(customColors?.[selectedKey]);
       cellKeys.forEach((_key, i) => {
         const category = cats[i];
         // Use a valid manifest color for this category if present; otherwise
@@ -408,7 +425,7 @@ export const useCellsLayer = (
     const cats = cellsDataState.cellAnnotationsCats;
     if (!selectedKey || cellsDataState.annotationType !== 'categorical' || !cats?.length) return;
 
-    const columnCustomColors = customColors?.[selectedKey];
+    const columnCustomColors = asCategoryMap(customColors?.[selectedKey]);
     const cellColorMap = {} as Record<string, [number, number, number]>;
     cats.forEach((category, i) => {
       const custom = columnCustomColors ? asRgb(columnCustomColors[category]) : null;
@@ -646,7 +663,17 @@ export const useCellsLayer = (
   }, [polygonCoords, polygonOffset, polygonResolutionLevel]);
 
 
-  // Per-cell viridis RGB lookup (packed) for continuous annotations.
+  // Continuous color gradient for the CURRENTLY selected continuous annotation:
+  // the manifest's per-column gradient if one is provided and valid, else viridis.
+  const continuousScale = useMemo<[number, number, number][]>(() => {
+    const selectedKey = cellsDataState.cellAnnotationsSelection?.value;
+    if (cellsDataState.annotationType !== 'continuous' || !selectedKey) return VIRIDIS_STOPS;
+    return asGradient(customColors?.[selectedKey]) ?? VIRIDIS_STOPS;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customColors, cellsDataState.cellAnnotationsSelection?.value, cellsDataState.annotationType]);
+
+  // Per-cell RGB lookup (packed) for continuous annotations, using the optional
+  // custom continuous gradient (viridis by default).
   const continuousCellColors = useMemo(() => {
     if (cellsDataState.annotationType !== 'continuous' || !cellsDataState.continuousValues || !cellsDataState.continuousRange) {
       return null;
@@ -655,13 +682,13 @@ export const useCellsLayer = (
     const [min, max] = cellsDataState.continuousRange;
     const out = new Uint8Array(vals.length * 3);
     for (let i = 0; i < vals.length; i++) {
-      const [r, g, b] = valueToViridis(vals[i], min, max);
+      const [r, g, b] = valueToScale(vals[i], min, max, continuousScale);
       out[i * 3] = r;
       out[i * 3 + 1] = g;
       out[i * 3 + 2] = b;
     }
     return out;
-  }, [cellsDataState.annotationType, cellsDataState.continuousValues, cellsDataState.continuousRange]);
+  }, [cellsDataState.annotationType, cellsDataState.continuousValues, cellsDataState.continuousRange, continuousScale]);
 
   // Per-cell viridis colors for the expression overlay ("view as counts").
   const expressionColors = useMemo(
@@ -1004,9 +1031,10 @@ export const useCellsLayer = (
             <ValueHistogram
               values={cellsDataState.continuousValues}
               range={cellsDataState.continuousRange}
+              stops={continuousScale}
             />
           )}
-          <ContinuousColorBar range={cellsDataState.continuousRange} />
+          <ContinuousColorBar range={cellsDataState.continuousRange} stops={continuousScale} />
         </Box>
       )}
 
@@ -1334,6 +1362,8 @@ export const useCellsLayer = (
     cellColorOverrides,
     layerVisibility,
     celltypeHierarchy,
+    // continuous gradient for the selected annotation (viridis unless overridden)
+    continuousScale,
     shareSlice,
   };
 };

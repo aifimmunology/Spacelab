@@ -1,6 +1,6 @@
 import React from 'react';
 import { Box } from '@mui/material';
-import { viridisColor, formatContinuousValue } from '../utils/functions';
+import { interpolateStops, VIRIDIS_STOPS, formatContinuousValue } from '../utils/functions';
 
 interface ValueHistogramProps {
   values: Float32Array;
@@ -8,17 +8,20 @@ interface ValueHistogramProps {
   bins?: number;
   width?: number | string;
   height?: number;
+  // Color stops (low -> high); defaults to viridis when omitted.
+  stops?: [number, number, number][];
 }
 
 
 // Distribution of continuous per-cell values, drawn as a histogram whose bars
-// are viridis-colored by bin position so it lines up with the color scale bar.
+// are colored by bin position so it lines up with the color scale bar.
 const ValueHistogram: React.FC<ValueHistogramProps> = ({
   values,
   range,
   bins = 40,
   width = '100%',
   height = 50,
+  stops = VIRIDIS_STOPS,
 }) => {
   const [min, max] = range;
 
@@ -45,7 +48,7 @@ const ValueHistogram: React.FC<ValueHistogramProps> = ({
     <Box sx={{ width, height, display: 'flex', alignItems: 'flex-end', gap: '1px' }}>
       {counts.map((c, i) => {
         const t = bins > 1 ? i / (bins - 1) : 0.5;
-        const [r, g, b] = viridisColor(t);
+        const [r, g, b] = interpolateStops(t, stops);
         const binLo = min + (i / bins) * (max - min);
         const binHi = min + ((i + 1) / bins) * (max - min);
         return (

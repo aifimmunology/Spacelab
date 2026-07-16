@@ -158,6 +158,39 @@ export const useCellsLayer = (
 
   const [cellColorOverrides, setCellColorOverrides] = usePerDatasetState<Record<string, [number, number, number]>>(selectedDatasetUUID, {});
 
+  // Optional per-tissue custom colors from tissue-set-manifest.json, keyed by
+  // obs column, then category:
+  //   { customColors: { "cellType": { "T cell": [150, 150, 150] }, ... } }
+  // Purely optional; when a tissue, column, or category is absent (or the value
+  // is malformed) we fall back to the default ANNOTATION_COLORS assignment.
+  const [customColors, setCustomColors] = useState<Record<string, Record<string, [number, number, number]>>>({});
+
+  useEffect(() => {
+    if (!selectedDatasetUUID) {
+      setCustomColors({});
+      return;
+    }
+    let cancelled = false;
+    fetch(`${ROOT_URL}/tissue-set-manifest.json`)
+      .then(res => res.json())
+      .then(data => {
+        if (cancelled) return;
+        const raw = data?.[selectedDatasetUUID]?.customColors;
+        setCustomColors(raw && typeof raw === 'object' ? raw : {});
+      })
+      .catch(() => { if (!cancelled) setCustomColors({}); });
+    return () => { cancelled = true; };
+  }, [selectedDatasetUUID]);
+
+  // Validate a manifest color entry ([r, g, b] with each channel 0–255);
+  // returns null for anything malformed so callers fall back to the default.
+  const asRgb = (v: unknown): [number, number, number] | null => {
+    if (!Array.isArray(v) || v.length < 3) return null;
+    const [r, g, b] = v;
+    const ok = [r, g, b].every(c => typeof c === 'number' && Number.isFinite(c) && c >= 0 && c <= 255);
+    return ok ? [r, g, b] : null;
+  };
+
   useEffect(() => {
     if (!selectedDatasetUUID) return;
 
@@ -350,17 +383,40 @@ export const useCellsLayer = (
 
       const cellColorMap = {} as Record<string, [number, number, number]>
       const cellKeys = Object.keys(separatedCellAnnotationsCodes) as string[]
-      let i = 0;
-      for (const key of cellKeys) {
-        cellColorMap[cats[i]] = ANNOTATION_COLORS[i];
-        i++;
-      }
+      // Optional per-category overrides for this obs column from the manifest.
+      const columnCustomColors = customColors?.[selectedKey];
+      cellKeys.forEach((_key, i) => {
+        const category = cats[i];
+        // Use a valid manifest color for this category if present; otherwise
+        // fall back to the default ANNOTATION_COLORS assignment.
+        const custom = columnCustomColors ? asRgb(columnCustomColors[category]) : null;
+        cellColorMap[category] = custom ?? ANNOTATION_COLORS[i];
+      });
       setCellAnnotationsColorMap(cellColorMap)
 
     } catch (error) {
       console.error('Failed to fetch cell annotation data:', error);
     }
   };
+
+  // Re-apply the color map when the manifest's customColors arrive (or change)
+  // after an annotation is already selected — the fetch is async, so the user
+  // may have picked a column before customColors loaded. Manual per-category
+  // overrides (cellColorOverrides) still win at render time.
+  useEffect(() => {
+    const selectedKey = cellsDataState.cellAnnotationsSelection?.value;
+    const cats = cellsDataState.cellAnnotationsCats;
+    if (!selectedKey || cellsDataState.annotationType !== 'categorical' || !cats?.length) return;
+
+    const columnCustomColors = customColors?.[selectedKey];
+    const cellColorMap = {} as Record<string, [number, number, number]>;
+    cats.forEach((category, i) => {
+      const custom = columnCustomColors ? asRgb(columnCustomColors[category]) : null;
+      cellColorMap[category] = custom ?? ANNOTATION_COLORS[i];
+    });
+    setCellAnnotationsColorMap(cellColorMap);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customColors]);
 
   const [binaryPolygonData, setBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
   const polygonWorkerRef = useRef<Worker | null>(null);

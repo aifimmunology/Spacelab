@@ -10,6 +10,9 @@ interface DatasetInfoDisplayProps {
   transcriptsAvailable: boolean;
   // Platform for the selected tissue (from the tissue-set manifest); shown atop the tab.
   platform?: string;
+  // Free-form label/value rows (from the tissue-set manifest); shown between
+  // Platform and Gene Panel Info.
+  sampleInfo?: { label: string; value: string }[];
 }
 
 // -- Helpers --
@@ -68,7 +71,8 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
   datasetGenePanelInfo,
   cellsAvailable,
   transcriptsAvailable,
-  platform
+  platform,
+  sampleInfo
 }) => {
 
   // Explicit allowlists (ordering affects display order)
@@ -96,6 +100,17 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
           <Typography variant="body2" color="text.primary">
             {platform}
           </Typography>
+        </InfoSection>
+      )}
+
+      {/* Sample Info — free-form label/value rows from the tissue-set manifest */}
+      {Array.isArray(sampleInfo) && sampleInfo.filter(i => i && i.label).length > 0 && (
+        <InfoSection title="Sample Info">
+          {sampleInfo
+            .filter(info => info && info.label)
+            .map((info, idx) => (
+              <InfoRow key={`${info.label}-${idx}`} label={info.label} value={info.value} />
+            ))}
         </InfoSection>
       )}
 

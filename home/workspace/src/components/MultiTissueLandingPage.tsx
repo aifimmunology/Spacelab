@@ -32,6 +32,8 @@ interface TissueSet {
     description: string;
     nCells?: string;
     filterableMetadata?: Record<string, string | string[]>;
+    // Optional free-form label/value rows shown on the tissue card.
+    sampleInfo?: { label: string; value: string }[];
   };
 }
 

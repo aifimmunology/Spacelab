@@ -161,6 +161,7 @@ const App: React.FC = () => {
   const [tissueManifestEntry, setTissueManifestEntry] = useState<{
     majorLabel?: string;
     filterableMetadata?: Record<string, string | string[]>;
+    sampleInfo?: { label: string; value: string }[];
   } | null>(null);
 
   // load the current tissue's manifest entry
@@ -187,6 +188,13 @@ const App: React.FC = () => {
     if (!value || value === 'Unknown') return undefined;
     return value.replace(/\s+v?\d.*$/i, '').trim() || value;
   }, [tissueManifestEntry]);
+
+  // Free-form label/value rows for the selected tissue, from the manifest.
+  // Shown in the Data info tab between Platform and Gene Panel Info.
+  const sampleInfo = useMemo(
+    () => (Array.isArray(tissueManifestEntry?.sampleInfo) ? tissueManifestEntry!.sampleInfo : undefined),
+    [tissueManifestEntry]
+  );
 
   const [dataVisibility, setDataVisibility] = usePerDatasetState<Record<string, boolean>>(selectedDatasetUUID, INITIAL_DATA_VISIBILITY);
   const [tissueLayerVisible, setTissueLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
@@ -458,7 +466,7 @@ const App: React.FC = () => {
                 setActiveSection(null);
                 setUiHidden(false);
               }}
-              renderDatasetInfo={() => DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable, platform }) as React.ReactNode}
+              renderDatasetInfo={() => DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable, platform, sampleInfo }) as React.ReactNode}
               renderTissueControls={image.renderControls}
               renderCellsControls={cells.renderControls}
               renderCellsSettings={cells.renderSettings}

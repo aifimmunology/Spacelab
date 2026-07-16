@@ -75,6 +75,16 @@ to the default behavior, so a bad edit only affects the one thing it touches.
     "nCells": "123,456",
     "filterableMetadata": { "species": "Human", "platform": "Xenium", "tissueType": "PBMC" },
 
+    // OPTIONAL — free-form label/value rows shown in the Data info tab, between
+    // Platform and Gene Panel Info. Rows appear in the order listed; a row with
+    // no "label" is skipped.
+    "sampleInfo": [
+      { "label": "Tissue source", "value": "Human tonsil" },
+      { "label": "Prep",          "value": "FFPE" },
+      { "label": "Cohort",        "value": "Cohort A" },
+      { "label": "Disease",       "value": "N/A" }
+    ],
+
     // OPTIONAL — custom colors, keyed by obs annotation column (same name the
     // app shows in the cell-annotation dropdown). The value's TYPE selects the
     // behavior for that column:
@@ -99,6 +109,9 @@ to the default behavior, so a bad edit only affects the one thing it touches.
 Notes:
 - `majorLabel` is the generalized card heading — set it to anything (sample name,
   condition, donor, etc.), not just a tissue ID.
+- `sampleInfo` is an ordered list of `{ "label", "value" }` rows shown in the
+  Data info tab (between Platform and Gene Panel Info). Omit it, or leave it empty,
+  to show nothing; rows missing a `label` are skipped.
 - `customColors` is per-tissue and per-obs-column. A column mapped to an **object**
   is treated as categorical; a column mapped to a **list** is treated as a
   continuous gradient.

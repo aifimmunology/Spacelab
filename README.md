@@ -157,6 +157,12 @@ The app and data will be running at `http://localhost:3000/`
 
 ## Versions   
 
+### 0.23.0
+- Custom colors can now be specified in the manifest for both categorical cell annotations and continuous data (custom color scales).
+- Manifest can specify which observation columns to keep and whether each is continuous or categorical.
+- Added an "additional info" section to the manifest, surfaced in the Data Info tab.
+- Generalized the manifest `tissueID` field to `majorLabel`.
+
 ### 0.22.0
 - Image save: added a toggle to show/hide the legend, and made the legend more compact.
 - Transcript/gene score weights UI refinements — button layout and spacing.

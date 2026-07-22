@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Blocking pre-commit code review for apps/spatial-react.
-# Runs the independent reviewer defined in apps/spatial-react/AGENTS.md against
+# Blocking pre-commit code review for the spatial-data-explorer app.
+# Runs the independent reviewer defined in AGENTS.md against
 # the STAGED diff and aborts the commit if it finds Critical/High issues.
 #
 # Bypass options:
@@ -12,10 +12,10 @@ set -euo pipefail
 [ "${SPATIAL_REVIEW:-1}" = "0" ] && exit 0
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-APP_DIR="apps/spatial-react"
+APP_DIR="."
 
-# Only review when staged changes touch the app.
-if ! git diff --cached --name-only | grep -q "^$APP_DIR/"; then
+# The whole repo is the app; only review when there are staged changes.
+if [ -z "$(git diff --cached --name-only)" ]; then
   exit 0
 fi
 
@@ -25,12 +25,12 @@ if ! command -v claude >/dev/null 2>&1; then
 fi
 
 # Review the staged content only (what will actually be committed).
-DIFF="$(git diff --cached -- "$APP_DIR")"
+DIFF="$(git diff --cached)"
 [ -z "$DIFF" ] && exit 0
 
-echo "[spatial-review] Reviewing staged changes in $APP_DIR ..."
+echo "[spatial-review] Reviewing staged changes ..."
 
-PROMPT="Follow the reviewer instructions in $APP_DIR/AGENTS.md. Review ONLY the STAGED diff
+PROMPT="Follow the reviewer instructions in AGENTS.md. Review ONLY the STAGED diff
 below. Read any files you need for context. Report severity-ranked findings with file:line and
 suggested fixes.
 
@@ -42,7 +42,7 @@ Nothing after that line.
 === STAGED DIFF ===
 $DIFF"
 
-OUT="$APP_DIR/.last-review.md"
+OUT=".last-review.md"
 cd "$REPO_ROOT"
 
 if ! echo "$PROMPT" | claude -p \

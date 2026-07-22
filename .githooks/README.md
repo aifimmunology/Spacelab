@@ -9,10 +9,10 @@ git config core.hooksPath .githooks
 
 ## pre-commit — spatial-react code review
 
-Blocking review of staged changes under `apps/spatial-react/`. Runs the independent reviewer
-in `apps/spatial-react/AGENTS.md` via the headless `claude` CLI and **aborts the commit** if it
+Blocking review of staged changes under `./`. Runs the independent reviewer
+in `./AGENTS.md` via the headless `claude` CLI and **aborts the commit** if it
 finds Critical/High issues. Requires the `claude` CLI on `PATH` (skips gracefully if absent).
-Report is written to `apps/spatial-react/.last-review.md`.
+Report is written to `./.last-review.md`.
 
 Bypass:
 - `SPATIAL_REVIEW=0 git commit ...` — skip this review only

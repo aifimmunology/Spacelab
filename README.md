@@ -1,4 +1,4 @@
-# React + DeckGL visualization app for Xenium data
+# Spatial Data Explorer
 A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial data. 
 
 <p align="center">
@@ -17,7 +17,9 @@ cd data-apps-vis/apps/spatial-react
 
 ## Get data
 
-Data is prepared with `data/prep_xenium_data.py`. It converts Xenium run output into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to `/home/workspace/spatial-viz-tmp_app_ready`.
+There are currently three supported data types: Xenium, Atera, and CellDIVE. 
+Data are prepared with `data/prep_xenium_data.py` for Xenium and Atera data and `data/prep_cell_dive_data.py` for CellDIVE data.
+These will convert the data into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to `/home/workspace/spatial-viz-tmp_app_ready`.
 
 There are two ways to provide input, plus a manifest-only mode.
 

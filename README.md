@@ -1,5 +1,5 @@
 # React + DeckGL visualization app for Xenium data
-Visualize Xenium data in an interactive app using React, DeckGL, and Viv. 
+A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial data. 
 
 <p align="center">
   <img src="./home/workspace/public/multi-tissue-page.png" alt="Multi-tissue page" width="49%" />

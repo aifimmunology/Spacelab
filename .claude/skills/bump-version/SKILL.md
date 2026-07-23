@@ -95,11 +95,11 @@ convention — then push the branch and open a pull request.
 ## Notes
 
 - **Release pin (git tag + GitHub Release).** These are created automatically —
-  do NOT tag by hand. When the version bump reaches `main`, the `release.yml`
+  do NOT tag by hand. When the version bump merges to `development`, the `release.yml`
   workflow tags that commit `v<NEXT>` and publishes a GitHub Release with notes
   taken from the `CHANGELOG.md` section for `<NEXT>`. So make sure the CHANGELOG
   entry (step 5) is accurate — it becomes the public release notes. (Bump PRs
-  target `development`; the tag is cut when `development` is merged into `main`.)
+  target `development`; the tag is cut on merge to `development`.)
 - Keep the commit message exactly `version, readme` (plus the co-author trailer)
   to match the project's history.
 - Only bump these three files; leave any other working-tree changes untouched.

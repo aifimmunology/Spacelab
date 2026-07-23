@@ -1,12 +1,12 @@
 ---
 name: bump-version
-description: Bump the spatial-react app version (patch by default; accepts "major"/"minor"/"patch" as an argument), update the README changelog from the commits since the last version bump, commit, then push and open a PR. Use when the user asks to "update the version", "bump the version", "cut a release", or "version and readme".
+description: Bump the spatial-data-explorer app version (patch by default; accepts "major"/"minor"/"patch" as an argument), update the CHANGELOG from the commits since the last version bump, commit, then push and open a PR. Use when the user asks to "update the version", "bump the version", "cut a release", or "version and readme".
 ---
 
-# Bump version + update README + commit
+# Bump version + update CHANGELOG + commit
 
-Performs the project's standard version-bump action for the **spatial-react** app:
-bump the version in two files, add a README changelog entry summarizing the work
+Performs the project's standard version-bump action for the **spatial-data-explorer** app:
+bump the version in two files, add a CHANGELOG entry summarizing the work
 since the last bump, commit — matching the existing `version, readme` commit
 convention — then push the branch and open a pull request.
 
@@ -14,11 +14,11 @@ convention — then push the branch and open a pull request.
 
 - Optional argument: `major`, `minor`, or `patch`. **Default: `patch`.**
 
-## Files this touches (paths relative to the app root `apps/spatial-react/`)
+## Files this touches (paths relative to the app root `apps/spatial-data-explorer/`)
 
 - `package.json` — the `"version": "X.Y.Z"` field
 - `home/workspace/src/config/constants.ts` — `export const APP_VERSION = 'X.Y.Z';`
-- `README.md` — the `## Versions` changelog list
+- `CHANGELOG.md` — the version changelog list (at the repo root)
 
 ## Steps
 
@@ -47,20 +47,21 @@ convention — then push the branch and open a pull request.
    - `package.json`: `"version": "<CURRENT>"` → `"version": "<NEXT>"`
    - `constants.ts`: `export const APP_VERSION = '<CURRENT>';` → `... = '<NEXT>';`
 
-5. **Add the README changelog entry.** Insert a new section at the top of the
-   version list, immediately under the `## Versions` heading and above the current
-   top entry:
+5. **Add the CHANGELOG entry.** In `CHANGELOG.md`, insert a new section at the
+   top of the version list, immediately above the current top entry (the first
+   `### X.Y.Z` heading, below the file's intro header):
    ```markdown
    ### <NEXT>
    - <bullet>
    - <bullet>
    ```
-   Keep the existing entries unchanged.
+   Keep the existing entries unchanged. The README's `## Versions` section just
+   links to `CHANGELOG.md`, so it does not need editing.
 
 6. **Commit** the three files (do not stage unrelated changes) on the current
    branch:
    ```bash
-   git add package.json home/workspace/src/config/constants.ts README.md
+   git add package.json home/workspace/src/config/constants.ts CHANGELOG.md
    git commit -m "version, readme
 
    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"

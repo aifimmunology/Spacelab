@@ -5,13 +5,19 @@ description: Build the spatial-app Docker image and run it locally with mounted 
 
 # Build + run the spatial-app Docker image
 
-Verifies the **spatial-react** app by building its Docker image and running the
+Verifies the **spatial-data-explorer** app by building its Docker image and running the
 container against local test data, exactly as it runs in production. This is the
 project's standard way to test changes end-to-end.
 
-**Do NOT `bun install`, run `vite`/`bun run dev`, or build outside Docker to test
-the app.** The source lives under `home/workspace/` and the real build is the
-multi-stage `Dockerfile` (it merges deps and builds with Bun). Use this skill.
+**This skill is the way to _verify_ the app for production** — the real build is
+the multi-stage `Dockerfile` (it merges deps and builds with Bun), so use it to
+confirm a change actually ships. Do NOT substitute the dev server for this
+verification step.
+
+For fast day-to-day iteration (hot reload), there is a separate dev-server
+workflow — `cd home/workspace && DATA_DIR=<app_ready_dir> bun run dev` (see
+"Local development" in the README). That's for editing; this Docker build is
+still the source of truth before shipping.
 
 ## Inputs
 
@@ -22,7 +28,7 @@ multi-stage `Dockerfile` (it merges deps and builds with Bun). Use this skill.
 
 ## Commands
 
-Run both from the app root (`apps/spatial-react/`, where the `Dockerfile` is).
+Run both from the app root (`apps/spatial-data-explorer/`, where the `Dockerfile` is).
 
 1. **Build the image:**
    ```bash

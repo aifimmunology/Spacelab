@@ -2,7 +2,7 @@
 
 All notable changes to the Spatial Data Explorer are documented in this file.
 
-The version numbers track the **spatial-data-explorer** app version (`apps/spatial-data-explorer/package.json`).
+The version numbers track the **spatial-data-explorer** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
 ### 0.23.0

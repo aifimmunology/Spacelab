@@ -146,6 +146,30 @@ Notes:
 - Colors are `[R, G, B]` integers in `0–255`. Malformed values are ignored
   individually and fall back to the default color/scale.
 
+## Local development (hot reload)
+
+For day-to-day development, run the Vite dev server instead of rebuilding the
+Docker image on every change. It serves the app with hot module reload **and**
+serves your local data directory at the same origin (mirroring `server.js` in
+production), so the app loads real data while you edit.
+
+The app source lives in `home/workspace/`, so run from there:
+
+```bash
+cd home/workspace
+bun install                                            # first time only
+DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
+```
+
+The app opens at `http://localhost:3000/` and reloads on save. `DATA_DIR` must
+point to a `*_app_ready` directory (the same thing you mount into the container).
+If `DATA_DIR` is omitted the app still runs but shows no tissues.
+
+> The data directory is served by a small dev-only Vite plugin (`serveDataDir`
+> in `vite.config.ts`). Production is unaffected — it uses `server.js`. Before
+> shipping, still verify with the real Docker build below, since that's what runs
+> in production.
+
 ## Build Docker image  
 
 ```bash

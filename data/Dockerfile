@@ -83,14 +83,8 @@ COPY entrypoint.sh ./
 RUN chmod +x ./entrypoint.sh
 
 # --- NoCode data contract -------------------------------------------------
-# inputFileMount / outputFileMount: dedicated mount points, overwritten at run
-# time. Inputs are read from INPUT_DIR; ALL outputs (and nothing else) are
-# written to OUTPUT_DIR, from which the data-source generator harvests them.
 ENV INPUT_DIR=/home/workspace/input \
   OUTPUT_DIR=/home/workspace/output
 RUN mkdir -p "$INPUT_DIR" "$OUTPUT_DIR"
 
-# The entrypoint is the only command run: it reads every input in INPUT_DIR,
-# transforms it, and writes the app-ready artifacts to OUTPUT_DIR. It needs no
-# per-run arguments (passing args instead forwards them to prep_xenium_data.py).
 ENTRYPOINT ["./entrypoint.sh"]

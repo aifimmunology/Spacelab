@@ -7,7 +7,7 @@ once after cloning:
 git config core.hooksPath .githooks
 ```
 
-## pre-commit — spatial-react code review
+## pre-commit — spatial-data-explorer code review
 
 Blocking review of staged changes under `./`. Runs the independent reviewer
 in `./AGENTS.md` via the headless `claude` CLI and **aborts the commit** if it

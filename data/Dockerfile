@@ -1,5 +1,5 @@
 
-# docker build -t prep-xenium /Users/christian.lafrance/projects/data-apps-vis/apps/spatial-react/data
+# docker build -t prep-xenium /Users/christian.lafrance/projects/data-apps-vis/apps/spatial-data-explorer/data
 
 # docker run --rm \
 #   -v /Users/christian.lafrance/testing-grounds:/data \

@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Dev-server lockfile generated under the app source (the Docker build
+# regenerates its own lockfile from the merged package.json).
+home/workspace/bun.lock
+
+# Build output
+dist/
+home/workspace/dist/
+
+# Local env
+.env
+.env.local
+
+# Editor / OS cruft
+.DS_Store
+.last-review.md

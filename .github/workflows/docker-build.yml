@@ -8,6 +8,16 @@ name: Docker build
 on:
   pull_request:
     branches: [development, main]
+    paths:
+      - home/workspace/**
+      - Dockerfile
+      - server.js
+      - package.json
+      - merge_dependencies.js
+      - tsconfig*.json
+      - vite.config.ts
+      - bun.lock
+      - .github/workflows/docker-build.yml
   # Allow manual runs from the Actions tab.
   workflow_dispatch:
 

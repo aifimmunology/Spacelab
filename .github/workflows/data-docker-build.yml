@@ -1,0 +1,43 @@
+name: Data Dockerfile build
+
+# Verify the data-prep image (data/Dockerfile) builds. It installs Miniconda,
+# bioformats2raw, and the Python stack, so it only runs when something under
+# data/ changes. The --help smoke test confirms prep_xenium_data.py's imports
+# load inside the image.
+
+on:
+  pull_request:
+    branches: [development, main]
+    paths:
+      - data/**
+      - .github/workflows/data-docker-build.yml
+  workflow_dispatch:
+
+concurrency:
+  group: data-docker-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build data-prep image
+        uses: docker/build-push-action@v6
+        with:
+          context: data
+          file: data/Dockerfile
+          platforms: linux/amd64   # base image + OME conda channel are amd64-only
+          load: true
+          push: false
+          tags: spatial-prep:ci
+          cache-from: type=gha,scope=data
+          cache-to: type=gha,mode=max,scope=data
+
+      - name: Smoke test — script imports load
+        run: docker run --rm spatial-prep:ci --help

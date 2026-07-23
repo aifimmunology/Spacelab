@@ -5,6 +5,10 @@ All notable changes to the Spatial Data Explorer are documented in this file.
 The version numbers track the **spatial-data-explorer** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
+### 0.23.2
+- Added automated GitHub release workflow that tags and publishes releases when version bumps reach `main`.
+- Added a GitHub Actions workflow to validate the Nova data Docker build on PRs.
+
 ### 0.23.1
 - Added a git action that runs a Docker build mirroring HISE deployment to catch build errors before PR merge.
 - Updated local dev workflow to skip the Docker build on each file change for faster iteration.

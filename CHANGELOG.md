@@ -6,7 +6,7 @@ The version numbers track the **spatial-data-explorer** app version (`package.js
 Entries are added by the `bump-version` skill.
 
 ### 0.23.1
-- Added a pre-commit git hook that runs a Docker build to catch build errors before committing.
+- Added a git action that runs a Docker build mirroring HISE deployment to catch build errors before PR merge.
 - Updated local dev workflow to skip the Docker build on each file change for faster iteration.
 - Docs: moved change history from README into CHANGELOG; removed references to the old spatial-react name; updated README screenshots to show multi- and single-tissue views side by side.
 

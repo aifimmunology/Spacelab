@@ -2005,6 +2005,15 @@ def main():
                     adatas[file] = adata
                     uuids_with_cellcharter.add(uuid)
 
+                    # replace any NaN with "Unassigned"
+                    for col in adata.obs.columns:
+                        if adata.obs[col].dtype.name == 'category':
+                            if 'Unassigned' not in adata.obs[col].cat.categories:
+                                adata.obs[col] = adata.obs[col].cat.add_categories('Unassigned')
+                            adata.obs[col] = adata.obs[col].fillna('Unassigned')
+                        else:
+                            adata.obs[col] = adata.obs[col].fillna('Unassigned')
+
                     # include ALL obs columns from the cellcharter anndata
                     # (not just cluster_cellcharter); the celltypist CSV labels
                     # are merged in alongside these below.

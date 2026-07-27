@@ -90,6 +90,19 @@ to the default behavior, so a bad edit only affects the one thing it touches.
       { "label": "Disease",       "value": "N/A" }
     ],
 
+    // OPTIONAL — per-channel contrast overrides. The prep scripts auto-generate
+    // this array; you can edit it later for fine-tuned results without re-running
+    // the pipeline. Channels are in order (index 0 = first channel). The app reads
+    // contrast from here instead of from the OME-Zarr.
+    //   start / end  — default slider position (1st / 99th percentile at prep time)
+    //   min   / max  — hard slider bounds (~66 % of the data range at prep time)
+    "channels": [
+      { "label": "DAPI",    "color": "0000FF", "active": true,  "window": { "min": 0, "max": 13200, "start": 100,  "end": 4000  } },
+      { "label": "CD45",    "color": "00FF00", "active": true,  "window": { "min": 0, "max": 9900,  "start": 50,   "end": 3000  } },
+      { "label": "panCK",   "color": "FF0000", "active": false, "window": { "min": 0, "max": 8000,  "start": 80,   "end": 2500  } },
+      { "label": "CD20",    "color": "FFFF00", "active": false, "window": { "min": 0, "max": 7500,  "start": 60,   "end": 2200  } }
+    ],
+
     // OPTIONAL — allowlist of obs columns to expose in the cell-annotation
     // dropdown (by their obs name). Omit the field to show ALL columns.
     "obsColumnsToKeep": ["label_fine", "zone_consol", "tls_index", "distance_to_tls"],
@@ -132,6 +145,12 @@ Notes:
 - `sampleInfo` is an ordered list of `{ "label", "value" }` rows shown in the
   Data info tab (between Platform and Gene Panel Info). Omit it, or leave it empty,
   to show nothing; rows missing a `label` are skipped.
+- `channels` overrides the contrast values baked into the OME-Zarr at prep time.
+  The app reads `start`/`end` as the default slider position and `min`/`max` as
+  the hard slider bounds. Edit these to fine-tune brightness without re-running the
+  pipeline; the prep scripts regenerate the array automatically so any manual edits
+  will be overwritten if you reprocess. `label` and `color` are informational only
+  and do not currently affect rendering.
 - `obsColumnsToKeep` restricts the annotation dropdown to the listed obs columns.
   Omit the field entirely to show every available column.
 - `customColors` is per-tissue and per-obs-column. Each entry is

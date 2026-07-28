@@ -45,9 +45,9 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 // overview + bounding box, and the tissue sidebar UI. Mirrors useCellsLayer /
 // useTranscriptsLayer. `loader` and `viewState` are returned because the DeckGL
 // views, minimap, and scale-bar legend (still composed in deckLayers) need them.
-export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVisible: boolean, sharedValue?: unknown) => {
+export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVisible: boolean, sharedValue?: unknown, manifestChannels?: any[]) => {
   const [loader, setLoader] = useState<OmeTiffDataType | null>(null);
-  const { omeTiffConfig } = useOMEZarrConfig(loader);
+  const { omeTiffConfig } = useOMEZarrConfig(loader, manifestChannels);
   const [viewState, setViewState] = useState<any>(null);
 
   // True while viv is actually fetching tiles for the current viewport (e.g. after
@@ -99,6 +99,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
   const viewportRestoredRef = useRef(false);
 
   useEffect(() => {
+    manifestContrastSeededRef.current = false;
     if (!selectedDatasetUUID) {
       // Returning to the landing page: clear the image so the next selection
       // re-loads from scratch (previously done in deckLayers' return handler).
@@ -205,6 +206,11 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
     if (activeChannels.length < MAX_ACTIVE_CHANNELS) setMaxAlertDismissed(false);
   }, [activeChannels, setMaxAlertDismissed]);
 
+  // Tracks whether contrast has been seeded from manifest data for this tissue.
+  // Allows a one-time re-seed if manifest channels arrive after the initial
+  // omero-based seed (manifest is the source of truth; omero is the fallback).
+  const manifestContrastSeededRef = useRef(false);
+
   useEffect(() => {
     if (omeTiffConfig?.channels) {
       setActiveChannels(prev => {
@@ -219,8 +225,13 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
         return seed;
       });
 
+      const hasManifestContrast = omeTiffConfig.contrastFromManifest;
       setChannelContrast(prev => {
-        if (Object.keys(prev).length > 0) return prev;
+        const isEmpty = Object.keys(prev).length === 0;
+        // Always seed when empty. Also allow one re-seed when manifest contrast
+        // arrives after an initial omero-based seed.
+        if (!isEmpty && (manifestContrastSeededRef.current || !hasManifestContrast)) return prev;
+        if (hasManifestContrast) manifestContrastSeededRef.current = true;
         const initialContrast: Record<number, [number, number]> = {};
         omeTiffConfig.channels.forEach((ch: Channel) => {
           initialContrast[ch.channel_number] = [ch.contrast.defaultLower, ch.contrast.defaultUpper];

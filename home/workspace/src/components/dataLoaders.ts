@@ -518,7 +518,7 @@ export const loadCellScores = async (
   return { scoreValues, scoreRange: min <= max ? [min, max] : [0, 1], missingGenes };
 };
 
-export const useOMEZarrConfig = (loader: any) => {
+export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
   const [config, setConfig] = useState<TiffConfig | undefined>();
 
   useEffect(() => {
@@ -539,29 +539,35 @@ export const useOMEZarrConfig = (loader: any) => {
         // dataset's own omero color for channels beyond the palette.
         const color = CHANNEL_DEFAULT_COLORS[idx] ?? [r, g, b];
 
+        // Prefer contrast values from tissue-set-manifest.json (manually tunable)
+        // over the values baked into the OME-Zarr at prep time.
+        const mch = manifestChannels?.[idx];
+        const win = mch?.window ?? ch.window;
+
         return {
           channel_number: idx,
           channel_name: ch.label || `Channel ${idx}`,
           color,
           active: ch.active ?? true,
           contrast: {
-            min: ch.window?.min ?? 0,
-            max: ch.window?.max ?? 65535,
-            defaultLower: ch.window?.start ?? 0,
-            defaultUpper: ch.window?.end ?? 30000
+            min: win?.min ?? 0,
+            max: win?.max ?? 65535,
+            defaultLower: win?.start ?? 0,
+            defaultUpper: win?.end ?? 30000
           }
         };
       });
 
       setConfig({
         physical_size_x: 0.2125, // Fallback Xenium size, or grab from multiscales
-        channels
+        channels,
+        contrastFromManifest: !!(manifestChannels && manifestChannels.length > 0),
       });
 
     } catch (err) {
       console.error('Error parsing OME-Zarr omero metadata:', err);
     }
-  }, [loader]);
+  }, [loader, manifestChannels]);
 
   return { omeTiffConfig: config };
 };

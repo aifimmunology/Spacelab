@@ -162,8 +162,8 @@ const App: React.FC = () => {
     majorLabel?: string;
     filterableMetadata?: Record<string, string | string[]>;
     sampleInfo?: { label: string; value: string }[];
+    channels?: any[];
   } | null>(null);
-
   // load the current tissue's manifest entry
   useEffect(() => {
     if (!selectedDatasetUUID) {
@@ -212,7 +212,7 @@ const App: React.FC = () => {
   // Tissue image layer (OME-Zarr loading, view state, channels, image layers,
   // minimap) lives in its own hook; tissueLayerVisible (the eye toggle) stays
   // here and is passed in.
-  const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible, sliceValue('image'));
+  const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible, sliceValue('image'), tissueManifestEntry?.channels);
 
   const {
     layers: transcriptLayers,

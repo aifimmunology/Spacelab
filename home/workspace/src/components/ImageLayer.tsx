@@ -642,7 +642,7 @@ export const useImageLayer = (selectedDatasetUUID: string | null, tissueLayerVis
                         }}
                         valueLabelDisplay="auto"
                         min={1}
-                        max={channel.contrast.defaultUpper * 3}
+                        max={channel.contrast.max}
                         sx={{ flexGrow: 1 }}
                       />
                     </Box>

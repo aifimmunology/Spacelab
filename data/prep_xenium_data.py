@@ -1397,7 +1397,7 @@ def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
 
     return [{"label": ch.get("label", f"Channel {i}"), "color": ch.get("color", "FFFFFF"),
              "active": ch.get("active", True), "window": ch["window"]}
-            for i, ch in enumerate(channels)]
+            for i, ch in enumerate(channels) if "window" in ch]
         
         
 

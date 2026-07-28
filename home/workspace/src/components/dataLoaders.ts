@@ -541,7 +541,9 @@ export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
 
         // Prefer contrast values from tissue-set-manifest.json (manually tunable)
         // over the values baked into the OME-Zarr at prep time.
-        const mch = manifestChannels?.[idx];
+        // Match by label rather than index so a reordered zarr doesn't silently
+        // apply the wrong contrast to the wrong channel.
+        const mch = manifestChannels?.find((m: any) => m.label === ch.label);
         const win = mch?.window ?? ch.window;
 
         return {

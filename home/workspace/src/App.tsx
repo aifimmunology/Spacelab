@@ -46,7 +46,18 @@ function resolveShareBase(): string {
   if (raw) {
     try {
       const u = new URL(raw);
-      return u.origin + u.pathname;
+      const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const ALLOWED_ORIGINS = new Set([
+        'https://apps.allenimmunology.org',
+        'https://allenimmunology.org',
+        window.location.origin,
+      ]);
+      // On localhost, accept any localhost shareBase (no phishing risk in local dev).
+      // In production, restrict to the known public origins.
+      const allowed = isLocalhost
+        ? u.hostname === 'localhost' || u.hostname === '127.0.0.1'
+        : ALLOWED_ORIGINS.has(u.origin);
+      if (allowed) return u.origin + u.pathname;
     } catch {
       // malformed shareBase — fall through to default
     }

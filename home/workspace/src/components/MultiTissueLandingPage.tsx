@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
+  Alert,
   Box,
   Typography,
   CircularProgress,
@@ -12,7 +13,6 @@ import {
   IconButton,
   Tooltip,
   Snackbar,
-  Alert,
   Collapse,
   useMediaQuery,
 } from '@mui/material';
@@ -21,6 +21,7 @@ import { Icon } from '@iconify/react';
 
 import { ROOT_URL, HEADER_HEIGHT } from '../config/constants';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, type SavedView } from '../utils/shareState';
+import ShareLinkDialog from '../ui/ShareLinkDialog';
 
 // Shape of the tissue-set manifest, keyed by dataset UUID.
 // A filterable metadata value may be a single value or a list of values
@@ -212,64 +213,64 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
         </Box>
       )}
       <Collapse orientation="horizontal" in={!filtersHidden} timeout={300} sx={{ flexShrink: 0, height: '100%' }}>
-      <Box sx={{
-        width: { xs: '80vw', sm: 260 },
-        maxWidth: 300,
-        flexShrink: 0,
-        height: '100%',
-        overflowY: 'auto',
-        borderRight: `1px solid ${theme.palette.divider}`,
-        p: 3,
-      }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-          <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
-            Filters
-          </Typography>
-          <Tooltip enterDelay={250} title="Hide filters" arrow>
-            <IconButton onClick={() => setFiltersHidden(true)} size="small" aria-label="Hide filters">
-              <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
-            </IconButton>
-          </Tooltip>
-        </Box>
+        <Box sx={{
+          width: { xs: '80vw', sm: 260 },
+          maxWidth: 300,
+          flexShrink: 0,
+          height: '100%',
+          overflowY: 'auto',
+          borderRight: `1px solid ${theme.palette.divider}`,
+          p: 3,
+        }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+            <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
+              Filters
+            </Typography>
+            <Tooltip enterDelay={250} title="Hide filters" arrow>
+              <IconButton onClick={() => setFiltersHidden(true)} size="small" aria-label="Hide filters">
+                <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
+              </IconButton>
+            </Tooltip>
+          </Box>
 
-        {!availableTissues ? (
-          <CircularProgress />
-        ) : (
-          <Stack spacing={3}>
-            {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
-              const color = filterColors[index % filterColors.length];
-              return (
-                <Box key={metaKey}>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1, textTransform: 'uppercase', letterSpacing: 1 }}>
-                    {metaKey}
-                  </Typography>
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                    {metaValues.map(val => {
-                      const isActive = activeFilters[metaKey] === val;
-                      return (
-                        <Chip
-                          key={val}
-                          label={val}
-                          size="small"
-                          onClick={() => setActiveFilters(prev => {
-                            const next = { ...prev };
-                            // Toggle filter on/off or swap to new value
-                            if (isActive) delete next[metaKey];
-                            else next[metaKey] = val;
-                            return next;
-                          })}
-                          color={isActive ? color : "default"}
-                          variant={isActive ? "filled" : "outlined"}
-                        />
-                      );
-                    })}
+          {!availableTissues ? (
+            <CircularProgress />
+          ) : (
+            <Stack spacing={3}>
+              {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
+                const color = filterColors[index % filterColors.length];
+                return (
+                  <Box key={metaKey}>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1, textTransform: 'uppercase', letterSpacing: 1 }}>
+                      {metaKey}
+                    </Typography>
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                      {metaValues.map(val => {
+                        const isActive = activeFilters[metaKey] === val;
+                        return (
+                          <Chip
+                            key={val}
+                            label={val}
+                            size="small"
+                            onClick={() => setActiveFilters(prev => {
+                              const next = { ...prev };
+                              // Toggle filter on/off or swap to new value
+                              if (isActive) delete next[metaKey];
+                              else next[metaKey] = val;
+                              return next;
+                            })}
+                            color={isActive ? color : "default"}
+                            variant={isActive ? "filled" : "outlined"}
+                          />
+                        );
+                      })}
+                    </Box>
                   </Box>
-                </Box>
-              );
-            })}
-          </Stack>
-        )}
-      </Box>
+                );
+              })}
+            </Stack>
+          )}
+        </Box>
       </Collapse>
 
       {/* SCROLLABLE TISSUE CARDS */}
@@ -453,18 +454,18 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                   </Typography>
                 )}
                 <CardActions sx={{ justifyContent: 'space-between', px: 1 }}>
-                    <Button
-                      variant="contained"
-                      fullWidth
-                      onClick={() => onLoadSavedView(view.blob)}
-                      sx={{ width: '50%'}}
-                    >
-                      Load View
-                    </Button>
+                  <Button
+                    variant="contained"
+                    fullWidth
+                    onClick={() => onLoadSavedView(view.blob)}
+                    sx={{ width: '50%' }}
+                  >
+                    Load View
+                  </Button>
                   <Box>
                     <Tooltip enterDelay={250} title="Copy a shareable link to this view" arrow>
                       <IconButton onClick={() => handleCopyLink(view.blob)} size="small" aria-label="Copy a shareable link to this view">
-                        <Icon icon="material-symbols-light:content-copy" width={22} height={22} />
+                        <Icon icon="material-symbols:link-2" width={22} height={22} />
                       </IconButton>
                     </Tooltip>
                     <Tooltip enterDelay={250} title="Delete this saved view" arrow>
@@ -481,24 +482,21 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
       </Collapse>
 
       <Snackbar
-        open={linkSnack.open}
-        autoHideDuration={linkSnack.copied ? 3000 : null}
+        open={linkSnack.open && linkSnack.copied}
+        autoHideDuration={3000}
         onClose={() => setLinkSnack(s => ({ ...s, open: false }))}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       >
-        {linkSnack.copied ? (
-          <Alert severity="success" variant="filled" onClose={() => setLinkSnack(s => ({ ...s, open: false }))}>
-            Link copied
-          </Alert>
-        ) : (
-          <Alert severity="info" variant="filled" onClose={() => setLinkSnack(s => ({ ...s, open: false }))} sx={{ maxWidth: 480 }}>
-            Copy this link:&nbsp;
-            <Box component="span" sx={{ userSelect: 'all', wordBreak: 'break-all', fontFamily: 'monospace' }}>
-              {linkSnack.url}
-            </Box>
-          </Alert>
-        )}
+        <Alert severity="success" variant="filled" onClose={() => setLinkSnack(s => ({ ...s, open: false }))}>
+          Link copied
+        </Alert>
       </Snackbar>
+
+      <ShareLinkDialog
+        open={linkSnack.open && !linkSnack.copied}
+        url={linkSnack.url}
+        onClose={() => setLinkSnack(s => ({ ...s, open: false }))}
+      />
     </Box>
   );
 };

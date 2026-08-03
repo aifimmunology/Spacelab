@@ -1388,15 +1388,43 @@ def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
             thumbnail_rgb[:, :, 2] += norm_slice * b_mult
 
     # Overwrite the updated metadata back to the .zattrs file
-    print(zattrs)
     with open(zattrs_path, 'w') as f:
         json.dump(zattrs, f, indent=2)
-        
+
     # Scale the RGB image back to 8-bit, clip bounds, and save as PNG
     thumbnail_rgb = np.clip(thumbnail_rgb * 255, 0, 255).astype(np.uint8)
     Image.fromarray(thumbnail_rgb).save(os.path.join(zarr_dir, "thumbnail.png"))
+
+    return [{"label": ch.get("label", f"Channel {i}"), "color": ch.get("color", "FFFFFF"),
+             "active": ch.get("active", True), "window": ch["window"]}
+            for i, ch in enumerate(channels) if "window" in ch]
         
         
+
+def read_channels_from_zarr(zarr_dir: str) -> list:
+    """
+    Read channel contrast info from an already-finalized zarr's omero .zattrs.
+    Returns a list of {label, color, active, window} dicts, or [] if unavailable.
+    """
+    zattrs_path = os.path.join(zarr_dir, "0", ".zattrs")
+    if not os.path.exists(zattrs_path):
+        matches = glob.glob(os.path.join(zarr_dir, "**", ".zattrs"), recursive=True)
+        if not matches:
+            return []
+        zattrs_path = matches[0]
+    try:
+        with open(zattrs_path) as f:
+            zattrs = json.load(f)
+        return [
+            {"label": ch.get("label", f"Channel {i}"), "color": ch.get("color", "FFFFFF"),
+             "active": ch.get("active", True), "window": ch["window"]}
+            for i, ch in enumerate(zattrs.get("omero", {}).get("channels", []))
+            if "window" in ch
+        ]
+    except Exception as e:
+        logger.warning(f"Could not read channel info from {zattrs_path}: {e}")
+        return []
+
 
 def count_cells_in_zarr(master_zarr_dir: str) -> int:
     """
@@ -1552,7 +1580,8 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
                 "tissueType": tissue_type,
                 "platform": platform,
                 "species": species
-            }
+            },
+            "channels": read_channels_from_zarr(zarr_dir),
         }
 
         # additional filterable metadata from HISE (-m/--metadata)
@@ -2314,7 +2343,8 @@ def main():
                 "tissueType": tissue_type,
                 "platform": tissue.get("chemistry", "Unknown Platform"),
                 "species": species
-            }
+            },
+            "channels": read_channels_from_zarr(master_zarr_dir),
         }
             
     tissue_set_path = os.path.join(output_dir, "tissue-set-manifest.json")

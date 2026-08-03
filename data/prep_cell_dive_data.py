@@ -279,6 +279,7 @@ def convert_to_ome_zarr(merged_path, target_dir, uuid, max_workers=8,
 # 5. INJECT .zattrs (omero) + COMPOSITE THUMBNAIL
 # --------------------------------------------------------------------------- #
 def finalize_zarr(zarr_out_path, channel_names, keep_ome_dir=True):
+    """Returns a list of channel dicts (label, color, active, window) for the manifest."""
     import zarr
 
     zattrs_path = os.path.join(zarr_out_path, "0", ".zattrs")
@@ -288,7 +289,7 @@ def finalize_zarr(zarr_out_path, channel_names, keep_ome_dir=True):
                    if '"multiscales"' in open(m).read()]
         if not matches:
             logger.error(f"no multiscales .zattrs under {zarr_out_path}")
-            return
+            return []
         zattrs_path = matches[0]
 
     with open(zattrs_path) as f:
@@ -321,11 +322,12 @@ def finalize_zarr(zarr_out_path, channel_names, keep_ome_dir=True):
         if c_start == c_end:               # uniform/blank channel failsafe
             c_end = c_start + 1.0
 
+        window = {"min": int(c_min * 0.66), "max": max(1, int(c_max * 0.66)),
+                  "start": c_start, "end": c_end}
         omero_channels.append({
             "active": True, "coefficient": 1.0, "color": hex_color,
             "family": "linear", "inverted": False, "label": name,
-            "window": {"min": int(c_min * 0.66), "max": max(1, int(c_max * 0.66)),
-                       "start": c_start, "end": c_end},
+            "window": window,
         })
 
         # composite thumbnail, normalised by this channel's own contrast window
@@ -352,9 +354,32 @@ def finalize_zarr(zarr_out_path, channel_names, keep_ome_dir=True):
         if os.path.isdir(ome_dir):
             shutil.rmtree(ome_dir)
 
+    return [{"label": ch["label"], "color": ch["color"], "active": ch["active"],
+             "window": ch["window"]} for ch in omero_channels]
+
 
 # --------------------------------------------------------------------------- #
-# 6. DRIVER
+# 6. MANIFEST HELPER
+# --------------------------------------------------------------------------- #
+def _update_manifest(output_dir, uuid, channels):
+    """Write or update tissue-set-manifest.json with contrast data for this uuid."""
+    manifest_path = os.path.join(output_dir, "tissue-set-manifest.json")
+    if os.path.exists(manifest_path):
+        with open(manifest_path) as f:
+            manifest = json.load(f)
+    else:
+        manifest = {}
+
+    entry = manifest.setdefault(uuid, {})
+    entry["channels"] = channels
+
+    with open(manifest_path, "w") as f:
+        json.dump(manifest, f, indent=4)
+    logger.info(f"[{uuid}] wrote channel contrast to {manifest_path}")
+
+
+# --------------------------------------------------------------------------- #
+# 7. DRIVER
 # --------------------------------------------------------------------------- #
 def run(afi_path, output_dir, uuid=None, file_paths=None, tile=1024,
         pyramid=True, pyramid_levels=None, make_zarr=True, max_workers=8,
@@ -380,8 +405,9 @@ def run(afi_path, output_dir, uuid=None, file_paths=None, tile=1024,
 
     zarr_path = convert_to_ome_zarr(merged_path, output_dir, uuid,
                                     max_workers=max_workers, bf2raw=bf2raw)
-    finalize_zarr(zarr_path, names, keep_ome_dir=keep_ome_dir)
+    channels = finalize_zarr(zarr_path, names, keep_ome_dir=keep_ome_dir)
     logger.info(f"[{uuid}] OME-Zarr ready: {zarr_path}")
+    _update_manifest(output_dir, uuid, channels)
 
     if not keep_merged:
         try:

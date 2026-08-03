@@ -12,6 +12,7 @@ import {
   IconButton,
   Tooltip,
   Snackbar,
+  Alert,
   Collapse,
   useMediaQuery,
 } from '@mui/material';
@@ -92,6 +93,10 @@ interface MultiTissueLandingPageProps {
   onLoadSavedView: (blob: string) => void;
   onDeleteSavedView: (id: string) => void;
   onClearSavedViews: () => void;
+  // Public-facing base URL used when constructing share links. Passed down from
+  // App so both the header share button and the saved-view copy-link button use
+  // the same resolved origin (proxy-safe).
+  shareBase: string;
 }
 
 // Color mapping for dynamic filter sections
@@ -99,7 +104,7 @@ const filterColors: ("primary" | "secondary" | "success" | "warning" | "info")[]
   "primary", "secondary", "success", "warning", "info"
 ];
 
-const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, onSelectTissue, savedViews, onLoadSavedView, onDeleteSavedView, onClearSavedViews }) => {
+const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, onSelectTissue, savedViews, onLoadSavedView, onDeleteSavedView, onClearSavedViews, shareBase }) => {
   const theme = useTheme();
   // On phones the two side columns would crowd out the tissue cards, so they
   // start collapsed there (the user can still expand them with the chevron).
@@ -110,18 +115,24 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
   // A single state object to hold all active filters
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
 
-  // Confirmation that a saved view's link was copied to the clipboard.
-  const [linkCopied, setLinkCopied] = useState(false);
+  const [linkSnack, setLinkSnack] = useState<{ open: boolean; copied: boolean; url: string }>({
+    open: false, copied: false, url: '',
+  });
 
   // Collapse state for the side panels so the user can hide them and give the
   // tissue cards more room.
   const [filtersHidden, setFiltersHidden] = useState(isSmallScreen);
   const [savedViewsHidden, setSavedViewsHidden] = useState(isSmallScreen);
 
-  // Build a ?share link from a saved view's blob and copy it to the clipboard.
   const handleCopyLink = (blob: string) => {
-    const url = `${window.location.origin}${window.location.pathname}?${SHARE_PARAM}=${blob}`;
-    navigator.clipboard?.writeText(url).then(() => setLinkCopied(true)).catch(() => {});
+    const url = `${shareBase}?${SHARE_PARAM}=${blob}`;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(url)
+        .then(() => setLinkSnack({ open: true, copied: true, url }))
+        .catch(() => setLinkSnack({ open: true, copied: false, url }));
+    } else {
+      setLinkSnack({ open: true, copied: false, url });
+    }
   };
 
   useEffect(() => {
@@ -470,12 +481,24 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
       </Collapse>
 
       <Snackbar
-        open={linkCopied}
-        autoHideDuration={3000}
-        onClose={() => setLinkCopied(false)}
-        message="Link copied"
+        open={linkSnack.open}
+        autoHideDuration={linkSnack.copied ? 3000 : null}
+        onClose={() => setLinkSnack(s => ({ ...s, open: false }))}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      />
+      >
+        {linkSnack.copied ? (
+          <Alert severity="success" variant="filled" onClose={() => setLinkSnack(s => ({ ...s, open: false }))}>
+            Link copied
+          </Alert>
+        ) : (
+          <Alert severity="info" variant="filled" onClose={() => setLinkSnack(s => ({ ...s, open: false }))} sx={{ maxWidth: 480 }}>
+            Copy this link:&nbsp;
+            <Box component="span" sx={{ userSelect: 'all', wordBreak: 'break-all', fontFamily: 'monospace' }}>
+              {linkSnack.url}
+            </Box>
+          </Alert>
+        )}
+      </Snackbar>
     </Box>
   );
 };

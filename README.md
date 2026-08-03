@@ -182,7 +182,12 @@ docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 -v /path/to/data/dir:/spat
 
 The app and data will be running at `http://localhost:3000/`
 
-
+## Iframe testing (mimic public-facing app)
+The public-facig app is served in an iframe with a public URL which masks the public URL. To run a local 
+environment that mimics this process:
+- Run the Bun dev environment as above on localhost:3000
+- Serve the iframe html file with `python3 -m http.server 8080`. Open localhost:8080 and navigate to 
+  dev/iframe-test.html. This will open the app.
 
 ## Versions
 

@@ -346,7 +346,15 @@ def finalize_zarr(zarr_out_path, channel_names, keep_ome_dir=True):
 
     if _HAVE_PIL:
         out = np.clip(thumb_rgb * 255, 0, 255).astype(np.uint8)
-        Image.fromarray(out).save(os.path.join(zarr_out_path, "thumbnail.png"))
+        img = Image.fromarray(out)
+        max_dim = 512
+        if max(img.width, img.height) > max_dim:
+            scale = max_dim / max(img.width, img.height)
+            img = img.resize(
+                (max(1, int(img.width * scale)), max(1, int(img.height * scale))),
+                Image.LANCZOS,
+            )
+        img.save(os.path.join(zarr_out_path, "thumbnail.png"))
         logger.info("wrote thumbnail.png")
 
     if not keep_ome_dir:

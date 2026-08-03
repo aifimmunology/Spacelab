@@ -1393,7 +1393,15 @@ def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
 
     # Scale the RGB image back to 8-bit, clip bounds, and save as PNG
     thumbnail_rgb = np.clip(thumbnail_rgb * 255, 0, 255).astype(np.uint8)
-    Image.fromarray(thumbnail_rgb).save(os.path.join(zarr_dir, "thumbnail.png"))
+    img = Image.fromarray(thumbnail_rgb)
+    max_dim = 512
+    if max(img.width, img.height) > max_dim:
+        scale = max_dim / max(img.width, img.height)
+        img = img.resize(
+            (max(1, int(img.width * scale)), max(1, int(img.height * scale))),
+            Image.LANCZOS,
+        )
+    img.save(os.path.join(zarr_dir, "thumbnail.png"))
 
     return [{"label": ch.get("label", f"Channel {i}"), "color": ch.get("color", "FFFFFF"),
              "active": ch.get("active", True), "window": ch["window"]}

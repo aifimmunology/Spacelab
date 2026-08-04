@@ -1234,6 +1234,13 @@ def process_image_and_metadata_xoa_3(uuid: str, morphology_dir: str, target_dir:
  
             if thumb_img is not None:
                 thumb_path = os.path.join(zarr_out_path, "thumbnail.png")
+                max_dim = 512
+                if max(thumb_img.width, thumb_img.height) > max_dim:
+                    scale = max_dim / max(thumb_img.width, thumb_img.height)
+                    thumb_img = thumb_img.resize(
+                        (max(1, int(thumb_img.width * scale)), max(1, int(thumb_img.height * scale))),
+                        Image.LANCZOS,
+                    )
                 thumb_img.save(thumb_path)
  
             ome_dir = os.path.join(zarr_out_path, "OME")

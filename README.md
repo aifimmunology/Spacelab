@@ -19,52 +19,79 @@ cd data-apps-vis/apps/spatial-data-explorer
 
 There are currently three supported data types: Xenium, Atera, and CellDIVE. 
 Data are prepared with `data/prep_xenium_data.py` for Xenium and Atera data and `data/prep_cell_dive_data.py` for CellDIVE data.
-These will convert the data into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to `/home/workspace/spatial-viz-tmp_app_ready`.
+These will convert the data into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to the `outputPath` set in the conversion config.
 
-There are two ways to provide input, plus a manifest-only mode.
+Data conversion is driven by a JSON config file rather than CLI flags.
 
-### Option 1: From a HISE IDE, by UUID (recommended)
-Pass one or more `xenium-ranger-output` file UUIDs. The CellCharter, gene panel, and label files are fetched automatically from HISE based on the UUIDs.
-```bash
-python ./data/prep_xenium_data.py -u <uuid> [<uuid> ...] [-m sample.visitName sample.cohort]
+### 1. Assemble the data
+One directory of Xenium output per tissue under a single data directory:
+
+```
+data_directory/
+├── tissue1/
+├── tissue2/
+└── ...
 ```
 
-### Option 2: From local directories
-Point at local Xenium run output directories. This mode requires the supporting files to be supplied explicitly.
+### 2. Generate a config
 ```bash
-python ./data/prep_xenium_data.py \
-  -d /path/to/run1 [/path/to/run2 ...] \
-  -t TIS-001 [TIS-002 ...] \
-  -a /path/to/combined.h5ad \
-  -g /path/to/run1_gene_panel.json [...] \
-  -l /path/to/labels.csv=cell_id
+python ./data/prep_xenium_data.py -d data_directory/ --generate-config
 ```
 
-You can also follow `data/get_data_and_deploy.ipynb` for an end-to-end example.
+This scans each tissue directory and writes `data_directory/xenium-config.json`, filling in
+what it can find: the `morphology_focus/` OME-TIFFs, `cells.zarr.zip`, `transcripts.zarr.zip`,
+`transcripts.parquet`, `gene_panel.json`, `rootPath`, and the tissue ID (the directory name,
+also used as the default `majorLabel` and `description`). You are prompted before an existing
+config is overwritten.
 
-### Regenerate only the tissue manifest
-Rebuild `tissue-set-manifest.json` from an already-processed output directory — no data conversion or other writes:
+### 3. Edit the config
+Fill in anything that can't be discovered from the directory layout — an AnnData object, CSV
+cell labels, extra images (e.g. brightfield) with their alignment matrices, and hierarchical
+annotation groupings. Every optional section may stay `null` to skip it. Paths are relative to
+each tissue's `rootPath`; a multi-tissue AnnData path is treated as absolute. See
+[`data/data_spec.md`](data/data_spec.md) for the full schema and field-by-field notes.
+
+### 4. Convert
 ```bash
-python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app_ready [-m sample.visitName]
+python ./data/prep_xenium_data.py --config data_directory/xenium-config.json
 ```
+
+The entire config — and every path in it — is validated first, and the run aborts with the
+complete list of problems before any long-running work starts. Output goes to the config's
+`outputPath`: one `<uuid>.zarr` per tissue plus `tissue-set-manifest.json`.
+
+See `data/upload_files_deploy_app.ipynb` for an example of uploading the converted
+output and deploying the app.
+
+### Exit codes
+`0` success · `1` the run was aborted (bad config, missing paths, or a tissue that
+could not be converted correctly) · `2` incorrect usage. Anything non-zero means no
+usable output was produced for at least one tissue, so a pipeline should stop.
+
+### Reruns
+```bash
+# everything except the image -> OME-Zarr conversion
+python ./data/prep_xenium_data.py --config xenium-config.json --skip-tiff-processing
+
+# regenerate only tissue-set-manifest.json from the already-processed outputPath
+python ./data/prep_xenium_data.py --config xenium-config.json --manifest
+```
+
+Reruns reuse each tissue's existing `<uuid>.zarr` (matched via the `tissue_info.json` written
+inside it), so outputs are updated in place rather than duplicated.
 
 ### Arguments
 | Flag | Description |
 | --- | --- |
-| `-u`, `--uuids` | HISE file UUIDs of `xenium-ranger-output` runs. Supporting files are fetched automatically. Mutually exclusive with `-d`/`-t`/`-a`/`-l`/`-g`. |
-| `-d`, `--dirs` | Local directories containing Xenium run output. Requires `-t`, `-a`, `-l`, and `-g`. |
-| `-t`, `--tissue-ids` | Tissue / batch IDs (used as the displayed tissue ID). |
-| `-a`, `--anndata` | Path to a single AnnData object (`.h5ad`) containing all tissues. Split into per-tissue objects by the `sample` obs column (one unique sample id per input dir, equal to its tissue ID) and mapped to each `-d`/`-u` input. |
-| `-g`, `--gene-panel` | Paths to gene panel JSON files. |
-| `-l`, `--cell-labels` | Path to a celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
-| `-i`, `--ome-tiff-image` | Paths to custom OME-TIFF images (overrides auto-discovery). |
-| `-m`, `--metadata` | Column names to expose as filter chips on the tissue selection page (e.g. `sample.visitName`). Resolved from HISE descriptors (`-u` runs) and/or from `--anndata` obs columns. |
-| `--cell-levels` | Cell hierarchy level names (e.g. `aifi_l1 aifi_l2 aifi_l3`); must exist in `--cell-labels`. |
-| `--skip-tiff-processing` | Skip OME-TIFF → OME-Zarr conversion (use when images are already processed). |
-| `--manifest <dir>` | Regenerate only `tissue-set-manifest.json` from a processed directory; no conversion or other writes. |
+| `-d`, `--data-directory` | Directory holding one subdirectory of Xenium output per tissue. Used with `--generate-config`. |
+| `--generate-config` | Scan `-d` and write a starting `xenium-config.json` at its root, then exit. |
+| `-c`, `--config` | Path to the conversion config JSON. |
+| `--skip-tiff-processing` | Skip image → OME-Zarr conversion (use when images are already processed). |
+| `--manifest` | Regenerate only `tissue-set-manifest.json` from the config's `outputPath`; no conversion or other writes. |
+| `--threads` | Worker threads for the transcripts conversion (default 8). |
 | `--test` | Run self-tests and exit. |
 
-**Next:** download the prepared `*_app_ready` data locally (and untar if needed).
+**Next:** download the prepared `outputPath` directory locally (and untar if needed).
 
 ### Customizing the tissue manifest
 `tissue-set-manifest.json` is keyed by dataset UUID, one entry per tissue. After
@@ -177,11 +204,11 @@ The app source lives in `home/workspace/`, so run from there:
 ```bash
 cd home/workspace
 bun install                                            # first time only
-DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
+DATA_DIR=/path/to/spatial-data-app-ready bun run dev
 ```
 
 The app opens at `http://localhost:3000/` and reloads on save. `DATA_DIR` must
-point to a `*_app_ready` directory (the same thing you mount into the container).
+point to the conversion `outputPath` directory (the same thing you mount into the container).
 If `DATA_DIR` is omitted the app still runs but shows no tissues.
 
 > The data directory is served by a small dev-only Vite plugin (`serveDataDir`

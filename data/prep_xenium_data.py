@@ -1254,27 +1254,36 @@ def process_image_and_metadata_xoa_3(uuid: str, morphology_dir: str, target_dir:
 
 
 
-def process_image_and_metadata_xoa_4_plus(uuid: str, source_file_path: str, target_dir: str):
+def process_image_and_metadata_xoa_4_plus(uuid: str, source_file_path: str, target_dir: str, skip_omeconvert: bool = False):
     """
     For ome-tiff files from Xenium Onboard Analysis (XOA) >= v4.
-    
-    Rewrites the OME-TIFF natively using OpenCV and tifffile, 
+
+    Rewrites the OME-TIFF natively using OpenCV and tifffile,
     then processes the rewritten file with bioformats2raw.
+
+    When skip_omeconvert is True (custom images passed via --ome-tiff-image),
+    the omeconvert.py rewrite is bypassed and bioformats2raw runs directly on
+    the source file. Custom images are not guaranteed to satisfy omeconvert.py's
+    assumptions (e.g. its pyramid downsampler only handles <=4 channels), so we
+    feed them to bioformats2raw as-is.
     """
     if not source_file_path or not os.path.exists(source_file_path):
         logger.error(f"[{uuid}] Source path missing: {source_file_path}")
         return
 
+    if skip_omeconvert:
+        logger.info(f"[{uuid}] Custom --ome-tiff-image: skipping omeconvert.py, using source file directly.")
+        merged_tiff = source_file_path
+    else:
+        logger.info(f"[{uuid}] Running omeconvert.py...")
+        bash_script = f"python omeconvert.py {source_file_path}"
+        merged_tiff = source_file_path.replace('.ome.tif', '.ome.ome.tif') # this is what 10x names it. Not sure why
 
-    logger.info(f"[{uuid}] Running omeconvert.py...")
-    bash_script = f"python omeconvert.py {source_file_path}"
-    merged_tiff = source_file_path.replace('.ome.tif', '.ome.ome.tif') # this is what 10x names it. Not sure why
-    
-    try:
-        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
-        logger.info(f"[{uuid}] omeconvert.py channel merging complete!")
-    except subprocess.CalledProcessError as e:
-        logger.error(f"[{uuid}] omeconvert.py failed: {e}")
+        try:
+            subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
+            logger.info(f"[{uuid}] omeconvert.py channel merging complete!")
+        except subprocess.CalledProcessError as e:
+            logger.error(f"[{uuid}] omeconvert.py failed: {e}")
 
     zarr_out = f"{uuid}-spatial-viz.zarr"
 
@@ -2317,7 +2326,11 @@ def main():
 
             else:
                 logger.info('>>>>>>>>>> RUNNING CODE FOR XOA v4+')
-                zarr_out = process_image_and_metadata_xoa_4_plus(uuid, ome_tiff, output_dir)
+                # Custom images supplied via --ome-tiff-image (stored per tissue
+                # under "ome_tiff_image") bypass omeconvert.py and go straight to
+                # bioformats2raw; auto-discovered morphology images still convert.
+                skip_omeconvert = bool(tissue.get("ome_tiff_image"))
+                zarr_out = process_image_and_metadata_xoa_4_plus(uuid, ome_tiff, output_dir, skip_omeconvert=skip_omeconvert)
                 finalize_zarr_metadata_and_thumbnail(os.path.join(output_dir, zarr_out))
         else:
             # Failsafe: if there is no image, create the directory so cells/transcripts don't crash

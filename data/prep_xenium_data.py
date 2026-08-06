@@ -1729,6 +1729,27 @@ def split_anndata_by_sample(
         logger.error(f"Failed to read AnnData object '{anndata_path}': {e}")
         return
 
+    # When there is exactly one tissue and one AnnData, splitting by 'sample' is
+    # unnecessary. Use the whole object directly, keyed to the single uuid.
+    single_sample = (
+        'sample' not in adata.obs.columns
+        or len(adata.obs['sample'].astype(str).unique()) == 1
+    )
+    if len(tis_to_uuid) == 1 and single_sample:
+        uuid = next(iter(tis_to_uuid.values()))
+        df_h5ad = adata.obs.copy()
+        df_h5ad.index.name = 'cell_id'
+        if 'cell_id' in df_h5ad.columns:
+            df_h5ad = df_h5ad.drop(columns='cell_id')
+        umap = np.asarray(adata.obsm['X_umap']) if 'X_umap' in adata.obsm else None
+        if umap is not None:
+            for i in range(umap.shape[1]):
+                df_h5ad[f'X_umap_{i}'] = umap[:, i]
+        obs_dfs.setdefault(uuid, []).append(df_h5ad)
+        uuids_with_anndata.add(uuid)
+        logger.info(f"Single tissue/AnnData: assigned all {df_h5ad.shape[0]} cells to uuid {uuid}")
+        return
+
     if 'sample' not in adata.obs.columns:
         logger.error(
             f"AnnData object '{anndata_path}' has no 'sample' obs column; "

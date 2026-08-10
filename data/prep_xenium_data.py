@@ -1474,6 +1474,138 @@ def count_cells_in_zarr(master_zarr_dir: str) -> int:
     return 0
 
 
+def add_obs_column(
+    processed_data_path: str,
+    column_name: str,
+    values,
+    column_type: str | None = None,
+    annotation_dropdown: bool = True,
+) -> None:
+    """
+    Add a single obs column to an already-processed cells zarr without reprocessing.
+
+    Parameters
+    ----------
+    processed_data_path : str
+        Path to the processed data directory that contains a ``cells`` sub-zarr
+        (i.e. the ``{uuid}-spatial-viz.zarr`` folder, or the ``cells`` zarr itself).
+    column_name : str
+        Name of the new obs column.  Must not already exist in the zarr.
+    values : list or array-like
+        Per-cell values aligned to the existing cell order.
+    column_type : str or None
+        ``'continuous'`` stores values as a plain numeric 1-D array.
+        ``'categorical'`` stores values as a codes + categories group matching
+        AnnData's zarr encoding.  When ``None`` (default), the type is inferred
+        from the array dtype: float/int → continuous, everything else → categorical.
+    annotation_dropdown : bool
+        When True (default), append ``column_name`` to the zarr's
+        ``annotation_dropdown_options`` attribute so the app exposes it.
+
+    Raises
+    ------
+    ValueError
+        If the cell count in ``values`` does not match the zarr, if
+        ``column_name`` already exists, or if ``column_type`` is not one of
+        ``'continuous'``, ``'categorical'``, or ``None``.
+    FileNotFoundError
+        If the cells zarr cannot be found at the given path.
+    """
+    if column_type is not None and column_type not in ('continuous', 'categorical'):
+        raise ValueError(
+            f"column_type must be 'continuous', 'categorical', or None; got '{column_type}'"
+        )
+
+    # Accept either the master zarr dir or the cells zarr directly
+    if os.path.basename(processed_data_path) == "cells":
+        cells_path = processed_data_path
+    else:
+        cells_path = os.path.join(processed_data_path, "cells")
+
+    if not os.path.exists(cells_path):
+        raise FileNotFoundError(f"cells zarr not found at {cells_path}")
+
+    z = zarr.open(cells_path, mode='a')
+
+    if 'obs' not in z:
+        raise ValueError(f"cells zarr at {cells_path} has no 'obs' group")
+
+    obs = z['obs']
+
+    if column_name in obs:
+        raise ValueError(
+            f"Column '{column_name}' already exists in obs. "
+            "Remove it first or choose a different name."
+        )
+
+    # Determine existing cell count
+    idx_key = obs.attrs.get('_index', '_index')
+    if idx_key in obs:
+        n_cells = len(obs[idx_key])
+    else:
+        raise ValueError("Cannot determine cell count: obs has no index array.")
+
+    values = np.asarray(values)
+    if len(values) != n_cells:
+        raise ValueError(
+            f"Length of values ({len(values)}) does not match cell count ({n_cells})."
+        )
+
+    # Resolve whether to write as continuous or categorical
+    if column_type == 'continuous':
+        is_categorical = False
+    elif column_type == 'categorical':
+        is_categorical = True
+    else:
+        is_categorical = not (
+            np.issubdtype(values.dtype, np.floating) or np.issubdtype(values.dtype, np.integer)
+        )
+
+    if not is_categorical:
+        # Continuous numeric column — plain 1-D array
+        obs.create_dataset(column_name, data=values, chunks=True, overwrite=False)
+        obs[column_name].attrs.update({
+            'encoding-type': 'array',
+            'encoding-version': '0.2.0',
+        })
+    else:
+        # Categorical string column — codes + categories group
+        str_values = np.asarray(values, dtype=str)
+        categories, inverse = np.unique(str_values, return_inverse=True)
+        codes = inverse.astype(np.int8 if len(categories) <= 127 else np.int16)
+
+        cat_group = obs.require_group(column_name)
+        cat_group.create_dataset('categories', data=categories.astype(str), chunks=True, overwrite=False)
+        cat_group.create_dataset('codes', data=codes, chunks=True, overwrite=False)
+        cat_group.attrs.update({
+            'categories': categories.tolist(),
+            'encoding-type': 'categorical',
+            'encoding-version': '0.2.0',
+            'ordered': False,
+        })
+
+    # Update top-level zarr metadata
+    obs_groups = list(z.attrs.get('obs_groups', []))
+    if column_name not in obs_groups:
+        obs_groups.append(column_name)
+        z.attrs['obs_groups'] = obs_groups
+
+    n_unique_obs = list(z.attrs.get('n_unique_obs', []))
+    n_unique = int(len(np.unique(values)))
+    n_unique_obs.append(n_unique)
+    z.attrs['n_unique_obs'] = n_unique_obs
+
+    if annotation_dropdown:
+        dropdown = list(z.attrs.get('annotation_dropdown_options', []))
+        if column_name not in dropdown:
+            dropdown.append(column_name)
+            z.attrs['annotation_dropdown_options'] = dropdown
+
+    logger.info(
+        f"Added obs column '{column_name}' ({n_unique} unique values) to {cells_path}"
+    )
+
+
 def fetch_hise_descriptors(uuids: list[str]):
     """
     Fetch the HISE file descriptors DataFrame for the given file UUIDs
@@ -1821,6 +1953,7 @@ def main():
     parser.add_argument("--manifest", required=False, help="path to an already-processed app-ready directory; regenerates ONLY tissue-set-manifest.json (no data conversion or other writes) and exits")
     parser.add_argument("--description", required=False, default="", help="optional description shown on every tissue card; if omitted, no description is shown")
     parser.add_argument("--test", action='store_true', required=False, help="Run self-tests and exit")
+
 
     args = parser.parse_args()
 

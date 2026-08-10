@@ -1586,14 +1586,13 @@ def add_obs_column(
 
     # Update top-level zarr metadata
     obs_groups = list(z.attrs.get('obs_groups', []))
-    if column_name not in obs_groups:
-        obs_groups.append(column_name)
-        z.attrs['obs_groups'] = obs_groups
-
     n_unique_obs = list(z.attrs.get('n_unique_obs', []))
     n_unique = int(len(np.unique(values)))
-    n_unique_obs.append(n_unique)
-    z.attrs['n_unique_obs'] = n_unique_obs
+    if column_name not in obs_groups:
+        obs_groups.append(column_name)
+        n_unique_obs.append(n_unique)
+        z.attrs['obs_groups'] = obs_groups
+        z.attrs['n_unique_obs'] = n_unique_obs
 
     if annotation_dropdown:
         dropdown = list(z.attrs.get('annotation_dropdown_options', []))

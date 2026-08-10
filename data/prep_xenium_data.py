@@ -1575,13 +1575,35 @@ def add_obs_column(
         codes = inverse.astype(np.int8 if len(categories) <= 127 else np.int16)
 
         cat_group = obs.require_group(column_name)
-        cat_group.create_dataset('categories', data=categories.astype(str), chunks=True, overwrite=False)
-        cat_group.create_dataset('codes', data=codes, chunks=True, overwrite=False)
         cat_group.attrs.update({
-            'categories': categories.tolist(),
             'encoding-type': 'categorical',
             'encoding-version': '0.2.0',
             'ordered': False,
+            # The app (CellsLayer.tsx) detects categorical columns by finding
+            # the category list in the group attrs, mirroring what the main
+            # pipeline writes after anndata export.
+            'categories': categories.tolist(),
+        })
+        # categories must be a variable-length UTF-8 object array (vlen-utf8
+        # filter) — this is what anndata's zarr writer produces and what
+        # zarrita expects when decoding categorical columns.
+        cats_obj = np.array(categories.tolist(), dtype=object)
+        cat_group.create_dataset(
+            'categories',
+            data=cats_obj,
+            dtype=object,
+            chunks=True,
+            overwrite=False,
+            filters=[numcodecs.VLenUTF8()],
+        )
+        cat_group['categories'].attrs.update({
+            'encoding-type': 'string-array',
+            'encoding-version': '0.2.0',
+        })
+        cat_group.create_dataset('codes', data=codes, chunks=True, overwrite=False)
+        cat_group['codes'].attrs.update({
+            'encoding-type': 'array',
+            'encoding-version': '0.2.0',
         })
 
     # Update top-level zarr metadata
@@ -1599,6 +1621,8 @@ def add_obs_column(
         if column_name not in dropdown:
             dropdown.append(column_name)
             z.attrs['annotation_dropdown_options'] = dropdown
+
+    zarr.consolidate_metadata(cells_path)
 
     logger.info(
         f"Added obs column '{column_name}' ({n_unique} unique values) to {cells_path}"

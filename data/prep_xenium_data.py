@@ -1624,6 +1624,29 @@ def add_obs_column(
 
     zarr.consolidate_metadata(cells_path)
 
+    # If this tissue's entry in tissue-set-manifest.json carries an
+    # "obsColumnsToKeep" allowlist, the app hides any column not listed there —
+    # so the new column must be appended or it will never show in the dropdown.
+    # (No allowlist → all columns shown → nothing to do.)
+    zarr_dir = os.path.dirname(cells_path)
+    suffix = "-spatial-viz.zarr"
+    manifest_path = os.path.join(os.path.dirname(zarr_dir), "tissue-set-manifest.json")
+    if os.path.basename(zarr_dir).endswith(suffix) and os.path.exists(manifest_path):
+        uuid = os.path.basename(zarr_dir)[: -len(suffix)]
+        try:
+            with open(manifest_path) as f:
+                manifest = json.load(f)
+            keep = manifest.get(uuid, {}).get("obsColumnsToKeep")
+            if isinstance(keep, list) and column_name not in keep:
+                keep.append(column_name)
+                with open(manifest_path, "w") as f:
+                    json.dump(manifest, f, indent=4)
+                logger.info(
+                    f"Appended '{column_name}' to obsColumnsToKeep for {uuid} in {manifest_path}"
+                )
+        except Exception as e:
+            logger.warning(f"Could not update obsColumnsToKeep in {manifest_path}: {e}")
+
     logger.info(
         f"Added obs column '{column_name}' ({n_unique} unique values) to {cells_path}"
     )

@@ -147,6 +147,10 @@ def download_interaction_data(target_dir: str):
 
 def match_cell_labs_based_on_id(id_to_lab_hash: dict, lab_key: str, zarr_ids: np.ndarray, indices_to_drop: list=[]) -> tuple[list[str], list[str]]:
     output_labels = []
+    # set mirror for O(1) membership: the list-based `i not in indices_to_drop`
+    # is quadratic in dropped cells (hours-to-days when a run has 100k+ cells
+    # absent from the labels), but callers rely on receiving/keeping a list
+    drop_set = set(indices_to_drop)
     for i, num in enumerate(zarr_ids):
         zarr_num = num[0]
         dataset = num[1]
@@ -155,7 +159,8 @@ def match_cell_labs_based_on_id(id_to_lab_hash: dict, lab_key: str, zarr_ids: np
         if label is not None:
             output_labels.append(label)
         else:
-            if i not in indices_to_drop:
+            if i not in drop_set:
+                drop_set.add(i)
                 indices_to_drop.append(i)
     return output_labels, indices_to_drop
     
@@ -621,7 +626,11 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
 
             # show the primary cell-type annotations at the top of the app
             # dropdown, with everything else preserved in its existing order
-            priority_labels = ["CellTypist_labels", "cluster_cellcharter"]
+            priority_labels = [
+                "label_L1", "label_L2", "label_L3",
+                "zone_short_name", "zone_long_name",
+                "CellTypist_labels", "cluster_cellcharter",
+            ]
             annotation_options = (
                 [p for p in priority_labels if p in annotation_options]
                 + [a for a in annotation_options if a not in priority_labels]
@@ -1276,7 +1285,8 @@ def process_image_and_metadata_xoa_4_plus(uuid: str, source_file_path: str, targ
         merged_tiff = source_file_path
     else:
         logger.info(f"[{uuid}] Running omeconvert.py...")
-        bash_script = f"python omeconvert.py {source_file_path}"
+        omeconvert = os.path.join(os.path.dirname(os.path.abspath(__file__)), "omeconvert.py")
+        bash_script = f"python {omeconvert} {source_file_path}"
         merged_tiff = source_file_path.replace('.ome.tif', '.ome.ome.tif') # this is what 10x names it. Not sure why
 
         try:

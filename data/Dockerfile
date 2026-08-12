@@ -1,5 +1,5 @@
 
-# docker build -t prep-xenium /path/to/spatial-data-explorer/scripts
+# docker build -t prep-xenium /path/to/spatial-data-explorer/data
 
 # docker run --rm \
 #   -v /Users/christian.lafrance/testing-grounds:/data \

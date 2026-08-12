@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""LN_Aging Xenium prep orchestrator.
+"""Xenium Data Prep Orchestrator.
 
-For each tissue in processing_manifest.json (built by scripts/build_manifest.py):
+For each tissue in processing_manifest.json (built by batch_pipeline/build_manifest.py):
   1. copy its tar from GCS FUSE to staging/ and untar (then delete the copy)
-  2. if it has post-Xenium rounds, run scripts/merge_post_xenium.py -> merged OME-TIFF
-  3. run scripts/prep_xenium_data.py for just this tissue
+  2. if it has post-Xenium rounds, run batch_pipeline/merge_post_xenium.py -> merged OME-TIFF
+  3. run data/prep_xenium_data.py for just this tissue
      (-a passes the combined AnnData; obs labels split by 'sample' inside prep)
   4. fold the run's single-tissue tissue-set-manifest.json into the accumulated
      master manifest (each prep run overwrites the file with only its tissue),
@@ -17,13 +17,14 @@ tissue in logs/<TIS>.log.
 
 All inputs/outputs (h5ad, ledger, manifest, staging/, logs/, data_app_ready/)
 live under a DATA ROOT, which defaults to the current working directory and can
-be overridden with --data-root. The helper scripts are resolved relative to
-this file (scripts/), so the pipeline can run from anywhere.
+be overridden with --data-root. Helper scripts are resolved relative to
+this file: merge_post_xenium.py lives alongside it in batch_pipeline/, and the
+prep script is ../data/prep_xenium_data.py — so the pipeline can run from anywhere.
 
 Usage
 -----
   cd /path/to/data_root
-  python /path/to/spatial-data-explorer/run_pipeline.py   # everything not yet done
+  python /path/to/spatial-data-explorer/batch_pipeline/run_pipeline.py   # everything not yet done
   python run_pipeline.py --data-root /path/to/data_root   # equivalent, from anywhere
   python run_pipeline.py --tissues TIS02790-001 TIS10736-002-001
   python run_pipeline.py --dry-run
@@ -41,10 +42,11 @@ from datetime import datetime
 
 import pandas as pd
 
-# helper scripts live next to this file, under scripts/
-REPO = os.path.dirname(os.path.abspath(__file__))
-PREP = os.path.join(REPO, "scripts", "prep_xenium_data.py")
-MERGE = os.path.join(REPO, "scripts", "merge_post_xenium.py")
+# merge helper lives next to this file; the prep script lives in ../data/
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+PREP = os.path.join(REPO, "data", "prep_xenium_data.py")
+MERGE = os.path.join(HERE, "merge_post_xenium.py")
 CELL_LEVELS = ["label_L1", "label_L2", "label_L3"]
 MIN_FREE_GB = 40   # refuse to start a tissue with less than this + 3x tar size
 
@@ -242,7 +244,7 @@ def main():
 
     manifest = load_json(MANIFEST, None)
     if manifest is None:
-        sys.exit(f"{MANIFEST} missing; run scripts/build_manifest.py from the "
+        sys.exit(f"{MANIFEST} missing; run batch_pipeline/build_manifest.py from the "
                  f"data root (or check --data-root)")
     tissues = manifest["tissues"]
     if args.tissues:

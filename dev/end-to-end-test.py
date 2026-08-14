@@ -135,6 +135,8 @@ def main():
     if not validate_account():
         raise Exception('You must be in the AIFI Internal account to run this script.')
 
+    Path(OUT_PATH).mkdir(parents=True, exist_ok=True)
+
     # grab the data needed for the pipeline
     logger.info("Caching AnnData and Xenium outputs from HISE")
     anndata_path = cache_anndata()

@@ -1,0 +1,138 @@
+import os
+import subprocess
+import hisepy as hp
+import pandas as pd
+import  shutil
+import zipfile
+from pathlib import Path
+
+XENIUM_OUTPUT_UUIDS = [
+    "92f738e6-901c-42d9-8be7-5ac4703651ee", # additional imaging - TIS10741-001-001 
+    "1604e953-1e64-4367-84c7-d683f68f2066" # no additional imaging - TIS02795-002-014 
+    ]
+TIS_ID_ADD_IM = 'TIS10741-001-001' # the tissue with additional imaging
+TISSUE_IDS = ['TIS10741-001-001', 'TIS02795-002-014']
+ANNDATA_UUID = "2027ec12-fd77-45b6-98e7-b6918eb89b05" # assembled ANNDATA_UUID
+OUT_PATH = '~/temp'
+ACCOUNT_GUID = '219b3400-2a33-483a-a457-d5272e41d7db'
+GCS_BASE = '/home/workspace/input/2141979726/LN_Aging'
+
+
+def validate_account():
+    '''Checks if the current account is AIFI Internal. All the needed data are in the
+       AIFI Internal account so fail early if not there. 
+       AIFI Internal: 'accountGuid': '219b3400-2a33-483a-a457-d5272e41d7db'''
+    res = hp.get_study_spaces()
+    if len(res) == 0:
+        # this account definitely has study spaces
+        return False
+    if res[0]['accountGuid'] == ACCOUNT_GUID:
+        return True
+    return False
+
+
+def cache_anndata() -> str:
+    '''Cache object and return path'''
+    return hp.cache_files([ANNDATA_UUID])[0]
+
+
+def cache_xenium_data() -> str:
+    '''Cache xenium-ranger-output tars from HISE, return paths'''
+    return hp.cache_files(XENIUM_OUTPUT_UUIDS)
+
+
+def generate_batch_ledger() -> str:
+    '''Generate batch-ledger.csv which is required by the pipeline'''
+    descriptors_res = hp.get_file_descriptors(
+        query_dict={'fileType': ['xenium-ranger-output'], 'batchID':TISSUE_IDS}
+    )
+    df = descriptors_res['descriptors']
+
+    out_path = os.path.join(OUT_PATH, 'batch-ledger.csv')
+    df.to_csv(out_path)
+    return out_path
+
+
+def get_alignment_files() -> str:
+    '''Get the alignment files for tissue with additional imaging'''
+    # gather imaging data
+    df=hp.list_files_in_project_folder('LN_Aging')
+
+    df_subset = df[df['name'].str.contains('alignment')]
+    df_subset = df_subset[df_subset['name'].str.contains('TIS')]
+
+    # find alignment file id for this tis
+    mask = df_subset['name'].str.contains(TIS_ID_ADD_IM, na=False)
+    alignment_uuid = df_subset.loc[mask, 'id'].tolist()
+
+    download_result = hp.cache_files(alignment_matix)
+
+    Path(os.path.join(OUT_PATH, 'alignment_matix/')).mkdir(parents=True, exist_ok=True)
+
+    for i in download_result:
+        if i.endswith('.zip'):
+            folder_name = os.path.splitext(os.path.basename(i))[0]
+            extract_path = os.path.join('alignment_matix', folder_name)
+            with zipfile.ZipFile(i, 'r') as zip_ref:
+                zip_ref.extractall(extract_path)
+        else:
+            shutil.copy2(i, os.path.join(OUT_PATH, 'alignment_matix/'))
+
+    return os.path.join(OUT_PATH, 'alignment_matix')
+
+
+def get_additional_tiff_images() -> str:
+    '''Get additional post-Xenium tif images'''
+    out_path = os.join.path(OUT_PATH, 'ome_tif/')
+
+    mask = df_subset['name'].str.contains(TIS_ID_ADD_IM, na=False)
+    tiff_uuids = df_subset.loc[mask, 'id'].tolist()
+
+    paths = hp.cache_files(tiff_uuids)
+
+    for i in paths:
+        shutil.copy2(i, out_path)
+
+    return out_path
+
+
+def generate_processing_manifest(anndata_path: str, batch_ledger_path: str, 
+                                 alignment_files_path: str, additional_tiff_path: str) -> str:
+    '''Generate processing_manifest.json and return path'''
+    out_path =  os.path.join(OUT_PATH, "processing_manifest.json")
+
+    command = [
+        "python",
+        os.path.expanduser("~/spatial-data-explorer/batch_pipeline/build_manifest.py"),
+        "--anndata", anndata_path,
+        "--ledger", batch_ledger_path,
+        "--gcs-base", GCS_BASE,
+        "--additional-imaging", additional_tiff_path,
+        "--alignment-matrix", alignment_files_path,
+        "--output", out_path]
+
+    # Run the command
+    result = subprocess.run(command, capture_output=True, text=True)
+    print(result.stdout)
+    if result.returncode != 0:
+        print(f"Error: {result.stderr}")
+    return out_path
+
+
+def main():
+
+    if not validate_account():
+        raise Exception('You must be in the AIFI Internal account to run this script.')
+
+    # grab the data needed for the pipeline
+    anndata_path = cache_anndata()
+    xenium_tar_paths = cache_xenium_data()
+    batch_ledger_path = generate_batch_ledger()
+    alignment_files_path = get_alignment_files()
+    additional_tiff_path = get_alignment_files()
+
+    processing_manifest = generate_processing_manifest()
+
+
+
+

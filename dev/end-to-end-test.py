@@ -133,6 +133,7 @@ def main():
 
     processing_manifest = generate_processing_manifest()
 
-
+if __name__ == '__main__':
+    main()
 
 

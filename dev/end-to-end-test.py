@@ -1,3 +1,4 @@
+import logging
 import os
 import subprocess
 import hisepy as hp
@@ -5,6 +6,13 @@ import pandas as pd
 import  shutil
 import zipfile
 from pathlib import Path
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S"
+)
+logger = logging.getLogger(__name__)
 
 XENIUM_OUTPUT_UUIDS = [
     "92f738e6-901c-42d9-8be7-5ac4703651ee", # additional imaging - TIS10741-001-001 
@@ -50,6 +58,7 @@ def generate_batch_ledger() -> str:
 
     out_path = os.path.join(OUT_PATH, 'batch-ledger.csv')
     df.to_csv(out_path)
+    logger.info("Wrote batch ledger (%d rows) to %s", len(df), out_path)
     return out_path
 
 
@@ -65,7 +74,8 @@ def get_alignment_files() -> str:
     mask = df_subset['name'].str.contains(TIS_ID_ADD_IM, na=False)
     alignment_uuid = df_subset.loc[mask, 'id'].tolist()
 
-    download_result = hp.cache_files(alignment_matix)
+    logger.info("Caching %d alignment file(s) for %s", len(alignment_uuid), TIS_ID_ADD_IM)
+    download_result = hp.cache_files(alignment_uuid)
 
     Path(os.path.join(OUT_PATH, 'alignment_matix/')).mkdir(parents=True, exist_ok=True)
 
@@ -88,6 +98,7 @@ def get_additional_tiff_images() -> str:
     mask = df_subset['name'].str.contains(TIS_ID_ADD_IM, na=False)
     tiff_uuids = df_subset.loc[mask, 'id'].tolist()
 
+    logger.info("Caching %d additional TIFF(s) for %s", len(tiff_uuids), TIS_ID_ADD_IM)
     paths = hp.cache_files(tiff_uuids)
 
     for i in paths:
@@ -113,9 +124,9 @@ def generate_processing_manifest(anndata_path: str, batch_ledger_path: str,
 
     # Run the command
     result = subprocess.run(command, capture_output=True, text=True)
-    print(result.stdout)
+    logger.info(result.stdout)
     if result.returncode != 0:
-        print(f"Error: {result.stderr}")
+        logger.error(f"Error: {result.stderr}")
     return out_path
 
 
@@ -125,13 +136,17 @@ def main():
         raise Exception('You must be in the AIFI Internal account to run this script.')
 
     # grab the data needed for the pipeline
+    logger.info("Caching AnnData and Xenium outputs from HISE")
     anndata_path = cache_anndata()
     xenium_tar_paths = cache_xenium_data()
     batch_ledger_path = generate_batch_ledger()
     alignment_files_path = get_alignment_files()
     additional_tiff_path = get_alignment_files()
 
+    logger.info("Building processing manifest")
     processing_manifest = generate_processing_manifest()
+
+    logger.info("Done: %s", processing_manifest)
 
 if __name__ == '__main__':
     main()

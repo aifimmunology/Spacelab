@@ -21,7 +21,7 @@ XENIUM_OUTPUT_UUIDS = [
 TIS_ID_ADD_IM = 'TIS10741-001-001' # the tissue with additional imaging
 TISSUE_IDS = ['TIS10741-001-001', 'TIS02795-002-014']
 ANNDATA_UUID = "2027ec12-fd77-45b6-98e7-b6918eb89b05" # assembled ANNDATA_UUID
-OUT_PATH = '~/temp/spatial-end-to-end-test/'
+OUT_PATH = '/home/workspace/temp/spatial-end-to-end-test/'
 ACCOUNT_GUID = '219b3400-2a33-483a-a457-d5272e41d7db'
 GCS_BASE = '/home/workspace/input/2141979726/LN_Aging'
 

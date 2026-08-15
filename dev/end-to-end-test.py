@@ -21,9 +21,10 @@ XENIUM_OUTPUT_UUIDS = [
 TIS_ID_ADD_IM = 'TIS10741-001-001' # the tissue with additional imaging
 TISSUE_IDS = ['TIS10741-001-001', 'TIS02795-002-014']
 ANNDATA_UUID = "2027ec12-fd77-45b6-98e7-b6918eb89b05" # assembled ANNDATA_UUID
-OUT_PATH = '/home/workspace/temp/spatial-end-to-end-test/'
+OUT_PATH = '/home/workspace/temp/spatial-end-to-end-test'
 ACCOUNT_GUID = '219b3400-2a33-483a-a457-d5272e41d7db'
 GCS_BASE = '/home/workspace/input/2141979726/LN_Aging'
+BUILD_MANIFEST = '/home/workspace/spatial-data-explorer/batch_pipeline/build_manifest.py'
 
 
 def validate_account():
@@ -77,23 +78,25 @@ def get_alignment_files() -> str:
     logger.info("Caching %d alignment file(s) for %s", len(alignment_uuid), TIS_ID_ADD_IM)
     download_result = hp.cache_files(alignment_uuid)
 
-    Path(os.path.join(OUT_PATH, 'alignment_matix/')).mkdir(parents=True, exist_ok=True)
+    out_path = os.path.join(OUT_PATH, 'alignment_matrix')
+    Path(out_path).mkdir(parents=True, exist_ok=True)
 
     for i in download_result:
         if i.endswith('.zip'):
             folder_name = os.path.splitext(os.path.basename(i))[0]
-            extract_path = os.path.join('alignment_matix', folder_name)
+            extract_path = os.path.join(out_path, folder_name)
             with zipfile.ZipFile(i, 'r') as zip_ref:
                 zip_ref.extractall(extract_path)
         else:
-            shutil.copy2(i, os.path.join(OUT_PATH, 'alignment_matix/'))
+            shutil.copy2(i, out_path)
 
-    return os.path.join(OUT_PATH, 'alignment_matix')
+    return out_path
 
 
 def get_additional_tiff_images() -> str:
     '''Get additional post-Xenium tif images'''
-    out_path = os.join.path(OUT_PATH, 'ome_tif/')
+    out_path = os.path.join(OUT_PATH, 'ome_tif')
+    Path(out_path).mkdir(parents=True, exist_ok=True)
 
     mask = df_subset['name'].str.contains(TIS_ID_ADD_IM, na=False)
     tiff_uuids = df_subset.loc[mask, 'id'].tolist()
@@ -114,7 +117,7 @@ def generate_processing_manifest(anndata_path: str, batch_ledger_path: str,
 
     command = [
         "python",
-        os.path.expanduser("~/spatial-data-explorer/batch_pipeline/build_manifest.py"),
+        BUILD_MANIFEST,
         "--anndata", anndata_path,
         "--ledger", batch_ledger_path,
         "--gcs-base", GCS_BASE,

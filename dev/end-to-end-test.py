@@ -225,6 +225,7 @@ def check_pipeline_run(path):
 def run_upload_files(path: str) -> tuple[list[str] | str]:
     '''Run hisepy upload_files and return list of uuids and title containing git info'''
     files = [i for i in os.listdir(path) if 'ipynb' not in i]
+    now = datetime.now()
     ts = now.isoformat()
     git_info = get_git_info(REPO_PATH)
     branch = git_info['branch']

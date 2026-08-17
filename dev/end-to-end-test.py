@@ -43,7 +43,7 @@ def validate_account():
 def cache_anndata() -> str:
     '''Cache object, copy to out dir and return path'''
     cache_path = hp.cache_files([ANNDATA_UUID])[0]
-    filename = cache_path.split('/')['-1']
+    filename = cache_path.split('/')[-1]
 
     assert filname.endswith('h5ad'), f'Unable to parse path for h5ad at -1 position: {cache_path}'
     shutil.copy2(cache_anndata, OUT_PATH) 

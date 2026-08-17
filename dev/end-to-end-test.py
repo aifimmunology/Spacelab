@@ -1,6 +1,8 @@
 import logging
 import os
 import json
+import time
+from datatime import datetime
 import subprocess
 import hisepy as hp
 import pandas as pd
@@ -15,6 +17,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+TIMEOUT = 10800 # 10800 = 3hrs
+REPO_PATH = '/home/workspace/spatial-data-explorer'
 XENIUM_OUTPUT_UUIDS = [
     "92f738e6-901c-42d9-8be7-5ac4703651ee", # additional imaging - TIS10741-001-001 
     "1604e953-1e64-4367-84c7-d683f68f2066" # no additional imaging - TIS02795-002-014 
@@ -27,6 +31,38 @@ ACCOUNT_GUID = '219b3400-2a33-483a-a457-d5272e41d7db'
 GCS_BASE = '/home/workspace/input/2141979726/LN_Aging'
 BUILD_MANIFEST = '/home/workspace/spatial-data-explorer/batch_pipeline/build_manifest.py'
 RUN_PIPELINE_PATH = '/home/workspace/spatial-data-explorer/batch_pipeline/run_pipeline.py'
+STUDY_SPACE_UUID = 'fe996054-0efd-47f6-82c1-bae76149a7f8'
+
+
+def get_git_info(path: str) -> dict:
+    """Fetches the current Git branch and commit hash for deployment reproducibility.
+
+    This function executes shell commands to retrieve the active branch name
+    and the short 7-character commit hash, combining them into a version string.
+
+    Args:
+        path (str): The file system path to the Git repository.
+    Returns:
+        dict: A dictionary containing the 'branch' and 'commit' keys with their respective values
+
+    Raises:
+        subprocess.CalledProcessError: If the Git commands fail to execute properly
+            (e.g., if the directory is not a valid Git repository).
+        FileNotFoundError: If the 'git' executable is not installed or not found
+            in the system's PATH.
+    """
+    commit_short_hash = (
+        subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=path)
+        .decode("ascii")
+        .strip()
+    )
+    branch_name = (
+        subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=path)
+        .decode("utf-8")
+        .strip()
+    )
+    return {"branch": branch_name, "commit": commit_short_hash}
+
 
 def validate_account():
     '''Checks if the current account is AIFI Internal. All the needed data are in the
@@ -171,19 +207,54 @@ def check_pipeline_run(path):
    
     # validate configs
     try:
-        with open(os.join.path(path, 'tissue-set-manifest.json')) as j:
-            manifest = json.loads(j)
+        with open(os.path.join(path, 'tissue-set-manifest.json')) as j:
+            manifest = json.load(j)
     except json.JSONDecodeError:
         logger.error('tissue-set-manifest.json is not valid JSON.')
 
     for k in manifest.keys():
         zarr_files = os.listdir(os.path.join(path, f'{k}-spatial-viz.zarr'))
-        if manifest['filterableMetadata']['platform'] in ['Xenium', 'Atera']:
+        if manifest[k]['filterableMetadata']['platform'] in ['Xenium', 'Atera']:
             assert 'transcripts' in zarr_files, f'transcripts zarr missing for {k}.'
             assert 'cells' in zarr_files, f'cells zarr missing for {k}.'
             assert '0' in zarr_files, f'OME-ZARR top level `0` zarr missing for {k}.'
             assert 'thumbnail.png' in zarr_files, f'thumbnail.png zarr missing for {k}.'
             logger.info(f'{k} format looks good!')
+
+
+def run_upload_files(path: str) -> tuple[list[str] | str]:
+    '''Run hisepy upload_files and return list of uuids and title containing git info'''
+    files = [i for i in os.listdir(path) if 'ipynb' not in i]
+    ts = now.isoformat()
+    git_info = get_git_info(REPO_PATH)
+    branch = git_info['branch']
+    commit = git_info['commit']
+    title =  f'End-to-end spatial app test (branch: {branch} | commit: {commit}) ts:{ts}'
+
+    response = hp.upload_files(
+        files=files, 
+        input_file_ids=[ANNDATA_UUID], 
+        study_space_id=STUDY_SPACE_UUID, 
+         title=title,  
+         destination=f'spatial-e2e-testing/{branch}/{commit}/{ts}',
+         use_fast_mode=True
+    )
+    return response['FileIds'], title
+
+
+def poll_upload_files(uuids: list[str]):
+    t0 = time.time()
+    t1 = time.time()
+    elapsed = t1 - t0
+    uploaded = False
+    while elapsed < TIMEOUT:
+        time.sleep(10*60)
+        try:
+            res = hp.cache_files(uuids)
+            return res
+        except:
+            logger.info(f'{elapsed}/{TIMEOUT}: Files not ready. Retrying in 10 minites.')
+
 
 def main():
 
@@ -212,7 +283,26 @@ def main():
     check_pipeline_run(path)
 
     logger.info('Running upload_files...')
-    
+    uuids, title = run_upload_files(path)
+   
+    # upload files is very slow for zarr, so wait awhile...
+    logger.info('Waiting for files to upload. Will check periodically...')
+    cache_res = poll_upload_files(uuids)
+    assert len(cache_res) == len(uuids), 'Looks like some files did not cache.'
+
+    logger.info('Deploying app!!')
+    hp.save_visualization_app(
+        study_space_id=STUDY_SPACE_UUID,
+        application_files=[],
+        title=title, 
+        application_dirs=[os.path.join(REPO_PATH,'home/workspace/')],
+        png_image=os.path.join(REPO_PATH, 'home/workspace/public/xenium-viz-app-screenshot.png'),
+        data_mount_path='fountain_of_data',
+        data_source_file_ids=uuids,
+        build_template_name='deckgl',
+    )
+
+
 if __name__ == '__main__':
     main()
 

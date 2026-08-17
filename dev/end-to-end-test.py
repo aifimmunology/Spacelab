@@ -25,7 +25,7 @@ OUT_PATH = '/home/workspace/temp/spatial-end-to-end-test'
 ACCOUNT_GUID = '219b3400-2a33-483a-a457-d5272e41d7db'
 GCS_BASE = '/home/workspace/input/2141979726/LN_Aging'
 BUILD_MANIFEST = '/home/workspace/spatial-data-explorer/batch_pipeline/build_manifest.py'
-
+RUN_PIPELINE_PATH = '/home/workspace/spatial-data-explorer/batch_pipeline/run_pipeline.py'
 
 def validate_account():
     '''Checks if the current account is AIFI Internal. All the needed data are in the
@@ -139,7 +139,7 @@ def run_pipeline() -> str:
     logger.info('Running data conversion pipeline for batch run...')
 
     # dry run test to fail fast
-    command = ['python', '../batch_pipeline/run_pipeline.py', '--dry-run', 
+    command = ['python', RUN_PIPELINE_PATH, '--dry-run', 
                f'--data-root {OUT_PATH}']
 
     result = subprocess.run(command, capture_output=True, text=True)
@@ -148,9 +148,9 @@ def run_pipeline() -> str:
         logger.error(f"Error: {result.stderr}")
     
     # run full commnd 
-    full_cmd = ['python', '../batch_pipeline/run_pipeline.py', f'--data-root {OUT_PATH}']
+    full_cmd = ['python', RUN_PIPELINE_PATH, f'--data-root {OUT_PATH}']
 
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(full_cmd, capture_output=True, text=True)
     logger.info(result.stdout)
     if result.returncode != 0:
         logger.error(f"Error: {result.stderr}")

@@ -2,7 +2,7 @@ import logging
 import os
 import json
 import time
-from datatime import datetime
+from datetime import datetime
 import subprocess
 import hisepy as hp
 import pandas as pd

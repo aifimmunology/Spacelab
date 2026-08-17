@@ -46,7 +46,7 @@ def cache_anndata() -> str:
     filename = cache_path.split('/')[-1]
 
     assert filename.endswith('h5ad'), f'Unable to parse path for h5ad at -1 position: {cache_path}'
-    shutil.copy2(cache_anndata, OUT_PATH) 
+    shutil.copy2(cache_path, OUT_PATH) 
 
     return os.path.join(OUT_PATH, filename)
 

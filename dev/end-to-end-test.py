@@ -45,7 +45,7 @@ def cache_anndata() -> str:
     cache_path = hp.cache_files([ANNDATA_UUID])[0]
     filename = cache_path.split('/')[-1]
 
-    assert filname.endswith('h5ad'), f'Unable to parse path for h5ad at -1 position: {cache_path}'
+    assert filename.endswith('h5ad'), f'Unable to parse path for h5ad at -1 position: {cache_path}'
     shutil.copy2(cache_anndata, OUT_PATH) 
 
     return os.path.join(OUT_PATH, filename)

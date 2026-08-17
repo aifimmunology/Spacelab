@@ -140,7 +140,7 @@ def run_pipeline() -> str:
 
     # dry run test to fail fast
     command = ['python', RUN_PIPELINE_PATH, '--dry-run', 
-               f'--data-root {OUT_PATH}']
+               f'--data-root', OUT_PATH]
 
     result = subprocess.run(command, capture_output=True, text=True)
     logger.info(result.stdout)
@@ -148,7 +148,7 @@ def run_pipeline() -> str:
         logger.error(f"Error: {result.stderr}")
     
     # run full commnd 
-    full_cmd = ['python', RUN_PIPELINE_PATH, f'--data-root {OUT_PATH}']
+    full_cmd = ['python', RUN_PIPELINE_PATH, f'--data-root', OUT_PATH]
 
     result = subprocess.run(full_cmd, capture_output=True, text=True)
     logger.info(result.stdout)

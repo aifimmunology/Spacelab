@@ -61,7 +61,6 @@ def set_data_root(root):
     ROOT = os.path.abspath(root)
     MANIFEST = os.path.join(ROOT, "processing_manifest.json")
     LEDGER = os.path.join(ROOT, "batch-ledger.csv")
-    ADATA = os.path.join(ROOT, "adata_06112026.h5ad")
     STAGING = os.path.join(ROOT, "staging")
     MERGED_DIR = os.path.join(ROOT, "merged_tifs")
     LOG_DIR = os.path.join(ROOT, "logs")
@@ -195,7 +194,7 @@ def process_tissue(tis, info, state, subject_meta, args):
     cmd = ["python3", PREP,
            "-d", extract_dir,
            "-t", tis,
-           "-a", ADATA,
+           "-a", args.anndata,
            "-o", OUT_BASE,
            "--cell-levels", *CELL_LEVELS]
     if rounds:
@@ -239,6 +238,7 @@ def main():
                     help="keep merged_tifs/*.ome.tif after prep")
     ap.add_argument("--merge-level", type=int, default=0,
                     help="pyramid level for the post-Xenium merge (0 = full res)")
+    ap.add_argument("--anndata", type=str, help='Path to assembled anndata object as h5ad.')
     args = ap.parse_args()
     set_data_root(args.data_root)
 

@@ -139,14 +139,14 @@ def generate_processing_manifest(anndata_path: str, batch_ledger_path: str,
     return out_path
 
 
-def run_pipeline() -> str:
+def run_pipeline(anndata: str) -> str:
     '''Runs data conversion pipeline and return path to data.'''
     
     logger.info('Running data conversion pipeline for batch run...')
 
     # dry run test to fail fast
     command = ['python', RUN_PIPELINE_PATH, '--dry-run', 
-               f'--data-root', OUT_PATH]
+               f'--data-root', OUT_PATH, '--anndata', anndata]
 
     result = subprocess.run(command, capture_output=True, text=True)
     logger.info(result.stdout)
@@ -154,7 +154,7 @@ def run_pipeline() -> str:
         logger.error(f"Error: {result.stderr}")
     
     # run full commnd 
-    full_cmd = ['python', RUN_PIPELINE_PATH, f'--data-root', OUT_PATH]
+    full_cmd = ['python', RUN_PIPELINE_PATH, f'--data-root', OUT_PATH, '--anndata', anndata]
 
     result = subprocess.run(full_cmd, capture_output=True, text=True)
     logger.info(result.stdout)
@@ -187,7 +187,7 @@ def main():
     logger.info("Done: %s", processing_manifest)
 
     logger.info("Running pipeline...")
-    path = run_pipeline()
+    path = run_pipeline(anndata_path)
 
 if __name__ == '__main__':
     main()

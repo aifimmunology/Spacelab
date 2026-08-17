@@ -1,5 +1,6 @@
 import logging
 import os
+import json
 import subprocess
 import hisepy as hp
 import pandas as pd
@@ -161,8 +162,28 @@ def run_pipeline(anndata: str) -> str:
     if result.returncode != 0:
         logger.error(f"Error: {result.stderr}")
 
-    return
+    return os.path.join(OUT_PATH, 'data_app_ready')
 
+
+def check_pipeline_run(path):
+    '''Shallow check for successful data conversion'''
+    # path is X_app_ready/
+   
+    # validate configs
+    try:
+        with open(os.join.path(path, 'tissue-set-manifest.json')) as j:
+            manifest = json.loads(j)
+    except json.JSONDecodeError:
+        logger.error('tissue-set-manifest.json is not valid JSON.')
+
+    for k in manifest.keys():
+        zarr_files = os.listdir(os.path.join(path, f'{k}-spatial-viz.zarr'))
+        if manifest['filterableMetadata']['platform'] in ['Xenium', 'Atera']:
+            assert 'transcripts' in zarr_files, f'transcripts zarr missing for {k}.'
+            assert 'cells' in zarr_files, f'cells zarr missing for {k}.'
+            assert '0' in zarr_files, f'OME-ZARR top level `0` zarr missing for {k}.'
+            assert 'thumbnail.png' in zarr_files, f'thumbnail.png zarr missing for {k}.'
+            logger.info(f'{k} format looks good!')
 
 def main():
 
@@ -188,7 +209,10 @@ def main():
 
     logger.info("Running pipeline...")
     path = run_pipeline(anndata_path)
+    check_pipeline_run(path)
 
+    logger.info('Running upload_files...')
+    
 if __name__ == '__main__':
     main()
 

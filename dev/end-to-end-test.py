@@ -292,6 +292,7 @@ def main():
 
 
     if args.deploy_only:
+        hp.cache_files(DEPLOY_TEST_UUIDS)
         logger.info('Deploying app!!!')
         title = generate_title('deploy-only')
         deploy_app(title, DEPLOY_TEST_UUIDS)

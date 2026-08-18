@@ -273,7 +273,7 @@ def deploy_app(title: str, uuids: list[str]) -> None:
         application_files=[],
         title=title, 
         application_dirs=[os.path.join(REPO_PATH,'home/workspace/')],
-        png_image=os.path.join(REPO_PATH, 'home/workspace/public/xenium-viz-app-screenshot.png'),
+        png_image=os.path.join(REPO_PATH, 'home/workspace/public/multi-tissue-page.png'),
         data_mount_path='fountain_of_data',
         data_source_file_ids=uuids,
         build_template_name='deckgl',

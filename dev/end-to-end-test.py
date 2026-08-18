@@ -266,9 +266,9 @@ def poll_upload_files(uuids: list[str]):
             logger.info(f'{elapsed}/{TIMEOUT}: Files not ready. Retrying in 10 minites.')
 
 
-def deploy_app(title: str, uuids: list[str]) -> None:
+def deploy_app(title: str, uuids: list[str]) -> str:
     '''Deploy the app'''
-    hp.save_visualization_app(
+    resp = hp.save_visualization_app(
         study_space_id=STUDY_SPACE_UUID,
         application_files=[],
         title=title, 
@@ -278,7 +278,7 @@ def deploy_app(title: str, uuids: list[str]) -> None:
         data_source_file_ids=uuids,
         build_template_name='deckgl',
     )
-    return
+    return resp
 
 
 def main():
@@ -295,7 +295,8 @@ def main():
         hp.cache_files(DEPLOY_TEST_UUIDS)
         logger.info('Deploying app!!!')
         title = generate_title('deploy-only')
-        deploy_app(title, DEPLOY_TEST_UUIDS)
+        resp = deploy_app(title, DEPLOY_TEST_UUIDS)
+        logger.info(resp)
         return
 
     Path(OUT_PATH).mkdir(parents=True, exist_ok=True)
@@ -329,7 +330,9 @@ def main():
     assert len(cache_res) == len(uuids), 'Looks like some files did not cache.'
 
     logger.info('Deploying app!!')
-    deploy_app(title, uuids)
+    resp = deploy_app(title, uuids)
+    logger.info(resp)
+
 
 if __name__ == '__main__':
     main()

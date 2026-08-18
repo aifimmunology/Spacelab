@@ -285,7 +285,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--deploy-only", action="store_true", help='Use existint data to deploy test app, skipping processing')
-    args - ap.parse_args()
+    args = ap.parse_args()
 
     if not validate_account():
         raise Exception('You must be in the AIFI Internal account to run this script.')

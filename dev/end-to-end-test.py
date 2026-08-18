@@ -33,6 +33,8 @@ BUILD_MANIFEST = '/home/workspace/spatial-data-explorer/batch_pipeline/build_man
 RUN_PIPELINE_PATH = '/home/workspace/spatial-data-explorer/batch_pipeline/run_pipeline.py'
 STUDY_SPACE_UUID = 'fe996054-0efd-47f6-82c1-bae76149a7f8'
 
+DEPLOY_TEST_UUIDS = ['e6287d47-c4ec-4768-8f8a-9bbef6112e66', '11cf7f87-6009-43e7-a1a9-3b1ef682ea4d', '73240017-200e-40bf-b453-e2fefa65048a', '54cb4dfd-6d41-4351-8841-489a8d323493']
+
 
 def get_git_info(path: str) -> dict:
     """Fetches the current Git branch and commit hash for deployment reproducibility.
@@ -222,22 +224,28 @@ def check_pipeline_run(path):
             logger.info(f'{k} format looks good!')
 
 
-def run_upload_files(path: str) -> tuple[list[str] | str]:
-    '''Run hisepy upload_files and return list of uuids and title containing git info'''
-    files = [os.path.join(path, i) for i in os.listdir(path) if 'ipynb' not in i]
-    now = datetime.now()
-    ts = now.isoformat()
+def generate_title(suffix: str) -> str:
+    '''generate a title for app and uploaded data based on git info'''
     git_info = get_git_info(REPO_PATH)
     branch = git_info['branch']
-    commit = git_info['commit']
-    title =  f'End-to-end spatial app test (branch: {branch} | commit: {commit}) ts:{ts}'
+    commit = git_info['commit']    
+    now = datetime.now()
+    ts = now.isoformat()
 
+    title =  f'End-to-end spatial app test (branch: {branch} | commit: {commit}) ts:{ts} -- {suffix}'
+
+    return title
+
+
+def run_upload_files(path: str, title: str) -> tuple[list[str] | str]:
+    '''Run hisepy upload_files and return list of uuids and title containing git info'''
+    files = [os.path.join(path, i) for i in os.listdir(path) if 'ipynb' not in i]
     response = hp.upload_files(
         files=files, 
         input_file_ids=[ANNDATA_UUID], 
         study_space_id=STUDY_SPACE_UUID, 
          title=title,  
-         destination=f'spatial-e2e-testing/{branch}/{commit}/{ts}',
+         destination=f'spatial-e2e-testing/{title}',
          use_fast_mode=True
     )
     return response['FileIds'], title
@@ -257,10 +265,36 @@ def poll_upload_files(uuids: list[str]):
             logger.info(f'{elapsed}/{TIMEOUT}: Files not ready. Retrying in 10 minites.')
 
 
+def deploy_app(title: str, uuids: list[str]) -> None:
+    '''Deploy the app'''
+    hp.save_visualization_app(
+        study_space_id=STUDY_SPACE_UUID,
+        application_files=[],
+        title=title, 
+        application_dirs=[os.path.join(REPO_PATH,'home/workspace/')],
+        png_image=os.path.join(REPO_PATH, 'home/workspace/public/xenium-viz-app-screenshot.png'),
+        data_mount_path='fountain_of_data',
+        data_source_file_ids=uuids,
+        build_template_name='deckgl',
+    )
+    return
+
+
 def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--deploy-only", action="store_true", help='Use existint data to deploy test app, skipping processing')
+    args - ap.parse_args()
 
     if not validate_account():
         raise Exception('You must be in the AIFI Internal account to run this script.')
+
+
+    if args.deploy_only:
+        logger.info('Deploying app!!!')
+        title = generate_title('deploy-only')
+        deploy_app(title, DEPLOY_TEST_UUIDS)
+        return
 
     Path(OUT_PATH).mkdir(parents=True, exist_ok=True)
 
@@ -284,7 +318,8 @@ def main():
     check_pipeline_run(path)
 
     logger.info('Running upload_files...')
-    uuids, title = run_upload_files(path)
+    title = generate_title('full-pipeline')
+    uuids = run_upload_files(path, title)
    
     # upload files is very slow for zarr, so wait awhile...
     logger.info('Waiting for files to upload. Will check periodically...')
@@ -292,17 +327,7 @@ def main():
     assert len(cache_res) == len(uuids), 'Looks like some files did not cache.'
 
     logger.info('Deploying app!!')
-    hp.save_visualization_app(
-        study_space_id=STUDY_SPACE_UUID,
-        application_files=[],
-        title=title, 
-        application_dirs=[os.path.join(REPO_PATH,'home/workspace/')],
-        png_image=os.path.join(REPO_PATH, 'home/workspace/public/xenium-viz-app-screenshot.png'),
-        data_mount_path='fountain_of_data',
-        data_source_file_ids=uuids,
-        build_template_name='deckgl',
-    )
-
+    deploy_app(title, uuids)
 
 if __name__ == '__main__':
     main()

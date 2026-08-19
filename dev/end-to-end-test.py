@@ -143,7 +143,13 @@ def get_additional_tiff_images() -> str:
     '''Get additional post-Xenium tif images'''
     out_path = os.path.join(OUT_PATH, 'ome_tif')
     Path(out_path).mkdir(parents=True, exist_ok=True)
-
+    
+    df=hp.list_files_in_project_folder('LN_Aging')
+    df_subset = df[df['name'].str.contains('tif')]
+    df_subset = df_subset[df_subset['name'].str.contains('TIS')]
+    df_subset = df_subset[~df_subset['name'].str.contains('cycle')]
+    df_subset = df_subset[~df_subset['name'].str.contains('mor')]
+    df_subset = df_subset[~df_subset['name'].str.contains('backg')]
     mask = df_subset['name'].str.contains(TIS_ID_ADD_IM, na=False)
     tiff_uuids = df_subset.loc[mask, 'id'].tolist()
 

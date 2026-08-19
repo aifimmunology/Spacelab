@@ -262,7 +262,7 @@ def poll_upload_files(uuids: list[str]) -> list[str]:
         time.sleep(10*60)
         logger.info(uuids)
         res = hp.cache_files(uuids)
-        if len(res) == 0:
+        if len(res) < len(uuids):
             logger.info(f'{elapsed}/{TIMEOUT}: Files not ready. Retrying in 10 minites.')
             continue
         return res

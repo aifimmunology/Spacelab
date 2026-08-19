@@ -249,7 +249,7 @@ def run_upload_files(path: str, title: str) -> tuple[list[str] | str]:
          destination=f"spatial-e2e-testing/{title.replace(' ', '-')}",
          use_fast_mode=True
     )
-    return response['FileIds'], title
+    return response['FileIds']
 
 
 def poll_upload_files(uuids: list[str]) -> list[str]:

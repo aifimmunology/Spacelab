@@ -252,18 +252,19 @@ def run_upload_files(path: str, title: str) -> tuple[list[str] | str]:
     return response['FileIds'], title
 
 
-def poll_upload_files(uuids: list[str]):
+def poll_upload_files(uuids: list[str]) -> list[str]:
+    '''periodically call cache_files and return paths when successful.'''
     t0 = time.time()
     t1 = time.time()
     elapsed = t1 - t0
     uploaded = False
     while elapsed < TIMEOUT:
         time.sleep(10*60)
-        try:
-            res = hp.cache_files(uuids)
-            return res
-        except:
+        res = hp.cache_files(uuids)
+        if len(res) == 0:
             logger.info(f'{elapsed}/{TIMEOUT}: Files not ready. Retrying in 10 minites.')
+            continue
+        return res
 
 
 def deploy_app(title: str, uuids: list[str]) -> str:
@@ -320,7 +321,7 @@ def main():
     path = run_pipeline(anndata_path)
     check_pipeline_run(path)
 
-    logger.info('Running upload_files...')
+    logger.info('Running upload_files. This will take about 45 minutes.')
     title = generate_title('full-pipeline')
     uuids = run_upload_files(path, title)
    

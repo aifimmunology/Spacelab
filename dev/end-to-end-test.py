@@ -309,7 +309,7 @@ def main():
     xenium_tar_paths = cache_xenium_data()
     batch_ledger_path = generate_batch_ledger()
     alignment_files_path = get_alignment_files()
-    additional_tiff_path = get_alignment_files()
+    additional_tiff_path = get_additional_tiff_images()
 
     logger.info("Building processing manifest")
     processing_manifest = generate_processing_manifest(

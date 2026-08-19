@@ -246,7 +246,7 @@ def run_upload_files(path: str, title: str) -> tuple[list[str] | str]:
         input_file_ids=[ANNDATA_UUID], 
         study_space_id=STUDY_SPACE_UUID, 
          title=title,  
-         destination=f'spatial-e2e-testing/{title}',
+         destination=f'spatial-e2e-testing/{title.replace(' ', '-')}',
          use_fast_mode=True
     )
     return response['FileIds'], title

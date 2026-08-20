@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
+  Alert,
   Box,
   Typography,
   CircularProgress,
@@ -114,15 +115,15 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
   // A single state object to hold all active filters
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
 
-  // Confirmation that a saved view's link was copied to the clipboard.
-  const [linkCopied, setLinkCopied] = useState(false);
+  const [linkSnack, setLinkSnack] = useState<{ open: boolean; copied: boolean; url: string }>({
+    open: false, copied: false, url: '',
+  });
 
   // Collapse state for the side panels so the user can hide them and give the
   // tissue cards more room.
   const [filtersHidden, setFiltersHidden] = useState(isSmallScreen);
   const [savedViewsHidden, setSavedViewsHidden] = useState(isSmallScreen);
 
-  // Build a ?share link from a saved view's blob and copy it to the clipboard.
   const handleCopyLink = (blob: string) => {
     const url = `${window.location.origin}${window.location.pathname}?${SHARE_PARAM}=${blob}`;
     navigator.clipboard?.writeText(url).then(() => setLinkCopied(true)).catch(() => { });
@@ -529,7 +530,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                   <Box>
                     <Tooltip enterDelay={250} title="Copy a shareable link to this view" arrow>
                       <IconButton onClick={() => handleCopyLink(view.blob)} size="small" aria-label="Copy a shareable link to this view">
-                        <Icon icon="material-symbols-light:content-copy" width={22} height={22} />
+                        <Icon icon="material-symbols:link-2" width={22} height={22} />
                       </IconButton>
                     </Tooltip>
                     <Tooltip enterDelay={250} title="Delete this saved view" arrow>
@@ -546,11 +547,20 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
       </Collapse>
 
       <Snackbar
-        open={linkCopied}
+        open={linkSnack.open && linkSnack.copied}
         autoHideDuration={3000}
-        onClose={() => setLinkCopied(false)}
-        message="Link copied"
+        onClose={() => setLinkSnack(s => ({ ...s, open: false }))}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity="success" variant="filled" onClose={() => setLinkSnack(s => ({ ...s, open: false }))}>
+          Link copied
+        </Alert>
+      </Snackbar>
+
+      <ShareLinkDialog
+        open={linkSnack.open && !linkSnack.copied}
+        url={linkSnack.url}
+        onClose={() => setLinkSnack(s => ({ ...s, open: false }))}
       />
     </Box>
   );

@@ -55,6 +55,7 @@ export interface Channel {
 export interface TiffConfig {
   physical_size_x: number;
   channels: Channel[];
+  contrastFromManifest: boolean;
 }
 
 // yes yes, needs work :( 

@@ -32,6 +32,41 @@ import { getSharedStateFromUrl, hasShareParam, encodeShareState, getSavedViews, 
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
 
+// Read the public-facing base URL from the ?shareBase= query param. This is set
+// by the proxy when the app is embedded in an iframe at a different origin (e.g.
+// apps.allenimmunology.org embeds the app via allenimmunology.org/public/proxy/...).
+// Without it, window.location.origin resolves to the proxy's internal origin, so
+// share links would point at the proxy URL instead of the public one.
+// The param value is the full public URL; we strip its search string so the
+// generated share link is clean (?share=... only, no leftover params).
+// Falls back to the current window origin + pathname when the param is absent
+// (local dev, internal deployments).
+function resolveShareBase(): string {
+  const raw = new URLSearchParams(window.location.search).get('shareBase');
+  if (raw) {
+    try {
+      const u = new URL(raw);
+      const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const ALLOWED_ORIGINS = new Set([
+        'https://apps.allenimmunology.org',
+        'https://allenimmunology.org',
+        window.location.origin,
+      ]);
+      // On localhost, accept any localhost shareBase (no phishing risk in local dev).
+      // In production, restrict to the known public origins.
+      const allowed = isLocalhost
+        ? u.hostname === 'localhost' || u.hostname === '127.0.0.1'
+        : ALLOWED_ORIGINS.has(u.origin);
+      if (allowed) return u.origin + u.pathname;
+    } catch {
+      // malformed shareBase — fall through to default
+    }
+  }
+  return window.location.origin + window.location.pathname;
+}
+
+const SHARE_BASE = resolveShareBase();
+
 const INITIAL_DATA_VISIBILITY: Record<string, boolean> = {
   tissue: true,
   cells: true,
@@ -233,7 +268,7 @@ const App: React.FC = () => {
   // Tissue image layer (OME-Zarr loading, view state, channels, image layers,
   // minimap) lives in its own hook; tissueLayerVisible (the eye toggle) stays
   // here and is passed in.
-  const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible, sliceValue('image'));
+  const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible, sliceValue('image'), tissueManifestEntry?.channels);
 
   const {
     layers: transcriptLayers,
@@ -309,7 +344,7 @@ const App: React.FC = () => {
   const getShareUrl = (): string => {
     const blob = getShareBlob();
     if (!blob) return window.location.href;
-    return `${window.location.origin}${window.location.pathname}?${SHARE_PARAM}=${blob}`;
+    return `${SHARE_BASE}?${SHARE_PARAM}=${blob}`;
   };
 
   // Soft warning when a restored blob referenced genes/categories no longer in
@@ -455,6 +490,7 @@ const App: React.FC = () => {
             onLoadSavedView={onLoadSavedView}
             onDeleteSavedView={onDeleteSavedView}
             onClearSavedViews={onClearSavedViews}
+            shareBase={SHARE_BASE}
           />
         ) : cells.polygonLoading || !image.loader || !image.viewState ? (
           <TissueLoadingScreen heightOffset={HEADER_HEIGHT} />

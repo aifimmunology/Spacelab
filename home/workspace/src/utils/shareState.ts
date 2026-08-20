@@ -118,11 +118,26 @@ export function getSharedStateFromUrl(): SharedState | null {
 // A "Save view" button persists the current share blob + a thumbnail so the user
 // can resume it on a later visit (from the landing page's "Saved views" column).
 // Each entry stores the SAME base64url payload as a ?share link, so loading one
-// just reloads with ?share=<blob> and reuses the whole restore path. Up to
-// MAX_SAVED_VIEWS are kept (newest first); saving past the cap evicts the oldest.
+// just reloads with ?share=<blob> and reuses the whole restore path.
+//
+// SCOPING (the reason the cap is not a simple global cap): this key is per-browser
+// and shared by every deployment on the origin, but a deployment only serves the
+// tissues in ITS tissue-set-manifest. A view saved against another deployment's
+// tissue set is invisible here and MUST survive everything done here — no code
+// path may delete a view outside the caller's scope. So MAX_SAVED_VIEWS is a
+// PER-SCOPE cap: eviction only ever drops the oldest view within the same scope,
+// and the stored total across all tissue sets can legitimately exceed it.
 
-const SAVED_VIEWS_KEY = 'spatial-data-explorer:saved-views';
+// Exported for tests, so renaming the key can't leave a silently-passing test.
+export const SAVED_VIEWS_KEY = 'spatial-data-explorer:saved-views';
 export const MAX_SAVED_VIEWS = 10;
+
+// Hard ceiling on the whole store across every tissue set. Only entries that no
+// longer DECODE are reclaimed to get back under it (see addSavedView): those
+// belong to no tissue set, so no deployment can ever show or delete them, and
+// they would otherwise leak until the origin's storage quota throws. A readable
+// view from another tissue set is never dropped, however full the store is.
+export const MAX_STORED_VIEWS = 60;
 
 export interface SavedView {
   id: string; // stable id for load/delete
@@ -140,9 +155,12 @@ export function getSavedViews(): SavedView[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
+    // NOT truncated to MAX_SAVED_VIEWS here: the cap is per-scope, so the stored
+    // total is legitimately larger. Truncating on read would let the next write
+    // (any save or delete) silently persist the truncated list and drop another
+    // tissue set's views.
     return parsed
       .filter((v) => v && typeof v.id === 'string' && typeof v.blob === 'string' && typeof v.thumbnail === 'string')
-      .slice(0, MAX_SAVED_VIEWS)
       .map((v) => ({
         id: v.id,
         blob: v.blob,
@@ -155,33 +173,86 @@ export function getSavedViews(): SavedView[] {
   }
 }
 
-function persistSavedViews(views: SavedView[]): SavedView[] {
+// Reports whether the write landed: a full quota throws here, and a caller that
+// showed "saved!" anyway would leave the user with a view that vanishes on reload.
+function persistSavedViews(views: SavedView[]): { views: SavedView[]; persisted: boolean } {
   try {
     localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(views));
+    return { views, persisted: true };
   } catch (err) {
     console.warn('Failed to persist saved views to localStorage', err);
+    return { views, persisted: false };
   }
-  return views;
 }
 
-// Prepend a new saved view; returns the updated list (capped at MAX_SAVED_VIEWS).
-// `name` is an optional user-supplied label shown on the saved-view card.
-export function addSavedView(blob: string, thumbnail: string, name?: string): SavedView[] {
+// The dataset UUID a saved view belongs to, or null if its blob no longer decodes.
+export function savedViewUUID(view: SavedView): string | null {
+  return decodeShareState(view.blob)?.uuid ?? null;
+}
+
+// Prepend a new saved view. Returns the resulting list plus whether it actually
+// reached localStorage, so the caller can report a failed save instead of claiming
+// success (`views` is the unchanged stored list when the write failed).
+//
+// `scopeUUIDs` is the set of dataset UUIDs in the CURRENT tissue-set manifest: the
+// MAX_SAVED_VIEWS cap counts only views in that scope, and only such views are ever
+// evicted. Scope: see the SCOPING note above.
+export function addSavedView(
+  blob: string,
+  thumbnail: string,
+  name?: string,
+  scopeUUIDs?: string[] | null,
+): { views: SavedView[]; persisted: boolean } {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const trimmed = name?.trim();
   const entry: SavedView = { id, blob, thumbnail, savedAt: Date.now(), ...(trimmed ? { name: trimmed } : {}) };
-  const next = [entry, ...getSavedViews()].slice(0, MAX_SAVED_VIEWS);
-  return persistSavedViews(next);
+
+  // The new entry is ALWAYS inside its own scope, even when its UUID is absent from
+  // the manifest (it can be: `selectedDatasetUUID` comes from an unvalidated ?share
+  // blob, which may name another deployment's tissue). Leaving it out of scope would
+  // exempt that UUID from the cap entirely and let it accumulate without bound.
+  const ownUUID = decodeShareState(blob)?.uuid;
+  const scope = new Set(scopeUUIDs ?? []);
+  if (ownUUID) scope.add(ownUUID);
+
+  // Walk newest-first and keep every out-of-scope view unconditionally, counting
+  // only in-scope views against the cap. The new entry is first, so what gets
+  // dropped is the oldest in-scope view — never another tissue set's.
+  let kept = 0;
+  let next = [entry, ...getSavedViews()].filter((view) => {
+    const uuid = savedViewUUID(view);
+    if (uuid == null || !scope.has(uuid)) return true;
+    kept += 1;
+    return kept <= MAX_SAVED_VIEWS;
+  });
+
+  // Backstop for undecodable orphans (see MAX_STORED_VIEWS). Oldest first, and
+  // never the entry we just added.
+  if (next.length > MAX_STORED_VIEWS) {
+    const doomed = new Set<string>();
+    for (let i = next.length - 1; i >= 0 && next.length - doomed.size > MAX_STORED_VIEWS; i--) {
+      if (next[i].id !== entry.id && savedViewUUID(next[i]) == null) doomed.add(next[i].id);
+    }
+    if (doomed.size > 0) next = next.filter((v) => !doomed.has(v.id));
+  }
+
+  const { persisted } = persistSavedViews(next);
+  // On failure re-read the store, so the UI never shows a view that isn't there.
+  return { views: persisted ? next : getSavedViews(), persisted };
 }
 
 // Remove a saved view by id; returns the updated list.
 export function deleteSavedView(id: string): SavedView[] {
-  return persistSavedViews(getSavedViews().filter((v) => v.id !== id));
+  return deleteSavedViews([id]);
 }
 
-// Remove all saved views; returns the (empty) list.
-export function clearSavedViews(): SavedView[] {
-  return persistSavedViews([]);
+// Remove the given saved views by id; returns the updated list. This is what
+// "Clear all" uses: it takes explicit ids rather than wiping the key, so the caller
+// decides the scope. Deliberately NOT a blanket wipe — no caller can know what else
+// is in there. Scope: see the SCOPING note above.
+export function deleteSavedViews(ids: string[]): SavedView[] {
+  const doomed = new Set(ids);
+  return persistSavedViews(getSavedViews().filter((v) => !doomed.has(v.id))).views;
 }
 
 // ---- per-slice shape guards (pure) ----

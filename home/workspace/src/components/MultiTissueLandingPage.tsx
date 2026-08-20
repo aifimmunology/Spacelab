@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -19,12 +19,12 @@ import { useTheme } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 
 import { ROOT_URL, HEADER_HEIGHT } from '../config/constants';
-import { SHARE_PARAM, MAX_SAVED_VIEWS, type SavedView } from '../utils/shareState';
+import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
 
 // Shape of the tissue-set manifest, keyed by dataset UUID.
 // A filterable metadata value may be a single value or a list of values
 // (e.g. a tissue with multiple disease states); a list becomes several chips.
-interface TissueSet {
+export interface TissueSet {
   [uuid: string]: {
     // Primary card heading; generalized from the old `tissueID` so it can be
     // customized to any label (tissue ID, sample name, condition, etc.).
@@ -86,12 +86,18 @@ interface MultiTissueLandingPageProps {
   mode: 'light' | 'dark';
   // Called with the chosen dataset UUID when a tissue is loaded.
   onSelectTissue: (uuid: string) => void;
+  // The tissue-set manifest, owned and fetched by App so that the saved-view scope
+  // and what this page shows are derived from ONE object. null until it resolves.
+  availableTissues: TissueSet | null;
+  manifestStatus: 'loading' | 'ready' | 'failed';
   // User-saved views (newest first); shown in the "Saved views" column.
   savedViews: SavedView[];
-  // Load a saved view (by its share blob) / delete one (by id) / clear them all.
+  // Load a saved view (by its share blob) / delete one (by id) / clear a set of
+  // them (by id). Clearing takes explicit ids rather than wiping the store.
+  // Scope: see the SCOPING note in utils/shareState.ts.
   onLoadSavedView: (blob: string) => void;
   onDeleteSavedView: (id: string) => void;
-  onClearSavedViews: () => void;
+  onClearSavedViews: (ids: string[]) => void;
 }
 
 // Color mapping for dynamic filter sections
@@ -99,13 +105,11 @@ const filterColors: ("primary" | "secondary" | "success" | "warning" | "info")[]
   "primary", "secondary", "success", "warning", "info"
 ];
 
-const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, onSelectTissue, savedViews, onLoadSavedView, onDeleteSavedView, onClearSavedViews }) => {
+const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, onSelectTissue, availableTissues, manifestStatus, savedViews, onLoadSavedView, onDeleteSavedView, onClearSavedViews }) => {
   const theme = useTheme();
   // On phones the two side columns would crowd out the tissue cards, so they
   // start collapsed there (the user can still expand them with the chevron).
   const isSmallScreen = useMediaQuery(theme.breakpoints.down('md'));
-
-  const [availableTissues, setAvailableTissues] = useState<TissueSet | null>(null);
 
   // A single state object to hold all active filters
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
@@ -121,15 +125,8 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
   // Build a ?share link from a saved view's blob and copy it to the clipboard.
   const handleCopyLink = (blob: string) => {
     const url = `${window.location.origin}${window.location.pathname}?${SHARE_PARAM}=${blob}`;
-    navigator.clipboard?.writeText(url).then(() => setLinkCopied(true)).catch(() => {});
+    navigator.clipboard?.writeText(url).then(() => setLinkCopied(true)).catch(() => { });
   };
-
-  useEffect(() => {
-    fetch(`${ROOT_URL}/tissue-set-manifest.json`)
-      .then(res => res.json())
-      .then(data => setAvailableTissues(data))
-      .catch(err => console.error("Failed to load tissue-set-manifest.json", err));
-  }, []);
 
   // Dynamically compute all available metadata keys and their unique options
   const metadataOptions = useMemo(() => {
@@ -173,6 +170,40 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
     });
   }, [availableTissues, activeFilters]);
 
+  // The manifest is the authority over which saved views belong here (scope: see the
+  // SCOPING note in utils/shareState.ts). Three outcomes, which need different
+  // handling — a plain filter would conflate the last two:
+  //   visible — this manifest's tissues; the only ones listed and cleared here.
+  //   foreign — decodes, but names a tissue this deployment doesn't serve. Left
+  //             alone; it shows up again on a deployment that does serve it.
+  //   corrupt — no longer decodes, so it belongs to NO tissue set and no deployment
+  //             will ever list it. It needs its own reclaim button or it occupies
+  //             storage forever.
+  // If the manifest failed to load we can't classify anything: show every view
+  // rather than let a network error read as "you have no saved views".
+  const { visibleSavedViews, foreignCount, corruptIds } = useMemo(() => {
+    if (manifestStatus === 'failed') {
+      return { visibleSavedViews: savedViews, foreignCount: 0, corruptIds: [] as string[] };
+    }
+    if (!availableTissues) return { visibleSavedViews: [] as SavedView[], foreignCount: 0, corruptIds: [] as string[] };
+    const visible: SavedView[] = [];
+    const corrupt: string[] = [];
+    let foreign = 0;
+    for (const view of savedViews) {
+      const uuid = savedViewUUID(view);
+      if (uuid == null) corrupt.push(view.id);
+      else if (Object.prototype.hasOwnProperty.call(availableTissues, uuid)) visible.push(view);
+      else foreign += 1;
+    }
+    return { visibleSavedViews: visible, foreignCount: foreign, corruptIds: corrupt };
+  }, [savedViews, availableTissues, manifestStatus]);
+
+  // Whether the cap's scope is knowable right now. When it isn't, the slot counter
+  // would be meaningless (and App refuses to save at all), so it's hidden.
+  const scopeKnown = manifestStatus === 'ready' && availableTissues != null;
+
+  const savedViewsColumnHasContent = visibleSavedViews.length > 0 || corruptIds.length > 0;
+
   return (
     <Box sx={{
       display: 'flex',
@@ -201,64 +232,68 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
         </Box>
       )}
       <Collapse orientation="horizontal" in={!filtersHidden} timeout={300} sx={{ flexShrink: 0, height: '100%' }}>
-      <Box sx={{
-        width: { xs: '80vw', sm: 260 },
-        maxWidth: 300,
-        flexShrink: 0,
-        height: '100%',
-        overflowY: 'auto',
-        borderRight: `1px solid ${theme.palette.divider}`,
-        p: 3,
-      }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-          <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
-            Filters
-          </Typography>
-          <Tooltip enterDelay={250} title="Hide filters" arrow>
-            <IconButton onClick={() => setFiltersHidden(true)} size="small" aria-label="Hide filters">
-              <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
-            </IconButton>
-          </Tooltip>
-        </Box>
+        <Box sx={{
+          width: { xs: '80vw', sm: 260 },
+          maxWidth: 300,
+          flexShrink: 0,
+          height: '100%',
+          overflowY: 'auto',
+          borderRight: `1px solid ${theme.palette.divider}`,
+          p: 3,
+        }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+            <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
+              Filters
+            </Typography>
+            <Tooltip enterDelay={250} title="Hide filters" arrow>
+              <IconButton onClick={() => setFiltersHidden(true)} size="small" aria-label="Hide filters">
+                <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
+              </IconButton>
+            </Tooltip>
+          </Box>
 
-        {!availableTissues ? (
-          <CircularProgress />
-        ) : (
-          <Stack spacing={3}>
-            {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
-              const color = filterColors[index % filterColors.length];
-              return (
-                <Box key={metaKey}>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1, textTransform: 'uppercase', letterSpacing: 1 }}>
-                    {metaKey}
-                  </Typography>
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                    {metaValues.map(val => {
-                      const isActive = activeFilters[metaKey] === val;
-                      return (
-                        <Chip
-                          key={val}
-                          label={val}
-                          size="small"
-                          onClick={() => setActiveFilters(prev => {
-                            const next = { ...prev };
-                            // Toggle filter on/off or swap to new value
-                            if (isActive) delete next[metaKey];
-                            else next[metaKey] = val;
-                            return next;
-                          })}
-                          color={isActive ? color : "default"}
-                          variant={isActive ? "filled" : "outlined"}
-                        />
-                      );
-                    })}
+          {manifestStatus === 'failed' ? (
+            <Typography variant="body2" color="text.secondary">
+              Filters unavailable.
+            </Typography>
+          ) : !availableTissues ? (
+            <CircularProgress />
+          ) : (
+            <Stack spacing={3}>
+              {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
+                const color = filterColors[index % filterColors.length];
+                return (
+                  <Box key={metaKey}>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1, textTransform: 'uppercase', letterSpacing: 1 }}>
+                      {metaKey}
+                    </Typography>
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                      {metaValues.map(val => {
+                        const isActive = activeFilters[metaKey] === val;
+                        return (
+                          <Chip
+                            key={val}
+                            label={val}
+                            size="small"
+                            onClick={() => setActiveFilters(prev => {
+                              const next = { ...prev };
+                              // Toggle filter on/off or swap to new value
+                              if (isActive) delete next[metaKey];
+                              else next[metaKey] = val;
+                              return next;
+                            })}
+                            color={isActive ? color : "default"}
+                            variant={isActive ? "filled" : "outlined"}
+                          />
+                        );
+                      })}
+                    </Box>
                   </Box>
-                </Box>
-              );
-            })}
-          </Stack>
-        )}
-      </Box>
+                );
+              })}
+            </Stack>
+          )}
+        </Box>
       </Collapse>
 
       {/* SCROLLABLE TISSUE CARDS */}
@@ -274,7 +309,12 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           Welcome! Select a tissue to get started.
         </Typography>
 
-        {!availableTissues ? (
+        {manifestStatus === 'failed' ? (
+          <Typography color="error" sx={{ mt: 4, textAlign: 'center' }}>
+            Couldn't load the tissue list. Check your connection and reload the page.
+            {savedViews.length > 0 && ' Your saved views are listed on the right.'}
+          </Typography>
+        ) : !availableTissues ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
             <CircularProgress />
           </Box>
@@ -336,8 +376,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
         )}
       </Box>
 
-      {/* SAVED VIEWS COLUMN — one tissue wide, stacked vertically */}
-      {savedViews.length > 0 && savedViewsHidden && (
+      {/* SAVED VIEWS COLUMN — one tissue wide, stacked vertically. Also shown when the
+          only thing left is unreadable entries, so their reclaim button is reachable. */}
+      {savedViewsColumnHasContent && savedViewsHidden && (
         <Box sx={{
           flexShrink: 0,
           height: '100%',
@@ -353,7 +394,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           </Tooltip>
         </Box>
       )}
-      <Collapse orientation="horizontal" in={savedViews.length > 0 && !savedViewsHidden} timeout={300} sx={{ flexShrink: 0, height: '100%' }}>
+      <Collapse orientation="horizontal" in={savedViewsColumnHasContent && !savedViewsHidden} timeout={300} sx={{ flexShrink: 0, height: '100%' }}>
         <Box sx={{
           width: { xs: '85vw', sm: 360 },
           maxWidth: 400,
@@ -378,36 +419,71 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
               size="small"
               color="inherit"
               onClick={() => {
-                if (window.confirm('Clear all saved views?')) onClearSavedViews();
+                // Only the views listed above. Corrupt entries are NOT swept in here
+                // (they have their own button) and foreign ones are left alone.
+                const ids = visibleSavedViews.map((v) => v.id);
+                if (ids.length === 0) return;
+                const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
+                const prompt = !scopeKnown
+                  // Nothing was classifiable, so this really is everything in the browser.
+                  ? `Clear all ${n} in this browser, including any saved for other tissue sets?`
+                  : foreignCount > 0
+                    ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
+                    : `Clear all ${n}?`;
+                if (window.confirm(prompt)) onClearSavedViews(ids);
               }}
             >
               Clear all
             </Button>
           </Box>
 
-          {/* Slots used out of the per-browser cap. Warn as it fills up; once full,
-              note that saving evicts the oldest view. */}
+          {/* Slots used out of the cap, which counts only the views listed below (the
+              cap is per tissue set). Hidden when the scope isn't known, since then the
+              count wouldn't describe what saving does — and saving is refused anyway. */}
           <Box sx={{ mb: 2 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-              {savedViews.length >= MAX_SAVED_VIEWS && (
-                <Icon icon="material-symbols-light:warning" width={20} height={20} color={theme.palette.error.main} />
-              )}
-              {savedViews.length >= MAX_SAVED_VIEWS - 2 && savedViews.length < MAX_SAVED_VIEWS && (
-                <Icon icon="material-symbols-light:warning" width={20} height={20} color={theme.palette.warning.main} />
-              )}
-              <Typography variant="body2" color="text.secondary">
-                {savedViews.length}/{MAX_SAVED_VIEWS} slots used
-              </Typography>
-            </Box>
-            {savedViews.length >= MAX_SAVED_VIEWS && (
-              <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
-                Adding a new saved view will delete the oldest one.
-              </Typography>
+            {scopeKnown && (
+              <>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  {visibleSavedViews.length >= MAX_SAVED_VIEWS && (
+                    <Icon icon="material-symbols-light:warning" width={20} height={20} color={theme.palette.error.main} />
+                  )}
+                  {visibleSavedViews.length >= MAX_SAVED_VIEWS - 2 && visibleSavedViews.length < MAX_SAVED_VIEWS && (
+                    <Icon icon="material-symbols-light:warning" width={20} height={20} color={theme.palette.warning.main} />
+                  )}
+                  <Typography variant="body2" color="text.secondary">
+                    {visibleSavedViews.length}/{MAX_SAVED_VIEWS} slots used
+                  </Typography>
+                </Box>
+                {visibleSavedViews.length >= MAX_SAVED_VIEWS && (
+                  <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
+                    Adding a new saved view will delete the oldest one for this tissue set.
+                  </Typography>
+                )}
+              </>
+            )}
+
+            {/* Entries whose share blob no longer decodes (e.g. saved by an older,
+                incompatible build). They belong to no tissue set, so no deployment
+                lists them — this is the only way to get the storage back. */}
+            {corruptIds.length > 0 && (
+              <Button
+                size="small"
+                color="inherit"
+                sx={{ mt: 1, px: 0 }}
+                onClick={() => {
+                  const n = `${corruptIds.length} unreadable saved view${corruptIds.length === 1 ? '' : 's'}`;
+                  if (window.confirm(`Remove ${n}? They can no longer be opened by this version of the app.`)) {
+                    onClearSavedViews(corruptIds);
+                  }
+                }}
+              >
+                Remove {corruptIds.length} unreadable saved view{corruptIds.length === 1 ? '' : 's'}
+              </Button>
             )}
           </Box>
 
           <Stack spacing={2}>
-            {savedViews.map((view) => (
+            {visibleSavedViews.map((view) => (
               <Card key={view.id} sx={{ boxShadow: 3 }}>
                 {view.thumbnail ? (
                   <Box
@@ -442,14 +518,14 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                   </Typography>
                 )}
                 <CardActions sx={{ justifyContent: 'space-between', px: 1 }}>
-                    <Button
-                      variant="contained"
-                      fullWidth
-                      onClick={() => onLoadSavedView(view.blob)}
-                      sx={{ width: '50%'}}
-                    >
-                      Load View
-                    </Button>
+                  <Button
+                    variant="contained"
+                    fullWidth
+                    onClick={() => onLoadSavedView(view.blob)}
+                    sx={{ width: '50%' }}
+                  >
+                    Load View
+                  </Button>
                   <Box>
                     <Tooltip enterDelay={250} title="Copy a shareable link to this view" arrow>
                       <IconButton onClick={() => handleCopyLink(view.blob)} size="small" aria-label="Copy a shareable link to this view">

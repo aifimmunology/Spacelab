@@ -19,6 +19,7 @@ import {
 import { useTheme } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 
+import ShareLinkDialog from '../ui/ShareLinkDialog';
 import { ROOT_URL, HEADER_HEIGHT } from '../config/constants';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
 
@@ -37,6 +38,12 @@ export interface TissueSet {
     filterableMetadata?: Record<string, string | string[]>;
     // Optional free-form label/value rows shown on the tissue card.
     sampleInfo?: { label: string; value: string }[];
+    // Optional per-channel contrast overrides for the tissue image, matched to
+    // the OME-Zarr omero channels by label (see useOMEZarrConfig).
+    channels?: {
+      label: string;
+      window?: { min?: number; max?: number; start?: number; end?: number };
+    }[];
   };
 }
 
@@ -99,6 +106,9 @@ interface MultiTissueLandingPageProps {
   onLoadSavedView: (blob: string) => void;
   onDeleteSavedView: (id: string) => void;
   onClearSavedViews: (ids: string[]) => void;
+  // Public-facing base URL (origin + pathname) that share links are built on, so
+  // links copied from this page survive iframe-embedding behind a proxy.
+  shareBase: string;
 }
 
 // Color mapping for dynamic filter sections
@@ -106,7 +116,7 @@ const filterColors: ("primary" | "secondary" | "success" | "warning" | "info")[]
   "primary", "secondary", "success", "warning", "info"
 ];
 
-const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, onSelectTissue, availableTissues, manifestStatus, savedViews, onLoadSavedView, onDeleteSavedView, onClearSavedViews }) => {
+const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, onSelectTissue, availableTissues, manifestStatus, savedViews, onLoadSavedView, onDeleteSavedView, onClearSavedViews, shareBase }) => {
   const theme = useTheme();
   // On phones the two side columns would crowd out the tissue cards, so they
   // start collapsed there (the user can still expand them with the chevron).
@@ -115,6 +125,8 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
   // A single state object to hold all active filters
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
 
+  // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
+  // non-localhost) — show the URL for the user to copy manually.
   const [linkSnack, setLinkSnack] = useState<{ open: boolean; copied: boolean; url: string }>({
     open: false, copied: false, url: '',
   });
@@ -124,9 +136,18 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
   const [filtersHidden, setFiltersHidden] = useState(isSmallScreen);
   const [savedViewsHidden, setSavedViewsHidden] = useState(isSmallScreen);
 
-  const handleCopyLink = (blob: string) => {
-    const url = `${window.location.origin}${window.location.pathname}?${SHARE_PARAM}=${blob}`;
-    navigator.clipboard?.writeText(url).then(() => setLinkCopied(true)).catch(() => { });
+  const handleCopyLink = async (blob: string) => {
+    const url = `${shareBase}?${SHARE_PARAM}=${blob}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setLinkSnack({ open: true, copied: true, url });
+        return;
+      }
+    } catch {
+      // fall through to the manual-copy fallback below
+    }
+    setLinkSnack({ open: true, copied: false, url });
   };
 
   // Dynamically compute all available metadata keys and their unique options

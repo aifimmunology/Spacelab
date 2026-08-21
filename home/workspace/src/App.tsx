@@ -25,12 +25,47 @@ import TissueLoadingScreen from './ui/TissueLoadingScreen';
 import CustomLoadingCircle from './ui/Loading';
 import SideBarMenu from './ui/SideBarMenu';
 import DatasetInfoDisplay from './components/Info';
-import MultiTissueLandingPage from './components/MultiTissueLandingPage';
+import MultiTissueLandingPage, { type TissueSet } from './components/MultiTissueLandingPage';
 import { handleImageDownload, captureViewThumbnail } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
-import { getSharedStateFromUrl, hasShareParam, encodeShareState, getSavedViews, addSavedView, deleteSavedView, clearSavedViews, parseLayersSlice, SHARE_PARAM, type ShareSlice, type SavedView } from './utils/shareState';
+import { getSharedStateFromUrl, hasShareParam, encodeShareState, getSavedViews, addSavedView, deleteSavedView, deleteSavedViews, parseLayersSlice, SHARE_PARAM, type ShareSlice, type SavedView } from './utils/shareState';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
+
+// Read the public-facing base URL from the ?shareBase= query param. This is set
+// by the proxy when the app is embedded in an iframe at a different origin (e.g.
+// apps.allenimmunology.org embeds the app via allenimmunology.org/public/proxy/...).
+// Without it, window.location.origin resolves to the proxy's internal origin, so
+// share links would point at the proxy URL instead of the public one.
+// The param value is the full public URL; we strip its search string so the
+// generated share link is clean (?share=... only, no leftover params).
+// Falls back to the current window origin + pathname when the param is absent
+// (local dev, internal deployments).
+function resolveShareBase(): string {
+  const raw = new URLSearchParams(window.location.search).get('shareBase');
+  if (raw) {
+    try {
+      const u = new URL(raw);
+      const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const ALLOWED_ORIGINS = new Set([
+        'https://apps.allenimmunology.org',
+        'https://allenimmunology.org',
+        window.location.origin,
+      ]);
+      // On localhost, accept any localhost shareBase (no phishing risk in local dev).
+      // In production, restrict to the known public origins.
+      const allowed = isLocalhost
+        ? u.hostname === 'localhost' || u.hostname === '127.0.0.1'
+        : ALLOWED_ORIGINS.has(u.origin);
+      if (allowed) return u.origin + u.pathname;
+    } catch {
+      // malformed shareBase — fall through to default
+    }
+  }
+  return window.location.origin + window.location.pathname;
+}
+
+const SHARE_BASE = resolveShareBase();
 
 const INITIAL_DATA_VISIBILITY: Record<string, boolean> = {
   tissue: true,
@@ -156,27 +191,48 @@ const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable } = useDatssetInfo(selectedDatasetUUID);
 
-  // Current tissue's manifest entry (majorLabel + filterableMetadata), used to
-  // name downloaded images.
-  const [tissueManifestEntry, setTissueManifestEntry] = useState<{
-    majorLabel?: string;
-    filterableMetadata?: Record<string, string | string[]>;
-    sampleInfo?: { label: string; value: string }[];
-  } | null>(null);
+  // The whole tissue-set manifest, fetched ONCE here and passed down. Two things
+  // derive from it — the landing page's tissue cards and the saved-view scope — and
+  // they have to agree, so they read the same object rather than fetching their own
+  // copies (two fetches can disagree across a mid-session redeploy or a single 5xx).
+  const [tissueManifest, setTissueManifest] = useState<TissueSet | null>(null);
+  const [manifestStatus, setManifestStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
 
-  // load the current tissue's manifest entry
   useEffect(() => {
-    if (!selectedDatasetUUID) {
-      setTissueManifestEntry(null);
-      return;
-    }
     let cancelled = false;
     fetch(`${ROOT_URL}/tissue-set-manifest.json`)
       .then(res => res.json())
-      .then(data => { if (!cancelled) setTissueManifestEntry(data?.[selectedDatasetUUID] ?? null); })
-      .catch(err => console.warn('Failed to load tissue-set-manifest.json for image filename', err));
+      .then(data => {
+        if (cancelled) return;
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+          setTissueManifest(data as TissueSet);
+          setManifestStatus('ready');
+        } else {
+          console.warn('tissue-set-manifest.json is not an object', data);
+          setManifestStatus('failed');
+        }
+      })
+      .catch(err => {
+        console.warn('Failed to load tissue-set-manifest.json', err);
+        if (!cancelled) setManifestStatus('failed');
+      });
     return () => { cancelled = true; };
-  }, [selectedDatasetUUID]);
+  }, []);
+
+  // Current tissue's manifest entry (majorLabel + filterableMetadata), used to
+  // name downloaded images.
+  const tissueManifestEntry = useMemo(
+    () => (selectedDatasetUUID && tissueManifest ? tissueManifest[selectedDatasetUUID] ?? null : null),
+    [tissueManifest, selectedDatasetUUID]
+  );
+
+  // Every dataset UUID this deployment serves — the scope that bounds what saving is
+  // allowed to evict (see the SCOPING note in utils/shareState.ts). null means "not
+  // known yet / unreadable", which disables saving rather than guessing a scope.
+  const manifestUUIDs = useMemo(
+    () => (tissueManifest ? Object.keys(tissueManifest) : null),
+    [tissueManifest]
+  );
 
   // Platform NAME for the selected tissue, from the manifest's filterableMetadata
   // (e.g. "Xenium" — the chemistry version is stripped, so "Xenium 1.0" → "Xenium";
@@ -212,7 +268,7 @@ const App: React.FC = () => {
   // Tissue image layer (OME-Zarr loading, view state, channels, image layers,
   // minimap) lives in its own hook; tissueLayerVisible (the eye toggle) stays
   // here and is passed in.
-  const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible, sliceValue('image'));
+  const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible, sliceValue('image'), tissueManifestEntry?.channels);
 
   const {
     layers: transcriptLayers,
@@ -288,7 +344,7 @@ const App: React.FC = () => {
   const getShareUrl = (): string => {
     const blob = getShareBlob();
     if (!blob) return window.location.href;
-    return `${window.location.origin}${window.location.pathname}?${SHARE_PARAM}=${blob}`;
+    return `${SHARE_BASE}?${SHARE_PARAM}=${blob}`;
   };
 
   // Soft warning when a restored blob referenced genes/categories no longer in
@@ -305,13 +361,30 @@ const App: React.FC = () => {
   // path handles it end-to-end.
   const [savedViews, setSavedViews] = useState<SavedView[]>(getSavedViews);
   const [savedToastOpen, setSavedToastOpen] = useState(false);
+  // Why a save didn't happen, shown as an error toast ('' = nothing to report).
+  const [saveFailed, setSaveFailed] = useState('');
 
   const onSaveView = (name?: string) => {
     const blob = getShareBlob();
     if (!blob) return;
+    // No scope, no save: guessing one either over-enforces the cap (evicting views
+    // it shouldn't) or under-enforces it (never evicting), and the landing page
+    // would report slot counts that don't match what saving actually does.
+    if (!manifestUUIDs) {
+      setSaveFailed(
+        manifestStatus === 'failed'
+          ? "Can't save a view — the tissue list couldn't be loaded. Check your connection and reload."
+          : 'Still loading the tissue list — try again in a moment.'
+      );
+      return;
+    }
     const thumbnail = captureViewThumbnail(deckRef) ?? '';
-    setSavedViews(addSavedView(blob, thumbnail, name));
-    setSavedToastOpen(true);
+    // Scoped to this manifest: hitting the cap evicts the oldest view for THIS
+    // tissue set, never one saved against a tissue set we don't serve.
+    const { views, persisted } = addSavedView(blob, thumbnail, name, manifestUUIDs);
+    setSavedViews(views);
+    if (persisted) setSavedToastOpen(true);
+    else setSaveFailed("Couldn't save the view — this browser's storage for this site is full.");
   };
 
   const onLoadSavedView = (blob: string) => {
@@ -322,8 +395,10 @@ const App: React.FC = () => {
     setSavedViews(deleteSavedView(id));
   };
 
-  const onClearSavedViews = () => {
-    setSavedViews(clearSavedViews());
+  // "Clear all" / "remove unreadable" on the landing page: it passes the ids it has
+  // in scope. Scope: see the SCOPING note in utils/shareState.ts.
+  const onClearSavedViews = (ids: string[]) => {
+    setSavedViews(deleteSavedViews(ids));
   };
 
   // Capture the current DeckGL view (with legends) as a downloadable image.
@@ -393,14 +468,29 @@ const App: React.FC = () => {
           </Alert>
         </Snackbar>
 
+        {/* A save that didn't happen: unknown scope, or storage full. */}
+        <Snackbar
+          open={saveFailed !== ''}
+          autoHideDuration={8000}
+          onClose={() => setSaveFailed('')}
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        >
+          <Alert severity="error" variant="filled" onClose={() => setSaveFailed('')}>
+            {saveFailed}
+          </Alert>
+        </Snackbar>
+
         {!selectedDatasetUUID ? (
           <MultiTissueLandingPage
             mode={mode}
             onSelectTissue={setSelectedDatasetUUID}
+            availableTissues={tissueManifest}
+            manifestStatus={manifestStatus}
             savedViews={savedViews}
             onLoadSavedView={onLoadSavedView}
             onDeleteSavedView={onDeleteSavedView}
             onClearSavedViews={onClearSavedViews}
+            shareBase={SHARE_BASE}
           />
         ) : cells.polygonLoading || !image.loader || !image.viewState ? (
           <TissueLoadingScreen heightOffset={HEADER_HEIGHT} />

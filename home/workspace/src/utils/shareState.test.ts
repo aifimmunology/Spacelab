@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   encodeShareState,
   decodeShareState,
@@ -6,6 +6,15 @@ import {
   parseCellsSlice,
   parseTranscriptsSlice,
   parseLayersSlice,
+  addSavedView,
+  getSavedViews,
+  deleteSavedView,
+  deleteSavedViews,
+  savedViewUUID,
+  MAX_SAVED_VIEWS,
+  MAX_STORED_VIEWS,
+  SAVED_VIEWS_KEY,
+  type SavedView,
   type SharedState,
 } from './shareState';
 
@@ -270,5 +279,135 @@ describe('layers slice guard', () => {
   it('rejects non-objects', () => {
     expect(parseLayersSlice('nope')).toBeNull();
     expect(parseLayersSlice(null)).toBeNull();
+  });
+});
+
+// ---- saved views: tissue-set scoping ----
+// The store is one per-browser localStorage key shared by every deployment on the
+// origin, but each deployment only serves the tissues in its own tissue-set
+// manifest. The invariant under test: nothing done in one deployment may delete a
+// view belonging to a tissue set it doesn't serve — not the cap's eviction, not
+// "Clear all", not a plain read-then-write.
+describe('saved views are scoped to the tissue set', () => {
+  // Minimal localStorage stand-in (the test env is node, so there isn't one).
+  // Torn down again so it can't leak into other files sharing this worker.
+  beforeEach(() => {
+    let store: Record<string, string> = {};
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => (k in store ? store[k] : null),
+      setItem: (k: string, v: string) => { store[k] = String(v); },
+      removeItem: (k: string) => { delete store[k]; },
+      clear: () => { store = {}; },
+    };
+  });
+
+  afterEach(() => {
+    delete (globalThis as any).localStorage;
+  });
+
+  const blobFor = (uuid: string) => encodeShareState({ v: 1, uuid, slices: {} });
+  const uuidsOf = (views: SavedView[]) => views.map((v) => savedViewUUID(v));
+
+  it('evicts only within the saving scope once the cap is full', () => {
+    // A view from another deployment's tissue set, saved first (so it is oldest).
+    addSavedView(blobFor('other-tissue'), '', 'foreign', ['other-tissue']);
+    // Fill this deployment's scope past the cap.
+    for (let i = 0; i < MAX_SAVED_VIEWS + 3; i++) {
+      addSavedView(blobFor('mine'), '', `mine-${i}`, ['mine']);
+    }
+    const views = getSavedViews();
+    // The foreign view survives even though it is the oldest entry in the store.
+    expect(uuidsOf(views).filter((u) => u === 'other-tissue')).toHaveLength(1);
+    // This scope is held at the cap, so the total legitimately exceeds it.
+    expect(uuidsOf(views).filter((u) => u === 'mine')).toHaveLength(MAX_SAVED_VIEWS);
+    expect(views).toHaveLength(MAX_SAVED_VIEWS + 1);
+  });
+
+  it('counts every uuid in the scope against one shared cap', () => {
+    const scope = ['a', 'b'];
+    for (let i = 0; i < MAX_SAVED_VIEWS; i++) addSavedView(blobFor('a'), '', `a-${i}`, scope);
+    addSavedView(blobFor('b'), '', 'b-0', scope);
+    const views = getSavedViews();
+    expect(views).toHaveLength(MAX_SAVED_VIEWS);
+    // The newest 'b' is kept and the oldest 'a' was the one evicted.
+    expect(uuidsOf(views)[0]).toBe('b');
+    expect(views.map((v) => v.name)).not.toContain('a-0');
+  });
+
+  // The new entry is always inside its own scope. Otherwise a uuid absent from the
+  // manifest — reachable, since selectedDatasetUUID comes from an unvalidated ?share
+  // blob — would be exempt from the cap and accumulate without bound, invisible in
+  // every deployment.
+  it('still caps saves for a tissue absent from the manifest scope', () => {
+    for (let i = 0; i < MAX_SAVED_VIEWS + 3; i++) addSavedView(blobFor('ghost'), '', `g-${i}`, ['a', 'b']);
+    expect(getSavedViews()).toHaveLength(MAX_SAVED_VIEWS);
+  });
+
+  // The saving scope is the manifest PLUS the new view's own uuid, so an off-manifest
+  // uuid shares this deployment's one cap (it can only evict views this deployment
+  // serves, which is allowed). A third tissue set's views are still out of scope.
+  it('caps an off-manifest tissue without touching another tissue set', () => {
+    addSavedView(blobFor('other-tissue'), '', 'foreign', ['other-tissue']);
+    for (let i = 0; i < MAX_SAVED_VIEWS + 2; i++) addSavedView(blobFor('ghost'), '', `g-${i}`, ['a']);
+    const views = getSavedViews();
+    expect(uuidsOf(views).filter((u) => u === 'ghost')).toHaveLength(MAX_SAVED_VIEWS);
+    expect(uuidsOf(views).filter((u) => u === 'other-tissue')).toHaveLength(1);
+  });
+
+  it('narrows to the new view\'s own tissue when the manifest is unknown', () => {
+    addSavedView(blobFor('other-tissue'), '', 'foreign', ['other-tissue']);
+    for (let i = 0; i < MAX_SAVED_VIEWS + 2; i++) addSavedView(blobFor('mine'), '', `mine-${i}`, null);
+    const views = getSavedViews();
+    expect(uuidsOf(views).filter((u) => u === 'other-tissue')).toHaveLength(1);
+    expect(uuidsOf(views).filter((u) => u === 'mine')).toHaveLength(MAX_SAVED_VIEWS);
+  });
+
+  it('deletes only the ids handed to it ("Clear all" is scoped by its caller)', () => {
+    addSavedView(blobFor('other-tissue'), '', 'foreign', ['other-tissue']);
+    addSavedView(blobFor('mine'), '', 'a', ['mine']);
+    addSavedView(blobFor('mine'), '', 'b', ['mine']);
+    const inScope = getSavedViews().filter((v) => savedViewUUID(v) === 'mine');
+    const left = deleteSavedViews(inScope.map((v) => v.id));
+    expect(left.map((v) => v.name)).toEqual(['foreign']);
+    expect(getSavedViews().map((v) => v.name)).toEqual(['foreign']);
+  });
+
+  // Entries that no longer decode belong to no tissue set, so no deployment can list
+  // or clear them. They are the one thing the total backstop is allowed to reclaim.
+  it('reclaims undecodable orphans, but never readable foreign views', () => {
+    const orphans = Array.from({ length: MAX_STORED_VIEWS + 5 }, (_, i) => ({
+      id: `orphan-${i}`, blob: 'not-a-valid-blob', thumbnail: '', savedAt: i,
+    }));
+    const foreign = { id: 'foreign', blob: blobFor('other-tissue'), thumbnail: '', savedAt: 0 };
+    localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify([...orphans, foreign]));
+
+    addSavedView(blobFor('mine'), '', 'new', ['mine']);
+    const views = getSavedViews();
+    expect(views.length).toBeLessThanOrEqual(MAX_STORED_VIEWS);
+    // The readable foreign view and the new one both survive the reclaim.
+    expect(views.some((v) => v.id === 'foreign')).toBe(true);
+    expect(views.some((v) => v.name === 'new')).toBe(true);
+    // Reclaimed oldest-first: the list is newest-first, so the tail goes.
+    expect(views.some((v) => v.id === `orphan-${MAX_STORED_VIEWS + 4}`)).toBe(false);
+    expect(views.some((v) => v.id === 'orphan-0')).toBe(true);
+  });
+
+  it('reports a failed write instead of claiming the view was saved', () => {
+    (globalThis as any).localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+    const { views, persisted } = addSavedView(blobFor('mine'), '', 'nope', ['mine']);
+    expect(persisted).toBe(false);
+    // The returned list is the store as it actually is — no phantom entry.
+    expect(views.some((v) => v.name === 'nope')).toBe(false);
+  });
+
+  it('does not truncate on read, so a later write cannot drop the overflow', () => {
+    const many = Array.from({ length: MAX_SAVED_VIEWS + 5 }, (_, i) => ({
+      id: `id-${i}`, blob: blobFor(`t-${i}`), thumbnail: '', savedAt: i,
+    }));
+    localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(many));
+    expect(getSavedViews()).toHaveLength(MAX_SAVED_VIEWS + 5);
+    // A delete in one scope rewrites the list; the rest must still be there.
+    expect(deleteSavedView('id-0')).toHaveLength(MAX_SAVED_VIEWS + 4);
+    expect(getSavedViews()).toHaveLength(MAX_SAVED_VIEWS + 4);
   });
 });

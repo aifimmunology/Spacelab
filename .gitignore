@@ -16,3 +16,7 @@ home/workspace/dist/
 # Editor / OS cruft
 .DS_Store
 .last-review.md
+
+# Python
+__pycache__/
+*.py[cod]

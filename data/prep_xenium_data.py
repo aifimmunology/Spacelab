@@ -147,6 +147,10 @@ def download_interaction_data(target_dir: str):
 
 def match_cell_labs_based_on_id(id_to_lab_hash: dict, lab_key: str, zarr_ids: np.ndarray, indices_to_drop: list=[]) -> tuple[list[str], list[str]]:
     output_labels = []
+    # set mirror for O(1) membership: the list-based `i not in indices_to_drop`
+    # is quadratic in dropped cells (hours-to-days when a run has 100k+ cells
+    # absent from the labels), but callers rely on receiving/keeping a list
+    drop_set = set(indices_to_drop)
     for i, num in enumerate(zarr_ids):
         zarr_num = num[0]
         dataset = num[1]
@@ -155,7 +159,8 @@ def match_cell_labs_based_on_id(id_to_lab_hash: dict, lab_key: str, zarr_ids: np
         if label is not None:
             output_labels.append(label)
         else:
-            if i not in indices_to_drop:
+            if i not in drop_set:
+                drop_set.add(i)
                 indices_to_drop.append(i)
     return output_labels, indices_to_drop
     
@@ -621,7 +626,11 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
 
             # show the primary cell-type annotations at the top of the app
             # dropdown, with everything else preserved in its existing order
-            priority_labels = ["CellTypist_labels", "cluster_cellcharter"]
+            priority_labels = [
+                "label_L1", "label_L2", "label_L3",
+                "zone_short_name", "zone_long_name",
+                "CellTypist_labels", "cluster_cellcharter",
+            ]
             annotation_options = (
                 [p for p in priority_labels if p in annotation_options]
                 + [a for a in annotation_options if a not in priority_labels]
@@ -1234,6 +1243,13 @@ def process_image_and_metadata_xoa_3(uuid: str, morphology_dir: str, target_dir:
  
             if thumb_img is not None:
                 thumb_path = os.path.join(zarr_out_path, "thumbnail.png")
+                max_dim = 512
+                if max(thumb_img.width, thumb_img.height) > max_dim:
+                    scale = max_dim / max(thumb_img.width, thumb_img.height)
+                    thumb_img = thumb_img.resize(
+                        (max(1, int(thumb_img.width * scale)), max(1, int(thumb_img.height * scale))),
+                        Image.LANCZOS,
+                    )
                 thumb_img.save(thumb_path)
  
             ome_dir = os.path.join(zarr_out_path, "OME")
@@ -1247,27 +1263,37 @@ def process_image_and_metadata_xoa_3(uuid: str, morphology_dir: str, target_dir:
 
 
 
-def process_image_and_metadata_xoa_4_plus(uuid: str, source_file_path: str, target_dir: str):
+def process_image_and_metadata_xoa_4_plus(uuid: str, source_file_path: str, target_dir: str, skip_omeconvert: bool = False):
     """
     For ome-tiff files from Xenium Onboard Analysis (XOA) >= v4.
-    
-    Rewrites the OME-TIFF natively using OpenCV and tifffile, 
+
+    Rewrites the OME-TIFF natively using OpenCV and tifffile,
     then processes the rewritten file with bioformats2raw.
+
+    When skip_omeconvert is True (custom images passed via --ome-tiff-image),
+    the omeconvert.py rewrite is bypassed and bioformats2raw runs directly on
+    the source file. Custom images are not guaranteed to satisfy omeconvert.py's
+    assumptions (e.g. its pyramid downsampler only handles <=4 channels), so we
+    feed them to bioformats2raw as-is.
     """
     if not source_file_path or not os.path.exists(source_file_path):
         logger.error(f"[{uuid}] Source path missing: {source_file_path}")
         return
 
+    if skip_omeconvert:
+        logger.info(f"[{uuid}] Custom --ome-tiff-image: skipping omeconvert.py, using source file directly.")
+        merged_tiff = source_file_path
+    else:
+        logger.info(f"[{uuid}] Running omeconvert.py...")
+        omeconvert = os.path.join(os.path.dirname(os.path.abspath(__file__)), "omeconvert.py")
+        bash_script = f"python {omeconvert} {source_file_path}"
+        merged_tiff = source_file_path.replace('.ome.tif', '.ome.ome.tif') # this is what 10x names it. Not sure why
 
-    logger.info(f"[{uuid}] Running omeconvert.py...")
-    bash_script = f"python omeconvert.py {source_file_path}"
-    merged_tiff = source_file_path.replace('.ome.tif', '.ome.ome.tif') # this is what 10x names it. Not sure why
-    
-    try:
-        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
-        logger.info(f"[{uuid}] omeconvert.py channel merging complete!")
-    except subprocess.CalledProcessError as e:
-        logger.error(f"[{uuid}] omeconvert.py failed: {e}")
+        try:
+            subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
+            logger.info(f"[{uuid}] omeconvert.py channel merging complete!")
+        except subprocess.CalledProcessError as e:
+            logger.error(f"[{uuid}] omeconvert.py failed: {e}")
 
     zarr_out = f"{uuid}-spatial-viz.zarr"
 
@@ -1388,15 +1414,51 @@ def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
             thumbnail_rgb[:, :, 2] += norm_slice * b_mult
 
     # Overwrite the updated metadata back to the .zattrs file
-    print(zattrs)
     with open(zattrs_path, 'w') as f:
         json.dump(zattrs, f, indent=2)
-        
+
     # Scale the RGB image back to 8-bit, clip bounds, and save as PNG
     thumbnail_rgb = np.clip(thumbnail_rgb * 255, 0, 255).astype(np.uint8)
-    Image.fromarray(thumbnail_rgb).save(os.path.join(zarr_dir, "thumbnail.png"))
+    img = Image.fromarray(thumbnail_rgb)
+    max_dim = 512
+    if max(img.width, img.height) > max_dim:
+        scale = max_dim / max(img.width, img.height)
+        img = img.resize(
+            (max(1, int(img.width * scale)), max(1, int(img.height * scale))),
+            Image.LANCZOS,
+        )
+    img.save(os.path.join(zarr_dir, "thumbnail.png"))
+
+    return [{"label": ch.get("label", f"Channel {i}"), "color": ch.get("color", "FFFFFF"),
+             "active": ch.get("active", True), "window": ch["window"]}
+            for i, ch in enumerate(channels) if "window" in ch]
         
         
+
+def read_channels_from_zarr(zarr_dir: str) -> list:
+    """
+    Read channel contrast info from an already-finalized zarr's omero .zattrs.
+    Returns a list of {label, color, active, window} dicts, or [] if unavailable.
+    """
+    zattrs_path = os.path.join(zarr_dir, "0", ".zattrs")
+    if not os.path.exists(zattrs_path):
+        matches = glob.glob(os.path.join(zarr_dir, "**", ".zattrs"), recursive=True)
+        if not matches:
+            return []
+        zattrs_path = matches[0]
+    try:
+        with open(zattrs_path) as f:
+            zattrs = json.load(f)
+        return [
+            {"label": ch.get("label", f"Channel {i}"), "color": ch.get("color", "FFFFFF"),
+             "active": ch.get("active", True), "window": ch["window"]}
+            for i, ch in enumerate(zattrs.get("omero", {}).get("channels", []))
+            if "window" in ch
+        ]
+    except Exception as e:
+        logger.warning(f"Could not read channel info from {zattrs_path}: {e}")
+        return []
+
 
 def count_cells_in_zarr(master_zarr_dir: str) -> int:
     """
@@ -1420,6 +1482,184 @@ def count_cells_in_zarr(master_zarr_dir: str) -> int:
     except Exception as e:
         logger.warning(f"Could not read cell count from {cells_path}: {e}")
     return 0
+
+
+def add_obs_column(
+    processed_data_path: str,
+    column_name: str,
+    values,
+    column_type: str | None = None,
+    annotation_dropdown: bool = True,
+) -> None:
+    """
+    Add a single obs column to an already-processed cells zarr without reprocessing.
+
+    Parameters
+    ----------
+    processed_data_path : str
+        Path to the processed data directory that contains a ``cells`` sub-zarr
+        (i.e. the ``{uuid}-spatial-viz.zarr`` folder, or the ``cells`` zarr itself).
+    column_name : str
+        Name of the new obs column.  Must not already exist in the zarr.
+    values : list or array-like
+        Per-cell values aligned to the existing cell order.
+    column_type : str or None
+        ``'continuous'`` stores values as a plain numeric 1-D array.
+        ``'categorical'`` stores values as a codes + categories group matching
+        AnnData's zarr encoding.  When ``None`` (default), the type is inferred
+        from the array dtype: float/int → continuous, everything else → categorical.
+    annotation_dropdown : bool
+        When True (default), append ``column_name`` to the zarr's
+        ``annotation_dropdown_options`` attribute so the app exposes it.
+
+    Raises
+    ------
+    ValueError
+        If the cell count in ``values`` does not match the zarr, if
+        ``column_name`` already exists, or if ``column_type`` is not one of
+        ``'continuous'``, ``'categorical'``, or ``None``.
+    FileNotFoundError
+        If the cells zarr cannot be found at the given path.
+    """
+    if column_type is not None and column_type not in ('continuous', 'categorical'):
+        raise ValueError(
+            f"column_type must be 'continuous', 'categorical', or None; got '{column_type}'"
+        )
+
+    # Accept either the master zarr dir or the cells zarr directly
+    if os.path.basename(processed_data_path) == "cells":
+        cells_path = processed_data_path
+    else:
+        cells_path = os.path.join(processed_data_path, "cells")
+
+    if not os.path.exists(cells_path):
+        raise FileNotFoundError(f"cells zarr not found at {cells_path}")
+
+    z = zarr.open(cells_path, mode='a')
+
+    if 'obs' not in z:
+        raise ValueError(f"cells zarr at {cells_path} has no 'obs' group")
+
+    obs = z['obs']
+
+    if column_name in obs:
+        raise ValueError(
+            f"Column '{column_name}' already exists in obs. "
+            "Remove it first or choose a different name."
+        )
+
+    # Determine existing cell count
+    idx_key = obs.attrs.get('_index', '_index')
+    if idx_key in obs:
+        n_cells = len(obs[idx_key])
+    else:
+        raise ValueError("Cannot determine cell count: obs has no index array.")
+
+    values = np.asarray(values)
+    if len(values) != n_cells:
+        raise ValueError(
+            f"Length of values ({len(values)}) does not match cell count ({n_cells})."
+        )
+
+    # Resolve whether to write as continuous or categorical
+    if column_type == 'continuous':
+        is_categorical = False
+    elif column_type == 'categorical':
+        is_categorical = True
+    else:
+        is_categorical = not (
+            np.issubdtype(values.dtype, np.floating) or np.issubdtype(values.dtype, np.integer)
+        )
+
+    if not is_categorical:
+        # Continuous numeric column — plain 1-D array
+        obs.create_dataset(column_name, data=values, chunks=True, overwrite=False)
+        obs[column_name].attrs.update({
+            'encoding-type': 'array',
+            'encoding-version': '0.2.0',
+        })
+    else:
+        # Categorical string column — codes + categories group
+        str_values = np.asarray(values, dtype=str)
+        categories, inverse = np.unique(str_values, return_inverse=True)
+        codes = inverse.astype(np.int8 if len(categories) <= 127 else np.int16)
+
+        cat_group = obs.require_group(column_name)
+        cat_group.attrs.update({
+            'encoding-type': 'categorical',
+            'encoding-version': '0.2.0',
+            'ordered': False,
+            # The app (CellsLayer.tsx) detects categorical columns by finding
+            # the category list in the group attrs, mirroring what the main
+            # pipeline writes after anndata export.
+            'categories': categories.tolist(),
+        })
+        # categories must be a variable-length UTF-8 object array (vlen-utf8
+        # filter) — this is what anndata's zarr writer produces and what
+        # zarrita expects when decoding categorical columns.
+        cats_obj = np.array(categories.tolist(), dtype=object)
+        cat_group.create_dataset(
+            'categories',
+            data=cats_obj,
+            dtype=object,
+            chunks=True,
+            overwrite=False,
+            filters=[numcodecs.VLenUTF8()],
+        )
+        cat_group['categories'].attrs.update({
+            'encoding-type': 'string-array',
+            'encoding-version': '0.2.0',
+        })
+        cat_group.create_dataset('codes', data=codes, chunks=True, overwrite=False)
+        cat_group['codes'].attrs.update({
+            'encoding-type': 'array',
+            'encoding-version': '0.2.0',
+        })
+
+    # Update top-level zarr metadata
+    obs_groups = list(z.attrs.get('obs_groups', []))
+    n_unique_obs = list(z.attrs.get('n_unique_obs', []))
+    n_unique = int(len(np.unique(values)))
+    if column_name not in obs_groups:
+        obs_groups.append(column_name)
+        n_unique_obs.append(n_unique)
+        z.attrs['obs_groups'] = obs_groups
+        z.attrs['n_unique_obs'] = n_unique_obs
+
+    if annotation_dropdown:
+        dropdown = list(z.attrs.get('annotation_dropdown_options', []))
+        if column_name not in dropdown:
+            dropdown.append(column_name)
+            z.attrs['annotation_dropdown_options'] = dropdown
+
+    zarr.consolidate_metadata(cells_path)
+
+    # If this tissue's entry in tissue-set-manifest.json carries an
+    # "obsColumnsToKeep" allowlist, the app hides any column not listed there —
+    # so the new column must be appended or it will never show in the dropdown.
+    # (No allowlist → all columns shown → nothing to do.)
+    zarr_dir = os.path.dirname(cells_path)
+    suffix = "-spatial-viz.zarr"
+    manifest_path = os.path.join(os.path.dirname(zarr_dir), "tissue-set-manifest.json")
+    if os.path.basename(zarr_dir).endswith(suffix) and os.path.exists(manifest_path):
+        uuid = os.path.basename(zarr_dir)[: -len(suffix)]
+        try:
+            with open(manifest_path) as f:
+                manifest = json.load(f)
+            keep = manifest.get(uuid, {}).get("obsColumnsToKeep")
+            if isinstance(keep, list) and column_name not in keep:
+                keep.append(column_name)
+                with open(manifest_path, "w") as f:
+                    json.dump(manifest, f, indent=4)
+                logger.info(
+                    f"Appended '{column_name}' to obsColumnsToKeep for {uuid} in {manifest_path}"
+                )
+        except Exception as e:
+            logger.warning(f"Could not update obsColumnsToKeep in {manifest_path}: {e}")
+
+    logger.info(
+        f"Added obs column '{column_name}' ({n_unique} unique values) to {cells_path}"
+    )
 
 
 def fetch_hise_descriptors(uuids: list[str]):
@@ -1552,7 +1792,8 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
                 "tissueType": tissue_type,
                 "platform": platform,
                 "species": species
-            }
+            },
+            "channels": read_channels_from_zarr(zarr_dir),
         }
 
         # additional filterable metadata from HISE (-m/--metadata)
@@ -1685,6 +1926,27 @@ def split_anndata_by_sample(
         logger.error(f"Failed to read AnnData object '{anndata_path}': {e}")
         return
 
+    # When there is exactly one tissue and one AnnData, splitting by 'sample' is
+    # unnecessary. Use the whole object directly, keyed to the single uuid.
+    single_sample = (
+        'sample' not in adata.obs.columns
+        or len(adata.obs['sample'].astype(str).unique()) == 1
+    )
+    if len(tis_to_uuid) == 1 and single_sample:
+        uuid = next(iter(tis_to_uuid.values()))
+        df_h5ad = adata.obs.copy()
+        df_h5ad.index.name = 'cell_id'
+        if 'cell_id' in df_h5ad.columns:
+            df_h5ad = df_h5ad.drop(columns='cell_id')
+        umap = np.asarray(adata.obsm['X_umap']) if 'X_umap' in adata.obsm else None
+        if umap is not None:
+            for i in range(umap.shape[1]):
+                df_h5ad[f'X_umap_{i}'] = umap[:, i]
+        obs_dfs.setdefault(uuid, []).append(df_h5ad)
+        uuids_with_anndata.add(uuid)
+        logger.info(f"Single tissue/AnnData: assigned all {df_h5ad.shape[0]} cells to uuid {uuid}")
+        return
+
     if 'sample' not in adata.obs.columns:
         logger.error(
             f"AnnData object '{anndata_path}' has no 'sample' obs column; "
@@ -1747,6 +2009,7 @@ def main():
     parser.add_argument("--manifest", required=False, help="path to an already-processed app-ready directory; regenerates ONLY tissue-set-manifest.json (no data conversion or other writes) and exits")
     parser.add_argument("--description", required=False, default="", help="optional description shown on every tissue card; if omitted, no description is shown")
     parser.add_argument("--test", action='store_true', required=False, help="Run self-tests and exit")
+
 
     args = parser.parse_args()
 
@@ -2252,7 +2515,11 @@ def main():
 
             else:
                 logger.info('>>>>>>>>>> RUNNING CODE FOR XOA v4+')
-                zarr_out = process_image_and_metadata_xoa_4_plus(uuid, ome_tiff, output_dir)
+                # Custom images supplied via --ome-tiff-image (stored per tissue
+                # under "ome_tiff_image") bypass omeconvert.py and go straight to
+                # bioformats2raw; auto-discovered morphology images still convert.
+                skip_omeconvert = bool(tissue.get("ome_tiff_image"))
+                zarr_out = process_image_and_metadata_xoa_4_plus(uuid, ome_tiff, output_dir, skip_omeconvert=skip_omeconvert)
                 finalize_zarr_metadata_and_thumbnail(os.path.join(output_dir, zarr_out))
         else:
             # Failsafe: if there is no image, create the directory so cells/transcripts don't crash
@@ -2314,7 +2581,8 @@ def main():
                 "tissueType": tissue_type,
                 "platform": tissue.get("chemistry", "Unknown Platform"),
                 "species": species
-            }
+            },
+            "channels": read_channels_from_zarr(master_zarr_dir),
         }
             
     tissue_set_path = os.path.join(output_dir, "tissue-set-manifest.json")

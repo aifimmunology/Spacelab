@@ -5,6 +5,15 @@ All notable changes to the Spatial Data Explorer are documented in this file.
 The version numbers track the **spatial-data-explorer** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
+### 0.24.0
+- Contrast limit defaults (min, max, default low, default high) can now be read from `tissue-set-manifest.json` so they can be hand-edited per channel; the OME-Zarr attributes remain the fallback when no custom values are present. OME-Zarr channel indexing is also more robust.
+- Fixed share links exposing the internal proxy URL when an app is made public, and reworked the share dialog UI/UX (header, saved-view cards, copy-link flow) with a guard against phishing-style share URLs.
+- Reduced tissue thumbnail resolution to shrink the landing-page payload for tissue sets with many tissues.
+- Fixed saved views loading into the multi-tissue landing page from outside the current tissue manifest; "clear all" now only affects the current manifest.
+- Data prep: new multi-tissue batch conversion pipeline with TIFF image alignment support. `batch_pipeline` drives the unchanged `prep_xenium_data.py`; single-tissue runs (NOVA, Xenium) still call `prep_xenium_data.py` directly.
+- Data prep: importable function to patch an existing cells Zarr with a new categorical or continuous obs column without re-running the full conversion.
+- Data prep: added `dev/end-to-end-test.py` — a single no-argument command runs a full two-tissue batch conversion, uploads the converted data, and deploys the app.
+
 ### 0.23.2
 - Added automated GitHub release workflow that tags and publishes releases when version bumps reach `main`.
 - Added a GitHub Actions workflow to validate the Nova data Docker build on PRs.

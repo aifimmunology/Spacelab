@@ -23,6 +23,7 @@ import { keyframes } from '@mui/system';
 
 import { HEADER_HEIGHT, ICON_WIDTH, ICON_HEIGHT, ALLEN_COLORS } from '../config/constants';
 import InfoDrawer from './Drawer';
+import ShareLinkDialog from './ShareLinkDialog';
 
 interface HeaderBarProps {
   theme: any,
@@ -214,7 +215,7 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
               <Button
                 onClick={(e) => setShareAnchor(e.currentTarget)}
                 aria-label="Share"
-                startIcon={<Icon icon="material-symbols-light:ios-share" height={20} style={{ display: 'block' }} />}
+                startIcon={<Icon icon="material-symbols-light:share-outline" height={20} style={{ display: 'block' }} />}
                 endIcon={<Icon icon="material-symbols-light:keyboard-arrow-down" height={16} style={{ display: 'block' }} />}
                 sx={{ color: 'white', minWidth: { xs: 'auto', sm: 64 }, '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } } }}
               >
@@ -350,24 +351,21 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
       </Toolbar>
 
       <Snackbar
-        open={shareSnack.open}
-        autoHideDuration={shareSnack.copied ? 3000 : null}
+        open={shareSnack.open && shareSnack.copied}
+        autoHideDuration={3000}
         onClose={closeShareSnack}
         anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
       >
-        {shareSnack.copied ? (
-          <Alert severity="success" variant="filled" onClose={closeShareSnack}>
-            Link copied
-          </Alert>
-        ) : (
-          <Alert severity="info" variant="filled" onClose={closeShareSnack} sx={{ maxWidth: 480 }}>
-            Copy this link:&nbsp;
-            <Box component="span" sx={{ userSelect: 'all', wordBreak: 'break-all', fontFamily: 'monospace' }}>
-              {shareSnack.url}
-            </Box>
-          </Alert>
-        )}
+        <Alert severity="success" variant="filled" onClose={closeShareSnack}>
+          Link copied
+        </Alert>
       </Snackbar>
+
+      <ShareLinkDialog
+        open={shareSnack.open && !shareSnack.copied}
+        url={shareSnack.url}
+        onClose={closeShareSnack}
+      />
     </AppBar>
   );
 }

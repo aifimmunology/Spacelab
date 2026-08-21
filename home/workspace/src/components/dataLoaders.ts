@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, } from 'react';
+import { useEffect, useState, useRef, useCallback, } from 'react';
 import * as zarr from 'zarrita';
 import { ROOT_URL } from '../config/constants';
 
@@ -157,6 +157,11 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
 
     let isMounted = true;
     setLoading(true);
+    // Drop the previous tissue's vertices immediately: consumers key the polygon
+    // worker's geometry cache by uuid, so serving them the old array under the
+    // new uuid would cache the wrong dataset's geometry.
+    setPolygonCoords(new Float32Array());
+    setPolygonOffset(0);
 
     const loadZarr = async () => {
       try {
@@ -202,7 +207,17 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
     return () => { isMounted = false; };
   }, [ROOT_URL, uuid]);
 
-  return { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading, error };
+  // Drop this hook's reference to the vertex array once the consumer has handed
+  // it to the polygon worker, which caches it for the dataset's lifetime. At 1M
+  // cells the array is ~200 MB, and holding it in both places doubles that for
+  // no reader — the cell count comes back from the worker. Safe against a
+  // StrictMode double-effect because the caller's effect closure keeps the array
+  // alive for its own re-run; only the React state reference is released.
+  const releasePolygonCoords = useCallback(() => {
+    setPolygonCoords(prev => (prev.length > 0 ? new Float32Array() : prev));
+  }, []);
+
+  return { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, releasePolygonCoords, loading, error };
 };
 
 export const useTranscriptsData = (

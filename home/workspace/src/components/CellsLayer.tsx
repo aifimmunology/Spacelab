@@ -9,15 +9,20 @@ import { Icon } from '@iconify/react';
 import { SolidPolygonLayer, PathLayer } from '@deck.gl/layers';
 
 import type {
-  CellAnnotationsColorMapType, CellsDataStateType, PolygonResolutionLevelType,
-  binaryPolygonDataType, CellAnnotationOptionType, PolygonPickingInfo
+  CellAnnotationsColorMapType, CellsDataStateType, PolygonResolutionModeType,
+  PolygonResolutionLevelType, PolygonCullStateType, binaryPolygonDataType,
+  CellAnnotationOptionType, PolygonPickingInfo
 } from '../config/types';
 import { usePolygonData } from './dataLoaders';
 import {
-  ROOT_URL, ANNOTATION_COLORS, polygonResolutionOptions, HIDDEN_CELL_ANNOTATION_FIELDS
+  ROOT_URL, ANNOTATION_COLORS, polygonResolutionOptions, HIDDEN_CELL_ANNOTATION_FIELDS,
+  POLYGON_AUTO_RESOLUTION_PX, POLYGON_AUTO_RESOLUTION_HYSTERESIS, POLYGON_NOMINAL_CELL_EXTENT,
+  POLYGON_CULL_PADDING, POLYGON_CULL_DEBOUNCE_MS
 } from '../config/constants';
 import {
-  separateGroups, sumCellCountsOfVisibleGroups, valueToViridis, valueToScale, VIRIDIS_STOPS, formatContinuousValue, getPolygonTooltip
+  separateGroups, sumCellCountsOfVisibleGroups, valueToViridis, valueToScale, VIRIDIS_STOPS,
+  formatContinuousValue, getPolygonTooltip, viewportWorldBounds, viewZoomScalar, padBounds,
+  boundsContain, autoPolygonResolution
 } from '../utils/functions';
 import CustomLoadingCircle from '../ui/Loading';
 import ContinuousColorBar from '../ui/ContinuousColorBar';
@@ -26,18 +31,6 @@ import ViewCellPolygonsAsToggle from '../ui/CellsLayerMenu';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
 import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
 
-
-// initialize the polygon worker (downsamples polygon geometry off the main thread)
-const polygonWorker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
-  type: 'module'
-});
-
-// second worker for the "view as counts" expression overlay: processes ALL cell
-// polygons in cell-index order (independent of the selected annotation grouping)
-// so each polygon can be colored by its cell's expression value.
-const expressionWorker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
-  type: 'module'
-});
 
 // Per-cell viridis RGB lookup (packed) for expression values over [min, max].
 const computeExpressionColors = (
@@ -98,6 +91,10 @@ export const useCellsLayer = (
   // exit the transcripts "counts" expression overlay — the most recent of the two
   // is what colors the polygons.
   onCellAnnotationSelected?: () => void,
+  // The detail view's orthographic view state ({ target, zoom }). Drives the
+  // zoom-based resolution level and the view-window cull. Sampled on a debounce,
+  // so a pan/zoom gesture does NOT rebuild geometry per frame.
+  viewStateDetail?: { target?: number[]; zoom?: number | number[] } | null,
 ) => {
   const expressionActive = !!expressionOverride?.active;
   const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
@@ -119,39 +116,12 @@ export const useCellsLayer = (
   const [polygonLineWidth, setPolygonLineWidth] = usePerDatasetState<number>(selectedDatasetUUID, 2);
   const [layerVisibility, setLayerVisibility] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
   const [cellsMenuAlignment, setCellsMenuAlignment] = usePerDatasetState<string>(selectedDatasetUUID, 'solid');
-  const [polygonResolutionLevel, setPolygonResolutionLevel] = usePerDatasetState<PolygonResolutionLevelType>(selectedDatasetUUID, "medium");
+  // "auto" (the default) derives the vertex-downsampling level from the current
+  // zoom; low/medium/high pin it. Superseded the old cell-count default, which
+  // picked one level for the whole session regardless of what was on screen.
+  const [polygonResolutionMode, setPolygonResolutionMode] = usePerDatasetState<PolygonResolutionModeType>(selectedDatasetUUID, 'auto');
 
-  const { polygonOffset, polygonCoords, loading: polygonLoading } = usePolygonData(ROOT_URL, selectedDatasetUUID);
-
-  // Total number of cells for this dataset, derived from the flattened polygon
-  // vertex array (length / per-cell stride).
-  const nCells = useMemo(
-    () => (polygonCoords && polygonOffset ? Math.round(polygonCoords.length / polygonOffset) : 0),
-    [polygonCoords, polygonOffset]
-  );
-
-  // Default the cell-polygon resolution from the cell count, once per dataset:
-  // <100k -> high, 100k–1M -> medium, >1M -> low. Manual changes are preserved
-  // (per-dataset state), and switching datasets keeps each dataset's own value.
-  const resolutionDefaultedRef = useRef<Set<string>>(new Set());
-  const lastPolygonCoordsRef = useRef<Float32Array | null>(null);
-  useEffect(() => {
-    // Only act when polygonCoords actually changes to THIS dataset's data —
-    // not when selectedDatasetUUID changes while the previous dataset's polygons
-    // are still loaded (which would mis-default using the stale cell count).
-    if (polygonCoords === lastPolygonCoordsRef.current) return;
-    lastPolygonCoordsRef.current = polygonCoords;
-
-    if (!selectedDatasetUUID || !polygonOffset) return;
-    const n = Math.round(polygonCoords.length / polygonOffset);
-    if (n <= 0) return;
-    if (resolutionDefaultedRef.current.has(selectedDatasetUUID)) return;
-
-    const level: PolygonResolutionLevelType =
-      n > 1_000_000 ? 'low' : n >= 100_000 ? 'medium' : 'high';
-    setPolygonResolutionLevel(level);
-    resolutionDefaultedRef.current.add(selectedDatasetUUID);
-  }, [polygonCoords, polygonOffset, selectedDatasetUUID, setPolygonResolutionLevel]);
+  const { polygonOffset, polygonCoords, releasePolygonCoords, loading: polygonLoading } = usePolygonData(ROOT_URL, selectedDatasetUUID);
 
   const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<CellAnnotationOptionType[]>([]);
   const [isLoadingAnnotations, setIsLoadingAnnotations] = useState<boolean>(false);
@@ -288,10 +258,10 @@ export const useCellsLayer = (
   const handlePolygonResolutionChange = useCallback(
     (_event: React.MouseEvent<HTMLElement>, value: string | null) => {
       if (value !== null) {
-        setPolygonResolutionLevel(value as PolygonResolutionLevelType);
+        setPolygonResolutionMode(value as PolygonResolutionModeType);
       }
     },
-    [setPolygonResolutionLevel]
+    [setPolygonResolutionMode]
   );
 
   const handleCellLayerVisibilityChange = useCallback((layerIndex: number, visible: boolean) => {
@@ -368,19 +338,20 @@ export const useCellsLayer = (
             }
           }
 
-          // Single in-order group so the worker preserves cell order
-          // (polygon index === cell index) for per-cell coloring.
-          const inOrderIndices: number[] = new Array(values.length);
-          for (let i = 0; i < values.length; i++) inOrderIndices[i] = i;
-
           setCellsDataState({
             cellAnnotationsSelection: { label: selectedKey, value: selectedKey },
-            cellAnnotationsCodes: { 0: inOrderIndices },
+            // No per-cell index array: the worker builds continuous annotations
+            // from the 'all' sentinel, which covers every cell in one group.
+            cellAnnotationsCodes: {},
             cellAnnotationsCats: [selectedKey],
             annotationType: 'continuous',
             continuousValues: values,
             continuousRange: [min, max],
           });
+          // Continuous geometry is annotation-agnostic, so switching from one
+          // continuous column to another queues no rebuild (the worker's group
+          // sentinel is unchanged) — nothing else would clear this flag.
+          setIsLoadingPolygonAnnotations(false);
           return;
         }
 
@@ -473,16 +444,42 @@ export const useCellsLayer = (
   }, [customColors]);
 
   const [binaryPolygonData, setBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
-  const polygonWorkerRef = useRef<Worker | null>(null);
 
-  // Base polygon geometry: every cell polygon processed once in cell-index order
-  // (polygon index === cell index). This geometry is independent of any cell
-  // annotation, so it can back any coloring source — cell annotations, the
+  // Base polygon geometry: every cell in the view window, in cell-index order and
+  // independent of any cell annotation, so it can back any coloring source — the
   // "view as counts" per-cell expression overlay, or gene scores driven by the
-  // transcripts layer. It is what lets polygons render even with no annotation
-  // selected.
+  // transcripts layer. Kept built so those modes render the instant they activate.
   const [baseBinaryPolygonData, setBaseBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
-  const baseWorkerRef = useRef<Worker | null>(null);
+
+  // One worker serves both slots. It caches this dataset's vertex array, so a
+  // rebuild (pan, zoom, resolution or annotation change) is a small parameter
+  // message instead of another structured clone of the whole array.
+  const polygonWorkerRef = useRef<Worker | null>(null);
+  // Set from the worker's INIT_DONE once its geometry cache is populated — no
+  // build can be requested before that, and cellSizeWorld (the mean polygon
+  // extent in world units) is what maps zoom to an on-screen cell size.
+  const [geomInfo, setGeomInfo] = useState<{ uuid: string; nCells: number; cellSizeWorld: number } | null>(null);
+
+  // Readiness is a SEPARATE signal from the measured cell size: gating the build
+  // effects on the measurement itself means a degenerate or non-finite extent
+  // (0, NaN) silently renders no cells at all — no error, no spinner, nothing to
+  // diagnose. A bad measurement only costs a conservative auto level.
+  const geomReady = geomInfo?.uuid === selectedDatasetUUID;
+  // Reported by the worker's INIT_DONE, so the main thread doesn't keep the whole
+  // vertex array alive just to count cells.
+  const nCells = geomReady ? geomInfo!.nCells : 0;
+  const measuredCellSize = geomReady ? geomInfo!.cellSizeWorld : 0;
+  const cellSizeWorld = Number.isFinite(measuredCellSize) && measuredCellSize > 0
+    ? measuredCellSize
+    : POLYGON_NOMINAL_CELL_EXTENT;
+
+  // Which cells to build, and at what vertex count — the parameters actually in
+  // force, recomputed on a debounce after the camera settles (see below).
+  const [cullState, setCullState] = useState<PolygonCullStateType | null>(null);
+  // The level the auto path last settled on, so its thresholds can be sticky.
+  // Cleared while pinned, and on dataset switch, so neither a pinned level nor
+  // another tissue's level becomes auto's starting point.
+  const autoLevelRef = useRef<PolygonResolutionLevelType | null>(null);
 
   useEffect(() => {
     if (cellsDataState.cellAnnotationsCats.length > 0) {
@@ -563,9 +560,9 @@ export const useCellsLayer = (
   }, [parsedCellsShare, cellsDataState.cellAnnotationsCats, cellsDataState.cellAnnotationsSelection, setLayerVisibility]);
 
   // Shared-view restore: cell display settings (opacity, solid/outline, resolution,
-  // color overrides). Independent of data loading, applied once. Setting the
-  // resolution also marks the cell-count auto-default (above) as done for this
-  // dataset so it can't clobber the shared value. See utils/shareState.ts contract.
+  // color overrides). Independent of data loading, applied once. Links written
+  // before the zoom-driven mode existed carry a pinned low/medium/high, which
+  // restores as a pinned level. See utils/shareState.ts contract.
   const cellsSettingsRestoredRef = useRef(false);
   useEffect(() => {
     if (!parsedCellsShare || cellsSettingsRestoredRef.current || !selectedDatasetUUID) return;
@@ -573,12 +570,9 @@ export const useCellsLayer = (
     if (parsedCellsShare.opacity !== undefined) setPolygonOpacity(parsedCellsShare.opacity);
     if (parsedCellsShare.lineWidth !== undefined) setPolygonLineWidth(parsedCellsShare.lineWidth);
     if (parsedCellsShare.renderAs !== undefined) setCellsMenuAlignment(parsedCellsShare.renderAs);
-    if (parsedCellsShare.resolution !== undefined) {
-      setPolygonResolutionLevel(parsedCellsShare.resolution);
-      resolutionDefaultedRef.current.add(selectedDatasetUUID);
-    }
+    if (parsedCellsShare.resolution !== undefined) setPolygonResolutionMode(parsedCellsShare.resolution);
     if (parsedCellsShare.colors) setCellColorOverrides(parsedCellsShare.colors);
-  }, [parsedCellsShare, selectedDatasetUUID, setPolygonOpacity, setPolygonLineWidth, setCellsMenuAlignment, setPolygonResolutionLevel, setCellColorOverrides]);
+  }, [parsedCellsShare, selectedDatasetUUID, setPolygonOpacity, setPolygonLineWidth, setCellsMenuAlignment, setPolygonResolutionMode, setCellColorOverrides]);
 
   // Resets the active cell-annotation coloring back to "None" (all cells).
   const clearCellAnnotations = useCallback(() => {
@@ -617,87 +611,229 @@ export const useCellsLayer = (
     opacity: polygonOpacity,
     lineWidth: polygonLineWidth,
     renderAs: cellsMenuAlignment,
-    resolution: polygonResolutionLevel,
+    resolution: polygonResolutionMode,
     ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
-  }), [cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, polygonResolutionLevel, cellColorOverrides]);
+  }), [cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, polygonResolutionMode, cellColorOverrides]);
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'cells', serialize: serializeCellsShare, dropped: shareDropped }),
     [serializeCellsShare, shareDropped]
   );
 
-  useEffect(() => {
-    polygonWorkerRef.current = polygonWorker;
+  // --- Polygon worker: lifecycle ---
+  // Created per mount (NOT a module singleton: a terminate() in cleanup would
+  // leave a StrictMode remount, or any remount, with a dead worker).
+  const uuidRef = useRef<string | null>(selectedDatasetUUID);
+  uuidRef.current = selectedDatasetUUID;
+  const requestCounterRef = useRef(0);
+  const latestRequestRef = useRef<{ groups: number; base: number }>({ groups: 0, base: 0 });
+  // Which group mapping the worker currently holds per slot, so a rebuild driven
+  // only by pan/zoom doesn't re-post the (large) index arrays.
+  const groupsSentRef = useRef<unknown>(null);
+  const baseGroupsSentRef = useRef(false);
 
-    polygonWorker.onmessage = (event) => {
-      const { type, payload } = event.data;
-      if (type === 'SUCCESS') {
-        setBinaryPolygonData(payload);
-        setIsLoadingPolygonAnnotations(false);
+  useEffect(() => {
+    const worker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
+      type: 'module'
+    });
+    polygonWorkerRef.current = worker;
+
+    worker.onmessage = (event) => {
+      const { type, payload, slot, requestId, uuid } = event.data;
+      if (uuid !== uuidRef.current) return; // result for a tissue we've left
+
+      if (type === 'INIT_DONE') {
+        setGeomInfo({ uuid, nCells: payload.nCells, cellSizeWorld: payload.cellSizeWorld });
+        return;
       }
-      else if (type === 'ERROR') {
+      if (type === 'SUCCESS') {
+        // Drop out-of-order results: a fast pan can queue several builds.
+        if (requestId !== latestRequestRef.current[slot as 'groups' | 'base']) return;
+        if (slot === 'groups') {
+          setBinaryPolygonData(payload);
+          setIsLoadingPolygonAnnotations(false);
+        } else {
+          setBaseBinaryPolygonData(payload);
+        }
+        return;
+      }
+      if (type === 'ERROR') {
         console.error('Polygon Worker Error:', payload);
-        setIsLoadingPolygonAnnotations(false);
+        if (slot !== 'base') setIsLoadingPolygonAnnotations(false);
       }
     };
 
-    polygonWorker.onerror = (err) => {
+    worker.onerror = (err) => {
       console.error('Polygon Worker encountered an error:', err);
       setIsLoadingPolygonAnnotations(false);
-    }
-
-    // base-geometry worker (all polygons in cell-index order, annotation-agnostic)
-    baseWorkerRef.current = expressionWorker;
-    expressionWorker.onmessage = (event) => {
-      const { type, payload } = event.data;
-      if (type === 'SUCCESS') setBaseBinaryPolygonData(payload);
-      else if (type === 'ERROR') console.error('Base Polygon Worker Error:', payload);
-    };
-    expressionWorker.onerror = (err) => {
-      console.error('Base Polygon Worker encountered an error:', err);
     };
 
     return () => {
-      polygonWorker.terminate();
+      worker.terminate();
       polygonWorkerRef.current = null;
-      expressionWorker.terminate();
-      baseWorkerRef.current = null;
     };
   }, []);
 
+  // --- Polygon worker: hand it this dataset's geometry, once ---
+  // All vertices for all cells are still downloaded and sent in full; what
+  // changes per rebuild is only which of them get turned into GPU buffers.
+  // Ownership then moves to the worker: this side releases its reference so the
+  // array isn't resident twice (see releasePolygonCoords). Not a transfer list —
+  // StrictMode double-invokes this effect, and the second run would post an
+  // already-detached buffer, silently yielding zero cells.
   useEffect(() => {
-    if (!polygonCoords || !cellsDataState?.cellAnnotationsCodes || !polygonWorkerRef.current) return;
-    const resolution = polygonResolutionOptions[polygonResolutionLevel];
-    setIsLoadingPolygonAnnotations(true);
+    const worker = polygonWorkerRef.current;
+    if (!worker || !selectedDatasetUUID || !polygonOffset || !polygonCoords?.length) return;
 
-    polygonWorkerRef.current.postMessage({
+    setBinaryPolygonData(null);
+    setBaseBinaryPolygonData(null);
+    setGeomInfo(null);
+    setCullState(null);
+    autoLevelRef.current = null;
+    groupsSentRef.current = null;
+    baseGroupsSentRef.current = false;
+
+    worker.postMessage({
+      type: 'INIT',
+      uuid: selectedDatasetUUID,
       polygonCoords,
       polygonOffset,
-      resolutionLevel: resolution,
-      separatedCellAnnotationsCodes: cellsDataState.cellAnnotationsCodes
     });
-  }, [polygonCoords, polygonOffset, polygonResolutionLevel, cellsDataState?.cellAnnotationsCodes]);
+    releasePolygonCoords();
+  }, [selectedDatasetUUID, polygonCoords, polygonOffset, releasePolygonCoords]);
 
-  // Build the base polygon geometry (all cells in cell-index order) whenever the
-  // polygon coordinates are available. This is annotation-agnostic and always
-  // kept ready, so any coloring source — cell annotations, the counts overlay, or
-  // transcripts-layer gene scores — can render polygons the instant it activates
-  // without waiting on annotation grouping.
+  // The deck canvas is 100vw x 100vh, so the world-space view rect depends on the
+  // window size as well as the camera. Resizing doesn't necessarily emit a
+  // viewState change, so it needs its own trigger.
+  const [resizeTick, setResizeTick] = useState(0);
   useEffect(() => {
-    if (!polygonCoords || polygonCoords.length === 0 || !polygonOffset || !baseWorkerRef.current) {
+    const onResize = () => setResizeTick(t => t + 1);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // --- Which cells to build, and at what vertex count ---
+  // A pinned level is STATIC: every cell, at that level, built once and left
+  // alone — pan and zoom change nothing. Only "auto" tracks the camera, and only
+  // there is the view-window cull applied. The built rect is padded, so a rebuild
+  // is only needed when the level changes or the viewport leaves the rect already
+  // built — panning within the padding reuses the geometry already on the GPU.
+  useEffect(() => {
+    if (!selectedDatasetUUID || !geomReady) return;
+
+    if (polygonResolutionMode !== 'auto') {
+      autoLevelRef.current = null;
+      setCullState(prev => (
+        prev && prev.level === polygonResolutionMode && !prev.bounds
+          ? prev
+          : { level: polygonResolutionMode, bounds: null }
+      ));
       return;
     }
-    const n = Math.round(polygonCoords.length / polygonOffset);
-    if (n <= 0) return;
-    const inOrderIndices = new Array(n);
-    for (let i = 0; i < n; i++) inOrderIndices[i] = i;
-    const resolution = polygonResolutionOptions[polygonResolutionLevel];
-    baseWorkerRef.current.postMessage({
-      polygonCoords,
-      polygonOffset,
-      resolutionLevel: resolution,
-      separatedCellAnnotationsCodes: { 0: inOrderIndices },
+
+    const apply = () => {
+      const zoom = viewZoomScalar(viewStateDetail);
+      const level = zoom === null
+        ? 'low'
+        : autoPolygonResolution(
+            cellSizeWorld, zoom, POLYGON_AUTO_RESOLUTION_PX,
+            autoLevelRef.current, POLYGON_AUTO_RESOLUTION_HYSTERESIS
+          );
+      autoLevelRef.current = level;
+
+      const viewBounds = viewportWorldBounds(viewStateDetail, window.innerWidth, window.innerHeight);
+      // Low resolution is cheap enough to draw the whole tissue, and it is what
+      // "zoomed out" looks like anyway — culling there would only cause churn.
+      // No camera yet (image still loading) also falls back to no culling.
+      const bounds = level === 'low' || !viewBounds
+        ? null
+        : padBounds(viewBounds, POLYGON_CULL_PADDING, cellSizeWorld);
+
+      setCullState(prev => {
+        if (prev && prev.level === level) {
+          if (!bounds && !prev.bounds) return prev;
+          if (bounds && prev.bounds && viewBounds && boundsContain(prev.bounds, viewBounds)) return prev;
+        }
+        return { level, bounds };
+      });
+    };
+
+    const timer = window.setTimeout(apply, POLYGON_CULL_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [viewStateDetail, polygonResolutionMode, cellSizeWorld, geomReady, selectedDatasetUUID, resizeTick]);
+
+  // The annotation grouping to build: one index array per category, or the
+  // sentinel 'all' for continuous annotations (a single group over every cell —
+  // sending 1M explicit indices for that would be pure waste).
+  const groupsPayload = useMemo<Record<number, number[]> | 'all' | null>(() => {
+    if (cellsDataState.annotationType === 'continuous') return 'all';
+    const codes = cellsDataState.cellAnnotationsCodes;
+    return codes && Object.keys(codes).length > 0 ? codes : null;
+  }, [cellsDataState.annotationType, cellsDataState.cellAnnotationsCodes]);
+
+  // --- Build the annotation-grouped geometry ---
+  useEffect(() => {
+    const worker = polygonWorkerRef.current;
+    if (!worker || !selectedDatasetUUID || !geomReady || !cullState) return;
+
+    if (!groupsPayload) {
+      setBinaryPolygonData(null);
+      groupsSentRef.current = null;
+      return;
+    }
+
+    if (groupsSentRef.current !== groupsPayload) {
+      groupsSentRef.current = groupsPayload;
+      worker.postMessage({
+        type: 'SET_GROUPS', uuid: selectedDatasetUUID, slot: 'groups', groups: groupsPayload
+      });
+      // Only an annotation change gets the sidebar spinner; a pan/zoom rebuild
+      // would otherwise flash it on every gesture.
+      setIsLoadingPolygonAnnotations(true);
+    }
+
+    const requestId = ++requestCounterRef.current;
+    latestRequestRef.current.groups = requestId;
+    worker.postMessage({
+      type: 'BUILD',
+      uuid: selectedDatasetUUID,
+      slot: 'groups',
+      requestId,
+      resolutionLevel: polygonResolutionOptions[cullState.level],
+      viewBounds: cullState.bounds,
     });
-  }, [polygonCoords, polygonOffset, polygonResolutionLevel]);
+  }, [groupsPayload, cullState, selectedDatasetUUID, geomReady]);
+
+  // --- Build the base (annotation-agnostic) geometry ---
+  // Only while the counts/gene-score overlay is actually drawing from it. It is
+  // the same full writePolygon pass as the grouped build, so keeping it warm
+  // would double the work of every pan/zoom rebuild and allocate a second
+  // complete geometry set that no layer uploads. Re-arming on activation costs
+  // one build, dwarfed by the per-gene expression fetch that mode already awaits.
+  useEffect(() => {
+    const worker = polygonWorkerRef.current;
+    if (!expressionActive) {
+      setBaseBinaryPolygonData(null);
+      baseGroupsSentRef.current = false;
+      return;
+    }
+    if (!worker || !selectedDatasetUUID || !geomReady || !cullState) return;
+
+    if (!baseGroupsSentRef.current) {
+      baseGroupsSentRef.current = true;
+      worker.postMessage({ type: 'SET_GROUPS', uuid: selectedDatasetUUID, slot: 'base', groups: 'all' });
+    }
+
+    const requestId = ++requestCounterRef.current;
+    latestRequestRef.current.base = requestId;
+    worker.postMessage({
+      type: 'BUILD',
+      uuid: selectedDatasetUUID,
+      slot: 'base',
+      requestId,
+      resolutionLevel: polygonResolutionOptions[cullState.level],
+      viewBounds: cullState.bounds,
+    });
+  }, [expressionActive, cullState, selectedDatasetUUID, geomReady]);
 
 
   // Continuous color gradient for the CURRENTLY selected continuous annotation:
@@ -734,6 +870,15 @@ export const useCellsLayer = (
     [expressionActive, expressionOverride?.values, expressionOverride?.range]
   );
 
+  // At the "low" auto level a cell covers only a couple of screen pixels, where its
+  // outline and its fill are the same handful of pixels — but PathLayer expands
+  // every segment into a lineWidth-wide quad, so outline mode costs ~2.4x the
+  // triangles and ~6x the alpha-blended fill of SolidPolygonLayer for an identical
+  // picture. Drawing outlines as fills at that zoom is the cheap half of an
+  // indistinguishable pair. Only in auto mode: a pinned level stays literal.
+  const flattenOutlineToFill = polygonResolutionMode === 'auto' && cullState?.level === 'low';
+  const drawFilled = cellsMenuAlignment === 'solid' || flattenOutlineToFill;
+
   const polygonLayers = useMemo(() => {
     // --- EXPRESSION OVERLAY ("view as counts"): one layer over all cells in
     // cell-index order, colored by the focused gene's expression. Overrides the
@@ -743,21 +888,23 @@ export const useCellsLayer = (
       // counts or scores mode); render the base geometry in neutral grey until the
       // per-cell values arrive so polygons are visible immediately.
       const colors = expressionColors;
-      const { positions, startIndices, length } = baseBinaryPolygonData['0'];
+      const { positions, startIndices, cellIndices, length } = baseBinaryPolygonData['0'];
+      // Polygon index is a position in THIS buffer, not a cell index — the view
+      // cull drops cells — so every per-cell lookup goes through cellIndices.
       const getExpressionColor = (_: unknown, info: { index: number }): [number, number, number] => {
         if (!colors) return [128, 128, 128];
-        const o = info.index * 3;
+        const o = cellIndices[info.index] * 3;
         if (o + 2 >= colors.length) return [128, 128, 128];
         return [colors[o], colors[o + 1], colors[o + 2]];
       };
       const values = expressionOverride?.values ?? null;
       const geneLabel = expressionOverride?.gene ?? '';
       const getExpressionTooltipText = (info: { index: number }): string => {
-        const v = values ? values[info.index] : NaN;
+        const v = values ? values[cellIndices[info.index]] : NaN;
         return `${geneLabel}: ${formatContinuousValue(v)}`;
       };
 
-      if (cellsMenuAlignment === 'solid') {
+      if (drawFilled) {
         return [new SolidPolygonLayer({
           id: 'cells-expression',
           data: { length, startIndices, attributes: { getPolygon: { value: positions, size: 2 } } },
@@ -775,7 +922,7 @@ export const useCellsLayer = (
           useDevicePixels: false,
           //@ts-ignore
           onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getExpressionTooltipText(info)),
-          updateTriggers: { getFillColor: [colors], getLineColor: [colors] },
+          updateTriggers: { getFillColor: [colors, cellIndices], getLineColor: [colors, cellIndices] },
         })];
       }
       return [new PathLayer({
@@ -796,7 +943,7 @@ export const useCellsLayer = (
         autoHighlight: true,
         //@ts-ignore
         onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getExpressionTooltipText(info)),
-        updateTriggers: { getColor: [colors] },
+        updateTriggers: { getColor: [colors, cellIndices] },
       })];
     }
 
@@ -808,9 +955,10 @@ export const useCellsLayer = (
     // --- CONTINUOUS PATH: one layer over all cells, per-cell viridis color ---
     if (cellsDataState.annotationType === 'continuous' && continuousCellColors && binaryPolygonData['0']) {
       const colors = continuousCellColors;
-      const { positions, startIndices, length } = binaryPolygonData['0'];
+      const { positions, startIndices, cellIndices, length } = binaryPolygonData['0'];
+      // See the expression path above: polygon index -> cell index via cellIndices.
       const getContinuousColor = (_: unknown, info: { index: number }): [number, number, number] => {
-        const o = info.index * 3;
+        const o = cellIndices[info.index] * 3;
         if (o + 2 >= colors.length) return [128, 128, 128];
         return [colors[o], colors[o + 1], colors[o + 2]];
       };
@@ -818,11 +966,11 @@ export const useCellsLayer = (
       const continuousValues = cellsDataState.continuousValues;
       const continuousLabel = cellsDataState.cellAnnotationsSelection?.label ?? '';
       const getContinuousTooltipText = (info: { index: number }): string => {
-        const v = continuousValues ? continuousValues[info.index] : NaN;
+        const v = continuousValues ? continuousValues[cellIndices[info.index]] : NaN;
         return `${continuousLabel}: ${formatContinuousValue(v)}`;
       };
 
-      if (cellsMenuAlignment === 'solid') {
+      if (drawFilled) {
         layers.push(new SolidPolygonLayer({
           id: 'cells-continuous',
           data: { length, startIndices, attributes: { getPolygon: { value: positions, size: 2 } } },
@@ -840,7 +988,7 @@ export const useCellsLayer = (
           useDevicePixels: false,
           //@ts-ignore
           onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getContinuousTooltipText(info)),
-          updateTriggers: { getFillColor: [colors], getLineColor: [colors] },
+          updateTriggers: { getFillColor: [colors, cellIndices], getLineColor: [colors, cellIndices] },
         }));
       } else {
         layers.push(new PathLayer({
@@ -861,7 +1009,7 @@ export const useCellsLayer = (
           autoHighlight: true,
           //@ts-ignore
           onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getContinuousTooltipText(info)),
-          updateTriggers: { getColor: [colors] },
+          updateTriggers: { getColor: [colors, cellIndices] },
         }));
       }
       return layers;
@@ -876,7 +1024,7 @@ export const useCellsLayer = (
       const dataKey = key as keyof typeof binaryPolygonData
       const { positions, startIndices, length } = binaryPolygonData[dataKey];
 
-      if (cellsMenuAlignment === 'solid') {
+      if (drawFilled) {
         layers.push(new SolidPolygonLayer({
           id: annotationValue,
           data: {
@@ -888,7 +1036,7 @@ export const useCellsLayer = (
           getLineColor: fillColor,
           getFillColor: fillColor,
           opacity: polygonOpacity,
-          filled: (cellsMenuAlignment === 'solid'),
+          filled: true,
           positionFormat: 'XY',
           pickable: true,
           _normalize: false,
@@ -927,7 +1075,21 @@ export const useCellsLayer = (
     }
 
     return layers;
-  }, [binaryPolygonData, baseBinaryPolygonData, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType, cellsDataState.cellAnnotationsSelection, expressionActive, expressionColors, expressionOverride?.values, expressionOverride?.gene]);
+  }, [binaryPolygonData, baseBinaryPolygonData, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, drawFilled, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType, cellsDataState.cellAnnotationsSelection, expressionActive, expressionColors, expressionOverride?.values, expressionOverride?.gene]);
+
+  // Polygons currently uploaded to the GPU, for the settings readout. Counts only
+  // the groups whose layer is actually visible, matching what's on screen.
+  const renderedPolygonCount = useMemo(() => {
+    const data = expressionActive ? baseBinaryPolygonData : binaryPolygonData;
+    if (!data) return 0;
+    const perCategory = !expressionActive && cellsDataState.annotationType !== 'continuous';
+    let total = 0;
+    for (const key in data) {
+      if (perCategory && layerVisibility[parseInt(key)] === false) continue;
+      total += data[key].length;
+    }
+    return total;
+  }, [expressionActive, baseBinaryPolygonData, binaryPolygonData, cellsDataState.annotationType, layerVisibility]);
 
   // Parent-level accordion grouping, hoisted so the legend header can offer
   // collapse/expand-all controls (only meaningful when groups are present).
@@ -1370,20 +1532,35 @@ export const useCellsLayer = (
         </Typography>
         <ToggleButtonGroup
           color="primary"
-          value={polygonResolutionLevel as PolygonResolutionLevelType}
+          value={polygonResolutionMode as PolygonResolutionModeType}
           exclusive
           onChange={handlePolygonResolutionChange}
           size="small"
         >
+          <ToggleButton value="auto">Auto</ToggleButton>
           <ToggleButton value="low">Low</ToggleButton>
           <ToggleButton value="medium">Medium</ToggleButton>
           <ToggleButton value="high">High</ToggleButton>
         </ToggleButtonGroup>
       </Box>
 
-      {polygonResolutionLevel === 'high' && nCells > 1_000_000 && (
+      <Typography variant="caption" sx={{ display: 'block', mt: 1, opacity: 0.7 }}>
+        {polygonResolutionMode === 'auto'
+          ? `Vertex detail follows the zoom level — currently ${cullState?.level ?? '…'}. ` +
+            (cullState?.bounds
+              ? `Only cells in view are drawn (${renderedPolygonCount.toLocaleString()} of ${nCells.toLocaleString()}).`
+              : `All ${nCells.toLocaleString()} cells are drawn.`) +
+            (flattenOutlineToFill && cellsMenuAlignment === 'outline'
+              ? ' Outlines are drawn filled at this zoom, where a cell is only a few pixels wide.'
+              : '')
+          : `Pinned: all ${nCells.toLocaleString()} cells are drawn at this detail, unchanged by zoom.`}
+      </Typography>
+
+      {polygonResolutionMode === 'high' && nCells > 500_000 && (
         <Alert severity="warning" sx={{ mt: 2 }}>
-          High resolution with over 1 million cells will incur significant performance costs.
+          High resolution pinned over 500,000 cells renders every vertex at once and
+          will incur significant performance costs. Auto keeps the same detail when
+          zoomed in while drawing only the cells in view.
         </Alert>
       )}
     </Box>

@@ -123,6 +123,10 @@ export type binaryPolygonDataType = {
   [key: string]: {
     positions: Float32Array;
     startIndices: Uint32Array;
+    // Original cell index of each polygon in this buffer. Polygon index no
+    // longer equals cell index once the view-window cull drops cells, so
+    // per-cell coloring/tooltips must go through this mapping.
+    cellIndices: Uint32Array;
     length: number;
   }
 }
@@ -147,6 +151,20 @@ export type polygonResolutionOptionsType = {
 }
 
 export type PolygonResolutionLevelType = keyof polygonResolutionOptionsType;
+
+// What the user picked in the cells settings: a pinned level, or "auto" (the
+// default) which derives the level from the current zoom.
+export type PolygonResolutionModeType = 'auto' | PolygonResolutionLevelType;
+
+// World-space view rect as [minX, minY, maxX, maxY].
+export type WorldBounds = [number, number, number, number];
+
+// The geometry parameters actually handed to the polygon worker: the resolution
+// level in force, and the view rect to cull to (null = every cell).
+export type PolygonCullStateType = {
+  level: PolygonResolutionLevelType;
+  bounds: WorldBounds | null;
+};
 
 
 // transcripts layer

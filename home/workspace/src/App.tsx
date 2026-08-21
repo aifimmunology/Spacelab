@@ -290,12 +290,14 @@ const App: React.FC = () => {
   // its own hook; cellsLayerVisible (the eye toggle) stays here and is passed in.
   // The transcripts "view as counts" mode drives the expression override below;
   // selecting a cell annotation exits counts mode (most-recent action wins).
+  // image.viewState.detail is passed in so the cell polygons can pick their vertex
+  // resolution from the zoom level and skip cells outside the view window.
   const cells = useCellsLayer(selectedDatasetUUID, cellsLayerVisible, sliceValue('cells'), {
     active: expressionActive,
     values: expressionValues,
     range: expressionRange,
     gene: expressionGene,
-  }, exitCountsMode);
+  }, exitCountsMode, image.viewState?.detail);
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
   // layer hook, so it gets its own slice. serialize captures the current toggles;

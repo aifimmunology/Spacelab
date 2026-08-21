@@ -89,6 +89,44 @@ export const polygonResolutionOptions = {
   high: [50, 1],
 } as polygonResolutionOptionsType;
 
+// --- Zoom-driven cell-polygon resolution ("Auto" in the cells settings) ---
+// A cell is ~8-9 µm across, which the app scales to ~40 world units
+// (omeTiffScaleFactor). Its on-screen size is that extent x 2^zoom, and the
+// vertex budget only pays off once each polygon edge covers more than a pixel or
+// two. These are the on-screen cell diameters (in CSS pixels) at which the next
+// resolution level starts to be worth its vertices.
+//
+// `medium` is also where outline mode goes back to real outlines (below it,
+// outlines are drawn as fills — see flattenOutlineToFill in CellsLayer), so it
+// doubles as the zoom at which cell shape becomes readable. Each halving of this
+// number pushes that transition one full zoom level further out: at a 40-unit
+// cell extent, 8px triggers around zoom -2.3, 5px around -3.0, 4px around -3.3.
+export const POLYGON_AUTO_RESOLUTION_PX = { medium: 5, high: 24 };
+
+// Hysteresis on the level above: a level is entered at its threshold but only
+// left once the cell shrinks to this fraction of it. Each boundary is
+// load-bearing for three things at once — vertex count, whether culling is on,
+// and (at low) whether outlines draw as fills — so bare thresholds let a user
+// scrolling back and forth near one thrash full two-slot rebuilds and pop the
+// rendering between outline and fill. The debounce collapses a single gesture;
+// only a sticky band handles repeated ones.
+export const POLYGON_AUTO_RESOLUTION_HYSTERESIS = 0.75;
+
+// Fallback cell extent in world units (~8.5 µm x omeTiffScaleFactor) used when a
+// dataset's measured extent is degenerate or non-finite. The measurement must
+// never gate rendering — see geomReady in CellsLayer.
+export const POLYGON_NOMINAL_CELL_EXTENT = 40;
+
+// At medium/high resolution only the cells inside the view rect are uploaded to
+// the GPU. The rect is grown by this fraction of its own width/height so a small
+// pan reuses the geometry already built instead of rebuilding, and so the edges
+// of the viewport don't go blank mid-gesture.
+export const POLYGON_CULL_PADDING = 0.4;
+
+// Quiet period after the last pan/zoom event before polygons are rebuilt, so a
+// drag or a scroll-wheel zoom rebuilds once on settle rather than every frame.
+export const POLYGON_CULL_DEBOUNCE_MS = 150;
+
 
 // Default per-channel colors for the OME-Zarr image layer, applied by channel
 // index — overrides the color baked into each dataset's omero metadata, so the

@@ -121,7 +121,16 @@ export const useCellsLayer = (
   // picked one level for the whole session regardless of what was on screen.
   const [polygonResolutionMode, setPolygonResolutionMode] = usePerDatasetState<PolygonResolutionModeType>(selectedDatasetUUID, 'auto');
 
-  const { polygonOffset, polygonCoords, releasePolygonCoords, loading: polygonLoading } = usePolygonData(ROOT_URL, selectedDatasetUUID);
+  // The tissue image resolving is what unblocks the app, and ImageLayer sets the
+  // view state in the same tick it sets the loader — so a non-null view state is
+  // the "image zarr is up, app is interactive" signal. Cell polygons (the app's
+  // largest download) start only after that and stream in behind the image.
+  const imageReady = !!viewStateDetail;
+
+  const {
+    polygonOffset, polygonCoords, releasePolygonCoords,
+    loading: polygonFetching, error: polygonError,
+  } = usePolygonData(ROOT_URL, selectedDatasetUUID, imageReady);
 
   const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<CellAnnotationOptionType[]>([]);
   const [isLoadingAnnotations, setIsLoadingAnnotations] = useState<boolean>(false);
@@ -473,6 +482,12 @@ export const useCellsLayer = (
     ? measuredCellSize
     : POLYGON_NOMINAL_CELL_EXTENT;
 
+  // Cells can't be drawn yet, but the tissue is already interactive. Covers the
+  // whole background pipeline — the vertex download AND the worker's indexing
+  // pass — so the UI reports one honest state instead of a gap between them.
+  // An outright failure (no cells/ group, CORS) ends it rather than spinning.
+  const cellsGeometryLoading = !!selectedDatasetUUID && imageReady && !geomReady && !polygonError;
+
   // Which cells to build, and at what vertex count — the parameters actually in
   // force, recomputed on a debounce after the camera settles (see below).
   const [cullState, setCullState] = useState<PolygonCullStateType | null>(null);
@@ -673,6 +688,20 @@ export const useCellsLayer = (
     };
   }, []);
 
+  // --- Drop the previous tissue's geometry the moment the selection changes ---
+  // Keyed on the uuid alone, NOT on the arrival of new vertices: the new tissue's
+  // polygons now load behind its image, so anything gated on them would leave the
+  // old tissue's cell layers drawn over the new image for the whole download.
+  useEffect(() => {
+    setBinaryPolygonData(null);
+    setBaseBinaryPolygonData(null);
+    setGeomInfo(null);
+    setCullState(null);
+    autoLevelRef.current = null;
+    groupsSentRef.current = null;
+    baseGroupsSentRef.current = false;
+  }, [selectedDatasetUUID]);
+
   // --- Polygon worker: hand it this dataset's geometry, once ---
   // All vertices for all cells are still downloaded and sent in full; what
   // changes per rebuild is only which of them get turned into GPU buffers.
@@ -683,14 +712,6 @@ export const useCellsLayer = (
   useEffect(() => {
     const worker = polygonWorkerRef.current;
     if (!worker || !selectedDatasetUUID || !polygonOffset || !polygonCoords?.length) return;
-
-    setBinaryPolygonData(null);
-    setBaseBinaryPolygonData(null);
-    setGeomInfo(null);
-    setCullState(null);
-    autoLevelRef.current = null;
-    groupsSentRef.current = null;
-    baseGroupsSentRef.current = false;
 
     worker.postMessage({
       type: 'INIT',
@@ -1200,10 +1221,20 @@ export const useCellsLayer = (
           size="small"
           isOptionEqualToValue={(option, value) => option.value === value.value}
         />
-        {isLoadingPolygonAnnotations && (<Box sx={{ mt: 1, mb: 1 }}><CustomLoadingCircle size={24} text={'Loading cells...'}></CustomLoadingCircle></Box>)}
+        {/* The geometry download is the outer wait: while it runs, an annotation
+            can already be picked and will draw the moment the vertices land. */}
+        {cellsGeometryLoading ? (
+          <Box sx={{ mt: 1, mb: 1 }}>
+            <CustomLoadingCircle size={24} text={'Loading cell polygons...'} />
+          </Box>
+        ) : isLoadingPolygonAnnotations && (
+          <Box sx={{ mt: 1, mb: 1 }}>
+            <CustomLoadingCircle size={24} text={'Loading cells...'} />
+          </Box>
+        )}
       </Box>
 
-      {!cellsDataState.cellAnnotationsSelection && !isLoadingPolygonAnnotations && (
+      {!cellsDataState.cellAnnotationsSelection && !isLoadingPolygonAnnotations && !cellsGeometryLoading && (
         <Box sx={{
           display: 'flex',
           flexDirection: 'column',
@@ -1570,7 +1601,10 @@ export const useCellsLayer = (
     layers: polygonLayers,
     renderControls,
     renderSettings,
-    polygonLoading,
+    // Background progress, NOT a gate: the tissue page renders without waiting on
+    // it. Drives the on-canvas indicator so cells appearing late is legible.
+    cellsGeometryLoading,
+    polygonFetching,
     // exposed for the image export + cells badge in deckLayers
     cellsDataState,
     cellAnnotationsColorMap,

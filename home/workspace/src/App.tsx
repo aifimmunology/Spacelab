@@ -494,7 +494,10 @@ const App: React.FC = () => {
             onClearSavedViews={onClearSavedViews}
             shareBase={SHARE_BASE}
           />
-        ) : cells.polygonLoading || !image.loader || !image.viewState ? (
+        ) : !image.loader || !image.viewState ? (
+          // Only the tissue image blocks the page. Cell polygons are the largest
+          // download in the app and now stream in behind it (see usePolygonData's
+          // `enabled`), reported by the on-canvas indicator below instead.
           <TissueLoadingScreen heightOffset={HEADER_HEIGHT} />
         ) : (
           <Box sx={{ position: 'relative', width: '100vw', height: `calc(100dvh - ${uiHidden ? 0 : HEADER_HEIGHT}px)` }}>
@@ -518,7 +521,7 @@ const App: React.FC = () => {
                 </IconButton>
               </Tooltip>
             )}
-            {image.tilesLoading && (
+            {(image.tilesLoading || cells.cellsGeometryLoading) && (
               <Box
                 sx={{
                   position: 'absolute',
@@ -535,7 +538,12 @@ const App: React.FC = () => {
                   pointerEvents: 'none',
                 }}
               >
-                <CustomLoadingCircle size={16} text="loading image tiles…" />
+                {/* Cell geometry is the longer of the two waits, so it wins the
+                    label when both are in flight. */}
+                <CustomLoadingCircle
+                  size={16}
+                  text={cells.cellsGeometryLoading ? 'loading cell polygons…' : 'loading image tiles…'}
+                />
               </Box>
             )}
             {!uiHidden && (

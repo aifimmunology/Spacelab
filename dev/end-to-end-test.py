@@ -293,7 +293,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--deploy-only", action="store_true", help='Use existint data to deploy test app, skipping processing')
-    ap.add_argument("--stress-test"), action="store_true", help='Deploy test app with large data set for stress testing.')
+    ap.add_argument("--stress-test", action="store_true", help='Deploy test app with large data set for stress testing.')
     args = ap.parse_args()
 
     if not validate_account():

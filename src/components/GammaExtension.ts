@@ -13,9 +13,9 @@ import { LayerExtension } from '@deck.gl/core';
 // padded to the shader's fixed 6-channel array with 1.0 (no-op) for unused slots.
 //
 // This targets the viv 0.18 extension API (luma.gl v8: GLSL uniform arrays +
-// model.setUniforms), which is the version the app bundles (see
-// merge_dependencies.js / home/workspace/package.json). apply_contrast_limits is
-// defined by viv's core channel-intensity shader module, so it's in scope here.
+// model.setUniforms), which is the version the app bundles (see package.json).
+// apply_contrast_limits is defined by viv's core channel-intensity shader
+// module, so it's in scope here.
 
 const MAX_CHANNELS = 6;
 

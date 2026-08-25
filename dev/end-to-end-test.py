@@ -274,14 +274,36 @@ def poll_upload_files(uuids: list[str]) -> list[str]:
         return res
 
 
+def stage_app_dir() -> str:
+    '''Copy the app source into a home/workspace/ staging tree for HISE.
+
+    The repo used to keep the app under home/workspace/; it now uses a standard
+    root layout (src/, public/, index.html at the repo root). The HISE deckgl
+    template still receives one self-contained application directory, so stage
+    the app files into a temp dir shaped like the old layout.
+    '''
+    staging_root = os.path.join(OUT_PATH, 'deploy_staging')
+    app_dir = os.path.join(staging_root, 'home/workspace')
+    if os.path.exists(staging_root):
+        shutil.rmtree(staging_root)
+    os.makedirs(app_dir)
+    for d in ('src', 'public'):
+        shutil.copytree(os.path.join(REPO_PATH, d), os.path.join(app_dir, d))
+    for f in ('index.html', 'package.json', 'bun.lock', 'dataset_config.json',
+              'tsconfig.json', 'tsconfig.node.json', 'vite.config.ts'):
+        shutil.copy2(os.path.join(REPO_PATH, f), app_dir)
+    return app_dir
+
+
 def deploy_app(title: str, uuids: list[str]) -> str:
     '''Deploy the app'''
+    app_dir = stage_app_dir()
     resp = hp.save_visualization_app(
         study_space_id=STUDY_SPACE_UUID,
         application_files=[],
-        title=title, 
-        application_dirs=[os.path.join(REPO_PATH,'home/workspace/')],
-        png_image=os.path.join(REPO_PATH, 'home/workspace/public/multi-tissue-page.png'),
+        title=title,
+        application_dirs=[app_dir + '/'],
+        png_image=os.path.join(REPO_PATH, 'docs/images/multi-tissue-page.png'),
         data_mount_path='fountain_of_data',
         data_source_file_ids=uuids,
         build_template_name='deckgl',

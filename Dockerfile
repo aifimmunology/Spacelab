@@ -1,53 +1,36 @@
-# Multi-stage Dockerfile for deck.gl demo with Vite + Express + Bun
-
-ARG APP_PATH=/home/workspace
+# Multi-stage Dockerfile for the spatial-data-explorer (Vite + Express + Bun)
 
 # Stage 1: Build frontend with Vite
 FROM oven/bun:1 AS builder
 
-ARG APP_PATH
+WORKDIR /app
 
-# Copy source files
-COPY "${APP_PATH}/" "${APP_PATH}/"
+# Install dependencies first so the layer caches across source-only changes
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
 
-# Copy and merge package dependencies
-COPY package.json merge_dependencies.js ./
-RUN node merge_dependencies.js "${APP_PATH}"
+# Copy build configuration and source
+COPY tsconfig.json tsconfig.node.json vite.config.ts index.html ./
+COPY public ./public
+COPY src ./src
 
-WORKDIR "${APP_PATH}"
-
-# Install all dependencies (including devDependencies for build)
-RUN bun install
-
-# Copy other build files
-COPY tsconfig.json tsconfig.node.json vite.config.ts ./
-
-# Install typescript for running tsc
-RUN bun install -g typescript
-
-# Build frontend with Vite
+# Typecheck (tsc) and build the frontend (vite)
 RUN bun run build
 
 # Stage 2: Production runtime with Bun
 FROM oven/bun:1-alpine
 
-ARG APP_PATH
+WORKDIR /app
 
-WORKDIR "${APP_PATH}"
-
-# Copy package files and bun lockfile generated from builder stage
-COPY --from=builder "${APP_PATH}/package.json" "${APP_PATH}/bun.lock*" ./
-
-# Install dependencies
+# Install production dependencies only, from the same lockfile
+COPY package.json bun.lock ./
 RUN bun install --production --frozen-lockfile
 
 # Copy built frontend from builder stage
-COPY --from=builder "${APP_PATH}/dist" ./dist
-
-COPY "${APP_PATH}/public/" ./public/
+COPY --from=builder /app/dist ./dist
 
 # Copy server file
-COPY server.js tsconfig.json tsconfig.node.json vite.config.ts ./
+COPY server.js ./
 
 # Health check using Bun
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \

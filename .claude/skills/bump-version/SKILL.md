@@ -17,13 +17,13 @@ convention — then push the branch and open a pull request.
 ## Files this touches (paths relative to the app root `apps/spatial-data-explorer/`)
 
 - `package.json` — the `"version": "X.Y.Z"` field
-- `home/workspace/src/config/constants.ts` — `export const APP_VERSION = 'X.Y.Z';`
+- `src/config/constants.ts` — `export const APP_VERSION = 'X.Y.Z';`
 - `CHANGELOG.md` — the version changelog list (at the repo root)
 
 ## Steps
 
 1. **Read the current version** from `package.json` (`"version"`). Confirm
-   `home/workspace/src/config/constants.ts` `APP_VERSION` matches; if they differ,
+   `src/config/constants.ts` `APP_VERSION` matches; if they differ,
    stop and tell the user.
 
 2. **Compute the next version** by incrementing the requested part (default
@@ -61,7 +61,7 @@ convention — then push the branch and open a pull request.
 6. **Commit** the three files (do not stage unrelated changes) on the current
    branch:
    ```bash
-   git add package.json home/workspace/src/config/constants.ts CHANGELOG.md
+   git add package.json src/config/constants.ts CHANGELOG.md
    git commit -m "version, readme
 
    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"

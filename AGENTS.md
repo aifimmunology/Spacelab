@@ -41,7 +41,7 @@ imagery and single-cell data over it. Understanding the biology matters for judg
 - **State**: `usePerDatasetState` keeps a per-UUID state map so switching between tissues
   preserves settings.
 
-Key files: `home/workspace/src/{App.tsx, components/*, workers/*, utils/*, config/*}`.
+Key files: `src/{App.tsx, components/*, workers/*, utils/*, config/*}`.
 
 Because a single categorical recolor or resolution change can touch geometry for a million
 cells, the cost of a mistake is not "a little slow" — it is **hundreds of MB of transient
@@ -124,7 +124,7 @@ AI-written code tends to over-comment. Flag and suggest trimming:
 For each finding:
 
 > **[Severity: Critical | High | Medium | Low] Short title**
-> `home/workspace/src/path:line`
+> `src/path:line`
 > **What breaks:** the defect and the input/state that triggers it (be specific about dataset
 > scale where relevant — "at ~1M cells this clones ~N00 MB").
 > **Suggested fix:** concrete change, ideally a diff.

@@ -2,17 +2,6 @@ import { defineConfig, type PluginOption, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import express from 'express'
 import { existsSync } from 'fs'
-import { fileURLToPath } from 'url'
-import { dirname, join } from 'path'
-
-const configDir = dirname(fileURLToPath(import.meta.url))
-
-// The app source lives in `home/workspace/`. For local dev we run Vite from the
-// repo root, so point `root` there. In the Docker build this config is copied
-// next to index.html, so fall back to the config's own directory.
-const appRoot = existsSync(join(configDir, 'home/workspace/index.html'))
-  ? join(configDir, 'home/workspace')
-  : configDir
 
 // Serve the mounted data directory from the dev server as a fallback, exactly
 // like server.js does in production. Set DATA_DIR to a `*_app_ready` directory:
@@ -52,11 +41,10 @@ function serveDataDir(dir?: string): PluginOption {
 }
 
 export default defineConfig({
-  root: appRoot,
   base: './', // Set the base public path to a relative path
   plugins: [react(), serveDataDir(DATA_DIR)],
   optimizeDeps: {
-    include: ['deck.gl', '@deck.gl/core', '@deck.gl/react', '@luma.gl/core', '@hms-dbmi/viv', 'zarr', '@zarrita/storage', 'zarrita'],
+    include: ['@deck.gl/core', '@deck.gl/react', '@hms-dbmi/viv', 'zarr', 'zarrita'],
     esbuildOptions: { target: 'esnext' },
   },
   worker: { format: 'es' },

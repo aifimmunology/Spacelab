@@ -9,11 +9,12 @@ on:
   pull_request:
     branches: [development, main]
     paths:
-      - home/workspace/**
+      - src/**
+      - public/**
+      - index.html
       - Dockerfile
       - server.js
       - package.json
-      - merge_dependencies.js
       - tsconfig*.json
       - vite.config.ts
       - bun.lock

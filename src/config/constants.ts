@@ -107,9 +107,8 @@ export const CHANNEL_DEFAULT_COLORS: [number, number, number][] = [
 // Max number of marker channels that can be displayed at once in the tissue image
 // layer. This is viv's hard shader limit (MAX_CHANNELS) — viv throws
 // ("N channels passed in, but only M are allowed") if more selections are passed.
-// The app builds against @hms-dbmi/viv 0.18 (see home/workspace/package.json,
-// which wins the merge in merge_dependencies.js), whose limit is 6. Bump this only
-// alongside a viv upgrade whose MAX_CHANNELS is higher.
+// The app builds against @hms-dbmi/viv 0.18 (see package.json), whose limit is 6.
+// Bump this only alongside a viv upgrade whose MAX_CHANNELS is higher.
 export const MAX_ACTIVE_CHANNELS = 6;
 
 // How many markers to display by default when seeding a fresh dataset. Fewer than

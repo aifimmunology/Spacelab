@@ -2,8 +2,8 @@
 A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial data. 
 
 <p align="center">
-  <img src="./home/workspace/public/multi-tissue-page.png" alt="Multi-tissue page" width="49%" />
-  <img src="./home/workspace/public/single-tissue-page.png" alt="Single-tissue page" width="49%" />
+  <img src="./docs/images/multi-tissue-page.png" alt="Multi-tissue page" width="49%" />
+  <img src="./docs/images/single-tissue-page.png" alt="Single-tissue page" width="49%" />
 </p>
 
   
@@ -11,8 +11,8 @@ A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial da
 ## Clone the repo
 
 ```
-git clone https://github.com/aifimmunology/data-apps-vis.git
-cd data-apps-vis/apps/spatial-data-explorer
+git clone https://github.com/aifimmunology/spatial-data-explorer.git
+cd spatial-data-explorer
 ```
 
 ## Get data
@@ -259,10 +259,9 @@ Docker image on every change. It serves the app with hot module reload **and**
 serves your local data directory at the same origin (mirroring `server.js` in
 production), so the app loads real data while you edit.
 
-The app source lives in `home/workspace/`, so run from there:
+From the repo root:
 
 ```bash
-cd home/workspace
 bun install                                            # first time only
 DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
 ```

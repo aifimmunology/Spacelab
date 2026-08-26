@@ -62,9 +62,11 @@ describe('generateBlendedHeatmapColors', () => {
   });
 
   it('places the four corner colors exactly', () => {
-    const rows = 10, cols = 10;
+    const rows = 10,
+      cols = 10;
     const g = generateBlendedHeatmapColors(rows, cols);
-    const px = (r: number, c: number) => Array.from(g.slice((r * cols + c) * 3, (r * cols + c) * 3 + 3));
+    const px = (r: number, c: number) =>
+      Array.from(g.slice((r * cols + c) * 3, (r * cols + c) * 3 + 3));
     expect(px(0, 0)).toEqual([0, 0, 0]); // top-left: dark grey
     expect(px(0, cols - 1)).toEqual([106, 0, 255]); // top-right: purple
     expect(px(rows - 1, 0)).toEqual([0, 255, 0]); // bottom-left: green

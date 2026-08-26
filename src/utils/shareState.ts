@@ -160,7 +160,13 @@ export function getSavedViews(): SavedView[] {
     // (any save or delete) silently persist the truncated list and drop another
     // tissue set's views.
     return parsed
-      .filter((v) => v && typeof v.id === 'string' && typeof v.blob === 'string' && typeof v.thumbnail === 'string')
+      .filter(
+        (v) =>
+          v &&
+          typeof v.id === 'string' &&
+          typeof v.blob === 'string' &&
+          typeof v.thumbnail === 'string',
+      )
       .map((v) => ({
         id: v.id,
         blob: v.blob,
@@ -205,7 +211,13 @@ export function addSavedView(
 ): { views: SavedView[]; persisted: boolean } {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const trimmed = name?.trim();
-  const entry: SavedView = { id, blob, thumbnail, savedAt: Date.now(), ...(trimmed ? { name: trimmed } : {}) };
+  const entry: SavedView = {
+    id,
+    blob,
+    thumbnail,
+    savedAt: Date.now(),
+    ...(trimmed ? { name: trimmed } : {}),
+  };
 
   // The new entry is ALWAYS inside its own scope, even when its UUID is absent from
   // the manifest (it can be: `selectedDatasetUUID` comes from an unvalidated ?share
@@ -272,7 +284,9 @@ function asFiniteNumber(x: unknown): number | undefined {
 }
 
 function asRgb(x: unknown): [number, number, number] | undefined {
-  return Array.isArray(x) && x.length === 3 && x.every((n) => typeof n === 'number' && Number.isFinite(n))
+  return Array.isArray(x) &&
+    x.length === 3 &&
+    x.every((n) => typeof n === 'number' && Number.isFinite(n))
     ? [x[0] as number, x[1] as number, x[2] as number]
     : undefined;
 }
@@ -290,7 +304,9 @@ function asColorMap(x: unknown): Record<string, [number, number, number]> | unde
 }
 
 function asNumberArray(x: unknown): number[] | undefined {
-  return Array.isArray(x) && x.length > 0 && x.every((n) => typeof n === 'number' && Number.isFinite(n))
+  return Array.isArray(x) &&
+    x.length > 0 &&
+    x.every((n) => typeof n === 'number' && Number.isFinite(n))
     ? (x as number[])
     : undefined;
 }
@@ -345,7 +361,12 @@ export function parseImageSlice(value: unknown): ImageShareValue | null {
   }
   for (const k of Object.keys(contrast)) {
     const c = contrast[k];
-    if (!Array.isArray(c) || c.length !== 2 || typeof c[0] !== 'number' || typeof c[1] !== 'number') {
+    if (
+      !Array.isArray(c) ||
+      c.length !== 2 ||
+      typeof c[0] !== 'number' ||
+      typeof c[1] !== 'number'
+    ) {
       return null;
     }
   }
@@ -398,7 +419,8 @@ export function parseCellsSlice(value: unknown): CellsShareValue | null {
   const opacity = asFiniteNumber(value.opacity);
   if (opacity !== undefined) out.opacity = opacity;
   if (renderAs === 'solid' || renderAs === 'outline') out.renderAs = renderAs;
-  if (resolution === 'low' || resolution === 'medium' || resolution === 'high') out.resolution = resolution;
+  if (resolution === 'low' || resolution === 'medium' || resolution === 'high')
+    out.resolution = resolution;
   const lineWidth = asFiniteNumber(value.lineWidth);
   if (lineWidth !== undefined) out.lineWidth = lineWidth;
   const colors = asColorMap(value.colors);
@@ -428,10 +450,21 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
   if (!isPlainObject(value)) return null;
   const { genes, viewType, paired, focused } = value;
   if (!Array.isArray(genes) || !genes.every((g) => typeof g === 'string')) return null;
-  if (viewType !== 'points' && viewType !== 'heatmap' && viewType !== 'paired' && viewType !== 'counts' && viewType !== 'scores') return null;
+  if (
+    viewType !== 'points' &&
+    viewType !== 'heatmap' &&
+    viewType !== 'paired' &&
+    viewType !== 'counts' &&
+    viewType !== 'scores'
+  )
+    return null;
   const out: TranscriptsShareValue = { genes: genes as string[], viewType };
   if (viewType === 'paired') {
-    if (!Array.isArray(paired) || paired.length !== 2 || !paired.every((p) => typeof p === 'string')) {
+    if (
+      !Array.isArray(paired) ||
+      paired.length !== 2 ||
+      !paired.every((p) => typeof p === 'string')
+    ) {
       return null;
     }
     out.paired = [paired[0] as string, paired[1] as string];

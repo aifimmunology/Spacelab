@@ -2,7 +2,6 @@ import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { VIRIDIS_STOPS, formatContinuousValue as formatValue } from '../utils/functions';
 
-
 interface ContinuousColorBarProps {
   range: [number, number];
   label?: string;
@@ -31,7 +30,9 @@ const ContinuousColorBar: React.FC<ContinuousColorBarProps> = ({
   const singleValue = rangeIsValid && min === max;
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', mt: 1, width: '100%' }}>
+    <Box
+      sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', mt: 1, width: '100%' }}
+    >
       {label && (
         <Typography variant="body2" sx={{ mb: 1, whiteSpace: 'nowrap' }}>
           {label}
@@ -47,7 +48,14 @@ const ContinuousColorBar: React.FC<ContinuousColorBarProps> = ({
           boxShadow: 1,
         }}
       />
-      <Box sx={{ width: '100%', display: 'flex', justifyContent: singleValue ? 'center' : 'space-between', mt: 0.5 }}>
+      <Box
+        sx={{
+          width: '100%',
+          display: 'flex',
+          justifyContent: singleValue ? 'center' : 'space-between',
+          mt: 0.5,
+        }}
+      >
         {singleValue ? (
           <Typography variant="caption" color="text.secondary">
             {formatValue(min)}

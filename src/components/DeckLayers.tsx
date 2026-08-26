@@ -1,13 +1,11 @@
-import React, { useMemo } from 'react';
+import type React from 'react';
+import { useMemo } from 'react';
 
 import type { Deck } from '@deck.gl/core';
 import DeckGL from '@deck.gl/react';
-import {
-  DetailView,
-  OverviewView
-} from '@hms-dbmi/viv';
+import { DetailView, OverviewView } from '@hms-dbmi/viv';
 
-import { useImageLayer } from './ImageLayer';
+import type { useImageLayer } from './ImageLayer';
 import SizeLegend from './SizeLegend';
 
 // Flatten a layer hook's output (single layer, array, or null) into an array.
@@ -26,11 +24,16 @@ interface DeckLayersProps {
 
 // Renders the DeckGL canvas: composes the image, cells, and transcript layers
 // into the detail/overview views, plus the minimap box and scale-bar overlays.
-const DeckLayers: React.FC<DeckLayersProps> = ({ deckRef, image, cellsLayers, transcriptLayers, showMinimap = true }) => {
-
+const DeckLayers: React.FC<DeckLayersProps> = ({
+  deckRef,
+  image,
+  cellsLayers,
+  transcriptLayers,
+  showMinimap = true,
+}) => {
   const layers = useMemo(
     () => [...toLayerArray(cellsLayers), ...toLayerArray(transcriptLayers)],
-    [cellsLayers, transcriptLayers]
+    [cellsLayers, transcriptLayers],
   );
 
   return (
@@ -43,16 +46,14 @@ const DeckLayers: React.FC<DeckLayersProps> = ({ deckRef, image, cellsLayers, tr
 
             image.boundingBoxLayer,
 
-            ...layers
+            ...layers,
           ]}
-          layerFilter={({ layer, viewport }: { layer: any, viewport: any }) => {
+          layerFilter={({ layer, viewport }: { layer: any; viewport: any }) => {
             if (viewport.id === 'detail') {
-              return layer.id !== 'overview-image-layer'
-                && layer.id !== 'minimap-bounding-box';
+              return layer.id !== 'overview-image-layer' && layer.id !== 'minimap-bounding-box';
             }
             if (viewport.id === 'overview') {
-              return layer.id === 'overview-image-layer'
-                || layer.id === 'minimap-bounding-box';
+              return layer.id === 'overview-image-layer' || layer.id === 'minimap-bounding-box';
             }
             return true;
           }}
@@ -61,34 +62,36 @@ const DeckLayers: React.FC<DeckLayersProps> = ({ deckRef, image, cellsLayers, tr
               id: 'detail',
               height: '100%',
               width: '100%',
-              controller: true
+              controller: true,
             } as any).getDeckGlView(),
 
-            ...(showMinimap ? [
-              new OverviewView({
-                id: 'overview',
-                loader: image.loader?.data,
-                detailHeight: window.innerHeight,
-                detailWidth: window.innerWidth,
-                margin: 10,
-                scale: 2,
-                position: 'top-right',
-                // Bound both dimensions to the same range so the minimap's
-                // longer side is always 200px regardless of image aspect
-                // ratio. Without matching height bounds, portrait images
-                // fall back to viv's 350px maximumHeight default and the
-                // minimap renders oversized.
-                minimumWidth: 100,
-                maximumWidth: 200,
-                minimumHeight: 100,
-                maximumHeight: 200,
-                controller: false
-              } as any).getDeckGlView()
-            ] : [])
+            ...(showMinimap
+              ? [
+                  new OverviewView({
+                    id: 'overview',
+                    loader: image.loader?.data,
+                    detailHeight: window.innerHeight,
+                    detailWidth: window.innerWidth,
+                    margin: 10,
+                    scale: 2,
+                    position: 'top-right',
+                    // Bound both dimensions to the same range so the minimap's
+                    // longer side is always 200px regardless of image aspect
+                    // ratio. Without matching height bounds, portrait images
+                    // fall back to viv's 350px maximumHeight default and the
+                    // minimap renders oversized.
+                    minimumWidth: 100,
+                    maximumWidth: 200,
+                    minimumHeight: 100,
+                    maximumHeight: 200,
+                    controller: false,
+                  } as any).getDeckGlView(),
+                ]
+              : []),
           ]}
           viewState={image.viewState}
           onViewStateChange={image.handleViewStateChange}
-          //@ts-ignore
+          //@ts-expect-error
           glOptions={{ preserveDrawingBuffer: true }}
           useDevicePixels={false}
         />

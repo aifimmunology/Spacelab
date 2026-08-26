@@ -115,7 +115,9 @@ describe('decode envelope validation', () => {
   it('returns null when slices is missing or not a plain object', () => {
     expect(decodeShareState(encodeRaw(JSON.stringify({ v: 1, uuid: 'x' })))).toBeNull();
     expect(decodeShareState(encodeRaw(JSON.stringify({ v: 1, uuid: 'x', slices: [] })))).toBeNull();
-    expect(decodeShareState(encodeRaw(JSON.stringify({ v: 1, uuid: 'x', slices: 'no' })))).toBeNull();
+    expect(
+      decodeShareState(encodeRaw(JSON.stringify({ v: 1, uuid: 'x', slices: 'no' }))),
+    ).toBeNull();
   });
 
   it('returns null for a top-level JSON array', () => {
@@ -130,7 +132,13 @@ describe('decode envelope validation', () => {
 
 describe('image slice guard', () => {
   it('accepts a well-formed value with an explicit active list', () => {
-    expect(parseImageSlice({ active: [0, 2], visibility: { '0': true, '2': true }, contrast: { '0': [1, 2] } })).toEqual({
+    expect(
+      parseImageSlice({
+        active: [0, 2],
+        visibility: { '0': true, '2': true },
+        contrast: { '0': [1, 2] },
+      }),
+    ).toEqual({
       active: [0, 2],
       visibility: { '0': true, '2': true },
       contrast: { '0': [1, 2] },
@@ -138,7 +146,12 @@ describe('image slice guard', () => {
   });
 
   it('derives active from visible channels for legacy (pre-active) share links', () => {
-    expect(parseImageSlice({ visibility: { '0': true, '1': false, '2': true }, contrast: { '0': [1, 2] } })).toEqual({
+    expect(
+      parseImageSlice({
+        visibility: { '0': true, '1': false, '2': true },
+        contrast: { '0': [1, 2] },
+      }),
+    ).toEqual({
       active: [0, 2],
       visibility: { '0': true, '1': false, '2': true },
       contrast: { '0': [1, 2] },
@@ -156,50 +169,112 @@ describe('image slice guard', () => {
   });
 
   it('accepts color overrides; drops bad entries but keeps the slice', () => {
-    expect(parseImageSlice({ visibility: {}, contrast: {}, colors: { '0': [255, 0, 0] } })).toEqual({
-      active: [], visibility: {}, contrast: {}, colors: { '0': [255, 0, 0] },
-    });
+    expect(parseImageSlice({ visibility: {}, contrast: {}, colors: { '0': [255, 0, 0] } })).toEqual(
+      {
+        active: [],
+        visibility: {},
+        contrast: {},
+        colors: { '0': [255, 0, 0] },
+      },
+    );
     // bad individual color entries dropped; valid ones kept
-    expect(parseImageSlice({ visibility: { '0': true }, contrast: {}, colors: { '0': [1, 2, 3], '1': 'bad', '2': [1, 2] } })).toEqual({
-      active: [0], visibility: { '0': true }, contrast: {}, colors: { '0': [1, 2, 3] },
+    expect(
+      parseImageSlice({
+        visibility: { '0': true },
+        contrast: {},
+        colors: { '0': [1, 2, 3], '1': 'bad', '2': [1, 2] },
+      }),
+    ).toEqual({
+      active: [0],
+      visibility: { '0': true },
+      contrast: {},
+      colors: { '0': [1, 2, 3] },
     });
     // colors not an object → omitted entirely, core slice still valid
-    expect(parseImageSlice({ visibility: {}, contrast: {}, colors: 'nope' })).toEqual({ active: [], visibility: {}, contrast: {} });
+    expect(parseImageSlice({ visibility: {}, contrast: {}, colors: 'nope' })).toEqual({
+      active: [],
+      visibility: {},
+      contrast: {},
+    });
   });
 
   it('accepts gamma overrides; drops non-positive / non-numeric entries', () => {
-    expect(parseImageSlice({ visibility: {}, contrast: {}, gamma: { '0': 2.2, '1': 0.5 } })).toEqual({
-      active: [], visibility: {}, contrast: {}, gamma: { '0': 2.2, '1': 0.5 },
+    expect(
+      parseImageSlice({ visibility: {}, contrast: {}, gamma: { '0': 2.2, '1': 0.5 } }),
+    ).toEqual({
+      active: [],
+      visibility: {},
+      contrast: {},
+      gamma: { '0': 2.2, '1': 0.5 },
     });
     // 0, negative, and non-number entries dropped; valid ones kept
-    expect(parseImageSlice({ visibility: {}, contrast: {}, gamma: { '0': 1.5, '1': 0, '2': -3, '3': 'x' } })).toEqual({
-      active: [], visibility: {}, contrast: {}, gamma: { '0': 1.5 },
+    expect(
+      parseImageSlice({
+        visibility: {},
+        contrast: {},
+        gamma: { '0': 1.5, '1': 0, '2': -3, '3': 'x' },
+      }),
+    ).toEqual({
+      active: [],
+      visibility: {},
+      contrast: {},
+      gamma: { '0': 1.5 },
     });
     // gamma not an object → omitted entirely, core slice still valid
-    expect(parseImageSlice({ visibility: {}, contrast: {}, gamma: 'nope' })).toEqual({ active: [], visibility: {}, contrast: {} });
+    expect(parseImageSlice({ visibility: {}, contrast: {}, gamma: 'nope' })).toEqual({
+      active: [],
+      visibility: {},
+      contrast: {},
+    });
   });
 
   it('accepts a viewport (target + zoom); drops malformed ones', () => {
-    expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: { target: [3500, 7600], zoom: -2.5 } })).toEqual({
-      active: [], visibility: {}, contrast: {}, viewport: { target: [3500, 7600], zoom: -2.5 },
+    expect(
+      parseImageSlice({
+        visibility: {},
+        contrast: {},
+        viewport: { target: [3500, 7600], zoom: -2.5 },
+      }),
+    ).toEqual({
+      active: [],
+      visibility: {},
+      contrast: {},
+      viewport: { target: [3500, 7600], zoom: -2.5 },
     });
     // partial viewport (zoom only) is fine
     expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: { zoom: 1 } })).toEqual({
-      active: [], visibility: {}, contrast: {}, viewport: { zoom: 1 },
+      active: [],
+      visibility: {},
+      contrast: {},
+      viewport: { zoom: 1 },
     });
     // bad target (too short / non-numeric) and bad zoom drop those fields; an
     // empty viewport is omitted entirely, core slice still valid
-    expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: { target: [1], zoom: 'x' } })).toEqual({
-      active: [], visibility: {}, contrast: {},
+    expect(
+      parseImageSlice({ visibility: {}, contrast: {}, viewport: { target: [1], zoom: 'x' } }),
+    ).toEqual({
+      active: [],
+      visibility: {},
+      contrast: {},
     });
-    expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: 'nope' })).toEqual({ active: [], visibility: {}, contrast: {} });
+    expect(parseImageSlice({ visibility: {}, contrast: {}, viewport: 'nope' })).toEqual({
+      active: [],
+      visibility: {},
+      contrast: {},
+    });
   });
 });
 
 describe('cells slice guard', () => {
   it('accepts well-formed values, including a null annotation', () => {
-    expect(parseCellsSlice({ annotation: null, hidden: [] })).toEqual({ annotation: null, hidden: [] });
-    expect(parseCellsSlice({ annotation: 'a', hidden: ['x', 'y'] })).toEqual({ annotation: 'a', hidden: ['x', 'y'] });
+    expect(parseCellsSlice({ annotation: null, hidden: [] })).toEqual({
+      annotation: null,
+      hidden: [],
+    });
+    expect(parseCellsSlice({ annotation: 'a', hidden: ['x', 'y'] })).toEqual({
+      annotation: 'a',
+      hidden: ['x', 'y'],
+    });
   });
 
   it('rejects malformed shapes', () => {
@@ -210,28 +285,52 @@ describe('cells slice guard', () => {
   });
 
   it('accepts display settings', () => {
-    expect(parseCellsSlice({
-      annotation: 'a', hidden: [], opacity: 0.3, renderAs: 'outline', resolution: 'low', colors: { x: [1, 2, 3] },
-    })).toEqual({
-      annotation: 'a', hidden: [], opacity: 0.3, renderAs: 'outline', resolution: 'low', colors: { x: [1, 2, 3] },
+    expect(
+      parseCellsSlice({
+        annotation: 'a',
+        hidden: [],
+        opacity: 0.3,
+        renderAs: 'outline',
+        resolution: 'low',
+        colors: { x: [1, 2, 3] },
+      }),
+    ).toEqual({
+      annotation: 'a',
+      hidden: [],
+      opacity: 0.3,
+      renderAs: 'outline',
+      resolution: 'low',
+      colors: { x: [1, 2, 3] },
     });
   });
 
   it('drops malformed optional settings but keeps the core fields', () => {
-    expect(parseCellsSlice({
-      annotation: 'a', hidden: ['x'], opacity: 'NaN', renderAs: 'bogus', resolution: 'ultra', colors: 5,
-    })).toEqual({ annotation: 'a', hidden: ['x'] });
+    expect(
+      parseCellsSlice({
+        annotation: 'a',
+        hidden: ['x'],
+        opacity: 'NaN',
+        renderAs: 'bogus',
+        resolution: 'ultra',
+        colors: 5,
+      }),
+    ).toEqual({ annotation: 'a', hidden: ['x'] });
   });
 });
 
 describe('transcripts slice guard', () => {
   it('accepts points / heatmap / paired', () => {
-    expect(parseTranscriptsSlice({ genes: ['A'], viewType: 'points' })).toEqual({ genes: ['A'], viewType: 'points' });
+    expect(parseTranscriptsSlice({ genes: ['A'], viewType: 'points' })).toEqual({
+      genes: ['A'],
+      viewType: 'points',
+    });
     expect(parseTranscriptsSlice({ genes: ['A', 'B'], viewType: 'heatmap' })).toEqual({
       genes: ['A', 'B'],
       viewType: 'heatmap',
     });
-    expect(parseTranscriptsSlice({ genes: ['A', 'B'], viewType: 'paired', paired: ['A', 'B'] })).toEqual({
+    expect(
+      parseTranscriptsSlice({ genes: ['A', 'B'], viewType: 'paired', paired: ['A', 'B'] }),
+    ).toEqual({
       genes: ['A', 'B'],
       viewType: 'paired',
       paired: ['A', 'B'],
@@ -248,28 +347,52 @@ describe('transcripts slice guard', () => {
   });
 
   it('accepts focused gene + display settings', () => {
-    expect(parseTranscriptsSlice({
-      genes: ['A', 'B'], viewType: 'heatmap', focused: 'B',
-      pointSize: 2, maxPoints: 1000, qScore: 15, heatmapOpacity: 0.5, gridSize: 40, blendedUpperBound: 50,
-      colors: { A: [1, 2, 3] },
-    })).toEqual({
-      genes: ['A', 'B'], viewType: 'heatmap', focused: 'B',
-      pointSize: 2, maxPoints: 1000, qScore: 15, heatmapOpacity: 0.5, gridSize: 40, blendedUpperBound: 50,
+    expect(
+      parseTranscriptsSlice({
+        genes: ['A', 'B'],
+        viewType: 'heatmap',
+        focused: 'B',
+        pointSize: 2,
+        maxPoints: 1000,
+        qScore: 15,
+        heatmapOpacity: 0.5,
+        gridSize: 40,
+        blendedUpperBound: 50,
+        colors: { A: [1, 2, 3] },
+      }),
+    ).toEqual({
+      genes: ['A', 'B'],
+      viewType: 'heatmap',
+      focused: 'B',
+      pointSize: 2,
+      maxPoints: 1000,
+      qScore: 15,
+      heatmapOpacity: 0.5,
+      gridSize: 40,
+      blendedUpperBound: 50,
       colors: { A: [1, 2, 3] },
     });
   });
 
   it('drops malformed optional settings but keeps the core fields', () => {
-    expect(parseTranscriptsSlice({
-      genes: ['A'], viewType: 'points', pointSize: 'big', focused: 9, colors: { A: 'x' },
-    })).toEqual({ genes: ['A'], viewType: 'points' });
+    expect(
+      parseTranscriptsSlice({
+        genes: ['A'],
+        viewType: 'points',
+        pointSize: 'big',
+        focused: 9,
+        colors: { A: 'x' },
+      }),
+    ).toEqual({ genes: ['A'], viewType: 'points' });
   });
 });
 
 describe('layers slice guard', () => {
   it('keeps only boolean visibility fields', () => {
     expect(parseLayersSlice({ tissue: false, cells: true, transcripts: false })).toEqual({
-      tissue: false, cells: true, transcripts: false,
+      tissue: false,
+      cells: true,
+      transcripts: false,
     });
     // missing / non-boolean fields are dropped (default to visible on restore)
     expect(parseLayersSlice({ tissue: false, cells: 'nope' })).toEqual({ tissue: false });
@@ -295,9 +418,15 @@ describe('saved views are scoped to the tissue set', () => {
     let store: Record<string, string> = {};
     (globalThis as any).localStorage = {
       getItem: (k: string) => (k in store ? store[k] : null),
-      setItem: (k: string, v: string) => { store[k] = String(v); },
-      removeItem: (k: string) => { delete store[k]; },
-      clear: () => { store = {}; },
+      setItem: (k: string, v: string) => {
+        store[k] = String(v);
+      },
+      removeItem: (k: string) => {
+        delete store[k];
+      },
+      clear: () => {
+        store = {};
+      },
     };
   });
 
@@ -339,7 +468,8 @@ describe('saved views are scoped to the tissue set', () => {
   // blob — would be exempt from the cap and accumulate without bound, invisible in
   // every deployment.
   it('still caps saves for a tissue absent from the manifest scope', () => {
-    for (let i = 0; i < MAX_SAVED_VIEWS + 3; i++) addSavedView(blobFor('ghost'), '', `g-${i}`, ['a', 'b']);
+    for (let i = 0; i < MAX_SAVED_VIEWS + 3; i++)
+      addSavedView(blobFor('ghost'), '', `g-${i}`, ['a', 'b']);
     expect(getSavedViews()).toHaveLength(MAX_SAVED_VIEWS);
   });
 
@@ -348,15 +478,17 @@ describe('saved views are scoped to the tissue set', () => {
   // serves, which is allowed). A third tissue set's views are still out of scope.
   it('caps an off-manifest tissue without touching another tissue set', () => {
     addSavedView(blobFor('other-tissue'), '', 'foreign', ['other-tissue']);
-    for (let i = 0; i < MAX_SAVED_VIEWS + 2; i++) addSavedView(blobFor('ghost'), '', `g-${i}`, ['a']);
+    for (let i = 0; i < MAX_SAVED_VIEWS + 2; i++)
+      addSavedView(blobFor('ghost'), '', `g-${i}`, ['a']);
     const views = getSavedViews();
     expect(uuidsOf(views).filter((u) => u === 'ghost')).toHaveLength(MAX_SAVED_VIEWS);
     expect(uuidsOf(views).filter((u) => u === 'other-tissue')).toHaveLength(1);
   });
 
-  it('narrows to the new view\'s own tissue when the manifest is unknown', () => {
+  it("narrows to the new view's own tissue when the manifest is unknown", () => {
     addSavedView(blobFor('other-tissue'), '', 'foreign', ['other-tissue']);
-    for (let i = 0; i < MAX_SAVED_VIEWS + 2; i++) addSavedView(blobFor('mine'), '', `mine-${i}`, null);
+    for (let i = 0; i < MAX_SAVED_VIEWS + 2; i++)
+      addSavedView(blobFor('mine'), '', `mine-${i}`, null);
     const views = getSavedViews();
     expect(uuidsOf(views).filter((u) => u === 'other-tissue')).toHaveLength(1);
     expect(uuidsOf(views).filter((u) => u === 'mine')).toHaveLength(MAX_SAVED_VIEWS);
@@ -376,7 +508,10 @@ describe('saved views are scoped to the tissue set', () => {
   // or clear them. They are the one thing the total backstop is allowed to reclaim.
   it('reclaims undecodable orphans, but never readable foreign views', () => {
     const orphans = Array.from({ length: MAX_STORED_VIEWS + 5 }, (_, i) => ({
-      id: `orphan-${i}`, blob: 'not-a-valid-blob', thumbnail: '', savedAt: i,
+      id: `orphan-${i}`,
+      blob: 'not-a-valid-blob',
+      thumbnail: '',
+      savedAt: i,
     }));
     const foreign = { id: 'foreign', blob: blobFor('other-tissue'), thumbnail: '', savedAt: 0 };
     localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify([...orphans, foreign]));
@@ -393,7 +528,9 @@ describe('saved views are scoped to the tissue set', () => {
   });
 
   it('reports a failed write instead of claiming the view was saved', () => {
-    (globalThis as any).localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+    (globalThis as any).localStorage.setItem = () => {
+      throw new Error('QuotaExceededError');
+    };
     const { views, persisted } = addSavedView(blobFor('mine'), '', 'nope', ['mine']);
     expect(persisted).toBe(false);
     // The returned list is the store as it actually is — no phantom entry.
@@ -402,7 +539,10 @@ describe('saved views are scoped to the tissue set', () => {
 
   it('does not truncate on read, so a later write cannot drop the overflow', () => {
     const many = Array.from({ length: MAX_SAVED_VIEWS + 5 }, (_, i) => ({
-      id: `id-${i}`, blob: blobFor(`t-${i}`), thumbnail: '', savedAt: i,
+      id: `id-${i}`,
+      blob: blobFor(`t-${i}`),
+      thumbnail: '',
+      savedAt: i,
     }));
     localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(many));
     expect(getSavedViews()).toHaveLength(MAX_SAVED_VIEWS + 5);

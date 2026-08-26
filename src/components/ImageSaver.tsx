@@ -1,7 +1,10 @@
-import { RefObject } from 'react';
-import { saveAs } from "file-saver";
+import type { RefObject } from 'react';
+import { saveAs } from 'file-saver';
 
-import type { TranscriptsDropdownSelectionType, CellAnnotationsColorMapType } from '../config/types';
+import type {
+  TranscriptsDropdownSelectionType,
+  CellAnnotationsColorMapType,
+} from '../config/types';
 import { VIRIDIS_STOPS, formatContinuousValue } from '../utils/functions';
 
 // Capture the current DeckGL view as a small JPEG data URL, for the "saved views"
@@ -15,11 +18,9 @@ export const captureViewThumbnail = (deckRef: RefObject<any>, maxWidth = 360): s
 
   const deckInstance = deckComponent.deck || deckComponent;
   const canvas = (
-    typeof deckInstance.getCanvas === 'function'
-      ? deckInstance.getCanvas()
-      : deckInstance.canvas
+    typeof deckInstance.getCanvas === 'function' ? deckInstance.getCanvas() : deckInstance.canvas
   ) as HTMLCanvasElement | undefined;
-  if (!canvas || !canvas.width || !canvas.height) return null;
+  if (!canvas?.width || !canvas.height) return null;
 
   try {
     const scale = Math.min(1, maxWidth / canvas.width);
@@ -81,7 +82,7 @@ export const handleImageDownload = async (
   // Optional custom color gradient for continuous obs annotations (viridis
   // default). Applies only to the continuous annotation legend, not the
   // expression overlay.
-  continuousScaleStops: [number, number, number][] = VIRIDIS_STOPS
+  continuousScaleStops: [number, number, number][] = VIRIDIS_STOPS,
 ) => {
   const deckComponent = deckRef.current;
   if (!deckComponent) {
@@ -92,11 +93,9 @@ export const handleImageDownload = async (
   // @deck.gl/react exposes the core Deck.gl instance inside the `.deck` property
   const deckInstance = deckComponent.deck || deckComponent;
 
-  // Safely extract the canvas 
+  // Safely extract the canvas
   const canvas = (
-    typeof deckInstance.getCanvas === 'function'
-      ? deckInstance.getCanvas()
-      : deckInstance.canvas
+    typeof deckInstance.getCanvas === 'function' ? deckInstance.getCanvas() : deckInstance.canvas
   ) as HTMLCanvasElement;
 
   if (!canvas) {
@@ -108,10 +107,10 @@ export const handleImageDownload = async (
   const scale = 2; // or 3 for even higher resolution
 
   // create merged canvas with deckgl to add other elements too
-  const merged = document.createElement("canvas");
+  const merged = document.createElement('canvas');
   merged.width = canvas.width * scale;
   merged.height = canvas.height * scale;
-  const ctx = merged.getContext("2d");
+  const ctx = merged.getContext('2d');
   if (!ctx) return;
 
   // Scale the context for higher resolution
@@ -123,11 +122,13 @@ export const handleImageDownload = async (
     await Promise.all([
       document.fonts.load("14px 'AllenInstitutePlusText'"),
       document.fonts.load("bold 14px 'AllenInstitutePlusText'"),
-    ]).catch(() => { /* fall back to sans-serif if loading fails */ });
+    ]).catch(() => {
+      /* fall back to sans-serif if loading fails */
+    });
   }
 
   // Fill background with black
-  ctx.fillStyle = "black";
+  ctx.fillStyle = 'black';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   // need to redraw deck so it isn't transparent
@@ -138,12 +139,29 @@ export const handleImageDownload = async (
 
   if (includeLegend) {
     // add cells and transcript legends (also draws the logo)
-    await drawLegendsPanel(ctx, canvas,
-      cellAnnotationsSelection, cellAnnotationsCats, cellAnnotationsColorMap,
-      transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS,
-      layerVisibility, pairedTranscripts, cellColorOverrides, celltypeHierarchy,
-      cellsAnnotationType, cellsContinuousRange, expressionGene, expressionRange, imageMarkers,
-      cellsLayerVisible, transcriptsLayerVisible, continuousScaleStops);
+    await drawLegendsPanel(
+      ctx,
+      canvas,
+      cellAnnotationsSelection,
+      cellAnnotationsCats,
+      cellAnnotationsColorMap,
+      transcriptsViewType,
+      transcriptHeatmapCountRange,
+      transcriptSelection,
+      TRANSCRIPT_COLORS,
+      layerVisibility,
+      pairedTranscripts,
+      cellColorOverrides,
+      celltypeHierarchy,
+      cellsAnnotationType,
+      cellsContinuousRange,
+      expressionGene,
+      expressionRange,
+      imageMarkers,
+      cellsLayerVisible,
+      transcriptsLayerVisible,
+      continuousScaleStops,
+    );
   } else {
     // Legend omitted: still include the logo (minimap + scale bar are already drawn).
     await drawLogos(ctx, canvas);
@@ -166,7 +184,8 @@ export const handleImageDownload = async (
     flat(meta?.tissueType),
   ].filter((part): part is string => Boolean(part && part !== 'Unknown'));
 
-  const imageFileName: string = `${fileNameParts.join('-')}-spatial-viewer-image-${formattedDateTime}`.replaceAll(' ', '-');
+  const imageFileName: string =
+    `${fileNameParts.join('-')}-spatial-viewer-image-${formattedDateTime}`.replaceAll(' ', '-');
 
   // export
   merged.toBlob((blob) => {
@@ -174,23 +193,22 @@ export const handleImageDownload = async (
   });
 };
 
-
 // Mirrors the on-screen SizeLegend exactly: the same snapped label and the same
 // rendered bar length (read straight off the DOM so the exported bar matches
 // whatever is currently displayed), drawn as a rounded pill with the text beside
 // a thick rounded white line. Layout constants match SizeLegend's inline styles.
 const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement) => {
-  const legend = document.getElementById("size-legend-text");
-  const bar = document.getElementById("size-legend-bar");
+  const legend = document.getElementById('size-legend-text');
+  const bar = document.getElementById('size-legend-bar');
   if (!legend || !bar) return;
 
-  const label = legend.textContent || "";
+  const label = legend.textContent || '';
   const barWidth = bar.getBoundingClientRect().width || 150;
-  const barHeight = 4;   // matches SizeLegend's bar height
-  const fontSize = 14;   // matches SizeLegend's fontSize
-  const padX = 10;       // matches SizeLegend padding "5px 10px" (horizontal)
+  const barHeight = 4; // matches SizeLegend's bar height
+  const fontSize = 14; // matches SizeLegend's fontSize
+  const padX = 10; // matches SizeLegend padding "5px 10px" (horizontal)
   const padY = 8;
-  const gap = 10;        // matches SizeLegend's flex gap
+  const gap = 10; // matches SizeLegend's flex gap
 
   ctx.font = `${fontSize}px 'AllenInstitutePlusText', sans-serif`;
   const textWidth = ctx.measureText(label).width;
@@ -205,21 +223,21 @@ const drawSizeLegend = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement
   const centerY = boxY + boxHeight / 2;
 
   // Background pill
-  ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
   ctx.beginPath();
   ctx.roundRect(boxX, boxY, boxWidth, boxHeight, 5);
   ctx.fill();
 
   // Label text (vertically centered)
   const textX = boxX + padX;
-  ctx.fillStyle = "white";
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
+  ctx.fillStyle = 'white';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
   ctx.fillText(label, textX, centerY);
 
   // Thick rounded white line
   const barX = textX + textWidth + gap;
-  ctx.fillStyle = "white";
+  ctx.fillStyle = 'white';
   ctx.beginPath();
   ctx.roundRect(barX, centerY - barHeight / 2, barWidth, barHeight, barHeight / 2);
   ctx.fill();
@@ -247,13 +265,15 @@ const drawLegendsPanel = async (
   cellsLayerVisible: boolean = true,
   transcriptsLayerVisible: boolean = true,
   // Optional custom color gradient for continuous obs annotations (viridis default).
-  continuousScaleStops: [number, number, number][] = VIRIDIS_STOPS
+  continuousScaleStops: [number, number, number][] = VIRIDIS_STOPS,
 ) => {
   // A hidden data layer (sidebar eye toggle off) is dropped from the legend, so
   // treat its selection as empty — mirroring the tissue markers, which arrive
   // empty when their layer is hidden.
   const cellAnnotationsSelection = cellsLayerVisible ? cellAnnotationsSelectionArg : null;
-  const transcriptSelection = transcriptsLayerVisible ? transcriptSelectionArg : ([] as typeof transcriptSelectionArg);
+  const transcriptSelection = transcriptsLayerVisible
+    ? transcriptSelectionArg
+    : ([] as typeof transcriptSelectionArg);
 
   // In "counts" mode the polygons are colored by the focused gene's expression,
   // which OVERRIDES the cell annotation — so only the expression scale legend is
@@ -261,8 +281,11 @@ const drawLegendsPanel = async (
   const isCounts = transcriptsViewType === 'counts';
   // Scores mode colors polygons only once a score has been computed (a finite
   // range is present). Like counts, it overrides the cell-annotation legend.
-  const scoresActive = transcriptsViewType === 'scores'
-    && !!expressionRange && Number.isFinite(expressionRange[0]) && Number.isFinite(expressionRange[1]);
+  const scoresActive =
+    transcriptsViewType === 'scores' &&
+    !!expressionRange &&
+    Number.isFinite(expressionRange[0]) &&
+    Number.isFinite(expressionRange[1]);
   const isExpressionOverlay = isCounts || scoresActive;
 
   // only draw panel if there are legends to show
@@ -303,7 +326,9 @@ const drawLegendsPanel = async (
     const l1Keys = Object.keys(hierarchyKeys);
 
     const selectionValue = cellAnnotationsSelection.value;
-    const isHierarchyLevelSelected = selectionValue ? hierarchyLevels.includes(selectionValue) : false;
+    const isHierarchyLevelSelected = selectionValue
+      ? hierarchyLevels.includes(selectionValue)
+      : false;
     const isPlottingLevel1 = cellAnnotationsCats.every((cat: string) => l1Keys.includes(cat));
     const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
 
@@ -311,7 +336,9 @@ const drawLegendsPanel = async (
     // label_coarse/label_medium/label_fine), so match catName against any
     // child-level array under each top-level parent.
     const getParentL1 = (catName: string) => {
-      for (const [l1, levels] of Object.entries(hierarchyKeys as Record<string, Record<string, string[]>>)) {
+      for (const [l1, levels] of Object.entries(
+        hierarchyKeys as Record<string, Record<string, string[]>>,
+      )) {
         for (const values of Object.values(levels)) {
           if (Array.isArray(values) && values.includes(catName)) {
             return l1;
@@ -324,7 +351,8 @@ const drawLegendsPanel = async (
     if (!shouldGroup) {
       cellAnnotationsCats.forEach((celltype: string, idx: number) => {
         if (layerVisibility[idx] !== false) {
-          const color = cellColorOverrides[celltype] || cellAnnotationsColorMap[celltype] || [128, 128, 128];
+          const color = cellColorOverrides[celltype] ||
+            cellAnnotationsColorMap[celltype] || [128, 128, 128];
           elements.push({ type: 'item', text: celltype, color, idx });
         }
       });
@@ -353,7 +381,8 @@ const drawLegendsPanel = async (
       sortedParents.forEach((parentKey) => {
         elements.push({ type: 'header', text: parentKey });
         groupedItems[parentKey].forEach(({ celltype, idx }) => {
-          const color = cellColorOverrides[celltype] || cellAnnotationsColorMap[celltype] || [128, 128, 128];
+          const color = cellColorOverrides[celltype] ||
+            cellAnnotationsColorMap[celltype] || [128, 128, 128];
           elements.push({ type: 'item', text: celltype, color, idx });
         });
       });
@@ -400,9 +429,14 @@ const drawLegendsPanel = async (
   const leftColumnItems = laidOutElements.filter(({ x }) => x === startX);
   if (leftColumnItems.length > 0) {
     cellSectionBottomLeft = Math.max(
-      ...leftColumnItems.map(({ element, y }) => y + (element.type === 'header' ? 22 : 17))
+      ...leftColumnItems.map(({ element, y }) => y + (element.type === 'header' ? 22 : 17)),
     );
-  } else if (!isExpressionOverlay && cellAnnotationsSelection && cellsAnnotationType === 'continuous' && cellsContinuousRange) {
+  } else if (
+    !isExpressionOverlay &&
+    cellAnnotationsSelection &&
+    cellsAnnotationType === 'continuous' &&
+    cellsContinuousRange
+  ) {
     cellSectionBottomLeft = currentY + 40 + 18 + 20; // bar top offset + bar height + labels
   }
 
@@ -413,7 +447,7 @@ const drawLegendsPanel = async (
   const panelWidth = Math.max(280, startX + columnsWithMarkers * columnWidth + 10);
 
   // Background panel
-  ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
   ctx.fillRect(0, 0, panelWidth, canvas.height);
 
   // Draw logo at the top
@@ -425,12 +459,12 @@ const drawLegendsPanel = async (
 
     laidOutElements.forEach(({ element, x, y }) => {
       if (element.type === 'header') {
-        ctx.fillStyle = "white";
+        ctx.fillStyle = 'white';
         ctx.font = "bold 12px 'AllenInstitutePlusText', sans-serif";
-        ctx.textBaseline = "top";
+        ctx.textBaseline = 'top';
         ctx.fillText(element.text, x, y + 4);
 
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(x, y + 18);
@@ -443,9 +477,9 @@ const drawLegendsPanel = async (
         ctx.fillStyle = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
         ctx.fillRect(x, y + 2, boxSize, boxSize);
 
-        ctx.fillStyle = "white";
+        ctx.fillStyle = 'white';
         ctx.font = "11px 'AllenInstitutePlusText', sans-serif";
-        ctx.textBaseline = "top";
+        ctx.textBaseline = 'top';
 
         const labelX = x + boxSize + 8;
         const maxTextWidth = columnWidth - boxSize - 26;
@@ -454,7 +488,7 @@ const drawLegendsPanel = async (
         const metrics = ctx.measureText(text);
         if (metrics.width > maxTextWidth) {
           for (let len = text.length - 1; len > 0; len--) {
-            const truncated = text.substring(0, len) + "...";
+            const truncated = `${text.substring(0, len)}...`;
             if (ctx.measureText(truncated).width <= maxTextWidth) {
               text = truncated;
               break;
@@ -468,7 +502,12 @@ const drawLegendsPanel = async (
   }
 
   // Continuous cell annotation legend (custom/viridis gradient + numeric range)
-  if (!isExpressionOverlay && cellAnnotationsSelection && cellsAnnotationType === 'continuous' && cellsContinuousRange) {
+  if (
+    !isExpressionOverlay &&
+    cellAnnotationsSelection &&
+    cellsAnnotationType === 'continuous' &&
+    cellsContinuousRange
+  ) {
     drawSectionTitle(ctx, cellAnnotationsSelection.label, 15, currentY);
 
     const barX = 20;
@@ -487,14 +526,14 @@ const drawLegendsPanel = async (
 
     const [min, max] = cellsContinuousRange;
 
-    ctx.fillStyle = "white";
+    ctx.fillStyle = 'white';
     ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
-    ctx.textBaseline = "top";
-    ctx.textAlign = "left";
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
     ctx.fillText(formatContinuousValue(min), barX, barY + barHeight + 4);
-    ctx.textAlign = "right";
+    ctx.textAlign = 'right';
     ctx.fillText(formatContinuousValue(max), barX + barWidth, barY + barHeight + 4);
-    ctx.textAlign = "left"; // reset for subsequent drawing
+    ctx.textAlign = 'left'; // reset for subsequent drawing
   }
 
   // Tissue markers section — a color swatch + marker name per displayed channel,
@@ -503,14 +542,14 @@ const drawLegendsPanel = async (
   // passed in (see useImageLayer's imageLegend).
   if (imageMarkers.length > 0) {
     const markersX = startX + markersColumnIndex * columnWidth;
-    drawSectionTitle(ctx, "Markers", markersX - 5, currentY);
+    drawSectionTitle(ctx, 'Markers', markersX - 5, currentY);
     drawLegendItems(
       ctx,
       imageMarkers.map((m) => m.name),
       imageMarkers.map((m) => m.color),
       markersX,
       currentY + 26,
-      true
+      true,
     );
   }
 
@@ -523,15 +562,31 @@ const drawLegendsPanel = async (
     const bottomAnchoredY = canvas.height - transcriptsNeededHeight - 20;
     const flowedY = cellSectionBottomLeft + 25;
     const transcriptsStartY = Math.min(flowedY, bottomAnchoredY);
-    drawSectionTitle(ctx, isCounts ? "Expression" : transcriptsViewType === 'scores' ? "Gene scores" : "Transcripts", 15, transcriptsStartY);
-    drawTranscriptItems(ctx, transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, 20, transcriptsStartY + 26, pairedTranscripts, expressionGene, expressionRange);
+    drawSectionTitle(
+      ctx,
+      isCounts ? 'Expression' : transcriptsViewType === 'scores' ? 'Gene scores' : 'Transcripts',
+      15,
+      transcriptsStartY,
+    );
+    drawTranscriptItems(
+      ctx,
+      transcriptsViewType,
+      transcriptHeatmapCountRange,
+      transcriptSelection,
+      TRANSCRIPT_COLORS,
+      20,
+      transcriptsStartY + 26,
+      pairedTranscripts,
+      expressionGene,
+      expressionRange,
+    );
   }
 };
 
 const drawSectionTitle = (ctx: CanvasRenderingContext2D, title: string, x: number, y: number) => {
-  ctx.fillStyle = "white";
+  ctx.fillStyle = 'white';
   ctx.font = "16px 'AllenInstitutePlusText', sans-serif";
-  ctx.textBaseline = "top";
+  ctx.textBaseline = 'top';
   ctx.fillText(title, x, y);
 };
 
@@ -541,7 +596,7 @@ const drawLegendItems = (
   colors: number[][],
   startX: number,
   startY: number,
-  rounded: boolean = false
+  rounded: boolean = false,
 ) => {
   const boxSize = 11;
   const itemSpacing = 17;
@@ -561,25 +616,24 @@ const drawLegendItems = (
     }
 
     // Label text
-    ctx.fillStyle = "white";
+    ctx.fillStyle = 'white';
     ctx.font = "11px 'AllenInstitutePlusText', sans-serif";
-    ctx.textBaseline = "top";
+    ctx.textBaseline = 'top';
     ctx.fillText(item, startX + boxSize + 8, y);
   });
 };
 
-
 const drawTranscriptItems = (
   ctx: CanvasRenderingContext2D,
   transcriptsViewType: string,
-  transcriptHeatmapCountRange: [number, number],
+  _transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
   TRANSCRIPT_COLORS: number[][],
   startX: number,
   startY: number,
   pairedTranscripts: string[], // <-- ADDED THIS
   expressionGene?: string | null,
-  expressionRange?: [number, number] | null
+  expressionRange?: [number, number] | null,
 ) => {
   if (transcriptsViewType === 'counts') {
     // --- EXPRESSION (counts) LEGEND ---
@@ -590,16 +644,17 @@ const drawTranscriptItems = (
     const barWidth = 30;
     const barHeight = 175;
 
-    const geneName = expressionGene || (transcriptSelection.length > 0 ? transcriptSelection[0].label : "");
+    const geneName =
+      expressionGene || (transcriptSelection.length > 0 ? transcriptSelection[0].label : '');
 
-    ctx.fillStyle = "white";
+    ctx.fillStyle = 'white';
     ctx.font = "14px 'AllenInstitutePlusText', sans-serif";
-    ctx.textBaseline = "top";
-    ctx.textAlign = "left";
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
     ctx.fillText(geneName, startX, startY);
 
     ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
-    ctx.fillText("Normalized counts", startX, startY + 25);
+    ctx.fillText('Normalized counts', startX, startY + 25);
 
     const gradient = ctx.createLinearGradient(startX, startY + 45, startX, startY + 45 + barHeight);
     colorRange.forEach((color, idx) => {
@@ -612,15 +667,17 @@ const drawTranscriptItems = (
     ctx.fill();
 
     // Range labels (max on top, min on bottom; fall back to High/Low).
-    ctx.fillStyle = "white";
+    ctx.fillStyle = 'white';
     ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
-    ctx.textBaseline = "middle";
-    const hasRange = !!expressionRange && Number.isFinite(expressionRange[0]) && Number.isFinite(expressionRange[1]);
-    const topLabel = hasRange ? formatContinuousValue(expressionRange![1]) : "High";
-    const bottomLabel = hasRange ? formatContinuousValue(expressionRange![0]) : "Low";
+    ctx.textBaseline = 'middle';
+    const hasRange =
+      !!expressionRange &&
+      Number.isFinite(expressionRange[0]) &&
+      Number.isFinite(expressionRange[1]);
+    const topLabel = hasRange ? formatContinuousValue(expressionRange![1]) : 'High';
+    const bottomLabel = hasRange ? formatContinuousValue(expressionRange![0]) : 'Low';
     ctx.fillText(topLabel, startX + barWidth + 8, startY + 45);
     ctx.fillText(bottomLabel, startX + barWidth + 8, startY + 45 + barHeight);
-
   } else if (transcriptsViewType === 'scores') {
     // --- GENE SCORE LEGEND ---
     // Lists the genes contributing to the per-cell weighted-average score, then a
@@ -630,9 +687,9 @@ const drawTranscriptItems = (
     const barWidth = 30;
     const barHeight = 175;
 
-    ctx.fillStyle = "white";
-    ctx.textBaseline = "top";
-    ctx.textAlign = "left";
+    ctx.fillStyle = 'white';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
 
     // Contributing gene names
     ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
@@ -655,15 +712,17 @@ const drawTranscriptItems = (
     ctx.fill();
 
     // Range labels (max on top, min on bottom; fall back to High/Low).
-    ctx.fillStyle = "white";
+    ctx.fillStyle = 'white';
     ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
-    ctx.textBaseline = "middle";
-    const hasRange = !!expressionRange && Number.isFinite(expressionRange[0]) && Number.isFinite(expressionRange[1]);
-    const topLabel = hasRange ? formatContinuousValue(expressionRange![1]) : "High";
-    const bottomLabel = hasRange ? formatContinuousValue(expressionRange![0]) : "Low";
+    ctx.textBaseline = 'middle';
+    const hasRange =
+      !!expressionRange &&
+      Number.isFinite(expressionRange[0]) &&
+      Number.isFinite(expressionRange[1]);
+    const topLabel = hasRange ? formatContinuousValue(expressionRange![1]) : 'High';
+    const bottomLabel = hasRange ? formatContinuousValue(expressionRange![0]) : 'Low';
     ctx.fillText(topLabel, startX + barWidth + 8, barTop);
     ctx.fillText(bottomLabel, startX + barWidth + 8, barTop + barHeight);
-
   } else if (transcriptsViewType === 'paired') {
     // --- 2D PAIRED HEATMAP LEGEND ---
     const sortedNames = [...pairedTranscripts].sort();
@@ -675,77 +734,97 @@ const drawTranscriptItems = (
     const gridY = startY + 45; // Leave room for title & X-axis text
 
     // Title
-    ctx.fillStyle = "white";
+    ctx.fillStyle = 'white';
     ctx.font = "14px 'AllenInstitutePlusText', sans-serif";
-    ctx.textBaseline = "top";
-    ctx.textAlign = "left";
-    ctx.fillText("Paired Transcript Density", startX, startY);
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillText('Paired Transcript Density', startX, startY);
 
     // --- HORIZONTAL TEXT (X-AXIS) ---
     ctx.font = "10px 'AllenInstitutePlusText', sans-serif";
-    ctx.fillText("Low", gridX, gridY - 15);
-    ctx.textAlign = "center";
+    ctx.fillText('Low', gridX, gridY - 15);
+    ctx.textAlign = 'center';
     ctx.fillText(name1, gridX + boxSize / 2, gridY - 15);
-    ctx.textAlign = "right";
-    ctx.fillText("High", gridX + boxSize, gridY - 15);
+    ctx.textAlign = 'right';
+    ctx.fillText('High', gridX + boxSize, gridY - 15);
 
     // --- VERTICAL TEXT (Y-AXIS) ---
     ctx.save();
     ctx.translate(startX + 10, gridY + boxSize);
     ctx.rotate(-Math.PI / 2);
-    ctx.textAlign = "left";
-    ctx.fillText("Low", 0, 0);
-    ctx.textAlign = "center";
+    ctx.textAlign = 'left';
+    ctx.fillText('Low', 0, 0);
+    ctx.textAlign = 'center';
     ctx.fillText(name2, boxSize / 2, 0);
-    ctx.textAlign = "right";
-    ctx.fillText("High", boxSize, 0);
+    ctx.textAlign = 'right';
+    ctx.fillText('High', boxSize, 0);
     ctx.restore();
 
     // Reset text alignment for future draws
-    ctx.textAlign = "left";
+    ctx.textAlign = 'left';
 
     // --- DRAW THE GRID BACKGROUND ---
-    ctx.fillStyle = "black";
+    ctx.fillStyle = 'black';
     ctx.beginPath();
     ctx.roundRect(gridX, gridY, boxSize, boxSize, 4);
     ctx.fill();
 
     // --- DRAW THE BLENDED RADIAL GRADIENTS ---
     // Change blend mode to 'screen' to combine colors geometrically
-    ctx.globalCompositeOperation = "screen";
+    ctx.globalCompositeOperation = 'screen';
     const diag = Math.sqrt(boxSize * boxSize + boxSize * boxSize);
     const radius = diag * 0.7; // Farthest corner * 70%
 
     // 1. Yellow (Bottom Right - 100% 100%)
-    const gradYellow = ctx.createRadialGradient(gridX + boxSize, gridY + boxSize, 0, gridX + boxSize, gridY + boxSize, radius);
-    gradYellow.addColorStop(0, "rgba(255, 255, 0, 1)");
-    gradYellow.addColorStop(1, "rgba(255, 255, 255, 0)");
+    const gradYellow = ctx.createRadialGradient(
+      gridX + boxSize,
+      gridY + boxSize,
+      0,
+      gridX + boxSize,
+      gridY + boxSize,
+      radius,
+    );
+    gradYellow.addColorStop(0, 'rgba(255, 255, 0, 1)');
+    gradYellow.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = gradYellow;
     ctx.beginPath();
     ctx.roundRect(gridX, gridY, boxSize, boxSize, 4);
     ctx.fill();
 
     // 2. Green (Bottom Left - 0% 100%)
-    const gradGreen = ctx.createRadialGradient(gridX, gridY + boxSize, 0, gridX, gridY + boxSize, radius);
-    gradGreen.addColorStop(0, "rgba(0, 255, 0, 1)");
-    gradGreen.addColorStop(1, "rgba(255, 255, 255, 0)");
+    const gradGreen = ctx.createRadialGradient(
+      gridX,
+      gridY + boxSize,
+      0,
+      gridX,
+      gridY + boxSize,
+      radius,
+    );
+    gradGreen.addColorStop(0, 'rgba(0, 255, 0, 1)');
+    gradGreen.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = gradGreen;
     ctx.beginPath();
     ctx.roundRect(gridX, gridY, boxSize, boxSize, 4);
     ctx.fill();
 
     // 3. Purple (Top Right - 100% 0%)
-    const gradPurple = ctx.createRadialGradient(gridX + boxSize, gridY, 0, gridX + boxSize, gridY, radius);
-    gradPurple.addColorStop(0, "rgba(106, 0, 255, 1)");
-    gradPurple.addColorStop(1, "rgba(255, 255, 255, 0)");
+    const gradPurple = ctx.createRadialGradient(
+      gridX + boxSize,
+      gridY,
+      0,
+      gridX + boxSize,
+      gridY,
+      radius,
+    );
+    gradPurple.addColorStop(0, 'rgba(106, 0, 255, 1)');
+    gradPurple.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = gradPurple;
     ctx.beginPath();
     ctx.roundRect(gridX, gridY, boxSize, boxSize, 4);
     ctx.fill();
 
     // Restore standard draw mode!
-    ctx.globalCompositeOperation = "source-over";
-
+    ctx.globalCompositeOperation = 'source-over';
   } else if (transcriptsViewType === 'heatmap') {
     // --- 1D HEATMAP LEGEND ---
     // Reversed viridis (top = high values) for the vertical bar.
@@ -755,16 +834,16 @@ const drawTranscriptItems = (
     const barHeight = 175;
 
     // Draw transcript name
-    ctx.fillStyle = "white";
+    ctx.fillStyle = 'white';
     ctx.font = "14px 'AllenInstitutePlusText', sans-serif";
-    ctx.textBaseline = "top";
-    const transcriptName = transcriptSelection.length > 0 ? transcriptSelection[0].label : "";
+    ctx.textBaseline = 'top';
+    const transcriptName = transcriptSelection.length > 0 ? transcriptSelection[0].label : '';
     ctx.fillText(transcriptName, startX, startY);
 
     // Draw "Counts per tile" label
-    ctx.fillStyle = "white";
+    ctx.fillStyle = 'white';
     ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
-    ctx.fillText("Transcript density", startX, startY + 25);
+    ctx.fillText('Transcript density', startX, startY + 25);
 
     // Draw vertical gradient bar
     const gradient = ctx.createLinearGradient(startX, startY + 45, startX, startY + 45 + barHeight);
@@ -779,12 +858,11 @@ const drawTranscriptItems = (
     ctx.fill();
 
     // Draw range labels (max on top, min on bottom)
-    ctx.fillStyle = "white";
+    ctx.fillStyle = 'white';
     ctx.font = "12px 'AllenInstitutePlusText', sans-serif";
-    ctx.textBaseline = "middle";
-    ctx.fillText("High", startX + barWidth + 8, startY + 45);
-    ctx.fillText("Low", startX + barWidth + 8, startY + 45 + barHeight);
-
+    ctx.textBaseline = 'middle';
+    ctx.fillText('High', startX + barWidth + 8, startY + 45);
+    ctx.fillText('Low', startX + barWidth + 8, startY + 45 + barHeight);
   } else {
     // --- POINTS LEGEND ---
     const boxSize = 11;
@@ -801,17 +879,19 @@ const drawTranscriptItems = (
       ctx.fill();
 
       // Label text
-      ctx.fillStyle = "white";
+      ctx.fillStyle = 'white';
       ctx.font = "11px 'AllenInstitutePlusText', sans-serif";
-      ctx.textBaseline = "top";
+      ctx.textBaseline = 'top';
       ctx.fillText(selected.label, startX + boxSize + 8, y);
     });
   }
 };
 
-
 // draw the Allen Institute logo (same asset as the app header) at the top
-const drawLogos = async (ctx: CanvasRenderingContext2D, _canvas: HTMLCanvasElement): Promise<void> => {
+const drawLogos = async (
+  ctx: CanvasRenderingContext2D,
+  _canvas: HTMLCanvasElement,
+): Promise<void> => {
   const logo = await loadImage('ai-new-logo.png');
 
   const logoHeight = 40;

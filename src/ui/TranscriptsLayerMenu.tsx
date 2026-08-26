@@ -1,14 +1,5 @@
 import * as React from 'react';
-import {
-  Box,
-  Typography,
-  Slider,
-  TextField,
-  Tooltip
-} from '@mui/material';
-import Alert from '@mui/material/Alert';
-
-
+import { Box, Typography, Slider, TextField, Tooltip } from '@mui/material';
 
 // some types. TODO: move to types.ts
 interface ViewTranscriptsAsToggleProps {
@@ -19,24 +10,32 @@ interface ViewTranscriptsAsToggleProps {
   setHeatmapGridSize?: React.Dispatch<React.SetStateAction<number>>;
   transcriptPointSize?: number;
   setTranscriptPointSize?: React.Dispatch<React.SetStateAction<number>>;
-  maxPointsPerTranscript: number,
+  maxPointsPerTranscript: number;
   setMaxPointsPerTranscript: React.Dispatch<React.SetStateAction<number>>;
   transcriptHeatmapCountRange: [number, number];
-  transcriptsMenuAlignment: string
-  handleTranscriptsMenuTypeChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
+  transcriptsMenuAlignment: string;
+  handleTranscriptsMenuTypeChange: (
+    event: React.MouseEvent<HTMLElement>,
+    newAlignment: string,
+  ) => void;
   transcriptQualityScoreThreshold: number;
   setTranscriptQualityScoreThreshold: React.Dispatch<React.SetStateAction<number>>;
   blendedHeatmapUpperBound: number;
-  handleBlendedHeatmapUpperBoundChange: (event: Event | React.SyntheticEvent<Element, Event>, value: number | number[]) => void;
+  handleBlendedHeatmapUpperBoundChange: (
+    event: Event | React.SyntheticEvent<Element, Event>,
+    value: number | number[],
+  ) => void;
   pairedTranscripts: string[];
 }
-
 
 interface TranscriptHeatmapColorBarProps {
   transcriptHeatmapCountRange: [number, number];
   transcriptsMenuAlignment: string;
   blendedHeatmapUpperBound?: number;
-  handleBlendedHeatmapUpperBoundChange?: (event: Event | React.SyntheticEvent<Element, Event>, newValue: number | number[]) => void;
+  handleBlendedHeatmapUpperBoundChange?: (
+    event: Event | React.SyntheticEvent<Element, Event>,
+    newValue: number | number[],
+  ) => void;
   height?: number;
   width?: number;
   pairedTranscripts: string[];
@@ -44,13 +43,11 @@ interface TranscriptHeatmapColorBarProps {
 
 // The color bar for the heatmap and an alert explaining the heatmap
 export const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
-  transcriptHeatmapCountRange,
   transcriptsMenuAlignment = 'points',
   height = 30,
   width = 175,
   pairedTranscripts = [],
 }) => {
-
   // Sort alphabetically to perfectly match the deterministic X/Y axes in your WebGL layer
   const sortedNames = [...pairedTranscripts].sort();
   const name1 = sortedNames[0] || '';
@@ -62,13 +59,13 @@ export const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps>
     [62, 74, 137],
     [38, 130, 142],
     [39, 176, 105],
-    [224, 227, 30]
+    [224, 227, 30],
   ];
 
   const linearGradient = React.useMemo(() => {
     const rgbaColors = colorRange.map(([r, g, b]) => `rgba(${r}, ${g}, ${b}, 1)`);
     return `linear-gradient(to right, ${rgbaColors.join(', ')})`;
-  }, []);
+  }, [colorRange.map]);
 
   // 2D Blended Gradient Setup (Mimics the bilinear interpolation)
   const blendedGradient = `
@@ -83,7 +80,9 @@ export const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps>
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', mt: 2, gap: 1, flexDirection: 'column' }}>
+      <Box
+        sx={{ display: 'flex', alignItems: 'flex-start', mt: 2, gap: 1, flexDirection: 'column' }}
+      >
         <Typography variant="body2" sx={{ whiteSpace: 'nowrap', mb: 1 }}>
           Transcript density
         </Typography>
@@ -92,28 +91,58 @@ export const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps>
           <>
             {/* --- 2D PAIRED BLENDED LEGEND --- */}
             <Box sx={{ display: 'flex', mt: 1, ml: 1 }}>
-
               {/* Y-axis container (Feature 2) */}
-              <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', mr: 1, height: 120, mt: 'auto' }}>
-                <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1, fontSize: '10px' }}>Low</Typography>
+              <Box
+                sx={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  mr: 1,
+                  height: 120,
+                  mt: 'auto',
+                }}
+              >
                 <Typography
                   variant="caption"
                   color="text.secondary"
-                  sx={{ writingMode: 'vertical-rl', textAlign: 'center', flexGrow: 1, transform: 'rotate(180deg)' }}
+                  sx={{ lineHeight: 1, fontSize: '10px' }}
+                >
+                  Low
+                </Typography>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{
+                    writingMode: 'vertical-rl',
+                    textAlign: 'center',
+                    flexGrow: 1,
+                    transform: 'rotate(180deg)',
+                  }}
                 >
                   {name2} {/* <-- Dynamic Y-axis name */}
                 </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1, fontSize: '10px' }}>High</Typography>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ lineHeight: 1, fontSize: '10px' }}
+                >
+                  High
+                </Typography>
               </Box>
 
               {/* Grid and X-axis container (Feature 1) */}
               <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-
                 {/* horizontal text (Now placed ABOVE the grid) */}
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5, width: 120 }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>Low</Typography>
-                  <Typography variant="caption" color="text.secondary">{name1}</Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>High</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>
+                    Low
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {name1}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>
+                    High
+                  </Typography>
                 </Box>
 
                 {/* The Blended Grid */}
@@ -128,7 +157,6 @@ export const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps>
                   }}
                 />
               </Box>
-
             </Box>
           </>
         ) : (
@@ -138,7 +166,7 @@ export const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps>
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              width: width + 10 // leave room for labels
+              width: width + 10, // leave room for labels
             }}
           >
             <Box
@@ -172,16 +200,14 @@ export const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps>
   );
 };
 
-
-// The main toggle component for heatmap/points 
+// The main toggle component for heatmap/points
 export default function ViewTranscriptsAsToggle({
-  setTranscriptsViewType,
   heatmapOpacity = 0.8,
-  setHeatmapOpacity = () => { },
+  setHeatmapOpacity = () => {},
   heatmapGridSize = 30,
-  setHeatmapGridSize = () => { },
+  setHeatmapGridSize = () => {},
   transcriptPointSize = 2,
-  setTranscriptPointSize = () => { },
+  setTranscriptPointSize = () => {},
   maxPointsPerTranscript,
   setMaxPointsPerTranscript,
   transcriptsMenuAlignment = 'points',
@@ -190,47 +216,45 @@ export default function ViewTranscriptsAsToggle({
   blendedHeatmapUpperBound,
   handleBlendedHeatmapUpperBoundChange,
 }: ViewTranscriptsAsToggleProps) {
-
-
   const handleOpacityChange = React.useCallback(
-    (event: Event, newValue: number | number[]) => {
+    (_event: Event, newValue: number | number[]) => {
       setHeatmapOpacity(Array.isArray(newValue) ? newValue[0] : newValue);
     },
-    [setHeatmapOpacity]
+    [setHeatmapOpacity],
   );
 
   const handlePointSizeChange = React.useCallback(
-    (event: Event, newValue: number | number[]) => {
+    (_event: Event, newValue: number | number[]) => {
       setTranscriptPointSize(Array.isArray(newValue) ? newValue[0] : newValue);
     },
-    [setTranscriptPointSize]
+    [setTranscriptPointSize],
   );
 
   const handleMaxPointsPerTranscript = React.useCallback(
-    (event: Event, newValue: number | number[]) => {
+    (_event: Event, newValue: number | number[]) => {
       setMaxPointsPerTranscript(Array.isArray(newValue) ? newValue[0] : newValue);
     },
-    [setMaxPointsPerTranscript]
+    [setMaxPointsPerTranscript],
   );
 
   const handleGridSizeChange = React.useCallback(
-    (event: Event | React.SyntheticEvent<Element, Event>, newValue: number | number[]) => {
+    (_event: Event | React.SyntheticEvent<Element, Event>, newValue: number | number[]) => {
       setHeatmapGridSize(Array.isArray(newValue) ? newValue[0] : newValue);
     },
-    [setHeatmapGridSize]
+    [setHeatmapGridSize],
   );
 
   const formatOpacityValue = React.useCallback(
     (value: number) => `${Math.round(value * 100)}%`,
-    []
+    [],
   );
 
   const handleTranscriptQualityScoreThresholdChange = React.useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
       const newValue = parseFloat(event.target.value);
-      setTranscriptQualityScoreThreshold(isNaN(newValue) ? 0 : newValue);
+      setTranscriptQualityScoreThreshold(Number.isNaN(newValue) ? 0 : newValue);
     },
-    [setTranscriptQualityScoreThreshold]
+    [setTranscriptQualityScoreThreshold],
   );
 
   return (
@@ -251,8 +275,14 @@ export default function ViewTranscriptsAsToggle({
 
       {transcriptsMenuAlignment === 'points' ? (
         <Box sx={{ mt: 2, justifyContent: 'space-between' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>
-            <Tooltip title="Down sample transcripts that have more counts than this threshold for better performance" placement="top" arrow>
+          <Box
+            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}
+          >
+            <Tooltip
+              title="Down sample transcripts that have more counts than this threshold for better performance"
+              placement="top"
+              arrow
+            >
               <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
                 Max points per transcript
               </Typography>
@@ -268,7 +298,9 @@ export default function ViewTranscriptsAsToggle({
               sx={{ width: '100%' }}
             />
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}>
+          <Box
+            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}
+          >
             <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
               Transcript Point Size
             </Typography>
@@ -298,7 +330,7 @@ export default function ViewTranscriptsAsToggle({
               step={0.1}
               valueLabelDisplay="auto"
               valueLabelFormat={formatOpacityValue}
-              sx={{ width: '100%', }}
+              sx={{ width: '100%' }}
             />
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb: 1 }}>
@@ -317,7 +349,15 @@ export default function ViewTranscriptsAsToggle({
           </Box>
 
           {transcriptsMenuAlignment === 'paired' && (
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0, width: '100%' }}>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                mt: 0,
+                width: '100%',
+              }}
+            >
               <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
                 Blended Heatmap Upper Bound
               </Typography>

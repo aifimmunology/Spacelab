@@ -87,7 +87,11 @@ describe('niceScaleBarDistance', () => {
 describe('rgbToHex / hexToRgb', () => {
   it('round-trips RGB triples', () => {
     const cases: [number, number, number][] = [
-      [0, 0, 0], [255, 255, 255], [68, 1, 84], [224, 227, 30], [12, 34, 56],
+      [0, 0, 0],
+      [255, 255, 255],
+      [68, 1, 84],
+      [224, 227, 30],
+      [12, 34, 56],
     ];
     for (const [r, g, b] of cases) {
       expect(hexToRgb(rgbToHex(r, g, b))).toEqual([r, g, b]);
@@ -122,7 +126,10 @@ describe('interpolateStops', () => {
   });
 
   it('interpolates linearly between two stops', () => {
-    const stops: [number, number, number][] = [[0, 0, 0], [100, 200, 50]];
+    const stops: [number, number, number][] = [
+      [0, 0, 0],
+      [100, 200, 50],
+    ];
     expect(interpolateStops(0.5, stops)).toEqual([50, 100, 25]);
   });
 

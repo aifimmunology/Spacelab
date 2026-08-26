@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -46,7 +46,13 @@ export default function ShareLinkDialog({ open, url, onClose }: ShareLinkDialogP
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth TransitionProps={{ onEntered: handleOpen }}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="sm"
+      fullWidth
+      TransitionProps={{ onEntered: handleOpen }}
+    >
       <DialogTitle sx={{ pb: 1 }}>Share this view</DialogTitle>
       <DialogContent sx={{ pt: '8px !important' }}>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
@@ -65,7 +71,13 @@ export default function ShareLinkDialog({ open, url, onClose }: ShareLinkDialogP
                 <InputAdornment position="end">
                   <Tooltip title={justCopied ? 'Copied!' : 'Copy link'}>
                     <IconButton onClick={tryCopy} edge="end" size="small" aria-label="Copy link">
-                      <Icon icon={justCopied ? 'material-symbols-light:check' : 'material-symbols-light:content-copy-outline'} />
+                      <Icon
+                        icon={
+                          justCopied
+                            ? 'material-symbols-light:check'
+                            : 'material-symbols-light:content-copy-outline'
+                        }
+                      />
                     </IconButton>
                   </Tooltip>
                 </InputAdornment>
@@ -76,7 +88,9 @@ export default function ShareLinkDialog({ open, url, onClose }: ShareLinkDialogP
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} size="small">Close</Button>
+        <Button onClick={onClose} size="small">
+          Close
+        </Button>
       </DialogActions>
     </Dialog>
   );

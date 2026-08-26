@@ -179,14 +179,14 @@ def build_celltype_hierarchy(data_obj: sc.AnnData, level_cols: list[str]) -> dic
           
         for level in level_cols[1:]:
             labels = sub_obs[level].unique()
-            labels = [l for l in labels if l is not None and not pd.isna(l)]
+            labels = [lbl for lbl in labels if lbl is not None and not pd.isna(lbl)]
               
-            for l in labels:
+            for lbl in labels:
                 for other_parent in hierarchy:
                     if other_parent == parent:
                         continue
-                    if level in hierarchy[other_parent] and l in hierarchy[other_parent][level]:
-                        raise ValueError(f"Collision: '{l}' in {level} appears under multiple parents")
+                    if level in hierarchy[other_parent] and lbl in hierarchy[other_parent][level]:
+                        raise ValueError(f"Collision: '{lbl}' in {level} appears under multiple parents")
               
             hierarchy[parent][level] = list(labels)
       
@@ -600,7 +600,8 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
             adata.obs.index = df[barcode_col]
 
             for label_col in labels_to_add:
-                if label_col == 'Unnamed: 0': continue
+                if label_col == 'Unnamed: 0':
+                    continue
 
                 cell_id_to_lab_hash[label_col] = df.set_index(barcode_col)[label_col].to_dict()
 
@@ -2047,16 +2048,6 @@ def main():
         
         # metadata to be added as filterable in home screen
         descriptors_res = hp.get_file_descriptors(query_dict={'fileType': ['xenium-ranger-output'], 'id': uuids})
-        if not args.metadata:
-            columns = ['sample.visitName']
-        else:
-            columns = args.metadata
-        descriptors_res_dict = (
-            descriptors_res['descriptors'].groupby("file.id")[columns]
-            .apply(lambda x: x.astype(str).to_dict(orient='list'))
-            .to_dict()
-        )                                         
-
         # don't recache or re-copy files
         target_dir = base_dir
         os.makedirs(target_dir, exist_ok=True)
@@ -2432,7 +2423,8 @@ def main():
     tissue_set_metadata = {}
 
     def find_file(base, pattern):
-        if not base or not os.path.exists(base): return None
+        if not base or not os.path.exists(base):
+            return None
         matches = glob.glob(os.path.join(base, "**", pattern), recursive=True)
         return matches[0] if matches else None
 

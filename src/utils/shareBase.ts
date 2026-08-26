@@ -18,9 +18,7 @@ export interface ShareBaseLocation {
   pathname: string;
 }
 
-export function resolveShareBase(
-  loc: ShareBaseLocation = window.location,
-): string {
+export function resolveShareBase(loc: ShareBaseLocation = window.location): string {
   const raw = new URLSearchParams(loc.search).get('shareBase');
   if (raw) {
     try {

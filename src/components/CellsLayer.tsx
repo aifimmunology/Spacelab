@@ -1,23 +1,45 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import * as zarr from 'zarrita';
 import {
-  Box, Typography, Slider, CircularProgress, Alert, Autocomplete, TextField,
-  Checkbox, Button, IconButton, ToggleButtonGroup, ToggleButton
+  Box,
+  Typography,
+  Slider,
+  CircularProgress,
+  Alert,
+  Autocomplete,
+  TextField,
+  Checkbox,
+  Button,
+  IconButton,
+  ToggleButtonGroup,
+  ToggleButton,
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
 import { SolidPolygonLayer, PathLayer } from '@deck.gl/layers';
 
 import type {
-  CellAnnotationsColorMapType, CellsDataStateType, PolygonResolutionLevelType,
-  binaryPolygonDataType, CellAnnotationOptionType, PolygonPickingInfo
+  CellAnnotationsColorMapType,
+  CellsDataStateType,
+  PolygonResolutionLevelType,
+  binaryPolygonDataType,
+  CellAnnotationOptionType,
+  PolygonPickingInfo,
 } from '../config/types';
 import { usePolygonData } from './dataLoaders';
 import {
-  ROOT_URL, ANNOTATION_COLORS, polygonResolutionOptions, HIDDEN_CELL_ANNOTATION_FIELDS
+  ROOT_URL,
+  ANNOTATION_COLORS,
+  polygonResolutionOptions,
+  HIDDEN_CELL_ANNOTATION_FIELDS,
 } from '../config/constants';
 import {
-  separateGroups, sumCellCountsOfVisibleGroups, valueToViridis, valueToScale, VIRIDIS_STOPS, formatContinuousValue
+  separateGroups,
+  sumCellCountsOfVisibleGroups,
+  valueToViridis,
+  valueToScale,
+  VIRIDIS_STOPS,
+  formatContinuousValue,
 } from '../utils/functions';
 import { getPolygonTooltip } from '../utils/tooltips';
 import CustomLoadingCircle from '../ui/Loading';
@@ -27,17 +49,16 @@ import ViewCellPolygonsAsToggle from '../ui/CellsLayerMenu';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
 import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
 
-
 // initialize the polygon worker (downsamples polygon geometry off the main thread)
 const polygonWorker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
-  type: 'module'
+  type: 'module',
 });
 
 // second worker for the "view as counts" expression overlay: processes ALL cell
 // polygons in cell-index order (independent of the selected annotation grouping)
 // so each polygon can be colored by its cell's expression value.
 const expressionWorker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
-  type: 'module'
+  type: 'module',
 });
 
 // Per-cell viridis RGB lookup (packed) for expression values over [min, max].
@@ -63,16 +84,19 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
   const initRef = useRef(initialValue); // cache initial value to prevent reference loops
 
   // get current value from map, or fallback to the initial value
-  const value = (uuid && stateMap[uuid] !== undefined) ? stateMap[uuid] : initRef.current;
+  const value = uuid && stateMap[uuid] !== undefined ? stateMap[uuid] : initRef.current;
 
-  const setValue = useCallback((action: T | ((prev: T) => T)) => {
-    if (!uuid) return;
-    setStateMap(prevMap => {
-      const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
-      const nextVal = typeof action === 'function' ? (action as Function)(prevVal) : action;
-      return { ...prevMap, [uuid]: nextVal };
-    });
-  }, [uuid]);
+  const setValue = useCallback(
+    (action: T | ((prev: T) => T)) => {
+      if (!uuid) return;
+      setStateMap((prevMap) => {
+        const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
+        const nextVal = typeof action === 'function' ? (action as (prev: T) => T)(prevVal) : action;
+        return { ...prevMap, [uuid]: nextVal };
+      });
+    },
+    [uuid],
+  );
 
   return [value, setValue] as const;
 }
@@ -105,30 +129,48 @@ export const useCellsLayer = (
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
   const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
 
-  const [cellAnnotationsColorMap, setCellAnnotationsColorMap] = usePerDatasetState<CellAnnotationsColorMapType>(selectedDatasetUUID, {});
-  const [cellsDataState, setCellsDataState] = usePerDatasetState<CellsDataStateType>(selectedDatasetUUID, {
-    cellAnnotationsSelection: null,
-    cellAnnotationsCodes: {},
-    cellAnnotationsCats: [],
-    annotationType: 'categorical',
-    continuousValues: null,
-    continuousRange: null,
-  });
+  const [cellAnnotationsColorMap, setCellAnnotationsColorMap] =
+    usePerDatasetState<CellAnnotationsColorMapType>(selectedDatasetUUID, {});
+  const [cellsDataState, setCellsDataState] = usePerDatasetState<CellsDataStateType>(
+    selectedDatasetUUID,
+    {
+      cellAnnotationsSelection: null,
+      cellAnnotationsCodes: {},
+      cellAnnotationsCats: [],
+      annotationType: 'categorical',
+      continuousValues: null,
+      continuousRange: null,
+    },
+  );
 
   const [polygonOpacity, setPolygonOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.75);
   // Outline line width (pixels), used when cells are shown as outlines.
-  const [polygonLineWidth, setPolygonLineWidth] = usePerDatasetState<number>(selectedDatasetUUID, 2);
-  const [layerVisibility, setLayerVisibility] = usePerDatasetState<Record<number, boolean>>(selectedDatasetUUID, {});
-  const [cellsMenuAlignment, setCellsMenuAlignment] = usePerDatasetState<string>(selectedDatasetUUID, 'solid');
-  const [polygonResolutionLevel, setPolygonResolutionLevel] = usePerDatasetState<PolygonResolutionLevelType>(selectedDatasetUUID, "medium");
+  const [polygonLineWidth, setPolygonLineWidth] = usePerDatasetState<number>(
+    selectedDatasetUUID,
+    2,
+  );
+  const [layerVisibility, setLayerVisibility] = usePerDatasetState<Record<number, boolean>>(
+    selectedDatasetUUID,
+    {},
+  );
+  const [cellsMenuAlignment, setCellsMenuAlignment] = usePerDatasetState<string>(
+    selectedDatasetUUID,
+    'solid',
+  );
+  const [polygonResolutionLevel, setPolygonResolutionLevel] =
+    usePerDatasetState<PolygonResolutionLevelType>(selectedDatasetUUID, 'medium');
 
-  const { polygonOffset, polygonCoords, loading: polygonLoading } = usePolygonData(ROOT_URL, selectedDatasetUUID);
+  const {
+    polygonOffset,
+    polygonCoords,
+    loading: polygonLoading,
+  } = usePolygonData(ROOT_URL, selectedDatasetUUID);
 
   // Total number of cells for this dataset, derived from the flattened polygon
   // vertex array (length / per-cell stride).
   const nCells = useMemo(
     () => (polygonCoords && polygonOffset ? Math.round(polygonCoords.length / polygonOffset) : 0),
-    [polygonCoords, polygonOffset]
+    [polygonCoords, polygonOffset],
   );
 
   // Default the cell-polygon resolution from the cell count, once per dataset:
@@ -154,10 +196,14 @@ export const useCellsLayer = (
     resolutionDefaultedRef.current.add(selectedDatasetUUID);
   }, [polygonCoords, polygonOffset, selectedDatasetUUID, setPolygonResolutionLevel]);
 
-  const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<CellAnnotationOptionType[]>([]);
+  const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<
+    CellAnnotationOptionType[]
+  >([]);
   const [isLoadingAnnotations, setIsLoadingAnnotations] = useState<boolean>(false);
 
-  const [cellColorOverrides, setCellColorOverrides] = usePerDatasetState<Record<string, [number, number, number]>>(selectedDatasetUUID, {});
+  const [cellColorOverrides, setCellColorOverrides] = usePerDatasetState<
+    Record<string, [number, number, number]>
+  >(selectedDatasetUUID, {});
 
   // Optional per-tissue custom colors from tissue-set-manifest.json, keyed by
   // obs column. Each column's value is an object:
@@ -185,17 +231,26 @@ export const useCellsLayer = (
     }
     let cancelled = false;
     fetch(`${ROOT_URL}/tissue-set-manifest.json`)
-      .then(res => res.json())
-      .then(data => {
+      .then((res) => res.json())
+      .then((data) => {
         if (cancelled) return;
         const entry = data?.[selectedDatasetUUID];
         const raw = entry?.customColors;
         setCustomColors(raw && typeof raw === 'object' ? raw : {});
         const keep = entry?.obsColumnsToKeep;
-        setObsColumnsToKeep(Array.isArray(keep) ? keep.filter((c: unknown) => typeof c === 'string') : null);
+        setObsColumnsToKeep(
+          Array.isArray(keep) ? keep.filter((c: unknown) => typeof c === 'string') : null,
+        );
       })
-      .catch(() => { if (!cancelled) { setCustomColors({}); setObsColumnsToKeep(null); } });
-    return () => { cancelled = true; };
+      .catch(() => {
+        if (!cancelled) {
+          setCustomColors({});
+          setObsColumnsToKeep(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedDatasetUUID]);
 
   // Validate a manifest color entry ([r, g, b] with each channel 0–255);
@@ -203,7 +258,9 @@ export const useCellsLayer = (
   const asRgb = (v: unknown): [number, number, number] | null => {
     if (!Array.isArray(v) || v.length < 3) return null;
     const [r, g, b] = v;
-    const ok = [r, g, b].every(c => typeof c === 'number' && Number.isFinite(c) && c >= 0 && c <= 255);
+    const ok = [r, g, b].every(
+      (c) => typeof c === 'number' && Number.isFinite(c) && c >= 0 && c <= 255,
+    );
     return ok ? [r, g, b] : null;
   };
 
@@ -212,7 +269,7 @@ export const useCellsLayer = (
   const asGradient = (v: unknown): [number, number, number][] | null => {
     if (!Array.isArray(v) || v.length < 2) return null;
     const stops = v.map(asRgb);
-    return stops.some(s => s === null) ? null : (stops as [number, number, number][]);
+    return stops.some((s) => s === null) ? null : (stops as [number, number, number][]);
   };
 
   // A categorical color dict: a plain { category: color } object.
@@ -220,10 +277,14 @@ export const useCellsLayer = (
     v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
   // The raw { continuous, colors } custom-color entry for a column, or null.
-  const customEntry = (key: string | undefined): { continuous?: unknown; colors?: unknown } | null => {
+  const customEntry = (
+    key: string | undefined,
+  ): { continuous?: unknown; colors?: unknown } | null => {
     if (!key) return null;
     const e = customColors?.[key];
-    return e && typeof e === 'object' && !Array.isArray(e) ? (e as { continuous?: unknown; colors?: unknown }) : null;
+    return e && typeof e === 'object' && !Array.isArray(e)
+      ? (e as { continuous?: unknown; colors?: unknown })
+      : null;
   };
 
   useEffect(() => {
@@ -234,24 +295,26 @@ export const useCellsLayer = (
       setIsLoadingAnnotations(true);
 
       try {
-        const store = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`);
+        const store = new zarr.FetchStore(
+          `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`,
+        );
         const obsAttrs = await zarr.open(store, { kind: 'group' });
         const attrs = obsAttrs.attrs as Record<string, any>;
-        const options = attrs['annotation_dropdown_options'] || [];
-        const hierarchy = attrs['celltype_hierarchy'] || {};
+        const options = attrs.annotation_dropdown_options || [];
+        const hierarchy = attrs.celltype_hierarchy || {};
 
         if (isMounted) {
           let visibleOptions = options.filter(
-            (cat: string) => !HIDDEN_CELL_ANNOTATION_FIELDS.includes(cat)
+            (cat: string) => !HIDDEN_CELL_ANNOTATION_FIELDS.includes(cat),
           );
 
           // If the dataset declares a celltype hierarchy, surface those levels
           // first (in their declared order), then the remaining options as-is.
-          const hierarchyLevels = hierarchy?.['celltype_hierarchy_levels'];
+          const hierarchyLevels = hierarchy?.celltype_hierarchy_levels;
           if (Array.isArray(hierarchyLevels)) {
             const ordered = hierarchyLevels.filter(
               (lvl: unknown): lvl is string =>
-                typeof lvl === 'string' && visibleOptions.includes(lvl)
+                typeof lvl === 'string' && visibleOptions.includes(lvl),
             );
             const rest = visibleOptions.filter((cat: string) => !ordered.includes(cat));
             visibleOptions = [...ordered, ...rest];
@@ -264,14 +327,15 @@ export const useCellsLayer = (
           }
 
           const formattedOptions = visibleOptions.map((cat: string) => ({
-            label: cat, value: cat,
+            label: cat,
+            value: cat,
           }));
 
           setCellAnnotationDropdownOptions(formattedOptions);
           setCelltypeHierarchy(hierarchy);
         }
       } catch (error) {
-        console.error("Failed to load cell annotations from Zarr:", error);
+        console.error('Failed to load cell annotations from Zarr:', error);
         if (isMounted) setCellAnnotationDropdownOptions([]);
       } finally {
         if (isMounted) setIsLoadingAnnotations(false);
@@ -279,12 +343,17 @@ export const useCellsLayer = (
     };
 
     fetchAnnotationDropdownOptions();
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, [selectedDatasetUUID, obsColumnsToKeep]);
 
-  const handleOpacityChange = useCallback((event: Event, value: number | number[]) => {
-    setPolygonOpacity(value as number);
-  }, [setPolygonOpacity]);
+  const handleOpacityChange = useCallback(
+    (_event: Event, value: number | number[]) => {
+      setPolygonOpacity(value as number);
+    },
+    [setPolygonOpacity],
+  );
 
   const handlePolygonResolutionChange = useCallback(
     (_event: React.MouseEvent<HTMLElement>, value: string | null) => {
@@ -292,17 +361,21 @@ export const useCellsLayer = (
         setPolygonResolutionLevel(value as PolygonResolutionLevelType);
       }
     },
-    [setPolygonResolutionLevel]
+    [setPolygonResolutionLevel],
   );
 
-  const handleCellLayerVisibilityChange = useCallback((layerIndex: number, visible: boolean) => {
-    setLayerVisibility(prev => ({
-      ...prev, [layerIndex]: visible
-    }));
-  }, [setLayerVisibility]);
+  const handleCellLayerVisibilityChange = useCallback(
+    (layerIndex: number, visible: boolean) => {
+      setLayerVisibility((prev) => ({
+        ...prev,
+        [layerIndex]: visible,
+      }));
+    },
+    [setLayerVisibility],
+  );
 
   const handleToggleAllCellLayers = useCallback(() => {
-    const allVisible = Object.values(layerVisibility).every(visible => visible);
+    const allVisible = Object.values(layerVisibility).every((visible) => visible);
     const newVisibility: Record<number, boolean> = {};
     cellsDataState.cellAnnotationsCats.forEach((_, idx) => {
       newVisibility[idx] = !allVisible;
@@ -311,12 +384,13 @@ export const useCellsLayer = (
   }, [layerVisibility, cellsDataState, setLayerVisibility]);
 
   const handleCellsMenuTypeChange = (
-    event: React.MouseEvent<HTMLElement>, newAlignment: string,
+    _event: React.MouseEvent<HTMLElement>,
+    newAlignment: string,
   ) => {
     if (newAlignment !== null) setCellsMenuAlignment(newAlignment);
   };
 
-  const handleCellAnnotationsChange = async (event: React.SyntheticEvent, selectedKey: string) => {
+  const handleCellAnnotationsChange = async (_event: React.SyntheticEvent, selectedKey: string) => {
     setIsLoadingPolygonAnnotations(true);
     try {
       let cats: string[] = [];
@@ -329,10 +403,12 @@ export const useCellsLayer = (
         let attrs: Record<string, any> = {};
         let isCategorical = false;
         try {
-          const obsStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
+          const obsStore = new zarr.FetchStore(
+            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
+          );
           const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
           attrs = obsAttrs.attrs as Record<string, any>;
-          isCategorical = Array.isArray(attrs['categories']);
+          isCategorical = Array.isArray(attrs.categories);
         } catch {
           isCategorical = false;
         }
@@ -350,11 +426,14 @@ export const useCellsLayer = (
         const forceCategorical = entry?.continuous === false;
         const forceContinuous = entry?.continuous === true;
 
-        const useContinuous = forceContinuous || (!forceCategorical && !isCategorical && !isClusterName);
+        const useContinuous =
+          forceContinuous || (!forceCategorical && !isCategorical && !isClusterName);
 
         if (useContinuous) {
           // --- CONTINUOUS PATH ---
-          const valStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
+          const valStore = new zarr.FetchStore(
+            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
+          );
           const valArr = await zarr.open(valStore, { kind: 'array' });
           const valChunk = await zarr.get(valArr);
           const values = new Float32Array(valChunk.data as ArrayLike<number>);
@@ -392,7 +471,9 @@ export const useCellsLayer = (
           // `categories`, so build them from the distinct integer values (sorted
           // ascending) and remap each cell to that category's index, mirroring
           // the shape of a real categorical column.
-          const valStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`);
+          const valStore = new zarr.FetchStore(
+            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
+          );
           const valArr = await zarr.open(valStore, { kind: 'array' });
           const valChunk = await zarr.get(valArr);
           const raw = valChunk.data as ArrayLike<number>;
@@ -406,20 +487,23 @@ export const useCellsLayer = (
           codeData = new Uint8Array(raw.length);
           for (let i = 0; i < raw.length; i++) codeData[i] = codeOf.get(raw[i]) ?? 0;
         } else {
-          cats = attrs['categories'];
+          cats = attrs.categories;
 
-          const codeStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`);
+          const codeStore = new zarr.FetchStore(
+            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`,
+          );
           const codeArrZarr = await zarr.open(codeStore, { kind: 'array' });
           const codes = await zarr.get(codeArrZarr);
           codeData = codes.data as Uint8Array;
         }
-
       } else {
-        const obsStore = new zarr.FetchStore(`${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`);
+        const obsStore = new zarr.FetchStore(
+          `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`,
+        );
         const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
         const attrs = obsAttrs.attrs as Record<string, any>;
         cats = ['All cells'];
-        codeData = new Uint8Array(attrs['number_cells']);
+        codeData = new Uint8Array(attrs.number_cells);
       }
 
       const separatedCellAnnotationsCodes = separateGroups(codeData);
@@ -433,12 +517,13 @@ export const useCellsLayer = (
         continuousRange: null,
       });
 
-      const cellColorMap = {} as Record<string, [number, number, number]>
-      const cellKeys = Object.keys(separatedCellAnnotationsCodes) as string[]
+      const cellColorMap = {} as Record<string, [number, number, number]>;
+      const cellKeys = Object.keys(separatedCellAnnotationsCodes) as string[];
       // Optional per-category overrides for this obs column from the manifest
       // (customColors[col].colors when the column is categorical).
       const entryForColors = customEntry(selectedKey);
-      const columnCustomColors = entryForColors?.continuous === false ? asCategoryMap(entryForColors.colors) : null;
+      const columnCustomColors =
+        entryForColors?.continuous === false ? asCategoryMap(entryForColors.colors) : null;
       cellKeys.forEach((_key, i) => {
         const category = cats[i];
         // Use a valid manifest color for this category if present; otherwise
@@ -446,8 +531,7 @@ export const useCellsLayer = (
         const custom = columnCustomColors ? asRgb(columnCustomColors[category]) : null;
         cellColorMap[category] = custom ?? ANNOTATION_COLORS[i];
       });
-      setCellAnnotationsColorMap(cellColorMap)
-
+      setCellAnnotationsColorMap(cellColorMap);
     } catch (error) {
       console.error('Failed to fetch cell annotation data:', error);
     }
@@ -463,7 +547,8 @@ export const useCellsLayer = (
     if (!selectedKey || cellsDataState.annotationType !== 'categorical' || !cats?.length) return;
 
     const entryForColors = customEntry(selectedKey);
-    const columnCustomColors = entryForColors?.continuous === false ? asCategoryMap(entryForColors.colors) : null;
+    const columnCustomColors =
+      entryForColors?.continuous === false ? asCategoryMap(entryForColors.colors) : null;
     const cellColorMap = {} as Record<string, [number, number, number]>;
     cats.forEach((category, i) => {
       const custom = columnCustomColors ? asRgb(columnCustomColors[category]) : null;
@@ -471,7 +556,15 @@ export const useCellsLayer = (
     });
     setCellAnnotationsColorMap(cellColorMap);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customColors]);
+  }, [
+    cellsDataState.annotationType,
+    customEntry,
+    cellsDataState.cellAnnotationsSelection?.value,
+    setCellAnnotationsColorMap,
+    asRgb,
+    cellsDataState.cellAnnotationsCats,
+    asCategoryMap,
+  ]);
 
   const [binaryPolygonData, setBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
   const polygonWorkerRef = useRef<Worker | null>(null);
@@ -482,12 +575,14 @@ export const useCellsLayer = (
   // "view as counts" per-cell expression overlay, or gene scores driven by the
   // transcripts layer. It is what lets polygons render even with no annotation
   // selected.
-  const [baseBinaryPolygonData, setBaseBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
+  const [baseBinaryPolygonData, setBaseBinaryPolygonData] = useState<binaryPolygonDataType | null>(
+    null,
+  );
   const baseWorkerRef = useRef<Worker | null>(null);
 
   useEffect(() => {
     if (cellsDataState.cellAnnotationsCats.length > 0) {
-      setLayerVisibility(prev => {
+      setLayerVisibility((prev) => {
         const next = { ...prev };
         let hasChanges = false;
 
@@ -521,16 +616,16 @@ export const useCellsLayer = (
     if (annotation == null) return; // "None"/all-cells: nothing to restore
     if (cellAnnotationDropdownOptions.length === 0) return; // wait for options to load
     annotationTriggeredRef.current = true;
-    if (!cellAnnotationDropdownOptions.some(o => o.value === annotation)) {
+    if (!cellAnnotationDropdownOptions.some((o) => o.value === annotation)) {
       // annotation column is gone from this dataset
-      setShareDropped(prev => prev.includes(annotation) ? prev : [...prev, annotation]);
+      setShareDropped((prev) => (prev.includes(annotation) ? prev : [...prev, annotation]));
       return;
     }
     handleCellAnnotationsChange({} as React.SyntheticEvent, annotation);
     // handleCellAnnotationsChange is intentionally omitted: it is recreated each
     // render and the once-flag already guards against re-firing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parsedCellsShare, cellAnnotationDropdownOptions]);
+  }, [parsedCellsShare, cellAnnotationDropdownOptions, handleCellAnnotationsChange]);
 
   useEffect(() => {
     if (!parsedCellsShare || hiddenAppliedRef.current) return;
@@ -543,25 +638,34 @@ export const useCellsLayer = (
     if (parsedCellsShare.hidden.length === 0) return;
 
     const nameToIndex = new Map<string, number>();
-    cats.forEach((c, i) => nameToIndex.set(c, i));
+    cats.forEach((c, i) => {
+      nameToIndex.set(c, i);
+    });
     const hiddenIndices: number[] = [];
     const dropped: string[] = [];
-    parsedCellsShare.hidden.forEach(name => {
+    parsedCellsShare.hidden.forEach((name) => {
       const idx = nameToIndex.get(name);
       if (idx === undefined) dropped.push(name);
       else hiddenIndices.push(idx);
     });
     if (hiddenIndices.length > 0) {
-      setLayerVisibility(prev => {
+      setLayerVisibility((prev) => {
         const next = { ...prev };
-        hiddenIndices.forEach(i => { next[i] = false; });
+        hiddenIndices.forEach((i) => {
+          next[i] = false;
+        });
         return next;
       });
     }
     if (dropped.length > 0) {
-      setShareDropped(prev => [...prev, ...dropped.filter(d => !prev.includes(d))]);
+      setShareDropped((prev) => [...prev, ...dropped.filter((d) => !prev.includes(d))]);
     }
-  }, [parsedCellsShare, cellsDataState.cellAnnotationsCats, cellsDataState.cellAnnotationsSelection, setLayerVisibility]);
+  }, [
+    parsedCellsShare,
+    cellsDataState.cellAnnotationsCats,
+    cellsDataState.cellAnnotationsSelection,
+    setLayerVisibility,
+  ]);
 
   // Shared-view restore: cell display settings (opacity, solid/outline, resolution,
   // color overrides). Independent of data loading, applied once. Setting the
@@ -579,11 +683,19 @@ export const useCellsLayer = (
       resolutionDefaultedRef.current.add(selectedDatasetUUID);
     }
     if (parsedCellsShare.colors) setCellColorOverrides(parsedCellsShare.colors);
-  }, [parsedCellsShare, selectedDatasetUUID, setPolygonOpacity, setPolygonLineWidth, setCellsMenuAlignment, setPolygonResolutionLevel, setCellColorOverrides]);
+  }, [
+    parsedCellsShare,
+    selectedDatasetUUID,
+    setPolygonOpacity,
+    setPolygonLineWidth,
+    setCellsMenuAlignment,
+    setPolygonResolutionLevel,
+    setCellColorOverrides,
+  ]);
 
   // Resets the active cell-annotation coloring back to "None" (all cells).
   const clearCellAnnotations = useCallback(() => {
-    setCellsDataState(prev => ({
+    setCellsDataState((prev) => ({
       ...prev,
       cellAnnotationsSelection: null,
       cellAnnotationsCodes: {},
@@ -612,18 +724,30 @@ export const useCellsLayer = (
 
   // Serializes the annotation dropdown value, the categories toggled off (by name),
   // and the cell display settings. Color overrides are omitted when none are set.
-  const serializeCellsShare = useCallback(() => ({
-    annotation: cellsDataState.cellAnnotationsSelection?.value ?? null,
-    hidden: cellsDataState.cellAnnotationsCats.filter((_, i) => layerVisibility[i] === false),
-    opacity: polygonOpacity,
-    lineWidth: polygonLineWidth,
-    renderAs: cellsMenuAlignment,
-    resolution: polygonResolutionLevel,
-    ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
-  }), [cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, polygonResolutionLevel, cellColorOverrides]);
+  const serializeCellsShare = useCallback(
+    () => ({
+      annotation: cellsDataState.cellAnnotationsSelection?.value ?? null,
+      hidden: cellsDataState.cellAnnotationsCats.filter((_, i) => layerVisibility[i] === false),
+      opacity: polygonOpacity,
+      lineWidth: polygonLineWidth,
+      renderAs: cellsMenuAlignment,
+      resolution: polygonResolutionLevel,
+      ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
+    }),
+    [
+      cellsDataState.cellAnnotationsSelection,
+      cellsDataState.cellAnnotationsCats,
+      layerVisibility,
+      polygonOpacity,
+      polygonLineWidth,
+      cellsMenuAlignment,
+      polygonResolutionLevel,
+      cellColorOverrides,
+    ],
+  );
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'cells', serialize: serializeCellsShare, dropped: shareDropped }),
-    [serializeCellsShare, shareDropped]
+    [serializeCellsShare, shareDropped],
   );
 
   useEffect(() => {
@@ -634,8 +758,7 @@ export const useCellsLayer = (
       if (type === 'SUCCESS') {
         setBinaryPolygonData(payload);
         setIsLoadingPolygonAnnotations(false);
-      }
-      else if (type === 'ERROR') {
+      } else if (type === 'ERROR') {
         console.error('Polygon Worker Error:', payload);
         setIsLoadingPolygonAnnotations(false);
       }
@@ -644,7 +767,7 @@ export const useCellsLayer = (
     polygonWorker.onerror = (err) => {
       console.error('Polygon Worker encountered an error:', err);
       setIsLoadingPolygonAnnotations(false);
-    }
+    };
 
     // base-geometry worker (all polygons in cell-index order, annotation-agnostic)
     baseWorkerRef.current = expressionWorker;
@@ -666,7 +789,8 @@ export const useCellsLayer = (
   }, []);
 
   useEffect(() => {
-    if (!polygonCoords || !cellsDataState?.cellAnnotationsCodes || !polygonWorkerRef.current) return;
+    if (!polygonCoords || !cellsDataState?.cellAnnotationsCodes || !polygonWorkerRef.current)
+      return;
     const resolution = polygonResolutionOptions[polygonResolutionLevel];
     setIsLoadingPolygonAnnotations(true);
 
@@ -674,7 +798,7 @@ export const useCellsLayer = (
       polygonCoords,
       polygonOffset,
       resolutionLevel: resolution,
-      separatedCellAnnotationsCodes: cellsDataState.cellAnnotationsCodes
+      separatedCellAnnotationsCodes: cellsDataState.cellAnnotationsCodes,
     });
   }, [polygonCoords, polygonOffset, polygonResolutionLevel, cellsDataState?.cellAnnotationsCodes]);
 
@@ -700,7 +824,6 @@ export const useCellsLayer = (
     });
   }, [polygonCoords, polygonOffset, polygonResolutionLevel]);
 
-
   // Continuous color gradient for the CURRENTLY selected continuous annotation:
   // the manifest's per-column gradient if one is provided and valid, else viridis.
   const continuousScale = useMemo<[number, number, number][]>(() => {
@@ -709,12 +832,21 @@ export const useCellsLayer = (
     const entry = customEntry(selectedKey);
     return (entry?.continuous === true ? asGradient(entry.colors) : null) ?? VIRIDIS_STOPS;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customColors, cellsDataState.cellAnnotationsSelection?.value, cellsDataState.annotationType]);
+  }, [
+    cellsDataState.cellAnnotationsSelection?.value,
+    cellsDataState.annotationType,
+    customEntry,
+    asGradient,
+  ]);
 
   // Per-cell RGB lookup (packed) for continuous annotations, using the optional
   // custom continuous gradient (viridis by default).
   const continuousCellColors = useMemo(() => {
-    if (cellsDataState.annotationType !== 'continuous' || !cellsDataState.continuousValues || !cellsDataState.continuousRange) {
+    if (
+      cellsDataState.annotationType !== 'continuous' ||
+      !cellsDataState.continuousValues ||
+      !cellsDataState.continuousRange
+    ) {
       return null;
     }
     const vals = cellsDataState.continuousValues;
@@ -727,12 +859,23 @@ export const useCellsLayer = (
       out[i * 3 + 2] = b;
     }
     return out;
-  }, [cellsDataState.annotationType, cellsDataState.continuousValues, cellsDataState.continuousRange, continuousScale]);
+  }, [
+    cellsDataState.annotationType,
+    cellsDataState.continuousValues,
+    cellsDataState.continuousRange,
+    continuousScale,
+  ]);
 
   // Per-cell viridis colors for the expression overlay ("view as counts").
   const expressionColors = useMemo(
-    () => (expressionActive ? computeExpressionColors(expressionOverride?.values ?? null, expressionOverride?.range ?? null) : null),
-    [expressionActive, expressionOverride?.values, expressionOverride?.range]
+    () =>
+      expressionActive
+        ? computeExpressionColors(
+            expressionOverride?.values ?? null,
+            expressionOverride?.range ?? null,
+          )
+        : null,
+    [expressionActive, expressionOverride?.values, expressionOverride?.range],
   );
 
   const polygonLayers = useMemo(() => {
@@ -745,7 +888,10 @@ export const useCellsLayer = (
       // per-cell values arrive so polygons are visible immediately.
       const colors = expressionColors;
       const { positions, startIndices, length } = baseBinaryPolygonData['0'];
-      const getExpressionColor = (_: unknown, info: { index: number }): [number, number, number] => {
+      const getExpressionColor = (
+        _: unknown,
+        info: { index: number },
+      ): [number, number, number] => {
         if (!colors) return [128, 128, 128];
         const o = info.index * 3;
         if (o + 2 >= colors.length) return [128, 128, 128];
@@ -759,58 +905,72 @@ export const useCellsLayer = (
       };
 
       if (cellsMenuAlignment === 'solid') {
-        return [new SolidPolygonLayer({
-          id: 'cells-expression',
-          data: { length, startIndices, attributes: { getPolygon: { value: positions, size: 2 } } },
-          visible: cellsLayerVisible,
-          //@ts-ignore - function accessor with binary data is supported (index = polygon index)
-          getLineColor: getExpressionColor,
-          //@ts-ignore
-          getFillColor: getExpressionColor,
-          opacity: polygonOpacity,
-          filled: true,
-          positionFormat: 'XY',
-          pickable: true,
-          _normalize: false,
-          autoHighlight: true,
-          useDevicePixels: false,
-          //@ts-ignore
-          onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getExpressionTooltipText(info)),
-          updateTriggers: { getFillColor: [colors], getLineColor: [colors] },
-        })];
+        return [
+          new SolidPolygonLayer({
+            id: 'cells-expression',
+            data: {
+              length,
+              startIndices,
+              attributes: { getPolygon: { value: positions, size: 2 } },
+            },
+            visible: cellsLayerVisible,
+            getLineColor: getExpressionColor,
+            getFillColor: getExpressionColor,
+            opacity: polygonOpacity,
+            filled: true,
+            positionFormat: 'XY',
+            pickable: true,
+            _normalize: false,
+            autoHighlight: true,
+            useDevicePixels: false,
+            //@ts-expect-error
+            onHover: (info: PolygonPickingInfo) =>
+              getPolygonTooltip(info, getExpressionTooltipText(info)),
+            updateTriggers: { getFillColor: [colors], getLineColor: [colors] },
+          }),
+        ];
       }
-      return [new PathLayer({
-        id: 'cells-expression-outline',
-        data: { length, startIndices, attributes: { getPath: { value: positions, size: 2 } } },
-        _pathType: 'open',
-        visible: cellsLayerVisible,
-        //@ts-ignore
-        getColor: getExpressionColor,
-        widthUnits: 'pixels',
-        widthMinPixels: 0.5,
-        widthMaxPixels: 20,
-        getWidth: polygonLineWidth,
-        opacity: polygonOpacity,
-        jointRounded: false,
-        miterLimit: 0,
-        pickable: true,
-        autoHighlight: true,
-        //@ts-ignore
-        onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getExpressionTooltipText(info)),
-        updateTriggers: { getColor: [colors] },
-      })];
+      return [
+        new PathLayer({
+          id: 'cells-expression-outline',
+          data: { length, startIndices, attributes: { getPath: { value: positions, size: 2 } } },
+          _pathType: 'open',
+          visible: cellsLayerVisible,
+          getColor: getExpressionColor,
+          widthUnits: 'pixels',
+          widthMinPixels: 0.5,
+          widthMaxPixels: 20,
+          getWidth: polygonLineWidth,
+          opacity: polygonOpacity,
+          jointRounded: false,
+          miterLimit: 0,
+          pickable: true,
+          autoHighlight: true,
+          //@ts-expect-error
+          onHover: (info: PolygonPickingInfo) =>
+            getPolygonTooltip(info, getExpressionTooltipText(info)),
+          updateTriggers: { getColor: [colors] },
+        }),
+      ];
     }
 
-    if (!binaryPolygonData || !cellsDataState || !cellsDataState.cellAnnotationsSelection) return [];
+    if (!binaryPolygonData || !cellsDataState?.cellAnnotationsSelection) return [];
 
     const { cellAnnotationsCats } = cellsDataState;
     const layers = [];
 
     // --- CONTINUOUS PATH: one layer over all cells, per-cell viridis color ---
-    if (cellsDataState.annotationType === 'continuous' && continuousCellColors && binaryPolygonData['0']) {
+    if (
+      cellsDataState.annotationType === 'continuous' &&
+      continuousCellColors &&
+      binaryPolygonData['0']
+    ) {
       const colors = continuousCellColors;
       const { positions, startIndices, length } = binaryPolygonData['0'];
-      const getContinuousColor = (_: unknown, info: { index: number }): [number, number, number] => {
+      const getContinuousColor = (
+        _: unknown,
+        info: { index: number },
+      ): [number, number, number] => {
         const o = info.index * 3;
         if (o + 2 >= colors.length) return [128, 128, 128];
         return [colors[o], colors[o + 1], colors[o + 2]];
@@ -824,111 +984,141 @@ export const useCellsLayer = (
       };
 
       if (cellsMenuAlignment === 'solid') {
-        layers.push(new SolidPolygonLayer({
-          id: 'cells-continuous',
-          data: { length, startIndices, attributes: { getPolygon: { value: positions, size: 2 } } },
-          visible: cellsLayerVisible,
-          //@ts-ignore - function accessor with binary data is supported (index = polygon index)
-          getLineColor: getContinuousColor,
-          //@ts-ignore
-          getFillColor: getContinuousColor,
-          opacity: polygonOpacity,
-          filled: true,
-          positionFormat: 'XY',
-          pickable: true,
-          _normalize: false,
-          autoHighlight: true,
-          useDevicePixels: false,
-          //@ts-ignore
-          onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getContinuousTooltipText(info)),
-          updateTriggers: { getFillColor: [colors], getLineColor: [colors] },
-        }));
+        layers.push(
+          new SolidPolygonLayer({
+            id: 'cells-continuous',
+            data: {
+              length,
+              startIndices,
+              attributes: { getPolygon: { value: positions, size: 2 } },
+            },
+            visible: cellsLayerVisible,
+            getLineColor: getContinuousColor,
+            getFillColor: getContinuousColor,
+            opacity: polygonOpacity,
+            filled: true,
+            positionFormat: 'XY',
+            pickable: true,
+            _normalize: false,
+            autoHighlight: true,
+            useDevicePixels: false,
+            //@ts-expect-error
+            onHover: (info: PolygonPickingInfo) =>
+              getPolygonTooltip(info, getContinuousTooltipText(info)),
+            updateTriggers: { getFillColor: [colors], getLineColor: [colors] },
+          }),
+        );
       } else {
-        layers.push(new PathLayer({
-          id: 'cells-continuous-outline',
-          data: { length, startIndices, attributes: { getPath: { value: positions, size: 2 } } },
-          _pathType: 'open',
-          visible: cellsLayerVisible,
-          //@ts-ignore
-          getColor: getContinuousColor,
-          widthUnits: 'pixels',
-          widthMinPixels: 0.5,
-          widthMaxPixels: 20,
-          getWidth: polygonLineWidth,
-          opacity: polygonOpacity,
-          jointRounded: false,
-          miterLimit: 0,
-          pickable: true,
-          autoHighlight: true,
-          //@ts-ignore
-          onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info, getContinuousTooltipText(info)),
-          updateTriggers: { getColor: [colors] },
-        }));
+        layers.push(
+          new PathLayer({
+            id: 'cells-continuous-outline',
+            data: { length, startIndices, attributes: { getPath: { value: positions, size: 2 } } },
+            _pathType: 'open',
+            visible: cellsLayerVisible,
+            getColor: getContinuousColor,
+            widthUnits: 'pixels',
+            widthMinPixels: 0.5,
+            widthMaxPixels: 20,
+            getWidth: polygonLineWidth,
+            opacity: polygonOpacity,
+            jointRounded: false,
+            miterLimit: 0,
+            pickable: true,
+            autoHighlight: true,
+            //@ts-expect-error
+            onHover: (info: PolygonPickingInfo) =>
+              getPolygonTooltip(info, getContinuousTooltipText(info)),
+            updateTriggers: { getColor: [colors] },
+          }),
+        );
       }
       return layers;
     }
 
     for (const key in binaryPolygonData) {
-      const keyInt = parseInt(key);
+      const keyInt = parseInt(key, 10);
       if (layerVisibility[keyInt] === false) continue;
 
-      const annotationValue = cellAnnotationsCats[keyInt]
-      const fillColor = cellColorOverrides[annotationValue] || cellAnnotationsColorMap[annotationValue] || [128, 128, 128];
-      const dataKey = key as keyof typeof binaryPolygonData
+      const annotationValue = cellAnnotationsCats[keyInt];
+      const fillColor = cellColorOverrides[annotationValue] ||
+        cellAnnotationsColorMap[annotationValue] || [128, 128, 128];
+      const dataKey = key as keyof typeof binaryPolygonData;
       const { positions, startIndices, length } = binaryPolygonData[dataKey];
 
       if (cellsMenuAlignment === 'solid') {
-        layers.push(new SolidPolygonLayer({
-          id: annotationValue,
-          data: {
-            length: length,
-            startIndices: startIndices,
-            attributes: { getPolygon: { value: positions, size: 2 } }
-          },
-          visible: cellsLayerVisible,
-          getLineColor: fillColor,
-          getFillColor: fillColor,
-          opacity: polygonOpacity,
-          filled: (cellsMenuAlignment === 'solid'),
-          positionFormat: 'XY',
-          pickable: true,
-          _normalize: false,
-          autoHighlight: true,
-          useDevicePixels: false,
-          //@ts-ignore
-          onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info),
-          updateTriggers: { getColor: [fillColor] },
-        }));
-
+        layers.push(
+          new SolidPolygonLayer({
+            id: annotationValue,
+            data: {
+              length: length,
+              startIndices: startIndices,
+              attributes: { getPolygon: { value: positions, size: 2 } },
+            },
+            visible: cellsLayerVisible,
+            getLineColor: fillColor,
+            getFillColor: fillColor,
+            opacity: polygonOpacity,
+            filled: cellsMenuAlignment === 'solid',
+            positionFormat: 'XY',
+            pickable: true,
+            _normalize: false,
+            autoHighlight: true,
+            useDevicePixels: false,
+            //@ts-expect-error
+            onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info),
+            updateTriggers: { getColor: [fillColor] },
+          }),
+        );
       } else {
-        layers.push(new PathLayer({
-          id: `${annotationValue}-outline`,
-          data: {
-            length: length,
-            startIndices: startIndices,
-            attributes: { getPath: { value: positions, size: 2 } }
-          },
-          _pathType: 'open',
-          visible: cellsLayerVisible,
-          getColor: fillColor,
-          widthUnits: 'pixels',
-          widthMinPixels: 0.5,
-          widthMaxPixels: 20,
-          getWidth: polygonLineWidth,
-          opacity: polygonOpacity,
-          jointRounded: false,
-          miterLimit: 0,
-          pickable: true,
-          autoHighlight: true,
-          //@ts-ignore
-          onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info),
-          updateTriggers: { getColor: [fillColor] }
-        }));
+        layers.push(
+          new PathLayer({
+            id: `${annotationValue}-outline`,
+            data: {
+              length: length,
+              startIndices: startIndices,
+              attributes: { getPath: { value: positions, size: 2 } },
+            },
+            _pathType: 'open',
+            visible: cellsLayerVisible,
+            getColor: fillColor,
+            widthUnits: 'pixels',
+            widthMinPixels: 0.5,
+            widthMaxPixels: 20,
+            getWidth: polygonLineWidth,
+            opacity: polygonOpacity,
+            jointRounded: false,
+            miterLimit: 0,
+            pickable: true,
+            autoHighlight: true,
+            //@ts-expect-error
+            onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info),
+            updateTriggers: { getColor: [fillColor] },
+          }),
+        );
       }
     }
 
     return layers;
-  }, [binaryPolygonData, baseBinaryPolygonData, layerVisibility, polygonOpacity, polygonLineWidth, cellsMenuAlignment, cellsLayerVisible, cellAnnotationsColorMap, cellColorOverrides, continuousCellColors, cellsDataState.annotationType, cellsDataState.cellAnnotationsSelection, expressionActive, expressionColors, expressionOverride?.values, expressionOverride?.gene]);
+  }, [
+    binaryPolygonData,
+    baseBinaryPolygonData,
+    layerVisibility,
+    polygonOpacity,
+    polygonLineWidth,
+    cellsMenuAlignment,
+    cellsLayerVisible,
+    cellAnnotationsColorMap,
+    cellColorOverrides,
+    continuousCellColors,
+    cellsDataState.annotationType,
+    cellsDataState.cellAnnotationsSelection,
+    expressionActive,
+    expressionColors,
+    expressionOverride?.values,
+    expressionOverride?.gene,
+    cellsDataState.continuousValues,
+    cellsDataState,
+  ]);
 
   // Parent-level accordion grouping, hoisted so the legend header can offer
   // collapse/expand-all controls (only meaningful when groups are present).
@@ -938,13 +1128,19 @@ export const useCellsLayer = (
     const l1Keys = Object.keys(hierarchyKeys);
 
     const selectionValue = cellsDataState.cellAnnotationsSelection?.value;
-    const isHierarchyLevelSelected = selectionValue ? hierarchyLevels.includes(selectionValue) : false;
-    const isPlottingLevel1 = cellsDataState.cellAnnotationsCats.every((cat: string) => l1Keys.includes(cat));
+    const isHierarchyLevelSelected = selectionValue
+      ? hierarchyLevels.includes(selectionValue)
+      : false;
+    const isPlottingLevel1 = cellsDataState.cellAnnotationsCats.every((cat: string) =>
+      l1Keys.includes(cat),
+    );
     const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
     if (!shouldGroup) return [];
 
     const getParentL1 = (catName: string) => {
-      for (const [l1, levels] of Object.entries(hierarchyKeys as Record<string, Record<string, string[]>>)) {
+      for (const [l1, levels] of Object.entries(
+        hierarchyKeys as Record<string, Record<string, string[]>>,
+      )) {
         for (const values of Object.values(levels)) {
           if (Array.isArray(values) && values.includes(catName)) {
             return l1;
@@ -960,39 +1156,42 @@ export const useCellsLayer = (
       if (!parents.includes(parent)) parents.push(parent);
     });
     return parents;
-  }, [celltypeHierarchy, cellsDataState.cellAnnotationsSelection, cellsDataState.cellAnnotationsCats]);
+  }, [
+    celltypeHierarchy,
+    cellsDataState.cellAnnotationsSelection,
+    cellsDataState.cellAnnotationsCats,
+  ]);
 
   const hasCellGroups = cellGroupParentKeys.length > 0;
 
-  const allCellGroupsCollapsed = cellGroupParentKeys.length > 0
-    && cellGroupParentKeys.every(key => collapsedCellGroups[key]);
+  const allCellGroupsCollapsed =
+    cellGroupParentKeys.length > 0 && cellGroupParentKeys.every((key) => collapsedCellGroups[key]);
 
   const handleToggleAllCellGroups = useCallback(() => {
-    setCollapsedCellGroups(prev => {
-      const collapse = !cellGroupParentKeys.every(key => prev[key]);
+    setCollapsedCellGroups((prev) => {
+      const collapse = !cellGroupParentKeys.every((key) => prev[key]);
       const next = { ...prev };
-      cellGroupParentKeys.forEach(key => { next[key] = collapse; });
+      cellGroupParentKeys.forEach((key) => {
+        next[key] = collapse;
+      });
       return next;
     });
   }, [cellGroupParentKeys]);
 
   // ---- Cells sidebar panel (annotation dropdown, legend, proportion bars) ----
   const renderControls = () => (
-    <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column'}}>
+    <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <Box sx={{ mb: 2, flexShrink: 0 }}>
         <Autocomplete<CellAnnotationOptionType, false, false, false>
           options={cellAnnotationDropdownOptions}
           loading={isLoadingAnnotations}
           value={cellsDataState.cellAnnotationsSelection}
-          onChange={(
-            _event: React.SyntheticEvent,
-            newValue: CellAnnotationOptionType | null
-          ) => {
+          onChange={(_event: React.SyntheticEvent, newValue: CellAnnotationOptionType | null) => {
             // A user annotation change is the "most recent" coloring action — exit
             // the counts/expression overlay so the annotation is what's plotted.
             onCellAnnotationSelected?.();
             if (!newValue) {
-              setCellsDataState(prev => ({
+              setCellsDataState((prev) => ({
                 ...prev,
                 cellAnnotationsSelection: null,
                 cellAnnotationsCodes: {},
@@ -1039,18 +1238,24 @@ export const useCellsLayer = (
           size="small"
           isOptionEqualToValue={(option, value) => option.value === value.value}
         />
-        {isLoadingPolygonAnnotations && (<Box sx={{ mt: 1, mb: 1 }}><CustomLoadingCircle size={24} text={'Loading cells...'}></CustomLoadingCircle></Box>)}
+        {isLoadingPolygonAnnotations && (
+          <Box sx={{ mt: 1, mb: 1 }}>
+            <CustomLoadingCircle size={24} text={'Loading cells...'}></CustomLoadingCircle>
+          </Box>
+        )}
       </Box>
 
       {!cellsDataState.cellAnnotationsSelection && !isLoadingPolygonAnnotations && (
-        <Box sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          py: 4,
-          opacity: 0.6
-        }}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            py: 4,
+            opacity: 0.6,
+          }}
+        >
           <Icon icon="material-symbols-light:scatter-plot-outline" width={40} height={40} />
           <Typography variant="body2" sx={{ mt: 1 }}>
             Select cell annotations to begin
@@ -1077,258 +1282,311 @@ export const useCellsLayer = (
         </Box>
       )}
 
-      {cellsDataState.annotationType !== 'continuous' && cellsDataState.cellAnnotationsCats.length > 0 && (
-        <Box sx={{ mb: 2, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, flexShrink: 0, flexWrap: 'wrap' }}>
-            <Button
-              variant="outlined" size="small"
-              sx={{ cursor: 'pointer' }}
-              onClick={handleToggleAllCellLayers}
-              startIcon={
-                <Icon
-                  icon={Object.values(layerVisibility).every(v => v)
-                    ? 'material-symbols-light:visibility-off-outline'
-                    : 'material-symbols-light:visibility-outline'}
-                  width={20}
-                  height={20}
-                />
-              }
+      {cellsDataState.annotationType !== 'continuous' &&
+        cellsDataState.cellAnnotationsCats.length > 0 && (
+          <Box sx={{ mb: 2, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1,
+                mb: 2,
+                flexShrink: 0,
+                flexWrap: 'wrap',
+              }}
             >
-              {Object.values(layerVisibility).every(v => v) ? 'Hide all' : 'Show all'}
-            </Button>
-            {hasCellGroups && (
               <Button
-                variant="outlined" size="small"
+                variant="outlined"
+                size="small"
                 sx={{ cursor: 'pointer' }}
-                onClick={handleToggleAllCellGroups}
+                onClick={handleToggleAllCellLayers}
                 startIcon={
                   <Icon
-                    icon={allCellGroupsCollapsed
-                      ? 'material-symbols-light:unfold-more'
-                      : 'material-symbols-light:unfold-less'}
+                    icon={
+                      Object.values(layerVisibility).every((v) => v)
+                        ? 'material-symbols-light:visibility-off-outline'
+                        : 'material-symbols-light:visibility-outline'
+                    }
                     width={20}
                     height={20}
                   />
                 }
               >
-                {allCellGroupsCollapsed ? 'Expand all' : 'Collapse all'}
+                {Object.values(layerVisibility).every((v) => v) ? 'Hide all' : 'Show all'}
               </Button>
-            )}
-          </Box>
-
-          {/* total cell count*/}
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 1, mb:1, flexShrink: 0 }}>
-            <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-              Total cell polygons:{' '}
-              {sumCellCountsOfVisibleGroups(cellsDataState.cellAnnotationsCodes, layerVisibility).toLocaleString()}
-            </Typography>
-          </Box>
-
-          <Box sx={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: 'auto',
-            paddingRight: '8px',
-          }}>
-            {(() => {
-
-              const hierarchyLevels: any = celltypeHierarchy.celltype_hierarchy_levels || [];
-              const hierarchyKeys = celltypeHierarchy.keys || {};
-              const l1Keys = Object.keys(hierarchyKeys);
-
-              const selectionValue = cellsDataState.cellAnnotationsSelection?.value;
-              const isHierarchyLevelSelected = selectionValue ? hierarchyLevels.includes(selectionValue) : false;
-              const isPlottingLevel1 = cellsDataState.cellAnnotationsCats.every((cat: string) => l1Keys.includes(cat));
-              const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
-
-              // total across all cell types, for per-row proportion bars
-              const totalCells = cellsDataState.cellAnnotationsCats.reduce(
-                (sum: number, _cat: string, i: number) => sum + (cellsDataState.cellAnnotationsCodes[i]?.length || 0),
-                0
-              );
-
-              const renderLegendItem = (celltype: string, idx: number) => {
-                const color = cellColorOverrides[celltype] || cellAnnotationsColorMap[celltype] || [128, 128, 128];
-                const positions = cellsDataState.cellAnnotationsCodes[idx];
-                const count = positions ? positions.length : 0;
-                const isVisible = layerVisibility[idx] !== false;
-                const pct = totalCells > 0 ? (count / totalCells) * 100 : 0;
-                const [r, g, b] = color;
-
-                return (
-                  <Box
-                    key={celltype}
-                    title={`${celltype} (${count.toLocaleString()} | ${pct.toFixed(1)}%)`}
-                    sx={{
-                      height: 22,
-                      mb: 0.25,
-                      display: 'flex',
-                      alignItems: 'center',
-                    }}
-                  >
-                    {/* controls — kept to the left of the bar */}
-                    <Checkbox
-                      checked={isVisible}
-                      onChange={(e) => handleCellLayerVisibilityChange(idx, e.target.checked)}
-                      size="small"
-                      sx={{ p: 0.25, mr: 0.25, flexShrink: 0 }}
+              {hasCellGroups && (
+                <Button
+                  variant="outlined"
+                  size="small"
+                  sx={{ cursor: 'pointer' }}
+                  onClick={handleToggleAllCellGroups}
+                  startIcon={
+                    <Icon
+                      icon={
+                        allCellGroupsCollapsed
+                          ? 'material-symbols-light:unfold-more'
+                          : 'material-symbols-light:unfold-less'
+                      }
+                      width={20}
+                      height={20}
                     />
-                    <ColorSwatchPicker
-                      color={color}
-                      disabled={!isVisible}
-                      iconOnly
-                      onColorChange={(newRgb) => {
-                        setCellColorOverrides(prev => ({
-                          ...prev,
-                          [celltype]: newRgb
-                        }));
+                  }
+                >
+                  {allCellGroupsCollapsed ? 'Expand all' : 'Collapse all'}
+                </Button>
+              )}
+            </Box>
+
+            {/* total cell count*/}
+            <Box sx={{ display: 'flex', alignItems: 'center', mt: 1, mb: 1, flexShrink: 0 }}>
+              <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                Total cell polygons:{' '}
+                {sumCellCountsOfVisibleGroups(
+                  cellsDataState.cellAnnotationsCodes,
+                  layerVisibility,
+                ).toLocaleString()}
+              </Typography>
+            </Box>
+
+            <Box
+              sx={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: 'auto',
+                paddingRight: '8px',
+              }}
+            >
+              {(() => {
+                const hierarchyLevels: any = celltypeHierarchy.celltype_hierarchy_levels || [];
+                const hierarchyKeys = celltypeHierarchy.keys || {};
+                const l1Keys = Object.keys(hierarchyKeys);
+
+                const selectionValue = cellsDataState.cellAnnotationsSelection?.value;
+                const isHierarchyLevelSelected = selectionValue
+                  ? hierarchyLevels.includes(selectionValue)
+                  : false;
+                const isPlottingLevel1 = cellsDataState.cellAnnotationsCats.every((cat: string) =>
+                  l1Keys.includes(cat),
+                );
+                const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
+
+                // total across all cell types, for per-row proportion bars
+                const totalCells = cellsDataState.cellAnnotationsCats.reduce(
+                  (sum: number, _cat: string, i: number) =>
+                    sum + (cellsDataState.cellAnnotationsCodes[i]?.length || 0),
+                  0,
+                );
+
+                const renderLegendItem = (celltype: string, idx: number) => {
+                  const color = cellColorOverrides[celltype] ||
+                    cellAnnotationsColorMap[celltype] || [128, 128, 128];
+                  const positions = cellsDataState.cellAnnotationsCodes[idx];
+                  const count = positions ? positions.length : 0;
+                  const isVisible = layerVisibility[idx] !== false;
+                  const pct = totalCells > 0 ? (count / totalCells) * 100 : 0;
+                  const [r, g, b] = color;
+
+                  return (
+                    <Box
+                      key={celltype}
+                      title={`${celltype} (${count.toLocaleString()} | ${pct.toFixed(1)}%)`}
+                      sx={{
+                        height: 22,
+                        mb: 0.25,
+                        display: 'flex',
+                        alignItems: 'center',
                       }}
-                    />
+                    >
+                      {/* controls — kept to the left of the bar */}
+                      <Checkbox
+                        checked={isVisible}
+                        onChange={(e) => handleCellLayerVisibilityChange(idx, e.target.checked)}
+                        size="small"
+                        sx={{ p: 0.25, mr: 0.25, flexShrink: 0 }}
+                      />
+                      <ColorSwatchPicker
+                        color={color}
+                        disabled={!isVisible}
+                        iconOnly
+                        onColorChange={(newRgb) => {
+                          setCellColorOverrides((prev) => ({
+                            ...prev,
+                            [celltype]: newRgb,
+                          }));
+                        }}
+                      />
 
-                    {/* proportion bar — fills the remaining width to the right */}
-                    <Box sx={{
-                      position: 'relative',
-                      flexGrow: 1,
-                      height: '100%',
-                      ml: 0.5,
-                      borderRadius: 1,
-                      overflow: 'hidden',
-                      display: 'flex',
-                      alignItems: 'center',
-                    }}>
-                      {/* full-width transparent grey track */}
-                      <Box sx={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(128,128,128,0.15)' }} />
-                      {/* proportion bar growing from the left */}
-                      <Box sx={{
-                        position: 'absolute',
-                        left: 0, top: 0, bottom: 0,
-                        width: `${pct}%`,
-                        border: `2px solid rgba(${r}, ${g}, ${b}, ${isVisible ? 0.6 : 0.2})`,
-                        backgroundColor: `rgba(${r}, ${g}, ${b}, ${isVisible ? 0.6 : 0.2})`,
-                      }} />
-
-                      {/* right-justified label overlaid on the bar */}
-                      <Typography
-                        variant="body2"
+                      {/* proportion bar — fills the remaining width to the right */}
+                      <Box
                         sx={{
                           position: 'relative',
-                          width: '100%',
-                          opacity: isVisible ? 1 : 0.5,
-                          textAlign: 'right',
-                          whiteSpace: 'nowrap',
+                          flexGrow: 1,
+                          height: '100%',
+                          ml: 0.5,
+                          borderRadius: 1,
                           overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          px: 0.75,
-                          fontSize: '0.75rem',
-                          lineHeight: 1.2,
+                          display: 'flex',
+                          alignItems: 'center',
                         }}
                       >
-                        <Box component="span" sx={{ fontWeight: 'bold' }}>{celltype}</Box>{' '}
-                        <Box component="span" sx={{ fontSize: '0.9em' }}>
-                          ({count.toLocaleString()}) ({pct.toFixed(1)}%)
-                        </Box>
-                      </Typography>
+                        {/* full-width transparent grey track */}
+                        <Box
+                          sx={{
+                            position: 'absolute',
+                            inset: 0,
+                            backgroundColor: 'rgba(128,128,128,0.15)',
+                          }}
+                        />
+                        {/* proportion bar growing from the left */}
+                        <Box
+                          sx={{
+                            position: 'absolute',
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: `${pct}%`,
+                            border: `2px solid rgba(${r}, ${g}, ${b}, ${isVisible ? 0.6 : 0.2})`,
+                            backgroundColor: `rgba(${r}, ${g}, ${b}, ${isVisible ? 0.6 : 0.2})`,
+                          }}
+                        />
+
+                        {/* right-justified label overlaid on the bar */}
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            position: 'relative',
+                            width: '100%',
+                            opacity: isVisible ? 1 : 0.5,
+                            textAlign: 'right',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            px: 0.75,
+                            fontSize: '0.75rem',
+                            lineHeight: 1.2,
+                          }}
+                        >
+                          <Box component="span" sx={{ fontWeight: 'bold' }}>
+                            {celltype}
+                          </Box>{' '}
+                          <Box component="span" sx={{ fontSize: '0.9em' }}>
+                            ({count.toLocaleString()}) ({pct.toFixed(1)}%)
+                          </Box>
+                        </Typography>
+                      </Box>
                     </Box>
-                  </Box>
-                );
-              };
+                  );
+                };
 
-              const countForIdx = (i: number) => cellsDataState.cellAnnotationsCodes[i]?.length || 0;
+                const countForIdx = (i: number) =>
+                  cellsDataState.cellAnnotationsCodes[i]?.length || 0;
 
-              if (!shouldGroup) {
-                return cellsDataState.cellAnnotationsCats
-                  .map((celltype: string, idx: number) => ({ celltype, idx }))
-                  .sort((a, b) => countForIdx(b.idx) - countForIdx(a.idx))
-                  .map(({ celltype, idx }) => renderLegendItem(celltype, idx));
-              }
+                if (!shouldGroup) {
+                  return cellsDataState.cellAnnotationsCats
+                    .map((celltype: string, idx: number) => ({ celltype, idx }))
+                    .sort((a, b) => countForIdx(b.idx) - countForIdx(a.idx))
+                    .map(({ celltype, idx }) => renderLegendItem(celltype, idx));
+                }
 
-              const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
+                const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
 
-              // Level names vary per dataset (e.g. label_L2/label_L3 or
-              // label_coarse/label_medium/label_fine), so match catName against
-              // any child-level array under each top-level parent.
-              const getParentL1 = (catName: string) => {
-                for (const [l1, levels] of Object.entries(hierarchyKeys as Record<string, Record<string, string[]>>)) {
-                  for (const values of Object.values(levels)) {
-                    if (Array.isArray(values) && values.includes(catName)) {
-                      return l1;
+                // Level names vary per dataset (e.g. label_L2/label_L3 or
+                // label_coarse/label_medium/label_fine), so match catName against
+                // any child-level array under each top-level parent.
+                const getParentL1 = (catName: string) => {
+                  for (const [l1, levels] of Object.entries(
+                    hierarchyKeys as Record<string, Record<string, string[]>>,
+                  )) {
+                    for (const values of Object.values(levels)) {
+                      if (Array.isArray(values) && values.includes(catName)) {
+                        return l1;
+                      }
                     }
                   }
-                }
-                return catName;
-              };
+                  return catName;
+                };
 
-              cellsDataState.cellAnnotationsCats.forEach((celltype: string, idx: number) => {
-                const parent = getParentL1(celltype);
-                if (!groupedItems[parent]) {
-                  groupedItems[parent] = [];
-                }
-                groupedItems[parent].push({ celltype, idx });
-              });
+                cellsDataState.cellAnnotationsCats.forEach((celltype: string, idx: number) => {
+                  const parent = getParentL1(celltype);
+                  if (!groupedItems[parent]) {
+                    groupedItems[parent] = [];
+                  }
+                  groupedItems[parent].push({ celltype, idx });
+                });
 
-              return Object.keys(groupedItems)
-                .sort((a, b) => {
-                  const aIdx = l1Keys.indexOf(a);
-                  const bIdx = l1Keys.indexOf(b);
-                  if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
-                  if (aIdx !== -1) return -1;
-                  if (bIdx !== -1) return 1;
-                  return a.localeCompare(b);
-                })
-                .map((parentKey) => (
-                  <Box key={parentKey} sx={{ mb: 1.5 }}>
-                    <Box
-                      role="button"
-                      tabIndex={0}
-                      aria-expanded={!collapsedCellGroups[parentKey]}
-                      aria-label={`${collapsedCellGroups[parentKey] ? 'Expand' : 'Collapse'} ${parentKey}`}
-                      onClick={() => setCollapsedCellGroups(prev => ({ ...prev, [parentKey]: !prev[parentKey] }))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setCollapsedCellGroups(prev => ({ ...prev, [parentKey]: !prev[parentKey] }));
+                return Object.keys(groupedItems)
+                  .sort((a, b) => {
+                    const aIdx = l1Keys.indexOf(a);
+                    const bIdx = l1Keys.indexOf(b);
+                    if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
+                    if (aIdx !== -1) return -1;
+                    if (bIdx !== -1) return 1;
+                    return a.localeCompare(b);
+                  })
+                  .map((parentKey) => (
+                    <Box key={parentKey} sx={{ mb: 1.5 }}>
+                      <Box
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded={!collapsedCellGroups[parentKey]}
+                        aria-label={`${collapsedCellGroups[parentKey] ? 'Expand' : 'Collapse'} ${parentKey}`}
+                        onClick={() =>
+                          setCollapsedCellGroups((prev) => ({
+                            ...prev,
+                            [parentKey]: !prev[parentKey],
+                          }))
                         }
-                      }}
-                      sx={{ display: 'flex', alignItems: 'center', cursor: 'pointer', mt: 1 }}
-                    >
-                      {/* Decorative chevron — the row above is the real toggle control. */}
-                      <IconButton size="small" tabIndex={-1} aria-hidden sx={{ p: 0, mr: 0.5 }}>
-                        <Icon
-                          icon={collapsedCellGroups[parentKey] ? 'material-symbols-light:chevron-right' : 'material-symbols-light:keyboard-arrow-down'}
-                          width={20}
-                          height={20}
-                        />
-                      </IconButton>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
-                        {parentKey}{' '}
-                        <Box component="span" sx={{ fontWeight: 'normal', opacity: 0.7 }}>
-                          ({groupedItems[parentKey].length})
-                        </Box>
-                      </Typography>
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setCollapsedCellGroups((prev) => ({
+                              ...prev,
+                              [parentKey]: !prev[parentKey],
+                            }));
+                          }
+                        }}
+                        sx={{ display: 'flex', alignItems: 'center', cursor: 'pointer', mt: 1 }}
+                      >
+                        {/* Decorative chevron — the row above is the real toggle control. */}
+                        <IconButton size="small" tabIndex={-1} aria-hidden sx={{ p: 0, mr: 0.5 }}>
+                          <Icon
+                            icon={
+                              collapsedCellGroups[parentKey]
+                                ? 'material-symbols-light:chevron-right'
+                                : 'material-symbols-light:keyboard-arrow-down'
+                            }
+                            width={20}
+                            height={20}
+                          />
+                        </IconButton>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
+                          {parentKey}{' '}
+                          <Box component="span" sx={{ fontWeight: 'normal', opacity: 0.7 }}>
+                            ({groupedItems[parentKey].length})
+                          </Box>
+                        </Typography>
+                      </Box>
+                      <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 1 }} />
+
+                      {!collapsedCellGroups[parentKey] &&
+                        groupedItems[parentKey]
+                          .slice()
+                          .sort((a, b) => countForIdx(b.idx) - countForIdx(a.idx))
+                          .map(({ celltype, idx }) => renderLegendItem(celltype, idx))}
                     </Box>
-                    <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 1 }} />
-
-                    {!collapsedCellGroups[parentKey] && groupedItems[parentKey]
-                      .slice()
-                      .sort((a, b) => countForIdx(b.idx) - countForIdx(a.idx))
-                      .map(({ celltype, idx }) => renderLegendItem(celltype, idx))}
-                  </Box>
-                ));
-            })()}
-
+                  ));
+              })()}
+            </Box>
           </Box>
-        </Box>
-      )}
+        )}
     </Box>
   );
 
   // ---- Cells settings panel (opacity, solid/outline, resolution) ----
   const renderSettings = () => (
     <Box sx={{ p: 1 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', mt: 2}}>
-        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-          Opacity
-        </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Opacity</Typography>
         <Slider
           value={polygonOpacity}
           onChange={handleOpacityChange}
@@ -1349,9 +1607,7 @@ export const useCellsLayer = (
 
       {cellsMenuAlignment === 'outline' && (
         <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
-          <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-            Line width
-          </Typography>
+          <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Line width</Typography>
           <Slider
             value={polygonLineWidth}
             onChange={(_, value) => setPolygonLineWidth(value as number)}
@@ -1366,9 +1622,7 @@ export const useCellsLayer = (
       )}
 
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
-        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-          Resolution
-        </Typography>
+        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Resolution</Typography>
         <ToggleButtonGroup
           color="primary"
           value={polygonResolutionLevel as PolygonResolutionLevelType}

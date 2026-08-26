@@ -1,6 +1,6 @@
-import React from 'react';
-import { Box, Typography, Divider, Grid, Link, Chip, Stack } from '@mui/material';
-import { DataSetInfo, DataSetTranscriptsInfo } from '../config/types';
+import type React from 'react';
+import { Box, Typography, Divider, Grid } from '@mui/material';
+import type { DataSetInfo, DataSetTranscriptsInfo } from '../config/types';
 
 interface DatasetInfoDisplayProps {
   datasetInfo: DataSetInfo;
@@ -20,7 +20,7 @@ interface DatasetInfoDisplayProps {
 const formatKey = (key: string): string => {
   return key
     .split('_')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 };
 
@@ -45,21 +45,25 @@ const InfoRow: React.FC<{ label: string; value: React.ReactNode }> = ({ label, v
   </Grid>
 );
 
-const InfoSection: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+const InfoSection: React.FC<{ title: string; children: React.ReactNode }> = ({
+  title,
+  children,
+}) => (
   <Box sx={{ mb: 3 }}>
-    <Typography variant="subtitle2" sx={{
-      fontWeight: 'bold',
-      textTransform: 'uppercase',
-      letterSpacing: '0.05em',
-      color: 'primary.main',
-      mb: 1
-    }}>
+    <Typography
+      variant="subtitle2"
+      sx={{
+        fontWeight: 'bold',
+        textTransform: 'uppercase',
+        letterSpacing: '0.05em',
+        color: 'primary.main',
+        mb: 1,
+      }}
+    >
       {title}
     </Typography>
     <Divider sx={{ mb: 1.5 }} />
-    <Box>
-      {children}
-    </Box>
+    <Box>{children}</Box>
   </Box>
 );
 
@@ -72,28 +76,50 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
   cellsAvailable,
   transcriptsAvailable,
   platform,
-  sampleInfo
+  sampleInfo,
 }) => {
-
   // Explicit allowlists (ordering affects display order)
   const cellInfoFields = [
-    { key: 'version', label: 'Version', getValue: (d: DataSetInfo) => `${d.major_version}.${d.minor_version}` },
+    {
+      key: 'version',
+      label: 'Version',
+      getValue: (d: DataSetInfo) => `${d.major_version}.${d.minor_version}`,
+    },
     { key: 'name', label: 'Name', getValue: (d: DataSetInfo) => d.name },
-    { key: 'number_cells', label: 'Number of Cells', getValue: (d: DataSetInfo) => formatNumber(d.number_cells) },
+    {
+      key: 'number_cells',
+      label: 'Number of Cells',
+      getValue: (d: DataSetInfo) => formatNumber(d.number_cells),
+    },
     { key: 'spatial_units', label: 'Spatial Units', getValue: (d: DataSetInfo) => d.spatial_units },
   ];
 
   const transcriptInfoFields = [
-    { key: 'version', label: 'Version', getValue: (d: DataSetTranscriptsInfo) => `${d.major_version}.${d.minor_version}` },
+    {
+      key: 'version',
+      label: 'Version',
+      getValue: (d: DataSetTranscriptsInfo) => `${d.major_version}.${d.minor_version}`,
+    },
     { key: 'name', label: 'Name', getValue: (d: DataSetTranscriptsInfo) => d.name },
-    { key: 'number_genes', label: 'Number of Unique Transcripts', getValue: (d: DataSetTranscriptsInfo) => formatNumber(d.number_genes) },
-    { key: 'number_rnas', label: 'Total Transcripts', getValue: (d: DataSetTranscriptsInfo) => formatNumber(d.number_rnas) },
-    { key: 'spatial_units', label: 'Spatial Units', getValue: (d: DataSetTranscriptsInfo) => d.spatial_units },
+    {
+      key: 'number_genes',
+      label: 'Number of Unique Transcripts',
+      getValue: (d: DataSetTranscriptsInfo) => formatNumber(d.number_genes),
+    },
+    {
+      key: 'number_rnas',
+      label: 'Total Transcripts',
+      getValue: (d: DataSetTranscriptsInfo) => formatNumber(d.number_rnas),
+    },
+    {
+      key: 'spatial_units',
+      label: 'Spatial Units',
+      getValue: (d: DataSetTranscriptsInfo) => d.spatial_units,
+    },
   ];
 
   return (
     <Box sx={{ p: 1 }}>
-
       {/* Platform for the selected tissue, from the tissue-set manifest */}
       {platform && (
         <InfoSection title="Platform">
@@ -104,10 +130,10 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
       )}
 
       {/* Sample Info — free-form label/value rows from the tissue-set manifest */}
-      {Array.isArray(sampleInfo) && sampleInfo.filter(i => i && i.label).length > 0 && (
+      {Array.isArray(sampleInfo) && sampleInfo.filter((i) => i?.label).length > 0 && (
         <InfoSection title="Sample Info">
           {sampleInfo
-            .filter(info => info && info.label)
+            .filter((info) => info?.label)
             .map((info, idx) => (
               <InfoRow key={`${info.label}-${idx}`} label={info.label} value={info.value} />
             ))}
@@ -121,16 +147,14 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
             <InfoRow key={key} label={formatKey(key)} value={value} />
           ))
         ) : (
-          <Typography variant="body2" >
-            No gene panel info available
-          </Typography>
+          <Typography variant="body2">No gene panel info available</Typography>
         )}
       </InfoSection>
 
       {/* Cell Info — hidden when the dataset has no cells/ group */}
       {cellsAvailable && (
         <InfoSection title="Cell Info">
-          {cellInfoFields.map(field => {
+          {cellInfoFields.map((field) => {
             const val = field.getValue(datasetInfo);
             if (val === undefined || val === null || val === '') return null;
             return <InfoRow key={field.key} label={field.label} value={val} />;
@@ -141,14 +165,13 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
       {/* Transcript Info — hidden when the dataset has no transcripts/ group */}
       {transcriptsAvailable && (
         <InfoSection title="Transcripts Info">
-          {transcriptInfoFields.map(field => {
+          {transcriptInfoFields.map((field) => {
             const val = field.getValue(datasetTranscriptsInfo);
             if (val === undefined || val === null || val === '') return null;
             return <InfoRow key={field.key} label={field.label} value={val} />;
           })}
         </InfoSection>
       )}
-
     </Box>
   );
 };

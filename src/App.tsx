@@ -1,9 +1,8 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import type React from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 
 // ui imports
-import {
-  Box, Container, Snackbar, Alert, Tooltip, IconButton
-} from '@mui/material';
+import { Box, Container, Snackbar, Alert, Tooltip, IconButton } from '@mui/material';
 import { Icon } from '@iconify/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
@@ -17,9 +16,7 @@ import { useDatssetInfo } from './components/dataLoaders';
 import { useTranscriptsLayer } from './components/TranscriptsLayer';
 import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';
-import {
-  ROOT_URL, HEADER_HEIGHT, TRANSCRIPT_COLORS, ICON_HEIGHT
-} from './config/constants';
+import { ROOT_URL, HEADER_HEIGHT, TRANSCRIPT_COLORS, ICON_HEIGHT } from './config/constants';
 import HeaderBar from './ui/Header';
 import TissueLoadingScreen from './ui/TissueLoadingScreen';
 import CustomLoadingCircle from './ui/Loading';
@@ -28,7 +25,19 @@ import DatasetInfoDisplay from './components/Info';
 import MultiTissueLandingPage, { type TissueSet } from './components/MultiTissueLandingPage';
 import { handleImageDownload, captureViewThumbnail } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
-import { getSharedStateFromUrl, hasShareParam, encodeShareState, getSavedViews, addSavedView, deleteSavedView, deleteSavedViews, parseLayersSlice, SHARE_PARAM, type ShareSlice, type SavedView } from './utils/shareState';
+import {
+  getSharedStateFromUrl,
+  hasShareParam,
+  encodeShareState,
+  getSavedViews,
+  addSavedView,
+  deleteSavedView,
+  deleteSavedViews,
+  parseLayersSlice,
+  SHARE_PARAM,
+  type ShareSlice,
+  type SavedView,
+} from './utils/shareState';
 import { resolveShareBase } from './utils/shareBase';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
@@ -50,16 +59,19 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
   const initRef = useRef(initialValue); // cache initial value to prevent reference loops
 
   // get current value from map, or fallback to the initial value
-  const value = (uuid && stateMap[uuid] !== undefined) ? stateMap[uuid] : initRef.current;
+  const value = uuid && stateMap[uuid] !== undefined ? stateMap[uuid] : initRef.current;
 
-  const setValue = useCallback((action: T | ((prev: T) => T)) => {
-    if (!uuid) return;
-    setStateMap(prevMap => {
-      const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
-      const nextVal = typeof action === 'function' ? (action as (prev: T) => T)(prevVal) : action;
-      return { ...prevMap, [uuid]: nextVal };
-    });
-  }, [uuid]);
+  const setValue = useCallback(
+    (action: T | ((prev: T) => T)) => {
+      if (!uuid) return;
+      setStateMap((prevMap) => {
+        const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
+        const nextVal = typeof action === 'function' ? (action as (prev: T) => T)(prevVal) : action;
+        return { ...prevMap, [uuid]: nextVal };
+      });
+    },
+    [uuid],
+  );
 
   return [value, setValue] as const;
 }
@@ -67,7 +79,6 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 // main app component — owns app state and composes the image, cells, and
 // transcripts layer hooks; the DeckGL canvas itself lives in <DeckLayers />.
 const App: React.FC = () => {
-
   const deckRef = useRef<{ deck: typeof Deck }>(null);
 
   // --- Shared-view restore: parse ?share once (non-reactive). Both reads are
@@ -77,12 +88,14 @@ const App: React.FC = () => {
 
   // Initialize directly from the shared uuid so the landing page is skipped with
   // no flash. The per-layer restore effects read sharedStateRef (not the URL).
-  const [selectedDatasetUUID, setSelectedDatasetUUID] = useState<string | null>(sharedStateRef.current?.uuid ?? null);
+  const [selectedDatasetUUID, setSelectedDatasetUUID] = useState<string | null>(
+    sharedStateRef.current?.uuid ?? null,
+  );
 
   // ?share was present but failed to decode → surface a distinct error (vs. the
   // silent no-param landing).
   const [shareDecodeFailedOpen, setShareDecodeFailedOpen] = useState(
-    hadShareParam.current && sharedStateRef.current === null
+    hadShareParam.current && sharedStateRef.current === null,
   );
 
   // A slice's restored value, but only while the shared uuid is the one being
@@ -122,34 +135,36 @@ const App: React.FC = () => {
     }
   }, []);
 
-  const theme = useMemo(() => createTheme({
-    palette: {
-      mode,
-      // In dark mode MUI's default primary is a light blue (#90caf9); use a
-      // deeper blue instead so buttons, selected chips and active states read
-      // better against the dark surfaces. Light mode keeps the default blue.
-      ...(mode === 'dark'
-        ? { primary: { main: '#1976d2', contrastText: '#fff' } }
-        : {}),
-    },
-    shape: { borderRadius: 8 },
-    typography: {
-      fontFamily: '"AllenInstitutePlusText", "Roboto", "Helvetica", "Arial", sans-serif',
-      // Buttons read as UI labels, not shouted headings.
-      button: { textTransform: 'none', fontWeight: 600 },
-    },
-    components: {
-      // A single consistent tooltip delay app-wide (was repeated inline everywhere).
-      MuiTooltip: {
-        defaultProps: { arrow: true, enterDelay: 250 },
-      },
-      // Slightly calmer default elevation for the many paper surfaces (panels,
-      // menus, cards) — consistent instead of ad-hoc boxShadow values.
-      MuiButton: {
-        defaultProps: { disableElevation: true },
-      },
-    },
-  }), [mode]);
+  const theme = useMemo(
+    () =>
+      createTheme({
+        palette: {
+          mode,
+          // In dark mode MUI's default primary is a light blue (#90caf9); use a
+          // deeper blue instead so buttons, selected chips and active states read
+          // better against the dark surfaces. Light mode keeps the default blue.
+          ...(mode === 'dark' ? { primary: { main: '#1976d2', contrastText: '#fff' } } : {}),
+        },
+        shape: { borderRadius: 8 },
+        typography: {
+          fontFamily: '"AllenInstitutePlusText", "Roboto", "Helvetica", "Arial", sans-serif',
+          // Buttons read as UI labels, not shouted headings.
+          button: { textTransform: 'none', fontWeight: 600 },
+        },
+        components: {
+          // A single consistent tooltip delay app-wide (was repeated inline everywhere).
+          MuiTooltip: {
+            defaultProps: { arrow: true, enterDelay: 250 },
+          },
+          // Slightly calmer default elevation for the many paper surfaces (panels,
+          // menus, cards) — consistent instead of ad-hoc boxShadow values.
+          MuiButton: {
+            defaultProps: { disableElevation: true },
+          },
+        },
+      }),
+    [mode],
+  );
 
   const [sidebarVisible] = useState(true);
   // Clean view: hides all UI chrome (header, sidebar, minimap); the scale bar
@@ -157,7 +172,13 @@ const App: React.FC = () => {
   const [uiHidden, setUiHidden] = useState(false);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable } = useDatssetInfo(selectedDatasetUUID);
+  const {
+    datasetInfo,
+    datasetTranscriptsInfo,
+    datasetGenePanelInfo,
+    cellsAvailable,
+    transcriptsAvailable,
+  } = useDatssetInfo(selectedDatasetUUID);
 
   // The whole tissue-set manifest, fetched ONCE here and passed down. Two things
   // derive from it — the landing page's tissue cards and the saved-view scope — and
@@ -169,8 +190,8 @@ const App: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     fetch(`${ROOT_URL}/tissue-set-manifest.json`)
-      .then(res => res.json())
-      .then(data => {
+      .then((res) => res.json())
+      .then((data) => {
         if (cancelled) return;
         if (data && typeof data === 'object' && !Array.isArray(data)) {
           setTissueManifest(data as TissueSet);
@@ -180,18 +201,21 @@ const App: React.FC = () => {
           setManifestStatus('failed');
         }
       })
-      .catch(err => {
+      .catch((err) => {
         console.warn('Failed to load tissue-set-manifest.json', err);
         if (!cancelled) setManifestStatus('failed');
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Current tissue's manifest entry (majorLabel + filterableMetadata), used to
   // name downloaded images.
   const tissueManifestEntry = useMemo(
-    () => (selectedDatasetUUID && tissueManifest ? tissueManifest[selectedDatasetUUID] ?? null : null),
-    [tissueManifest, selectedDatasetUUID]
+    () =>
+      selectedDatasetUUID && tissueManifest ? (tissueManifest[selectedDatasetUUID] ?? null) : null,
+    [tissueManifest, selectedDatasetUUID],
   );
 
   // Every dataset UUID this deployment serves — the scope that bounds what saving is
@@ -199,7 +223,7 @@ const App: React.FC = () => {
   // known yet / unreadable", which disables saving rather than guessing a scope.
   const manifestUUIDs = useMemo(
     () => (tissueManifest ? Object.keys(tissueManifest) : null),
-    [tissueManifest]
+    [tissueManifest],
   );
 
   // Platform NAME for the selected tissue, from the manifest's filterableMetadata
@@ -216,27 +240,45 @@ const App: React.FC = () => {
   // Free-form label/value rows for the selected tissue, from the manifest.
   // Shown in the Data info tab between Platform and Gene Panel Info.
   const sampleInfo = useMemo(
-    () => (Array.isArray(tissueManifestEntry?.sampleInfo) ? tissueManifestEntry!.sampleInfo : undefined),
-    [tissueManifestEntry]
+    () =>
+      Array.isArray(tissueManifestEntry?.sampleInfo) ? tissueManifestEntry!.sampleInfo : undefined,
+    [tissueManifestEntry],
   );
 
-  const [dataVisibility, setDataVisibility] = usePerDatasetState<Record<string, boolean>>(selectedDatasetUUID, INITIAL_DATA_VISIBILITY);
-  const [tissueLayerVisible, setTissueLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
-  const [cellsLayerVisible, setCellsLayerVisible] = usePerDatasetState<boolean>(selectedDatasetUUID, true);
+  const [dataVisibility, setDataVisibility] = usePerDatasetState<Record<string, boolean>>(
+    selectedDatasetUUID,
+    INITIAL_DATA_VISIBILITY,
+  );
+  const [tissueLayerVisible, setTissueLayerVisible] = usePerDatasetState<boolean>(
+    selectedDatasetUUID,
+    true,
+  );
+  const [cellsLayerVisible, setCellsLayerVisible] = usePerDatasetState<boolean>(
+    selectedDatasetUUID,
+    true,
+  );
 
-  const handleDataVisibility = useCallback((key: string, checked: boolean) => {
-    if (key === 'tissue') {
-      setTissueLayerVisible(checked);
-    } else if (key === 'cells') {
-      setCellsLayerVisible(checked);
-    }
-    setDataVisibility(prev => ({ ...prev, [key]: checked }));
-  }, [setDataVisibility, setTissueLayerVisible, setCellsLayerVisible]);
+  const handleDataVisibility = useCallback(
+    (key: string, checked: boolean) => {
+      if (key === 'tissue') {
+        setTissueLayerVisible(checked);
+      } else if (key === 'cells') {
+        setCellsLayerVisible(checked);
+      }
+      setDataVisibility((prev) => ({ ...prev, [key]: checked }));
+    },
+    [setDataVisibility, setTissueLayerVisible, setCellsLayerVisible],
+  );
 
   // Tissue image layer (OME-Zarr loading, view state, channels, image layers,
   // minimap) lives in its own hook; tissueLayerVisible (the eye toggle) stays
   // here and is passed in.
-  const image = useImageLayer(selectedDatasetUUID, tissueLayerVisible, sliceValue('image'), tissueManifestEntry?.channels);
+  const image = useImageLayer(
+    selectedDatasetUUID,
+    tissueLayerVisible,
+    sliceValue('image'),
+    tissueManifestEntry?.channels,
+  );
 
   const {
     layers: transcriptLayers,
@@ -252,18 +294,28 @@ const App: React.FC = () => {
     expressionValues,
     expressionRange,
     exitCountsMode,
-  } = useTranscriptsLayer(dataVisibility.transcripts, selectedDatasetUUID, sliceValue('transcripts'));
+  } = useTranscriptsLayer(
+    dataVisibility.transcripts,
+    selectedDatasetUUID,
+    sliceValue('transcripts'),
+  );
 
   // Cells layer (state, polygon worker, layer construction, sidebar UI) lives in
   // its own hook; cellsLayerVisible (the eye toggle) stays here and is passed in.
   // The transcripts "view as counts" mode drives the expression override below;
   // selecting a cell annotation exits counts mode (most-recent action wins).
-  const cells = useCellsLayer(selectedDatasetUUID, cellsLayerVisible, sliceValue('cells'), {
-    active: expressionActive,
-    values: expressionValues,
-    range: expressionRange,
-    gene: expressionGene,
-  }, exitCountsMode);
+  const cells = useCellsLayer(
+    selectedDatasetUUID,
+    cellsLayerVisible,
+    sliceValue('cells'),
+    {
+      active: expressionActive,
+      values: expressionValues,
+      range: expressionRange,
+      gene: expressionGene,
+    },
+    exitCountsMode,
+  );
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
   // layer hook, so it gets its own slice. serialize captures the current toggles;
@@ -280,8 +332,13 @@ const App: React.FC = () => {
 
   // --- Share-link composer: collect each layer's self-contained slice. Adding a
   // new shareable slice = return a shareSlice from its hook + add it here. ---
-  const shareSlices: ShareSlice[] = [image.shareSlice, cells.shareSlice, transcriptsShareSlice, layersShareSlice];
-  const droppedShareNames = shareSlices.flatMap(s => s.dropped);
+  const shareSlices: ShareSlice[] = [
+    image.shareSlice,
+    cells.shareSlice,
+    transcriptsShareSlice,
+    layersShareSlice,
+  ];
+  const droppedShareNames = shareSlices.flatMap((s) => s.dropped);
 
   // Restore the whole-layer visibility toggles from a shared/saved view, once.
   // handleDataVisibility keeps dataVisibility + the per-layer booleans in sync.
@@ -295,7 +352,7 @@ const App: React.FC = () => {
     if (parsed.cells !== undefined) handleDataVisibility('cells', parsed.cells);
     if (parsed.transcripts !== undefined) handleDataVisibility('transcripts', parsed.transcripts);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDatasetUUID, handleDataVisibility]);
+  }, [selectedDatasetUUID, handleDataVisibility, sliceValue]);
 
   // Encode the current view into a share blob (the base64url payload). Shared by
   // the share-link button and the save-view button. Null when no tissue is loaded.
@@ -342,7 +399,7 @@ const App: React.FC = () => {
       setSaveFailed(
         manifestStatus === 'failed'
           ? "Can't save a view — the tissue list couldn't be loaded. Check your connection and reload."
-          : 'Still loading the tissue list — try again in a moment.'
+          : 'Still loading the tissue list — try again in a moment.',
       );
       return;
     }
@@ -372,15 +429,31 @@ const App: React.FC = () => {
   // Capture the current DeckGL view (with legends) as a downloadable image.
   // Triggered from the header's image-saver button; no-ops safely if the deck
   // isn't mounted yet.
-  const onDownloadImage = (includeLegend: boolean = true) => handleImageDownload(
-    deckRef,
-    cells.cellsDataState.cellAnnotationsSelection, cells.cellsDataState.cellAnnotationsCats, cells.cellAnnotationsColorMap,
-    transcriptsViewType, transcriptHeatmapCountRange, transcriptSelection, TRANSCRIPT_COLORS, cells.layerVisibility, pairedTranscripts,
-    cells.cellColorOverrides, cells.celltypeHierarchy, tissueManifestEntry,
-    cells.cellsDataState.annotationType, cells.cellsDataState.continuousRange,
-    expressionGene, expressionRange, image.imageLegend,
-    cellsLayerVisible, dataVisibility.transcripts !== false, includeLegend,
-    cells.continuousScale);
+  const onDownloadImage = (includeLegend: boolean = true) =>
+    handleImageDownload(
+      deckRef,
+      cells.cellsDataState.cellAnnotationsSelection,
+      cells.cellsDataState.cellAnnotationsCats,
+      cells.cellAnnotationsColorMap,
+      transcriptsViewType,
+      transcriptHeatmapCountRange,
+      transcriptSelection,
+      TRANSCRIPT_COLORS,
+      cells.layerVisibility,
+      pairedTranscripts,
+      cells.cellColorOverrides,
+      cells.celltypeHierarchy,
+      tissueManifestEntry,
+      cells.cellsDataState.annotationType,
+      cells.cellsDataState.continuousRange,
+      expressionGene,
+      expressionRange,
+      image.imageLegend,
+      cellsLayerVisible,
+      dataVisibility.transcripts !== false,
+      includeLegend,
+      cells.continuousScale,
+    );
 
   return (
     <ThemeProvider theme={theme}>
@@ -399,7 +472,19 @@ const App: React.FC = () => {
         }}
       >
         {!uiHidden && (
-          <HeaderBar theme={theme} mode={mode} setMode={setMode} isTissueSelected={!!selectedDatasetUUID} platform={platform} getShareUrl={getShareUrl} onSaveView={onSaveView} onDownloadImage={onDownloadImage} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} onHideUI={() => setUiHidden(true)} />
+          <HeaderBar
+            theme={theme}
+            mode={mode}
+            setMode={setMode}
+            isTissueSelected={!!selectedDatasetUUID}
+            platform={platform}
+            getShareUrl={getShareUrl}
+            onSaveView={onSaveView}
+            onDownloadImage={onDownloadImage}
+            cellsAvailable={cellsAvailable}
+            transcriptsAvailable={transcriptsAvailable}
+            onHideUI={() => setUiHidden(true)}
+          />
         )}
 
         <Snackbar
@@ -409,7 +494,8 @@ const App: React.FC = () => {
           anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
         >
           <Alert severity="error" variant="filled" onClose={() => setShareDecodeFailedOpen(false)}>
-            There seems to be something wrong with this shared link — showing the default view instead.
+            There seems to be something wrong with this shared link — showing the default view
+            instead.
           </Alert>
         </Snackbar>
 
@@ -463,7 +549,13 @@ const App: React.FC = () => {
         ) : cells.polygonLoading || !image.loader || !image.viewState ? (
           <TissueLoadingScreen heightOffset={HEADER_HEIGHT} />
         ) : (
-          <Box sx={{ position: 'relative', width: '100vw', height: `calc(100dvh - ${uiHidden ? 0 : HEADER_HEIGHT}px)` }}>
+          <Box
+            sx={{
+              position: 'relative',
+              width: '100vw',
+              height: `calc(100dvh - ${uiHidden ? 0 : HEADER_HEIGHT}px)`,
+            }}
+          >
             {/* Restore-UI button — only shown in the clean/hidden view. */}
             {uiHidden && (
               <Tooltip enterDelay={250} title="Show interface" arrow>
@@ -505,32 +597,42 @@ const App: React.FC = () => {
               </Box>
             )}
             {!uiHidden && (
-            <SideBarMenu
-              theme={theme}
-              sidebarVisible={sidebarVisible}
-              activeSection={activeSection}
-              setActiveSection={setActiveSection}
-              settingsOpen={settingsOpen}
-              setSettingsOpen={setSettingsOpen}
-              dataVisibility={dataVisibility}
-              handleDataVisibility={handleDataVisibility}
-              cellsAvailable={cellsAvailable}
-              transcriptsAvailable={transcriptsAvailable}
-              transcriptSelectionCount={transcriptSelection.length}
-              cellsBadgeContent={cells.cellsDataState.cellAnnotationsSelection ? 1 : 0}
-              tissueBadgeContent={image.imageLegend.length}
-              onReturnToSelection={() => {
-                setSelectedDatasetUUID(null);
-                setActiveSection(null);
-                setUiHidden(false);
-              }}
-              renderDatasetInfo={() => DatasetInfoDisplay({ datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable, platform, sampleInfo }) as React.ReactNode}
-              renderTissueControls={image.renderControls}
-              renderCellsControls={cells.renderControls}
-              renderCellsSettings={cells.renderSettings}
-              renderTranscriptControls={renderTranscriptControls}
-              renderTranscriptSettings={renderTranscriptSettings}
-            />
+              <SideBarMenu
+                theme={theme}
+                sidebarVisible={sidebarVisible}
+                activeSection={activeSection}
+                setActiveSection={setActiveSection}
+                settingsOpen={settingsOpen}
+                setSettingsOpen={setSettingsOpen}
+                dataVisibility={dataVisibility}
+                handleDataVisibility={handleDataVisibility}
+                cellsAvailable={cellsAvailable}
+                transcriptsAvailable={transcriptsAvailable}
+                transcriptSelectionCount={transcriptSelection.length}
+                cellsBadgeContent={cells.cellsDataState.cellAnnotationsSelection ? 1 : 0}
+                tissueBadgeContent={image.imageLegend.length}
+                onReturnToSelection={() => {
+                  setSelectedDatasetUUID(null);
+                  setActiveSection(null);
+                  setUiHidden(false);
+                }}
+                renderDatasetInfo={() =>
+                  DatasetInfoDisplay({
+                    datasetInfo,
+                    datasetTranscriptsInfo,
+                    datasetGenePanelInfo,
+                    cellsAvailable,
+                    transcriptsAvailable,
+                    platform,
+                    sampleInfo,
+                  }) as React.ReactNode
+                }
+                renderTissueControls={image.renderControls}
+                renderCellsControls={cells.renderControls}
+                renderCellsSettings={cells.renderSettings}
+                renderTranscriptControls={renderTranscriptControls}
+                renderTranscriptSettings={renderTranscriptSettings}
+              />
             )}
             <DeckLayers
               deckRef={deckRef}
@@ -544,6 +646,6 @@ const App: React.FC = () => {
       </Container>
     </ThemeProvider>
   );
-}
+};
 
 export default App;

@@ -21,9 +21,9 @@ describe('resolveShareBase', () => {
   });
 
   it('accepts the known public origins in production', () => {
-    expect(
-      resolveShareBase(prodLoc('?shareBase=https://apps.allenimmunology.org/spatial/')),
-    ).toBe('https://apps.allenimmunology.org/spatial/');
+    expect(resolveShareBase(prodLoc('?shareBase=https://apps.allenimmunology.org/spatial/'))).toBe(
+      'https://apps.allenimmunology.org/spatial/',
+    );
     expect(
       resolveShareBase(prodLoc('?shareBase=https://allenimmunology.org/public/proxy/spatial')),
     ).toBe('https://allenimmunology.org/public/proxy/spatial');
@@ -50,7 +50,12 @@ describe('resolveShareBase', () => {
 
   it('strips the query string from an accepted shareBase', () => {
     expect(
-      resolveShareBase(prodLoc('?shareBase=' + encodeURIComponent('https://apps.allenimmunology.org/spatial/?foo=1&bar=2'))),
+      resolveShareBase(
+        prodLoc(
+          '?shareBase=' +
+            encodeURIComponent('https://apps.allenimmunology.org/spatial/?foo=1&bar=2'),
+        ),
+      ),
     ).toBe('https://apps.allenimmunology.org/spatial/');
   });
 
@@ -62,16 +67,18 @@ describe('resolveShareBase', () => {
 
   it('accepts any localhost shareBase during local dev', () => {
     expect(
-      resolveShareBase(localLoc('?shareBase=' + encodeURIComponent('http://localhost:8080/iframe/'))),
+      resolveShareBase(
+        localLoc(`?shareBase=${encodeURIComponent('http://localhost:8080/iframe/')}`),
+      ),
     ).toBe('http://localhost:8080/iframe/');
     expect(
-      resolveShareBase(localLoc('?shareBase=' + encodeURIComponent('http://127.0.0.1:9999/x'))),
+      resolveShareBase(localLoc(`?shareBase=${encodeURIComponent('http://127.0.0.1:9999/x')}`)),
     ).toBe('http://127.0.0.1:9999/x');
   });
 
   it('still rejects non-localhost origins during local dev', () => {
     expect(
-      resolveShareBase(localLoc('?shareBase=' + encodeURIComponent('https://evil.example.com/'))),
+      resolveShareBase(localLoc(`?shareBase=${encodeURIComponent('https://evil.example.com/')}`)),
     ).toBe('http://localhost:3000/');
   });
 });

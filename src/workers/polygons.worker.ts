@@ -5,8 +5,6 @@
 
 import { processPolygons } from './polygonsProcessing';
 
-export {};
-
 const ctx: Worker = self as any;
 
 ctx.onmessage = (e: MessageEvent) => {

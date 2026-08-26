@@ -1,5 +1,5 @@
 import type { OrthographicViewState } from '@deck.gl/core';
-import { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
+import type { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
 
 export const APP_VERSION = '0.24.0';
 
@@ -14,7 +14,7 @@ export const cellAnnotationOptions: CellAnnotationOptionType[] = [
   'cluster_cellcharter',
   'segmentation_method',
   'sample',
-].map(name => ({ label: name, value: name }));
+].map((name) => ({ label: name, value: name }));
 
 // obs columns to hide from the cells annotation dropdown (not useful to plot)
 export const HIDDEN_CELL_ANNOTATION_FIELDS: string[] = [
@@ -32,50 +32,54 @@ export const HIDDEN_CELL_ANNOTATION_FIELDS: string[] = [
   '_scvi_labels',
 ];
 
-
 // data locations
 // Guarded so pure-logic modules that import constants can load in a node test
 // environment (no window); in the browser this always takes the first branch.
-export const ROOT_URL = typeof window !== 'undefined'
-  ? window.location.protocol + '//' + window.location.hostname + (window.location.port ? ':' + window.location.port : '') + window.location.pathname.replace(/\/+$/, '')
-  : '';
+export const ROOT_URL =
+  typeof window !== 'undefined'
+    ? window.location.protocol +
+      '//' +
+      window.location.hostname +
+      (window.location.port ? `:${window.location.port}` : '') +
+      window.location.pathname.replace(/\/+$/, '')
+    : '';
 export const IMAGE_URL = 'http://localhost:8000/LuCa-7color_Scan.ome.tif';
 export const H5AD_PATH = 'xenium_TIS02790-001_adata_scvi_cellcharter.h5ad';
 
 // data config
-export const nObsCutoff = 30 // obs keys with more unique values than this will not be plottable for legibility
+export const nObsCutoff = 30; // obs keys with more unique values than this will not be plottable for legibility
 export const omeTiffScaleFactor = 4.7058823;
 
 // for ome-tiff channels
-export const contrastSliderMin = 0
-export const contrastSliderMax = 10000
+export const contrastSliderMin = 0;
+export const contrastSliderMax = 10000;
 
 export const DefaultTiffConfig = {
-  "channels": [
+  channels: [
     {
-      "channel_number": 0,
-      "channel_name": "Brightfield",
-      "color": [0, 26, 255],
-      "contrast": {
-        "min": 100,
-        "max": 10000,
-        "defaultLower": 100,
-        "defaultUpper": 10000
-      }
+      channel_number: 0,
+      channel_name: 'Brightfield',
+      color: [0, 26, 255],
+      contrast: {
+        min: 100,
+        max: 10000,
+        defaultLower: 100,
+        defaultUpper: 10000,
+      },
     },
     {
-      "channel_number": 1,
-      "channel_name": "DAPI",
-      "color": [7, 245, 59],
-      "contrast": {
-        "min": 100,
-        "max": 10000,
-        "defaultLower": 100,
-        "defaultUpper": 10000
-      }
-    }
-  ]
-}
+      channel_number: 1,
+      channel_name: 'DAPI',
+      color: [7, 245, 59],
+      contrast: {
+        min: 100,
+        max: 10000,
+        defaultLower: 100,
+        defaultUpper: 10000,
+      },
+    },
+  ],
+};
 
 // deckgl config
 export const VIEW_ID = 'viv-layer';
@@ -83,9 +87,8 @@ export const INITIAL_VIEW_STATE: OrthographicViewState = {
   target: [3500, 7600],
   zoom: -3,
   minZoom: -4,
-  maxZoom: 5
+  maxZoom: 5,
 };
-
 
 export const polygonResolutionOptions = {
   low: [14, 8],
@@ -93,19 +96,18 @@ export const polygonResolutionOptions = {
   high: [50, 1],
 } as polygonResolutionOptionsType;
 
-
 // Default per-channel colors for the OME-Zarr image layer, applied by channel
 // index — overrides the color baked into each dataset's omero metadata, so the
 // default palette is configured here (app-level) rather than at data-prep time.
 // Channels beyond this list fall back to the dataset's own omero color. Users can
 // still recolor any channel via the Tissue layer color swatch.
 export const CHANNEL_DEFAULT_COLORS: [number, number, number][] = [
-  [0, 26, 255],    // blue
-  [0, 255, 0],     // green
-  [255, 0, 255],   // pink / magenta
-  [255, 255, 0],   // yellow
-  [0, 255, 255],   // cyan
-  [255, 0, 0],     // red
+  [0, 26, 255], // blue
+  [0, 255, 0], // green
+  [255, 0, 255], // pink / magenta
+  [255, 255, 0], // yellow
+  [0, 255, 255], // cyan
+  [255, 0, 0], // red
 ];
 
 // Max number of marker channels that can be displayed at once in the tissue image
@@ -122,36 +124,34 @@ export const DEFAULT_ACTIVE_CHANNELS = 4;
 
 export const ALLEN_COLORS = [
   [255, 255, 255], // white
-  [130, 70, 255],  // Purple
-  [255, 235, 35], // Yellow 
-  [0, 165, 155],   // Teal
-  [255, 110, 0],   // Orange
-  [205, 15, 85],   // Red
-  [205, 235, 5],  // green
-  [100, 100, 255],   // Blue
-  [255, 0, 255],   // Pink
+  [130, 70, 255], // Purple
+  [255, 235, 35], // Yellow
+  [0, 165, 155], // Teal
+  [255, 110, 0], // Orange
+  [205, 15, 85], // Red
+  [205, 235, 5], // green
+  [100, 100, 255], // Blue
+  [255, 0, 255], // Pink
   [220, 150, 0], // gold
-
-]
+];
 
 // plotting colors
 export const TRANSCRIPT_COLORS = [
   // institute colors
-  [130, 70, 255],  // Purple
-  [255, 235, 35], // Yellow 
-  [0, 165, 155],   // Teal
-  [255, 110, 0],   // Orange
-  [205, 15, 85],   // Red
-  [205, 235, 5],  // green
-  [100, 100, 255],   // Blue
-  [255, 0, 255],   // Pink
+  [130, 70, 255], // Purple
+  [255, 235, 35], // Yellow
+  [0, 165, 155], // Teal
+  [255, 110, 0], // Orange
+  [205, 15, 85], // Red
+  [205, 235, 5], // green
+  [100, 100, 255], // Blue
+  [255, 0, 255], // Pink
   [220, 150, 0], // gold
 
-  [83, 102, 255],   // Indigo
-  [99, 255, 132],   // Green
-  [199, 199, 199],  // Gray
+  [83, 102, 255], // Indigo
+  [99, 255, 132], // Green
+  [199, 199, 199], // Gray
 ];
-
 
 export const COLOR_OPTIONS = {
   red: [255, 0, 0, 100],
@@ -160,7 +160,7 @@ export const COLOR_OPTIONS = {
   yellow: [255, 255, 0, 100],
   purple: [128, 0, 128, 100],
   orange: [255, 165, 0, 100],
-  pink: [255, 192, 203, 100]
+  pink: [255, 192, 203, 100],
 };
 
 export const ANNOTATION_COLORS: [number, number, number][] = [
@@ -287,4 +287,5 @@ export const ANNOTATION_COLORS: [number, number, number][] = [
   [199, 224, 198],
   [138, 78, 28],
   [61, 31, 21],
-  [96, 84, 90]]
+  [96, 84, 90],
+];

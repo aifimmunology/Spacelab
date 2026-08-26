@@ -8,23 +8,36 @@ export function encodeCellIdToStr(cellIdPrefix: number, datasetSuffix: number = 
 
   // shift hex chars from [0-9a-f] to [a-p]
   const hexToShifted: Record<string, string> = {
-    '0': 'a', '1': 'b', '2': 'c', '3': 'd',
-    '4': 'e', '5': 'f', '6': 'g', '7': 'h',
-    '8': 'i', '9': 'j', 'a': 'k', 'b': 'l',
-    'c': 'm', 'd': 'n', 'e': 'o', 'f': 'p'
+    '0': 'a',
+    '1': 'b',
+    '2': 'c',
+    '3': 'd',
+    '4': 'e',
+    '5': 'f',
+    '6': 'g',
+    '7': 'h',
+    '8': 'i',
+    '9': 'j',
+    a: 'k',
+    b: 'l',
+    c: 'm',
+    d: 'n',
+    e: 'o',
+    f: 'p',
   };
 
-  const shiftedStr = Array.from(hexStr).map(char => {
-    const shifted = hexToShifted[char.toLowerCase()];
-    if (!shifted) {
-      throw new Error(`Invalid hex character '${char}' in cell ID prefix`);
-    }
-    return shifted;
-  }).join('');
+  const shiftedStr = Array.from(hexStr)
+    .map((char) => {
+      const shifted = hexToShifted[char.toLowerCase()];
+      if (!shifted) {
+        throw new Error(`Invalid hex character '${char}' in cell ID prefix`);
+      }
+      return shifted;
+    })
+    .join('');
 
   return `${shiftedStr}-${datasetSuffix}`;
 }
-
 
 /**
  * Format a distance in micrometers for the scale-bar legend.
@@ -47,13 +60,11 @@ export const formatScaleBarDistance = (distanceUm: number): string => {
  * reads as a clean round number. Returns the snapped distance (in µm) — which the
  * bar's pixel length is derived from — alongside its formatted label.
  */
-export const niceScaleBarDistance = (
-  distanceUm: number
-): { distanceUm: number; label: string } => {
-  if (!(distanceUm > 0) || !isFinite(distanceUm)) {
+export const niceScaleBarDistance = (distanceUm: number): { distanceUm: number; label: string } => {
+  if (!(distanceUm > 0) || !Number.isFinite(distanceUm)) {
     return { distanceUm: 0, label: '… μm' };
   }
-  const pow = Math.pow(10, Math.floor(Math.log10(distanceUm)));
+  const pow = 10 ** Math.floor(Math.log10(distanceUm));
   const lead = Math.round(distanceUm / pow); // leading digit, 1..10
   const nice = lead * pow;
 
@@ -69,7 +80,7 @@ export const niceScaleBarDistance = (
 };
 
 export const rgbToHex = (r: number, g: number, b: number): string => {
-  return "#" + (1 << 24 | r << 16 | g << 8 | b).toString(16).slice(1).toUpperCase();
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1).toUpperCase()}`;
 };
 
 /**
@@ -91,7 +102,7 @@ export const VIRIDIS_STOPS: [number, number, number][] = [
  */
 export const interpolateStops = (
   t: number,
-  stops: [number, number, number][] = VIRIDIS_STOPS
+  stops: [number, number, number][] = VIRIDIS_STOPS,
 ): [number, number, number] => {
   // A single (or empty) stop list has nothing to interpolate; return it as-is.
   if (!stops || stops.length < 2) return stops?.[0] ?? [128, 128, 128];
@@ -122,7 +133,7 @@ export const valueToScale = (
   value: number,
   min: number,
   max: number,
-  stops: [number, number, number][] = VIRIDIS_STOPS
+  stops: [number, number, number][] = VIRIDIS_STOPS,
 ): [number, number, number] => {
   if (!Number.isFinite(value)) return [128, 128, 128];
   if (max === min || !Number.isFinite(max) || !Number.isFinite(min)) {
@@ -135,17 +146,13 @@ export const valueToScale = (
  * Map a continuous value to a viridis color over [min, max].
  * Returns gray for NaN/non-finite values; uses the mid color when min === max.
  */
-export const valueToViridis = (
-  value: number,
-  min: number,
-  max: number
-): [number, number, number] => valueToScale(value, min, max, VIRIDIS_STOPS);
+export const valueToViridis = (value: number, min: number, max: number): [number, number, number] =>
+  valueToScale(value, min, max, VIRIDIS_STOPS);
 
 export const hexToRgb = (hex: string): [number, number, number] => {
   const bigint = parseInt(hex.replace('#', ''), 16);
   return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255];
 };
-
 
 export function separateGroups(codes: Uint8Array): Record<number, number[]> {
   // separate array of cell codes by annotation group/label
@@ -155,26 +162,24 @@ export function separateGroups(codes: Uint8Array): Record<number, number[]> {
 
   for (let i = 0, len = codes.length; i < len; i++) {
     const value = codes[i];
-    (indexObj[value] ??= []).push(i);
+    indexObj[value] ??= [];
+    indexObj[value].push(i);
   }
 
   return indexObj;
 }
-
 
 // given object of data {0: [1, 2, 3], 1: [8, 9], ...} and object of bools for each key
 // {0: true, 1: false, ...}, return the total length of keys of the first object if true
 // in the second object (result: 3, since 0 is true and len=3, and 1 is false and len=2).
 export const sumCellCountsOfVisibleGroups = (
   counts: { [key: number]: number[] },
-  visibility: { [key: number]: boolean }
+  visibility: { [key: number]: boolean },
 ): number => {
   return Object.entries(counts).reduce((acc, [key, arr]) => {
     return visibility[+key] ? acc + arr.length : acc;
   }, 0);
 };
-
-
 
 /** Compact numeric formatting for continuous values (legends, tooltips). */
 export const formatContinuousValue = (v: number): string => {

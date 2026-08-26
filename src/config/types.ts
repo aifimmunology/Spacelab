@@ -1,5 +1,4 @@
-import { COLOR_OPTIONS } from "./constants";
-
+import type { COLOR_OPTIONS } from './constants';
 
 // general app
 export interface AppProps {
@@ -11,7 +10,6 @@ export interface AppProps {
 export type ColorOption = keyof typeof COLOR_OPTIONS;
 
 export type ActiveSelectionType = 'dataset-info' | 'tissue' | 'cells' | 'transcripts' | null;
-
 
 // data info layer
 export interface DataSetInfo {
@@ -29,12 +27,11 @@ export interface DataSetInfo {
 export interface DataSetTranscriptsInfo {
   major_version: number;
   minor_version: number;
-  name: String;
+  name: string;
   number_genes: number;
   number_rnas: number;
   spatial_units: string;
 }
-
 
 // image layer
 export interface Contrast {
@@ -58,7 +55,7 @@ export interface TiffConfig {
   contrastFromManifest: boolean;
 }
 
-// yes yes, needs work :( 
+// yes yes, needs work :(
 export type OmeTiffDataType = {
   data: any;
   metadata: any;
@@ -73,7 +70,6 @@ type ChannelSelection = {
   c: number;
 };
 
-
 export type ChannelStateType = {
   selections: ChannelSelection[];
   colors: RGB[];
@@ -81,16 +77,14 @@ export type ChannelStateType = {
   channelsVisible: boolean[];
 } | null;
 
-export type SetChannelState = React.Dispatch<
-  React.SetStateAction<ChannelStateType>
->;
+export type SetChannelState = React.Dispatch<React.SetStateAction<ChannelStateType>>;
 
 // for DZI
 export type TilelayerDimensions = {
   width: number;
   height: number;
   tileSize: number;
-}
+};
 
 export interface ImageChannelSelections {
   selections: Array<{
@@ -103,7 +97,6 @@ export interface ImageChannelSelections {
   channelsVisible: boolean[];
 }
 
-
 // cells layer
 export type CellAnnotationOptionType = {
   label: string;
@@ -113,6 +106,7 @@ export type CellAnnotationOptionType = {
 export type PolygonPickingInfo = {
   x: number;
   y: number;
+  index: number;
   layer: {
     id: string;
   };
@@ -124,30 +118,29 @@ export type binaryPolygonDataType = {
     positions: Float32Array;
     startIndices: Uint32Array;
     length: number;
-  }
-}
+  };
+};
 
 export type CellAnnotationsColorMapType = {
   [key: string]: [number, number, number];
-}
+};
 
 export type CellsDataStateType = {
-  cellAnnotationsSelection: { label: string, value: string } | null, // the annotation from the cell annotaitons dropdown
-  cellAnnotationsCodes: Record<number, number[]>, // unique cell type codes as keys and indices of those cells as values
-  cellAnnotationsCats: string[], // unique cell label strings to decode codes
-  annotationType?: 'categorical' | 'continuous', // categorical (codes/categories) vs continuous (numeric array)
-  continuousValues?: Float32Array | null, // per-cell numeric values (cell-indexed) for continuous annotations
-  continuousRange?: [number, number] | null, // [min, max] of continuous values, ignoring NaN
-}
+  cellAnnotationsSelection: { label: string; value: string } | null; // the annotation from the cell annotaitons dropdown
+  cellAnnotationsCodes: Record<number, number[]>; // unique cell type codes as keys and indices of those cells as values
+  cellAnnotationsCats: string[]; // unique cell label strings to decode codes
+  annotationType?: 'categorical' | 'continuous'; // categorical (codes/categories) vs continuous (numeric array)
+  continuousValues?: Float32Array | null; // per-cell numeric values (cell-indexed) for continuous annotations
+  continuousRange?: [number, number] | null; // [min, max] of continuous values, ignoring NaN
+};
 
 export type polygonResolutionOptionsType = {
-  low: [number, number],
-  medium: [number, number],
-  high: [number, number],
-}
+  low: [number, number];
+  medium: [number, number];
+  high: [number, number];
+};
 
 export type PolygonResolutionLevelType = keyof polygonResolutionOptionsType;
-
 
 // transcripts layer
 export type TranscriptsDropdownSelectionType = {
@@ -157,7 +150,7 @@ export type TranscriptsDropdownSelectionType = {
 
 export interface TranscriptInfo {
   transcriptPositions: Float32Array;
-  transcriptQScores: (Float32Array | Float64Array | Uint8Array);
+  transcriptQScores: Float32Array | Float64Array | Uint8Array;
   transcriptIndex: number;
   nTotalTranscripts: number;
   nDownsampledTranscripts: number;
@@ -167,5 +160,3 @@ export interface TranscriptInfo {
 export type TranscriptsData = {
   [transcriptName: string]: TranscriptInfo;
 };
-
-

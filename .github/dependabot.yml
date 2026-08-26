@@ -1,0 +1,39 @@
+# Automated dependency updates. Weekly, with minor/patch updates grouped into a
+# single PR per ecosystem so the review load stays small; majors arrive alone.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+    # deck.gl is pinned as a coherent 9.1.x tree (see "overrides" in
+    # package.json); majors/minors there need a coordinated bump with viv.
+    ignore:
+      - dependency-name: "@deck.gl/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "@hms-dbmi/viv"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly

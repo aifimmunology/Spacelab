@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { Box, Tooltip } from '@mui/material';
 
 export interface ProportionSegment {
@@ -6,7 +6,6 @@ export interface ProportionSegment {
   count: number;
   color: [number, number, number];
 }
-
 
 interface ProportionBarProps {
   segments: ProportionSegment[];

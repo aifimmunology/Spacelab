@@ -110,7 +110,7 @@ def level_store(path, level, is_ome=True):
 
 def level_shapes(path, is_ome=True):
     with tifffile.TiffFile(path, is_ome=is_ome) as t:
-        return [l.shape for l in t.series[0].levels]
+        return [lvl.shape for lvl in t.series[0].levels]
 
 
 # -------------------------------------------------------------------- transform

@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import type React from 'react';
+import { useState, useMemo } from 'react';
 import {
   Alert,
   Box,
@@ -69,7 +70,7 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid }) => {
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
-        position: 'relative'
+        position: 'relative',
       }}
     >
       {isLoading && <CircularProgress size={40} />}
@@ -83,7 +84,7 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid }) => {
           maxWidth: '100%',
           maxHeight: '100%',
           objectFit: 'contain',
-          display: isLoading ? 'none' : 'block'
+          display: isLoading ? 'none' : 'block',
         }}
       />
     </Box>
@@ -112,11 +113,25 @@ interface MultiTissueLandingPageProps {
 }
 
 // Color mapping for dynamic filter sections
-const filterColors: ("primary" | "secondary" | "success" | "warning" | "info")[] = [
-  "primary", "secondary", "success", "warning", "info"
+const filterColors: ('primary' | 'secondary' | 'success' | 'warning' | 'info')[] = [
+  'primary',
+  'secondary',
+  'success',
+  'warning',
+  'info',
 ];
 
-const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, onSelectTissue, availableTissues, manifestStatus, savedViews, onLoadSavedView, onDeleteSavedView, onClearSavedViews, shareBase }) => {
+const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
+  mode,
+  onSelectTissue,
+  availableTissues,
+  manifestStatus,
+  savedViews,
+  onLoadSavedView,
+  onDeleteSavedView,
+  onClearSavedViews,
+  shareBase,
+}) => {
   const theme = useTheme();
   // On phones the two side columns would crowd out the tissue cards, so they
   // start collapsed there (the user can still expand them with the chevron).
@@ -128,7 +143,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
   const [linkSnack, setLinkSnack] = useState<{ open: boolean; copied: boolean; url: string }>({
-    open: false, copied: false, url: '',
+    open: false,
+    copied: false,
+    url: '',
   });
 
   // Collapse state for the side panels so the user can hide them and give the
@@ -155,11 +172,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
     if (!availableTissues) return {};
     const options: Record<string, Set<string>> = {};
 
-    Object.values(availableTissues).forEach(tissue => {
+    Object.values(availableTissues).forEach((tissue) => {
       if (tissue.filterableMetadata) {
         Object.entries(tissue.filterableMetadata).forEach(([key, val]) => {
-          toMetadataValues(val).forEach(v => {
-            if (!v || v === "Unknown") return;
+          toMetadataValues(val).forEach((v) => {
+            if (!v || v === 'Unknown') return;
             if (!options[key]) options[key] = new Set();
             options[key].add(v);
           });
@@ -169,9 +186,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
 
     // Convert sets to sorted arrays
     const sortedOptions: Record<string, string[]> = {};
-    Object.keys(options).sort().forEach(key => {
-      sortedOptions[key] = Array.from(options[key]).sort();
-    });
+    Object.keys(options)
+      .sort()
+      .forEach((key) => {
+        sortedOptions[key] = Array.from(options[key]).sort();
+      });
 
     return sortedOptions;
   }, [availableTissues]);
@@ -185,7 +204,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
       if (filterKeys.length === 0) return true;
 
       // Must match ALL active filters; for list values, match if any element does
-      return filterKeys.every(key => {
+      return filterKeys.every((key) => {
         const expectedVal = activeFilters[key];
         return toMetadataValues(tissue.filterableMetadata?.[key]).includes(expectedVal);
       });
@@ -207,14 +226,15 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
     if (manifestStatus === 'failed') {
       return { visibleSavedViews: savedViews, foreignCount: 0, corruptIds: [] as string[] };
     }
-    if (!availableTissues) return { visibleSavedViews: [] as SavedView[], foreignCount: 0, corruptIds: [] as string[] };
+    if (!availableTissues)
+      return { visibleSavedViews: [] as SavedView[], foreignCount: 0, corruptIds: [] as string[] };
     const visible: SavedView[] = [];
     const corrupt: string[] = [];
     let foreign = 0;
     for (const view of savedViews) {
       const uuid = savedViewUUID(view);
       if (uuid == null) corrupt.push(view.id);
-      else if (Object.prototype.hasOwnProperty.call(availableTissues, uuid)) visible.push(view);
+      else if (Object.hasOwn(availableTissues, uuid)) visible.push(view);
       else foreign += 1;
     }
     return { visibleSavedViews: visible, foreignCount: foreign, corruptIds: corrupt };
@@ -227,25 +247,28 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
   const savedViewsColumnHasContent = visibleSavedViews.length > 0 || corruptIds.length > 0;
 
   return (
-    <Box sx={{
-      display: 'flex',
-      flexDirection: 'row',
-      height: `calc(100vh - ${HEADER_HEIGHT}px)`,
-      backgroundColor: theme.palette.background.default,
-      color: theme.palette.text.primary,
-      overflow: 'hidden'
-    }}>
-
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'row',
+        height: `calc(100vh - ${HEADER_HEIGHT}px)`,
+        backgroundColor: theme.palette.background.default,
+        color: theme.palette.text.primary,
+        overflow: 'hidden',
+      }}
+    >
       {/* FILTERS SIDEBAR */}
       {filtersHidden && (
-        <Box sx={{
-          flexShrink: 0,
-          height: '100%',
-          borderRight: `1px solid ${theme.palette.divider}`,
-          p: 1,
-          display: 'flex',
-          alignItems: 'center',
-        }}>
+        <Box
+          sx={{
+            flexShrink: 0,
+            height: '100%',
+            borderRight: `1px solid ${theme.palette.divider}`,
+            p: 1,
+            display: 'flex',
+            alignItems: 'center',
+          }}
+        >
           <Tooltip enterDelay={250} title="Show filters" arrow placement="right">
             <IconButton onClick={() => setFiltersHidden(false)} aria-label="Show filters">
               <Icon icon="material-symbols-light:chevron-right" width={30} height={30} />
@@ -253,22 +276,35 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           </Tooltip>
         </Box>
       )}
-      <Collapse orientation="horizontal" in={!filtersHidden} timeout={300} sx={{ flexShrink: 0, height: '100%' }}>
-        <Box sx={{
-          width: { xs: '80vw', sm: 260 },
-          maxWidth: 300,
-          flexShrink: 0,
-          height: '100%',
-          overflowY: 'auto',
-          borderRight: `1px solid ${theme.palette.divider}`,
-          p: 3,
-        }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+      <Collapse
+        orientation="horizontal"
+        in={!filtersHidden}
+        timeout={300}
+        sx={{ flexShrink: 0, height: '100%' }}
+      >
+        <Box
+          sx={{
+            width: { xs: '80vw', sm: 260 },
+            maxWidth: 300,
+            flexShrink: 0,
+            height: '100%',
+            overflowY: 'auto',
+            borderRight: `1px solid ${theme.palette.divider}`,
+            p: 3,
+          }}
+        >
+          <Box
+            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}
+          >
             <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
               Filters
             </Typography>
             <Tooltip enterDelay={250} title="Hide filters" arrow>
-              <IconButton onClick={() => setFiltersHidden(true)} size="small" aria-label="Hide filters">
+              <IconButton
+                onClick={() => setFiltersHidden(true)}
+                size="small"
+                aria-label="Hide filters"
+              >
                 <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
               </IconButton>
             </Tooltip>
@@ -286,26 +322,32 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                 const color = filterColors[index % filterColors.length];
                 return (
                   <Box key={metaKey}>
-                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1, textTransform: 'uppercase', letterSpacing: 1 }}>
+                    <Typography
+                      variant="body2"
+                      color="text.secondary"
+                      sx={{ mb: 1, textTransform: 'uppercase', letterSpacing: 1 }}
+                    >
                       {metaKey}
                     </Typography>
                     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                      {metaValues.map(val => {
+                      {metaValues.map((val) => {
                         const isActive = activeFilters[metaKey] === val;
                         return (
                           <Chip
                             key={val}
                             label={val}
                             size="small"
-                            onClick={() => setActiveFilters(prev => {
-                              const next = { ...prev };
-                              // Toggle filter on/off or swap to new value
-                              if (isActive) delete next[metaKey];
-                              else next[metaKey] = val;
-                              return next;
-                            })}
-                            color={isActive ? color : "default"}
-                            variant={isActive ? "filled" : "outlined"}
+                            onClick={() =>
+                              setActiveFilters((prev) => {
+                                const next = { ...prev };
+                                // Toggle filter on/off or swap to new value
+                                if (isActive) delete next[metaKey];
+                                else next[metaKey] = val;
+                                return next;
+                              })
+                            }
+                            color={isActive ? color : 'default'}
+                            variant={isActive ? 'filled' : 'outlined'}
                           />
                         );
                       })}
@@ -319,15 +361,22 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
       </Collapse>
 
       {/* SCROLLABLE TISSUE CARDS */}
-      <Box sx={{
-        flexGrow: 1,
-        height: '100%',
-        overflowY: 'auto',
-        pt: 4,
-        pb: 10,
-        px: 3,
-      }}>
-        <Typography variant="h6" component="h1" color="text.secondary" sx={{ mb: 4, textAlign: 'center' }}>
+      <Box
+        sx={{
+          flexGrow: 1,
+          height: '100%',
+          overflowY: 'auto',
+          pt: 4,
+          pb: 10,
+          px: 3,
+        }}
+      >
+        <Typography
+          variant="h6"
+          component="h1"
+          color="text.secondary"
+          sx={{ mb: 4, textAlign: 'center' }}
+        >
           Welcome! Select a tissue to get started.
         </Typography>
 
@@ -343,31 +392,36 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
         ) : (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
             {filteredTissues.map(([uuid, tissue]) => (
-              <Card key={uuid} sx={{ width: { xs: '100%', sm: 320 }, maxWidth: 360, display: 'flex', flexDirection: 'column', boxShadow: 3 }}>
-
+              <Card
+                key={uuid}
+                sx={{
+                  width: { xs: '100%', sm: 320 },
+                  maxWidth: 360,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  boxShadow: 3,
+                }}
+              >
                 <TissueThumbnail uuid={uuid} />
 
                 <CardContent sx={{ flexGrow: 1 }}>
-                  <Typography variant="h5" component="div" gutterBottom >
+                  <Typography variant="h5" component="div" gutterBottom>
                     {tissue.majorLabel ?? tissue.tissueID}
                   </Typography>
 
                   {/* DYNAMIC CARD METADATA CHIPS */}
                   <Box sx={{ mb: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                    {tissue.filterableMetadata && Object.entries(tissue.filterableMetadata).flatMap(([mKey, mVal]) => (
-                      toMetadataValues(mVal)
-                        .filter(v => v && v !== "Unknown")
-                        .map(v => (
-                          <Chip key={`${mKey}-${v}`} label={v} size="small" variant="outlined" />
-                        ))
-                    ))}
+                    {tissue.filterableMetadata &&
+                      Object.entries(tissue.filterableMetadata).flatMap(([mKey, mVal]) =>
+                        toMetadataValues(mVal)
+                          .filter((v) => v && v !== 'Unknown')
+                          .map((v) => (
+                            <Chip key={`${mKey}-${v}`} label={v} size="small" variant="outlined" />
+                          )),
+                      )}
 
                     {tissue.nCells && (
-                      <Chip
-                        label={`${tissue.nCells} Cells`}
-                        size="small"
-                        variant="outlined"
-                      />
+                      <Chip label={`${tissue.nCells} Cells`} size="small" variant="outlined" />
                     )}
                   </Box>
 
@@ -378,11 +432,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                   )}
                 </CardContent>
                 <CardActions sx={{ p: 2, pt: 0 }}>
-                  <Button
-                    variant="contained"
-                    fullWidth
-                    onClick={() => onSelectTissue(uuid)}
-                  >
+                  <Button variant="contained" fullWidth onClick={() => onSelectTissue(uuid)}>
                     Load Tissue
                   </Button>
                 </CardActions>
@@ -401,14 +451,16 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
       {/* SAVED VIEWS COLUMN — one tissue wide, stacked vertically. Also shown when the
           only thing left is unreadable entries, so their reclaim button is reachable. */}
       {savedViewsColumnHasContent && savedViewsHidden && (
-        <Box sx={{
-          flexShrink: 0,
-          height: '100%',
-          borderLeft: `1px solid ${theme.palette.divider}`,
-          p: 1,
-          display: 'flex',
-          alignItems: 'center',
-        }}>
+        <Box
+          sx={{
+            flexShrink: 0,
+            height: '100%',
+            borderLeft: `1px solid ${theme.palette.divider}`,
+            p: 1,
+            display: 'flex',
+            alignItems: 'center',
+          }}
+        >
           <Tooltip enterDelay={250} title="Show saved views" arrow placement="left">
             <IconButton onClick={() => setSavedViewsHidden(false)} aria-label="Show saved views">
               <Icon icon="material-symbols-light:chevron-left" width={30} height={30} />
@@ -416,20 +468,34 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
           </Tooltip>
         </Box>
       )}
-      <Collapse orientation="horizontal" in={savedViewsColumnHasContent && !savedViewsHidden} timeout={300} sx={{ flexShrink: 0, height: '100%' }}>
-        <Box sx={{
-          width: { xs: '85vw', sm: 360 },
-          maxWidth: 400,
-          flexShrink: 0,
-          height: '100%',
-          overflowY: 'auto',
-          borderLeft: `1px solid ${theme.palette.divider}`,
-          p: 3,
-        }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+      <Collapse
+        orientation="horizontal"
+        in={savedViewsColumnHasContent && !savedViewsHidden}
+        timeout={300}
+        sx={{ flexShrink: 0, height: '100%' }}
+      >
+        <Box
+          sx={{
+            width: { xs: '85vw', sm: 360 },
+            maxWidth: 400,
+            flexShrink: 0,
+            height: '100%',
+            overflowY: 'auto',
+            borderLeft: `1px solid ${theme.palette.divider}`,
+            p: 3,
+          }}
+        >
+          <Box
+            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}
+          >
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
               <Tooltip enterDelay={250} title="Hide saved views" arrow>
-                <IconButton onClick={() => setSavedViewsHidden(true)} size="small" sx={{ mr: 1 }} aria-label="Hide saved views">
+                <IconButton
+                  onClick={() => setSavedViewsHidden(true)}
+                  size="small"
+                  sx={{ mr: 1 }}
+                  aria-label="Hide saved views"
+                >
                   <Icon icon="material-symbols-light:right-panel-close" width={22} height={22} />
                 </IconButton>
               </Tooltip>
@@ -447,8 +513,8 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                 if (ids.length === 0) return;
                 const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
                 const prompt = !scopeKnown
-                  // Nothing was classifiable, so this really is everything in the browser.
-                  ? `Clear all ${n} in this browser, including any saved for other tissue sets?`
+                  ? // Nothing was classifiable, so this really is everything in the browser.
+                    `Clear all ${n} in this browser, including any saved for other tissue sets?`
                   : foreignCount > 0
                     ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
                     : `Clear all ${n}?`;
@@ -467,11 +533,22 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
               <>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                   {visibleSavedViews.length >= MAX_SAVED_VIEWS && (
-                    <Icon icon="material-symbols-light:warning" width={20} height={20} color={theme.palette.error.main} />
+                    <Icon
+                      icon="material-symbols-light:warning"
+                      width={20}
+                      height={20}
+                      color={theme.palette.error.main}
+                    />
                   )}
-                  {visibleSavedViews.length >= MAX_SAVED_VIEWS - 2 && visibleSavedViews.length < MAX_SAVED_VIEWS && (
-                    <Icon icon="material-symbols-light:warning" width={20} height={20} color={theme.palette.warning.main} />
-                  )}
+                  {visibleSavedViews.length >= MAX_SAVED_VIEWS - 2 &&
+                    visibleSavedViews.length < MAX_SAVED_VIEWS && (
+                      <Icon
+                        icon="material-symbols-light:warning"
+                        width={20}
+                        height={20}
+                        color={theme.palette.warning.main}
+                      />
+                    )}
                   <Typography variant="body2" color="text.secondary">
                     {visibleSavedViews.length}/{MAX_SAVED_VIEWS} slots used
                   </Typography>
@@ -494,7 +571,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                 sx={{ mt: 1, px: 0 }}
                 onClick={() => {
                   const n = `${corruptIds.length} unreadable saved view${corruptIds.length === 1 ? '' : 's'}`;
-                  if (window.confirm(`Remove ${n}? They can no longer be opened by this version of the app.`)) {
+                  if (
+                    window.confirm(
+                      `Remove ${n}? They can no longer be opened by this version of the app.`,
+                    )
+                  ) {
                     onClearSavedViews(corruptIds);
                   }
                 }}
@@ -528,14 +609,13 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                       justifyContent: 'center',
                     }}
                   >
-                    <Typography variant="caption" color="text.secondary">No preview</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      No preview
+                    </Typography>
                   </Box>
                 )}
                 {view.name && (
-                  <Typography
-                    variant="body2"
-                    sx={{ px: 1.5, pt: 1, wordBreak: 'break-word' }}
-                  >
+                  <Typography variant="body2" sx={{ px: 1.5, pt: 1, wordBreak: 'break-word' }}>
                     {view.name}
                   </Typography>
                 )}
@@ -550,12 +630,20 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
                   </Button>
                   <Box>
                     <Tooltip enterDelay={250} title="Copy a shareable link to this view" arrow>
-                      <IconButton onClick={() => handleCopyLink(view.blob)} size="small" aria-label="Copy a shareable link to this view">
+                      <IconButton
+                        onClick={() => handleCopyLink(view.blob)}
+                        size="small"
+                        aria-label="Copy a shareable link to this view"
+                      >
                         <Icon icon="material-symbols:link-2" width={22} height={22} />
                       </IconButton>
                     </Tooltip>
                     <Tooltip enterDelay={250} title="Delete this saved view" arrow>
-                      <IconButton onClick={() => onDeleteSavedView(view.id)} size="small" aria-label="Delete this saved view">
+                      <IconButton
+                        onClick={() => onDeleteSavedView(view.id)}
+                        size="small"
+                        aria-label="Delete this saved view"
+                      >
                         <Icon icon="material-symbols-light:delete-outline" width={22} height={22} />
                       </IconButton>
                     </Tooltip>
@@ -570,10 +658,14 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
       <Snackbar
         open={linkSnack.open && linkSnack.copied}
         autoHideDuration={3000}
-        onClose={() => setLinkSnack(s => ({ ...s, open: false }))}
+        onClose={() => setLinkSnack((s) => ({ ...s, open: false }))}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       >
-        <Alert severity="success" variant="filled" onClose={() => setLinkSnack(s => ({ ...s, open: false }))}>
+        <Alert
+          severity="success"
+          variant="filled"
+          onClose={() => setLinkSnack((s) => ({ ...s, open: false }))}
+        >
           Link copied
         </Alert>
       </Snackbar>
@@ -581,7 +673,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({ mode, o
       <ShareLinkDialog
         open={linkSnack.open && !linkSnack.copied}
         url={linkSnack.url}
-        onClose={() => setLinkSnack(s => ({ ...s, open: false }))}
+        onClose={() => setLinkSnack((s) => ({ ...s, open: false }))}
       />
     </Box>
   );

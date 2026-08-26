@@ -91,7 +91,7 @@ declare module 'zarr' {
     path?: string | null,
     mode?: string,
     chunkStore?: Store<StoreGetOptions>,
-    cacheAttrs?: boolean
+    cacheAttrs?: boolean,
   ): Promise<Group<StoreGetOptions>>;
 
   export class HTTPStore implements Store<ArrayBuffer> {

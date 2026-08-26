@@ -1,21 +1,39 @@
-import { useEffect, useState, useRef, } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import * as zarr from 'zarrita';
 import { ROOT_URL } from '../config/constants';
 
-import {
-  DataSetInfo, DataSetTranscriptsInfo, TilelayerDimensions, TranscriptsDropdownSelectionType,
-  TiffConfig, TranscriptsData, OmeTiffDataType
+import type {
+  DataSetInfo,
+  DataSetTranscriptsInfo,
+  TilelayerDimensions,
+  TranscriptsDropdownSelectionType,
+  TiffConfig,
+  TranscriptsData,
 } from '../config/types';
 import { omeTiffScaleFactor, nObsCutoff, CHANNEL_DEFAULT_COLORS } from '../config/constants';
 import {
-  TRANSCRIPTS_ZARR_MAJOR_VERSION, TRANSCRIPTS_ZARR_MINOR_VERSION,
-  CELLS_ZARR_MAJOR_VERSION, CELLS_ZARR_MINOR_VERSION
+  TRANSCRIPTS_ZARR_MAJOR_VERSION,
+  CELLS_ZARR_MAJOR_VERSION,
 } from '../config/supportedXeniumVersions';
 
 export const useDatssetInfo = (uuid: string | null) => {
-  const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({ major_version: 0, minor_version: 0, number_cells: 0, spatial_units: 'N/A' });
-  const [datasetTranscriptsInfo, setDatasetTranscriptsInfo] = useState<DataSetTranscriptsInfo>({ major_version: 0, minor_version: 0, name: '', number_genes: 0, number_rnas: 0, spatial_units: 'N/A' });
-  const [datasetGenePanelInfo, setDatasetGenePanelInfo] = useState<Record<string, string | number>>({});
+  const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({
+    major_version: 0,
+    minor_version: 0,
+    number_cells: 0,
+    spatial_units: 'N/A',
+  });
+  const [datasetTranscriptsInfo, setDatasetTranscriptsInfo] = useState<DataSetTranscriptsInfo>({
+    major_version: 0,
+    minor_version: 0,
+    name: '',
+    number_genes: 0,
+    number_rnas: 0,
+    spatial_units: 'N/A',
+  });
+  const [datasetGenePanelInfo, setDatasetGenePanelInfo] = useState<Record<string, string | number>>(
+    {},
+  );
 
   // Whether the cells/ and transcripts/ groups exist in this dataset's zarr.
   // Drives whether the corresponding UI sections (sidebar, data info, help) are
@@ -37,7 +55,7 @@ export const useDatssetInfo = (uuid: string | null) => {
       const attrs = attrsGroup.attrs;
       setDatasetInfo(attrs as unknown as DataSetInfo);
       setCellsAvailable(true);
-    }
+    };
 
     const fetchTranscriptAttrs = async () => {
       const store = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts`);
@@ -45,45 +63,64 @@ export const useDatssetInfo = (uuid: string | null) => {
       const attrs = attrsGroup.attrs;
       setDatasetTranscriptsInfo(attrs as unknown as DataSetTranscriptsInfo);
       setTranscriptsAvailable(true);
-    }
+    };
 
     const fetchGenePanelInfo = async () => {
       const response = await fetch(`${ROOT_URL}/${uuid}-spatial-viz.zarr/gene_panel.json`);
       const data = await response.json();
       const panelInfo = {
-        'Species': data.payload.panel.species,
-        'Tissue': data.payload.panel.tissue,
-        'Chemistry': `Xenium ${data.payload.chemistry.version}`,
+        Species: data.payload.panel.species,
+        Tissue: data.payload.panel.tissue,
+        Chemistry: `Xenium ${data.payload.chemistry.version}`,
         'Panel size': data.payload.panel.num_gene_targets,
-      }
+      };
       setDatasetGenePanelInfo(panelInfo);
-    }
+    };
 
-    fetchCellAttrs().then(() => {
-      // validate data versions
-      if (!CELLS_ZARR_MAJOR_VERSION.includes(datasetInfo.major_version) && datasetInfo.major_version !== 0) {
-        console.warn(`Unsupported cells.zarr major version ${datasetInfo.major_version}. Supported major versions: ${CELLS_ZARR_MAJOR_VERSION.join(', ')}`);
-      }
-    }).catch(() => {
-      // cells/ group absent for this dataset — section stays hidden
-      console.warn(`No cells/ group found for dataset ${uuid}.`);
-    });
+    fetchCellAttrs()
+      .then(() => {
+        // validate data versions
+        if (
+          !CELLS_ZARR_MAJOR_VERSION.includes(datasetInfo.major_version) &&
+          datasetInfo.major_version !== 0
+        ) {
+          console.warn(
+            `Unsupported cells.zarr major version ${datasetInfo.major_version}. Supported major versions: ${CELLS_ZARR_MAJOR_VERSION.join(', ')}`,
+          );
+        }
+      })
+      .catch(() => {
+        // cells/ group absent for this dataset — section stays hidden
+        console.warn(`No cells/ group found for dataset ${uuid}.`);
+      });
 
-    fetchTranscriptAttrs().then(() => {
-      if (!TRANSCRIPTS_ZARR_MAJOR_VERSION.includes(datasetTranscriptsInfo.major_version) && datasetTranscriptsInfo.major_version !== 0) {
-        console.warn(`Unsupported transcripts.zarr major version ${datasetTranscriptsInfo.major_version}. Supported major versions: ${TRANSCRIPTS_ZARR_MAJOR_VERSION.join(', ')}`);
-      }
-    }).catch(() => {
-      // transcripts/ group absent for this dataset — section stays hidden
-      console.warn(`No transcripts/ group found for dataset ${uuid}.`);
-    });
+    fetchTranscriptAttrs()
+      .then(() => {
+        if (
+          !TRANSCRIPTS_ZARR_MAJOR_VERSION.includes(datasetTranscriptsInfo.major_version) &&
+          datasetTranscriptsInfo.major_version !== 0
+        ) {
+          console.warn(
+            `Unsupported transcripts.zarr major version ${datasetTranscriptsInfo.major_version}. Supported major versions: ${TRANSCRIPTS_ZARR_MAJOR_VERSION.join(', ')}`,
+          );
+        }
+      })
+      .catch(() => {
+        // transcripts/ group absent for this dataset — section stays hidden
+        console.warn(`No transcripts/ group found for dataset ${uuid}.`);
+      });
 
     fetchGenePanelInfo();
+  }, [uuid, datasetInfo.major_version, datasetTranscriptsInfo.major_version]);
 
-  }, [uuid]);
-
-  return { datasetInfo, datasetTranscriptsInfo, datasetGenePanelInfo, cellsAvailable, transcriptsAvailable };
-}
+  return {
+    datasetInfo,
+    datasetTranscriptsInfo,
+    datasetGenePanelInfo,
+    cellsAvailable,
+    transcriptsAvailable,
+  };
+};
 
 export const useDZIMetadata = (uuid: string | null) => {
   const [dimensions, setDimensions] = useState<TilelayerDimensions>();
@@ -94,7 +131,7 @@ export const useDZIMetadata = (uuid: string | null) => {
     if (!uuid) return;
     let isMounted = true;
 
-    const fetchMetadata = async () => {
+    const _fetchMetadata = async () => {
       try {
         const dziSource = `${ROOT_URL}/${uuid}_morphology_focus_0000.dzi`;
         const response = await fetch(dziSource);
@@ -124,7 +161,7 @@ export const useDZIMetadata = (uuid: string | null) => {
           setDimensions({
             height: Number(sizeNode.getAttribute('Height')) / scaler,
             width: Number(sizeNode.getAttribute('Width')) / scaler,
-            tileSize: Number(imageNode.getAttribute('TileSize')) / scaler
+            tileSize: Number(imageNode.getAttribute('TileSize')) / scaler,
           });
         }
       } catch (err) {
@@ -138,7 +175,9 @@ export const useDZIMetadata = (uuid: string | null) => {
       }
     };
 
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, [uuid]);
 
   return { dimensions, loading, error };
@@ -160,7 +199,9 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
 
     const loadZarr = async () => {
       try {
-        const arrStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/uns/polygon_vertices/`);
+        const arrStore = new zarr.FetchStore(
+          `${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/uns/polygon_vertices/`,
+        );
         const z = await zarr.open(arrStore, { kind: 'array' });
         const arr = await zarr.get(z);
 
@@ -172,12 +213,12 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
         const groupStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
         const attrsGroup = await zarr.open(groupStore, { kind: 'group' });
         const attrs = attrsGroup.attrs as Record<string, any>;
-        const polygonOffset = attrs['polygon_offset'];
+        const polygonOffset = attrs.polygon_offset;
 
-        const obsGroups: string[] = attrs['obs_groups'] || [];
-        const nUniqueObs: number[] = attrs['n_unique_obs'] || [];
+        const obsGroups: string[] = attrs.obs_groups || [];
+        const nUniqueObs: number[] = attrs.n_unique_obs || [];
         const obsKeysForPlottingAnnotations = obsGroups.filter(
-          (_group, idx) => nUniqueObs[idx] <= nObsCutoff
+          (_group, idx) => nUniqueObs[idx] <= nObsCutoff,
         );
 
         if (isMounted) {
@@ -199,7 +240,9 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
 
     loadZarr();
 
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, [ROOT_URL, uuid]);
 
   return { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading, error };
@@ -211,7 +254,7 @@ export const useTranscriptsData = (
   transcriptQualityScoreThreshold: number,
   maxPointsPerTranscript: number,
   omeTiffScaleFactor: number,
-  uuid: string | null
+  uuid: string | null,
 ) => {
   const [transcriptsData, setTranscriptsData] = useState<TranscriptsData>({});
   const [loading, setLoading] = useState(false);
@@ -219,7 +262,6 @@ export const useTranscriptsData = (
 
   const workerRef = useRef<Worker | null>(null);
   const pendingFetchesRef = useRef<Set<string>>(new Set());
-
 
   // worker Lifecycle & Cache Reset
   useEffect(() => {
@@ -229,7 +271,7 @@ export const useTranscriptsData = (
     pendingFetchesRef.current.clear();
 
     const worker = new Worker(new URL('./../workers/transcripts.worker.ts', import.meta.url), {
-      type: 'module'
+      type: 'module',
     });
     workerRef.current = worker;
 
@@ -238,7 +280,9 @@ export const useTranscriptsData = (
 
       if (type === 'SUCCESS') {
         setTranscriptsData((prev) => ({ ...prev, ...payload }));
-        Object.keys(payload).forEach(key => pendingFetchesRef.current.delete(key));
+        Object.keys(payload).forEach((key) => {
+          pendingFetchesRef.current.delete(key);
+        });
         setLoading(false);
       } else if (type === 'ERROR') {
         setError(payload);
@@ -257,19 +301,18 @@ export const useTranscriptsData = (
       workerRef.current = null;
       pendingFetchesRef.current.clear();
     };
-  }, [ROOT_URL, transcriptQualityScoreThreshold, maxPointsPerTranscript, omeTiffScaleFactor, uuid]);
-
+  }, [uuid]);
 
   // fetching logic (diffing)
   useEffect(() => {
     if (!workerRef.current || !uuid) return;
 
-    const currentSelectionLabels = new Set(transcriptSelection.map(s => s.label));
+    const currentSelectionLabels = new Set(transcriptSelection.map((s) => s.label));
 
-    setTranscriptsData(prevData => {
+    setTranscriptsData((prevData) => {
       const nextData = { ...prevData };
       let hasChanges = false;
-      Object.keys(nextData).forEach(key => {
+      Object.keys(nextData).forEach((key) => {
         if (!currentSelectionLabels.has(key)) {
           delete nextData[key];
           hasChanges = true;
@@ -278,7 +321,7 @@ export const useTranscriptsData = (
       return hasChanges ? nextData : prevData;
     });
 
-    const itemsToFetch = transcriptSelection.filter(item => {
+    const itemsToFetch = transcriptSelection.filter((item) => {
       const isAlreadyLoaded = !!transcriptsData[item.label];
       const isBeingFetched = pendingFetchesRef.current.has(item.label);
       return !isAlreadyLoaded && !isBeingFetched;
@@ -286,7 +329,9 @@ export const useTranscriptsData = (
 
     if (itemsToFetch.length > 0) {
       setLoading(true);
-      itemsToFetch.forEach(item => pendingFetchesRef.current.add(item.label));
+      itemsToFetch.forEach((item) => {
+        pendingFetchesRef.current.add(item.label);
+      });
 
       workerRef.current.postMessage({
         ROOT_URL,
@@ -304,7 +349,7 @@ export const useTranscriptsData = (
     transcriptQualityScoreThreshold,
     maxPointsPerTranscript,
     omeTiffScaleFactor,
-    uuid
+    uuid,
   ]);
 
   return { transcriptsData, loading, error };
@@ -317,7 +362,7 @@ const loadCellExpressionGeneNames = async (ROOT_URL: string, uuid: string): Prom
   try {
     const grpStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
     const grp = await zarr.open(grpStore, { kind: 'group' });
-    const fromAttr = (grp.attrs as Record<string, any>)['X_gene_names'];
+    const fromAttr = (grp.attrs as Record<string, any>).X_gene_names;
     if (Array.isArray(fromAttr) && fromAttr.length > 0) return fromAttr as string[];
   } catch {
     // fall through to the var/_index path
@@ -325,8 +370,10 @@ const loadCellExpressionGeneNames = async (ROOT_URL: string, uuid: string): Prom
   try {
     const varGrpStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/var/`);
     const varGrp = await zarr.open(varGrpStore, { kind: 'group' });
-    const indexKey = ((varGrp.attrs as Record<string, any>)['_index']) || '_index';
-    const idxStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/var/${indexKey}/`);
+    const indexKey = (varGrp.attrs as Record<string, any>)._index || '_index';
+    const idxStore = new zarr.FetchStore(
+      `${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/var/${indexKey}/`,
+    );
     const idxArr = await zarr.open(idxStore, { kind: 'array' });
     const idxChunk = await zarr.get(idxArr);
     return Array.from(idxChunk.data as ArrayLike<any>).map(String);
@@ -342,7 +389,11 @@ const loadCellExpressionGeneNames = async (ROOT_URL: string, uuid: string): Prom
 // its [min, max] range (ignoring non-finite values). Cleared when uuid/gene is
 // null (e.g. leaving counts mode). Gene names are cached per uuid to avoid
 // re-fetching the index on every gene change.
-export const useCellExpressionData = (ROOT_URL: string, uuid: string | null, geneName: string | null) => {
+export const useCellExpressionData = (
+  ROOT_URL: string,
+  uuid: string | null,
+  geneName: string | null,
+) => {
   const [expressionValues, setExpressionValues] = useState<Float32Array | null>(null);
   const [expressionRange, setExpressionRange] = useState<[number, number] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -408,7 +459,9 @@ export const useCellExpressionData = (ROOT_URL: string, uuid: string | null, gen
       }
     });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [ROOT_URL, uuid, geneName]);
 
   return { expressionValues, expressionRange, loading };
@@ -433,7 +486,7 @@ export const loadCellScores = async (
   uuid: string,
   genes: string[],
   weights: Record<string, number>,
-  useZScore = false
+  useZScore = false,
 ): Promise<{ scoreValues: Float32Array; scoreRange: [number, number]; missingGenes: string[] }> => {
   const names = await loadCellExpressionGeneNames(ROOT_URL, uuid);
 
@@ -523,14 +576,14 @@ export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
 
   useEffect(() => {
     // Wait until Viv loads the .zattrs metadata
-    if (!loader || !loader.metadata || !loader.metadata.omero) return;
+    if (!loader?.metadata?.omero) return;
 
     try {
       const omero = loader.metadata.omero;
 
       const channels = omero.channels.map((ch: any, idx: number) => {
         // Convert the NGFF Hex "FF0000" string back to RGB [255, 0, 0] for Deck.gl
-        const hex = ch.color || "FFFFFF";
+        const hex = ch.color || 'FFFFFF';
         const r = parseInt(hex.substring(0, 2), 16);
         const g = parseInt(hex.substring(2, 4), 16);
         const b = parseInt(hex.substring(4, 6), 16);
@@ -555,8 +608,8 @@ export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
             min: win?.min ?? 0,
             max: win?.max ?? 65535,
             defaultLower: win?.start ?? 0,
-            defaultUpper: win?.end ?? 30000
-          }
+            defaultUpper: win?.end ?? 30000,
+          },
         };
       });
 
@@ -565,7 +618,6 @@ export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
         channels,
         contrastFromManifest: !!(manifestChannels && manifestChannels.length > 0),
       });
-
     } catch (err) {
       console.error('Error parsing OME-Zarr omero metadata:', err);
     }

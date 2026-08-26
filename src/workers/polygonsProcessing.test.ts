@@ -28,7 +28,9 @@ describe('processPolygons', () => {
     expect(group.length).toBe(2);
     // polygon 0 then polygon 2, verbatim
     expect(Array.from(group.positions.slice(0, stride))).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    expect(Array.from(group.positions.slice(stride))).toEqual([2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007]);
+    expect(Array.from(group.positions.slice(stride))).toEqual([
+      2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007,
+    ]);
   });
 
   it('builds vertex startIndices with a sentinel total', () => {
@@ -42,7 +44,7 @@ describe('processPolygons', () => {
     });
 
     // 8 floats → 4 vertices per polygon
-    expect(Array.from(result['a'].startIndices)).toEqual([0, 4, 8, 12]);
+    expect(Array.from(result.a.startIndices)).toEqual([0, 4, 8, 12]);
   });
 
   it('downsamples with the given step and closes the ring', () => {
@@ -80,7 +82,9 @@ describe('processPolygons', () => {
     const b = processPolygons({ ...input, polygonCoords: coords.slice() });
     for (const key of ['0', '1']) {
       expect(Array.from(a.result[key].positions)).toEqual(Array.from(b.result[key].positions));
-      expect(Array.from(a.result[key].startIndices)).toEqual(Array.from(b.result[key].startIndices));
+      expect(Array.from(a.result[key].startIndices)).toEqual(
+        Array.from(b.result[key].startIndices),
+      );
     }
   });
 

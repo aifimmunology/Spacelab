@@ -22,18 +22,19 @@ ctx.onmessage = async (e: MessageEvent) => {
   try {
     // promises from zarr includes positions and quality scores
     const loadPromises = transcriptSelection.map(async (sel: any) => {
-      const posStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts/positions/${sel.value}/`);
-      const qStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts/q_scores/${sel.value}/`);
+      const posStore = new zarr.FetchStore(
+        `${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts/positions/${sel.value}/`,
+      );
+      const qStore = new zarr.FetchStore(
+        `${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts/q_scores/${sel.value}/`,
+      );
 
       const [positionsZ, qScoresZ] = await Promise.all([
         zarr.open(posStore, { kind: 'array' }),
         zarr.open(qStore, { kind: 'array' }),
       ]);
 
-      const [positions, qScores] = await Promise.all([
-        zarr.get(positionsZ),
-        zarr.get(qScoresZ),
-      ]);
+      const [positions, qScores] = await Promise.all([zarr.get(positionsZ), zarr.get(qScoresZ)]);
 
       return {
         transcriptName: sel.label,

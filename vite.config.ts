@@ -1,12 +1,12 @@
-import { defineConfig, type PluginOption, type ViteDevServer } from 'vite'
-import react from '@vitejs/plugin-react'
-import express from 'express'
-import { existsSync } from 'fs'
+import { defineConfig, type PluginOption, type ViteDevServer } from 'vite';
+import react from '@vitejs/plugin-react';
+import express from 'express';
+import { existsSync } from 'node:fs';
 
 // Serve the mounted data directory from the dev server as a fallback, exactly
 // like server.js does in production. Set DATA_DIR to a `*_app_ready` directory:
 //   DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
-const DATA_DIR = process.env.DATA_DIR
+const DATA_DIR = process.env.DATA_DIR;
 
 function serveDataDir(dir?: string): PluginOption {
   return {
@@ -17,27 +17,27 @@ function serveDataDir(dir?: string): PluginOption {
         server.config.logger.warn(
           '[serve-data-dir] DATA_DIR is not set — the app will load with no data. ' +
             'Run with e.g. `DATA_DIR=/path/to/pipeline_data_app_ready bun run dev`.',
-        )
-        return
+        );
+        return;
       }
       if (!existsSync(dir)) {
-        server.config.logger.warn(`[serve-data-dir] DATA_DIR does not exist: ${dir}`)
+        server.config.logger.warn(`[serve-data-dir] DATA_DIR does not exist: ${dir}`);
       }
       const serve = express.static(dir, {
         dotfiles: 'allow', // zarr uses .zarray/.zattrs/.zgroup
         setHeaders: (res, filePath) => {
           if (/\.(zarray|zattrs|zgroup)$/.test(filePath)) {
-            res.setHeader('Content-Type', 'application/json')
+            res.setHeader('Content-Type', 'application/json');
           }
         },
-      })
+      });
       // Register in the hook body so this runs BEFORE Vite's SPA/html fallback
       // (which would otherwise answer data requests with index.html). For any
       // path not present in DATA_DIR, express.static calls next() and the
       // request falls through to Vite (app assets, HMR, /@vite, etc.).
-      server.middlewares.use(serve)
+      server.middlewares.use(serve);
     },
-  }
+  };
 }
 
 export default defineConfig({
@@ -50,4 +50,4 @@ export default defineConfig({
   worker: { format: 'es' },
   server: { port: 3000, open: true },
   build: { target: 'esnext', outDir: 'dist', sourcemap: true },
-})
+});

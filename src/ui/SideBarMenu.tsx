@@ -1,7 +1,5 @@
 import React from 'react';
-import {
-  Box, Typography, IconButton, Tooltip, Badge, Collapse
-} from '@mui/material';
+import { Box, Typography, IconButton, Tooltip, Badge, Collapse } from '@mui/material';
 import { Icon } from '@iconify/react';
 
 import { APP_VERSION, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
@@ -59,7 +57,6 @@ export default function SideBarMenu({
   renderTranscriptControls,
   renderTranscriptSettings,
 }: SideBarMenuProps) {
-
   // The section whose content is currently displayed. It lags activeSection by
   // retaining the last non-null value so the panel keeps its content while it
   // slides closed (rather than going empty the instant activeSection clears).
@@ -70,28 +67,30 @@ export default function SideBarMenu({
 
   // Same idea for the settings panel: keep rendering the last section's settings
   // while it collapses.
-  const settingsVisible = settingsOpen && (activeSection === 'cells' || activeSection === 'transcripts');
+  const settingsVisible =
+    settingsOpen && (activeSection === 'cells' || activeSection === 'transcripts');
 
   return (
     <>
       {/* ICON RAIL */}
-      <Box sx={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        zIndex: 1000,
-        width: HEADER_HEIGHT,
-        height: 'calc(100vh - 32px)',
-        backgroundColor: theme.palette.background.paper,
-        borderRight: `1px solid ${theme.palette.divider}`,
-        boxShadow: 3,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        py: 0,
-        gap: 0,
-      }}>
-
+      <Box
+        sx={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          zIndex: 1000,
+          width: HEADER_HEIGHT,
+          height: 'calc(100vh - 32px)',
+          backgroundColor: theme.palette.background.paper,
+          borderRight: `1px solid ${theme.palette.divider}`,
+          boxShadow: 3,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          py: 0,
+          gap: 0,
+        }}
+      >
         <Tooltip enterDelay={250} title="Return to tissue selection screen" placement="right" arrow>
           <IconButton
             onClick={onReturnToSelection}
@@ -100,7 +99,7 @@ export default function SideBarMenu({
               width: HEADER_HEIGHT,
               height: 48,
               borderRadius: 0,
-              backgroundColor: "transparent",
+              backgroundColor: 'transparent',
               color: theme.palette.text.primary,
               '&:hover': {
                 backgroundColor: theme.palette.action.hover,
@@ -108,13 +107,19 @@ export default function SideBarMenu({
               },
             }}
           >
-            <Icon icon="material-symbols-light:arrow-back-rounded" width={ICON_WIDTH} height={ICON_HEIGHT} />
+            <Icon
+              icon="material-symbols-light:arrow-back-rounded"
+              width={ICON_WIDTH}
+              height={ICON_HEIGHT}
+            />
           </IconButton>
         </Tooltip>
 
         <Tooltip enterDelay={250} title="Data info" placement="right" arrow>
           <IconButton
-            onClick={() => setActiveSection(activeSection === 'dataset-info' ? null : 'dataset-info')}
+            onClick={() =>
+              setActiveSection(activeSection === 'dataset-info' ? null : 'dataset-info')
+            }
             aria-label="Data info"
             aria-pressed={activeSection === 'dataset-info'}
             sx={{
@@ -123,17 +128,24 @@ export default function SideBarMenu({
               borderRadius: 0,
               color: theme.palette.text.primary,
               borderLeft: `3px solid ${activeSection === 'dataset-info' ? theme.palette.primary.main : 'transparent'}`,
-              backgroundColor: activeSection === 'dataset-info' ? theme.palette.action.selected : 'transparent',
+              backgroundColor:
+                activeSection === 'dataset-info' ? theme.palette.action.selected : 'transparent',
               '&:hover': {
                 backgroundColor: theme.palette.action.hover,
               },
             }}
           >
-            <Icon icon="material-symbols-light:info-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
+            <Icon
+              icon="material-symbols-light:info-outline"
+              width={ICON_WIDTH}
+              height={ICON_HEIGHT}
+            />
           </IconButton>
         </Tooltip>
 
-        <Box sx={{ width: HEADER_HEIGHT, borderBottom: `1px solid ${theme.palette.divider}` }}> </Box>
+        <Box sx={{ width: HEADER_HEIGHT, borderBottom: `1px solid ${theme.palette.divider}` }}>
+          {' '}
+        </Box>
 
         <Tooltip enterDelay={250} title="Tissue image layer" placement="right" arrow>
           <IconButton
@@ -146,20 +158,30 @@ export default function SideBarMenu({
               borderRadius: 0,
               color: theme.palette.text.primary,
               borderLeft: `3px solid ${activeSection === 'tissue' ? theme.palette.primary.main : 'transparent'}`,
-              backgroundColor: activeSection === 'tissue' ? theme.palette.action.selected : 'transparent',
+              backgroundColor:
+                activeSection === 'tissue' ? theme.palette.action.selected : 'transparent',
               '&:hover': {
                 backgroundColor: theme.palette.action.hover,
               },
             }}
           >
             <Badge badgeContent={tissueBadgeContent} color="primary">
-              <Icon icon="material-symbols-light:image-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
+              <Icon
+                icon="material-symbols-light:image-outline"
+                width={ICON_WIDTH}
+                height={ICON_HEIGHT}
+              />
             </Badge>
           </IconButton>
         </Tooltip>
 
-        <Tooltip enterDelay={250}
-          title={cellsAvailable ? "Cells layer" : "Cell segmentations are not available for this data set"}
+        <Tooltip
+          enterDelay={250}
+          title={
+            cellsAvailable
+              ? 'Cells layer'
+              : 'Cell segmentations are not available for this data set'
+          }
           placement="right"
           arrow
         >
@@ -176,7 +198,8 @@ export default function SideBarMenu({
                 borderRadius: 0,
                 color: theme.palette.text.primary,
                 borderLeft: `3px solid ${activeSection === 'cells' ? theme.palette.primary.main : 'transparent'}`,
-                backgroundColor: activeSection === 'cells' ? theme.palette.action.selected : 'transparent',
+                backgroundColor:
+                  activeSection === 'cells' ? theme.palette.action.selected : 'transparent',
                 '&.Mui-disabled': {
                   color: theme.palette.action.disabled,
                 },
@@ -186,14 +209,23 @@ export default function SideBarMenu({
               }}
             >
               <Badge badgeContent={cellsAvailable ? cellsBadgeContent : 0} color="primary">
-                <Icon icon="material-symbols-light:scatter-plot-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
+                <Icon
+                  icon="material-symbols-light:scatter-plot-outline"
+                  width={ICON_WIDTH}
+                  height={ICON_HEIGHT}
+                />
               </Badge>
             </IconButton>
           </span>
         </Tooltip>
 
-        <Tooltip enterDelay={250}
-          title={transcriptsAvailable ? "Transcripts layer" : "Transcriptomic data are not available for this data set"}
+        <Tooltip
+          enterDelay={250}
+          title={
+            transcriptsAvailable
+              ? 'Transcripts layer'
+              : 'Transcriptomic data are not available for this data set'
+          }
           placement="right"
           arrow
         >
@@ -201,7 +233,9 @@ export default function SideBarMenu({
           <span>
             <IconButton
               disabled={!transcriptsAvailable}
-              onClick={() => setActiveSection(activeSection === 'transcripts' ? null : 'transcripts')}
+              onClick={() =>
+                setActiveSection(activeSection === 'transcripts' ? null : 'transcripts')
+              }
               aria-label="Transcripts layer"
               aria-pressed={activeSection === 'transcripts'}
               sx={{
@@ -210,7 +244,8 @@ export default function SideBarMenu({
                 borderRadius: 0,
                 color: theme.palette.text.primary,
                 borderLeft: `3px solid ${activeSection === 'transcripts' ? theme.palette.primary.main : 'transparent'}`,
-                backgroundColor: activeSection === 'transcripts' ? theme.palette.action.selected : 'transparent',
+                backgroundColor:
+                  activeSection === 'transcripts' ? theme.palette.action.selected : 'transparent',
                 '&.Mui-disabled': {
                   color: theme.palette.action.disabled,
                 },
@@ -219,8 +254,15 @@ export default function SideBarMenu({
                 },
               }}
             >
-              <Badge badgeContent={transcriptsAvailable ? transcriptSelectionCount : 0} color="primary">
-                <Icon icon="material-symbols-light:genetics" width={ICON_WIDTH} height={ICON_HEIGHT} />
+              <Badge
+                badgeContent={transcriptsAvailable ? transcriptSelectionCount : 0}
+                color="primary"
+              >
+                <Icon
+                  icon="material-symbols-light:genetics"
+                  width={ICON_WIDTH}
+                  height={ICON_HEIGHT}
+                />
               </Badge>
             </IconButton>
           </span>
@@ -235,140 +277,173 @@ export default function SideBarMenu({
             opacity: 0.5,
             borderTop: `1px solid ${theme.palette.divider}`,
             textAlign: 'center',
-            mb: 3
+            mb: 3,
           }}
         >
           v{APP_VERSION}
         </Typography>
       </Box>
 
-
       {sidebarVisible && (
-        <Box sx={{
-          position: 'absolute',
-          top: 0,
-          left: HEADER_HEIGHT,
-          zIndex: 999,
-          height: '100vh',
-          maxHeight: 'calc(100vh - 32px)',
-          display: 'flex',
-          flexDirection: 'row',
-          alignItems: 'stretch',
-        }}>
-
+        <Box
+          sx={{
+            position: 'absolute',
+            top: 0,
+            left: HEADER_HEIGHT,
+            zIndex: 999,
+            height: '100vh',
+            maxHeight: 'calc(100vh - 32px)',
+            display: 'flex',
+            flexDirection: 'row',
+            alignItems: 'stretch',
+          }}
+        >
           {/* MAIN PANEL */}
-          <Collapse orientation="horizontal" in={!!activeSection} timeout={{ enter: 300, exit: 180 }} unmountOnExit sx={{ height: '100%' }}>
-          <Box sx={{
-            backgroundColor: theme.palette.background.paper,
-            borderRadius: 0,
-            borderRight: `1px solid ${theme.palette.divider}`,
-            boxShadow: 3,
-            // On phones the panel becomes a near-full-width drawer (leaving the
-            // icon rail visible); on tablet/desktop it keeps its fixed sizing.
-            width: { xs: `calc(100vw - ${HEADER_HEIGHT}px)`, sm: '30.8vw' },
-            minWidth: { xs: 0, sm: '330px' },
-            maxWidth: { xs: 'none', sm: '440px' },
-            height: '100%',
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column',
-          }}>
-
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              p: 2,
-            }}
+          <Collapse
+            orientation="horizontal"
+            in={!!activeSection}
+            timeout={{ enter: 300, exit: 180 }}
+            unmountOnExit
+            sx={{ height: '100%' }}
           >
-            <Box sx={{ display: 'flex', alignItems: 'center' }}>
-              <Typography variant="h6">
-                {displaySection === 'dataset-info' && 'Data info'}
-                {displaySection === 'tissue' && 'Tissue Image Layer'}
-                {displaySection === 'cells' && 'Cells Layer'}
-                {displaySection === 'transcripts' && 'Transcripts Layer'}
-              </Typography>
-            </Box>
+            <Box
+              sx={{
+                backgroundColor: theme.palette.background.paper,
+                borderRadius: 0,
+                borderRight: `1px solid ${theme.palette.divider}`,
+                boxShadow: 3,
+                // On phones the panel becomes a near-full-width drawer (leaving the
+                // icon rail visible); on tablet/desktop it keeps its fixed sizing.
+                width: { xs: `calc(100vw - ${HEADER_HEIGHT}px)`, sm: '30.8vw' },
+                minWidth: { xs: 0, sm: '330px' },
+                maxWidth: { xs: 'none', sm: '440px' },
+                height: '100%',
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  p: 2,
+                }}
+              >
+                <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                  <Typography variant="h6">
+                    {displaySection === 'dataset-info' && 'Data info'}
+                    {displaySection === 'tissue' && 'Tissue Image Layer'}
+                    {displaySection === 'cells' && 'Cells Layer'}
+                    {displaySection === 'transcripts' && 'Transcripts Layer'}
+                  </Typography>
+                </Box>
 
-            <Box sx={{ display: 'flex', alignItems: 'center' }}>
-              {(displaySection === 'cells' || displaySection === 'transcripts') && (
-                <Tooltip enterDelay={250} title="Settings" placement="bottom" arrow>
-                  <IconButton
-                    onClick={() => setSettingsOpen(prev => !prev)}
-                    size="small"
-                    aria-label="Settings"
-                    aria-pressed={settingsOpen}
-                    sx={{
-                      color: settingsOpen ? theme.palette.primary.main : theme.palette.text.secondary,
-                    }}
-                  >
-                    <Icon icon="material-symbols-light:settings-outline" width={ICON_WIDTH} height={ICON_HEIGHT} />
-                  </IconButton>
-                </Tooltip>
-              )}
+                <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                  {(displaySection === 'cells' || displaySection === 'transcripts') && (
+                    <Tooltip enterDelay={250} title="Settings" placement="bottom" arrow>
+                      <IconButton
+                        onClick={() => setSettingsOpen((prev) => !prev)}
+                        size="small"
+                        aria-label="Settings"
+                        aria-pressed={settingsOpen}
+                        sx={{
+                          color: settingsOpen
+                            ? theme.palette.primary.main
+                            : theme.palette.text.secondary,
+                        }}
+                      >
+                        <Icon
+                          icon="material-symbols-light:settings-outline"
+                          width={ICON_WIDTH}
+                          height={ICON_HEIGHT}
+                        />
+                      </IconButton>
+                    </Tooltip>
+                  )}
 
-              {displaySection && displaySection !== "dataset-info" && (
-                <Tooltip enterDelay={250} title={dataVisibility[displaySection] ? "Hide layer" : "Show layer"} placement="bottom" arrow>
-                  <IconButton
-                    onClick={() => handleDataVisibility(displaySection, !dataVisibility[displaySection])}
-                    size="small"
-                    aria-label={dataVisibility[displaySection] ? "Hide layer" : "Show layer"}
-                    sx={{ color: theme.palette.text.secondary }}
-                  >
-                    <Icon
-                      icon={dataVisibility[displaySection] ? "material-symbols-light:visibility-outline" : "material-symbols-light:visibility-off-outline"}
-                      width={ICON_WIDTH}
-                      height={ICON_HEIGHT}
-                    />
-                  </IconButton>
-                </Tooltip>
-              )}
+                  {displaySection && displaySection !== 'dataset-info' && (
+                    <Tooltip
+                      enterDelay={250}
+                      title={dataVisibility[displaySection] ? 'Hide layer' : 'Show layer'}
+                      placement="bottom"
+                      arrow
+                    >
+                      <IconButton
+                        onClick={() =>
+                          handleDataVisibility(displaySection, !dataVisibility[displaySection])
+                        }
+                        size="small"
+                        aria-label={dataVisibility[displaySection] ? 'Hide layer' : 'Show layer'}
+                        sx={{ color: theme.palette.text.secondary }}
+                      >
+                        <Icon
+                          icon={
+                            dataVisibility[displaySection]
+                              ? 'material-symbols-light:visibility-outline'
+                              : 'material-symbols-light:visibility-off-outline'
+                          }
+                          width={ICON_WIDTH}
+                          height={ICON_HEIGHT}
+                        />
+                      </IconButton>
+                    </Tooltip>
+                  )}
 
-              <Tooltip enterDelay={250} title="Hide sidebar" placement="bottom" arrow>
-                <IconButton
-                  onClick={() => setActiveSection(null)}
-                  size="small"
-                  aria-label="Hide sidebar"
-                  sx={{ color: theme.palette.text.secondary }}
-                >
-                  <Icon icon="material-symbols-light:left-panel-close" width={ICON_WIDTH} height={ICON_HEIGHT} />
-                </IconButton>
-              </Tooltip>
-            </Box>
-          </Box>
-
-          <Box sx={{
-            flex: 1,
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column',
-            p: 1,
-          }}>
-
-            {displaySection === 'dataset-info' && (
-              <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                <Box sx={{ flexGrow: 1, overflowY: 'auto', px: 1 }}>
-                  {renderDatasetInfo()}
+                  <Tooltip enterDelay={250} title="Hide sidebar" placement="bottom" arrow>
+                    <IconButton
+                      onClick={() => setActiveSection(null)}
+                      size="small"
+                      aria-label="Hide sidebar"
+                      sx={{ color: theme.palette.text.secondary }}
+                    >
+                      <Icon
+                        icon="material-symbols-light:left-panel-close"
+                        width={ICON_WIDTH}
+                        height={ICON_HEIGHT}
+                      />
+                    </IconButton>
+                  </Tooltip>
                 </Box>
               </Box>
-            )}
 
-            {displaySection === 'tissue' && renderTissueControls()}
+              <Box
+                sx={{
+                  flex: 1,
+                  overflow: 'hidden',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  p: 1,
+                }}
+              >
+                {displaySection === 'dataset-info' && (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+                    <Box sx={{ flexGrow: 1, overflowY: 'auto', px: 1 }}>{renderDatasetInfo()}</Box>
+                  </Box>
+                )}
 
-            {displaySection === 'cells' && (
-              <Box sx={{ overflowY: 'auto', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                {renderCellsControls()}
+                {displaySection === 'tissue' && renderTissueControls()}
+
+                {displaySection === 'cells' && (
+                  <Box
+                    sx={{
+                      overflowY: 'auto',
+                      flex: 1,
+                      minHeight: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                    }}
+                  >
+                    {renderCellsControls()}
+                  </Box>
+                )}
+
+                {displaySection === 'transcripts' && (
+                  <Box sx={{ overflowY: 'auto' }}>{renderTranscriptControls()}</Box>
+                )}
               </Box>
-            )}
-
-            {displaySection === 'transcripts' && (
-              <Box sx={{ overflowY: 'auto' }}>
-                {renderTranscriptControls()}
-              </Box>
-            )}
-          </Box>
-          </Box>
+            </Box>
           </Collapse>
           {/* END MAIN PANEL */}
 
@@ -380,27 +455,50 @@ export default function SideBarMenu({
             in={settingsVisible}
             timeout={{ enter: 10, exit: 180 }}
             unmountOnExit
-            sx={{ height: '100%', position: { xs: 'absolute', sm: 'static' }, top: 0, left: 0, zIndex: 2 }}
-          >
-            <Box sx={{
-              backgroundColor: theme.palette.background.paper,
-              // Outline the outer (right) edge; the seam against the main panel
-              // is already drawn by that panel's borderRight.
-              borderRight: `1px solid ${theme.palette.divider}`,
-              boxShadow: 3,
-              width: { xs: `calc(100vw - ${HEADER_HEIGHT}px)`, sm: '24vw' },
-              minWidth: { xs: 0, sm: '280px' },
-              maxWidth: { xs: 'none', sm: '360px' },
+            sx={{
               height: '100%',
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column',
-            }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', p: 2 }}>
+              position: { xs: 'absolute', sm: 'static' },
+              top: 0,
+              left: 0,
+              zIndex: 2,
+            }}
+          >
+            <Box
+              sx={{
+                backgroundColor: theme.palette.background.paper,
+                // Outline the outer (right) edge; the seam against the main panel
+                // is already drawn by that panel's borderRight.
+                borderRight: `1px solid ${theme.palette.divider}`,
+                boxShadow: 3,
+                width: { xs: `calc(100vw - ${HEADER_HEIGHT}px)`, sm: '24vw' },
+                minWidth: { xs: 0, sm: '280px' },
+                maxWidth: { xs: 'none', sm: '360px' },
+                height: '100%',
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  p: 2,
+                }}
+              >
                 <Typography variant="h6">Settings</Typography>
                 <Tooltip enterDelay={250} title="Close settings" placement="bottom" arrow>
-                  <IconButton onClick={() => setSettingsOpen(false)} size="small" aria-label="Close settings">
-                    <Icon icon="material-symbols-light:close" width={ICON_WIDTH} height={ICON_HEIGHT} />
+                  <IconButton
+                    onClick={() => setSettingsOpen(false)}
+                    size="small"
+                    aria-label="Close settings"
+                  >
+                    <Icon
+                      icon="material-symbols-light:close"
+                      width={ICON_WIDTH}
+                      height={ICON_HEIGHT}
+                    />
                   </IconButton>
                 </Tooltip>
               </Box>

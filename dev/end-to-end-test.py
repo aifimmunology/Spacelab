@@ -5,7 +5,6 @@ import time
 from datetime import datetime
 import subprocess
 import hisepy as hp
-import pandas as pd
 import  shutil
 import zipfile
 from pathlib import Path
@@ -192,7 +191,7 @@ def run_pipeline(anndata: str) -> str:
 
     # dry run test to fail fast
     command = ['python', RUN_PIPELINE_PATH, '--dry-run', 
-               f'--data-root', OUT_PATH, '--anndata', anndata]
+               '--data-root', OUT_PATH, '--anndata', anndata]
 
     result = subprocess.run(command, capture_output=True, text=True)
     logger.info(result.stdout)
@@ -200,7 +199,7 @@ def run_pipeline(anndata: str) -> str:
         logger.error(f"Error: {result.stderr}")
     
     # run full commnd 
-    full_cmd = ['python', RUN_PIPELINE_PATH, f'--data-root', OUT_PATH, '--anndata', anndata]
+    full_cmd = ['python', RUN_PIPELINE_PATH, '--data-root', OUT_PATH, '--anndata', anndata]
 
     result = subprocess.run(full_cmd, capture_output=True, text=True)
     logger.info(result.stdout)
@@ -263,7 +262,6 @@ def poll_upload_files(uuids: list[str]) -> list[str]:
     t0 = time.time()
     t1 = time.time()
     elapsed = t1 - t0
-    uploaded = False
     while elapsed < TIMEOUT:
         time.sleep(10*60)
         logger.info(uuids)
@@ -334,7 +332,7 @@ def main():
     # grab the data needed for the pipeline
     logger.info("Caching AnnData and Xenium outputs from HISE")
     anndata_path = cache_anndata()
-    xenium_tar_paths = cache_xenium_data()
+    cache_xenium_data()
     batch_ledger_path = generate_batch_ledger()
     alignment_files_path = get_alignment_files()
     additional_tiff_path = get_additional_tiff_images()

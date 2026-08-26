@@ -15,7 +15,7 @@ import {
   Stack,
   Tooltip,
   Checkbox,
-  FormControlLabel
+  FormControlLabel,
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
@@ -26,7 +26,7 @@ import InfoDrawer from './Drawer';
 import ShareLinkDialog from './ShareLinkDialog';
 
 interface HeaderBarProps {
-  theme: any,
+  theme: any;
   mode: 'light' | 'dark';
   setMode: React.Dispatch<React.SetStateAction<'light' | 'dark'>>;
   title?: string;
@@ -90,12 +90,23 @@ export const PulsingText = ({ children = 'immunology/' }: { children?: React.Rea
   );
 };
 
-export default function HeaderBar({ theme, mode, setMode, isTissueSelected, platform, getShareUrl, onSaveView, onDownloadImage, cellsAvailable, transcriptsAvailable, onHideUI }: HeaderBarProps) {
-
+export default function HeaderBar({
+  mode,
+  setMode,
+  isTissueSelected,
+  getShareUrl,
+  onSaveView,
+  onDownloadImage,
+  cellsAvailable,
+  transcriptsAvailable,
+  onHideUI,
+}: HeaderBarProps) {
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
   const [shareSnack, setShareSnack] = useState<{ open: boolean; copied: boolean; url: string }>({
-    open: false, copied: false, url: '',
+    open: false,
+    copied: false,
+    url: '',
   });
 
   // Anchor for the "Share" dropdown menu (null when closed).
@@ -159,18 +170,21 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
     setDownloadAnchor(null);
   };
 
-  const closeShareSnack = () => setShareSnack(prev => ({ ...prev, open: false }));
+  const closeShareSnack = () => setShareSnack((prev) => ({ ...prev, open: false }));
 
   return (
-    <AppBar position="static"
+    <AppBar
+      position="static"
       sx={{
-        height: HEADER_HEIGHT, backgroundColor: '#000000',
+        height: HEADER_HEIGHT,
+        backgroundColor: '#000000',
         justifyContent: 'center',
         // The header is always dark (black bg), so use a light divider for the
         // thin outline — matches the sidebar's divider rule and stays visible in
         // both light and dark mode. (theme.palette.header was undefined → no border.)
         borderBottom: '1px solid rgba(255, 255, 255, 0.12)',
-      }}>
+      }}
+    >
       <Toolbar disableGutters sx={{ justifyContent: 'space-between', pl: '13px', gap: 1 }}>
         {/* Logo and Title */}
         <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
@@ -192,7 +206,9 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
               fontSize: { xs: '0.95rem', sm: '1.25rem' },
             }}
           >
-            allen institute/<PulsingText />spatial data explorer
+            allen institute/
+            <PulsingText />
+            spatial data explorer
           </Typography>
         </Box>
 
@@ -215,11 +231,29 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
               <Button
                 onClick={(e) => setShareAnchor(e.currentTarget)}
                 aria-label="Share"
-                startIcon={<Icon icon="material-symbols-light:share-outline" height={20} style={{ display: 'block' }} />}
-                endIcon={<Icon icon="material-symbols-light:keyboard-arrow-down" height={16} style={{ display: 'block' }} />}
-                sx={{ color: 'white', minWidth: { xs: 'auto', sm: 64 }, '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } } }}
+                startIcon={
+                  <Icon
+                    icon="material-symbols-light:share-outline"
+                    height={20}
+                    style={{ display: 'block' }}
+                  />
+                }
+                endIcon={
+                  <Icon
+                    icon="material-symbols-light:keyboard-arrow-down"
+                    height={16}
+                    style={{ display: 'block' }}
+                  />
+                }
+                sx={{
+                  color: 'white',
+                  minWidth: { xs: 'auto', sm: 64 },
+                  '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
+                }}
               >
-                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Share</Box>
+                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                  Share
+                </Box>
               </Button>
               <Menu
                 anchorEl={shareAnchor}
@@ -245,11 +279,23 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
                 ref={saveButtonRef}
                 onClick={(e) => setSaveAnchor(e.currentTarget)}
                 aria-label="Save"
-                startIcon={<Icon icon="material-symbols-light:download" height={20} style={{ display: 'block' }} />}
+                startIcon={
+                  <Icon
+                    icon="material-symbols-light:download"
+                    height={20}
+                    style={{ display: 'block' }}
+                  />
+                }
                 endIcon={<Icon icon="ph:caret-down" height={16} style={{ display: 'block' }} />}
-                sx={{ color: 'white', minWidth: { xs: 'auto', sm: 64 }, '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } } }}
+                sx={{
+                  color: 'white',
+                  minWidth: { xs: 'auto', sm: 64 },
+                  '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
+                }}
               >
-                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Save</Box>
+                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                  Save
+                </Box>
               </Button>
               <Menu
                 anchorEl={saveAnchor}
@@ -260,7 +306,11 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
                 slotProps={{ paper: { sx: { border: '1px solid rgba(255, 255, 255, 0.12)' } } }}
               >
                 <MenuItem onClick={openDownload} sx={{ gap: 1 }}>
-                  <Icon icon="material-symbols-light:download" width={ICON_WIDTH} height={ICON_HEIGHT} />
+                  <Icon
+                    icon="material-symbols-light:download"
+                    width={ICON_WIDTH}
+                    height={ICON_HEIGHT}
+                  />
                   Download view as image
                 </MenuItem>
                 <MenuItem onClick={openBookmark} sx={{ gap: 1, alignItems: 'center' }}>
@@ -274,7 +324,11 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
                 onClose={cancelDownload}
                 anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
                 transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-                slotProps={{ paper: { sx: { border: '1px solid rgba(255, 255, 255, 0.12)', p: 2, width: 260 } } }}
+                slotProps={{
+                  paper: {
+                    sx: { border: '1px solid rgba(255, 255, 255, 0.12)', p: 2, width: 260 },
+                  },
+                }}
               >
                 <Stack spacing={1.5}>
                   <Typography variant="subtitle2">Download image</Typography>
@@ -291,8 +345,12 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
                     label={<Typography variant="body2">Include legend</Typography>}
                   />
                   <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-                    <Button onClick={cancelDownload} color="inherit" size="small">Cancel</Button>
-                    <Button onClick={confirmDownload} variant="contained" size="small">Download</Button>
+                    <Button onClick={cancelDownload} color="inherit" size="small">
+                      Cancel
+                    </Button>
+                    <Button onClick={confirmDownload} variant="contained" size="small">
+                      Download
+                    </Button>
                   </Stack>
                 </Stack>
               </Popover>
@@ -302,7 +360,11 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
                 onClose={cancelBookmark}
                 anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
                 transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-                slotProps={{ paper: { sx: { border: '1px solid rgba(255, 255, 255, 0.12)', p: 2, width: 300 } } }}
+                slotProps={{
+                  paper: {
+                    sx: { border: '1px solid rgba(255, 255, 255, 0.12)', p: 2, width: 300 },
+                  },
+                }}
               >
                 <Stack spacing={2}>
                   <TextField
@@ -317,19 +379,26 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
                     }}
                   />
                   <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-                    <Button onClick={cancelBookmark} color="inherit">Cancel</Button>
-                    <Button onClick={confirmBookmark} variant="contained">Save</Button>
+                    <Button onClick={cancelBookmark} color="inherit">
+                      Cancel
+                    </Button>
+                    <Button onClick={confirmBookmark} variant="contained">
+                      Save
+                    </Button>
                   </Stack>
                 </Stack>
               </Popover>
             </>
           )}
 
-
           {/* Hide UI (clean view) */}
           {isTissueSelected && onHideUI && (
             <Tooltip enterDelay={250} title="Hide interface (clean view)" arrow>
-              <IconButton onClick={onHideUI} aria-label="Hide interface (clean view)" sx={{ color: 'white' }}>
+              <IconButton
+                onClick={onHideUI}
+                aria-label="Hide interface (clean view)"
+                sx={{ color: 'white' }}
+              >
                 <Icon icon="material-symbols-light:fullscreen" height={ICON_HEIGHT} />
               </IconButton>
             </Tooltip>
@@ -337,16 +406,28 @@ export default function HeaderBar({ theme, mode, setMode, isTissueSelected, plat
 
           {/* Dark Mode Toggle */}
           <IconButton
-            onClick={() => setMode((prev: 'light' | 'dark') => (prev === 'light' ? 'dark' : 'light'))}
+            onClick={() =>
+              setMode((prev: 'light' | 'dark') => (prev === 'light' ? 'dark' : 'light'))
+            }
             aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            sx={{ color: 'white', }}>
-            <Icon icon={mode === 'dark' ? 'material-symbols-light:light-mode-outline' : 'material-symbols-light:dark-mode-outline'} height={ICON_HEIGHT}
+            sx={{ color: 'white' }}
+          >
+            <Icon
+              icon={
+                mode === 'dark'
+                  ? 'material-symbols-light:light-mode-outline'
+                  : 'material-symbols-light:dark-mode-outline'
+              }
+              height={ICON_HEIGHT}
             />
           </IconButton>
 
           {/* Help Button */}
-          <InfoDrawer isTissueSelected={isTissueSelected} cellsAvailable={cellsAvailable} transcriptsAvailable={transcriptsAvailable} />
-
+          <InfoDrawer
+            isTissueSelected={isTissueSelected}
+            cellsAvailable={cellsAvailable}
+            transcriptsAvailable={transcriptsAvailable}
+          />
         </Box>
       </Toolbar>
 

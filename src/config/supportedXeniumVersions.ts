@@ -1,4 +1,4 @@
-// supported xenium versions for various files. 
+// supported xenium versions for various files.
 // data formats occasionaly change, resulting in incompatibilities.
 
 export const TRANSCRIPTS_ZARR_MAJOR_VERSION = [5];

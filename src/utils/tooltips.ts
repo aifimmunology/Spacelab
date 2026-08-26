@@ -7,22 +7,24 @@ import { openArray, openGroup } from 'zarr';
 export const getPolygonTooltip = (info: any, displayText?: string) => {
   if (info.picked) {
     // create or update tooltip
-    const tooltip = document.getElementById('deckgl-tooltip') || (() => {
-      const div = document.createElement('div');
-      div.id = 'deckgl-tooltip';
-      div.style.position = 'absolute';
-      div.style.pointerEvents = 'none';
-      div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-      div.style.color = 'white';
-      div.style.padding = '8px 12px';
-      div.style.borderRadius = '5px';
-      div.style.fontSize = '12px';
-      div.style.fontFamily = 'monospace';
-      div.style.zIndex = '1000';
-      div.style.transition = 'opacity 0.2s';
-      document.body.appendChild(div);
-      return div;
-    })();
+    const tooltip =
+      document.getElementById('deckgl-tooltip') ||
+      (() => {
+        const div = document.createElement('div');
+        div.id = 'deckgl-tooltip';
+        div.style.position = 'absolute';
+        div.style.pointerEvents = 'none';
+        div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
+        div.style.color = 'white';
+        div.style.padding = '8px 12px';
+        div.style.borderRadius = '5px';
+        div.style.fontSize = '12px';
+        div.style.fontFamily = 'monospace';
+        div.style.zIndex = '1000';
+        div.style.transition = 'opacity 0.2s';
+        document.body.appendChild(div);
+        return div;
+      })();
 
     tooltip.innerHTML = displayText ?? `${info.layer.id}`;
 
@@ -30,7 +32,6 @@ export const getPolygonTooltip = (info: any, displayText?: string) => {
     tooltip.style.top = `${info.y}px`;
     tooltip.style.opacity = '1';
     tooltip.style.display = 'block';
-
   } else {
     // hide tooltip when not hovering
     const tooltip = document.getElementById('deckgl-tooltip');
@@ -43,27 +44,27 @@ export const getPolygonTooltip = (info: any, displayText?: string) => {
   }
 };
 
-
-
 export const getCountHeatmapTooltip = (info: any, transcript: string) => {
   if (info.object !== undefined) {
     // create or update tooltip
-    const tooltip = document.getElementById('deckgl-tooltip') || (() => {
-      const div = document.createElement('div');
-      div.id = 'deckgl-tooltip';
-      div.style.position = 'absolute';
-      div.style.pointerEvents = 'none';
-      div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-      div.style.color = 'white';
-      div.style.padding = '8px 12px';
-      div.style.borderRadius = '5px';
-      div.style.fontSize = '12px';
-      div.style.fontFamily = 'monospace';
-      div.style.zIndex = '1000';
-      div.style.transition = 'opacity 0.2s';
-      document.body.appendChild(div);
-      return div;
-    })();
+    const tooltip =
+      document.getElementById('deckgl-tooltip') ||
+      (() => {
+        const div = document.createElement('div');
+        div.id = 'deckgl-tooltip';
+        div.style.position = 'absolute';
+        div.style.pointerEvents = 'none';
+        div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
+        div.style.color = 'white';
+        div.style.padding = '8px 12px';
+        div.style.borderRadius = '5px';
+        div.style.fontSize = '12px';
+        div.style.fontFamily = 'monospace';
+        div.style.zIndex = '1000';
+        div.style.transition = 'opacity 0.2s';
+        document.body.appendChild(div);
+        return div;
+      })();
 
     const count = info?.object?.count ?? 0;
     tooltip.innerHTML = `${transcript} count: ${count}`;
@@ -83,54 +84,55 @@ export const getCountHeatmapTooltip = (info: any, transcript: string) => {
   }
 };
 
-
 export const getPolygonInfoFromZarr = async (index: number, ROOT_URL: string) => {
   const arr = await openArray({
-    store: `${ROOT_URL}`, path: `/cells.zarr/cell_summary`
+    store: `${ROOT_URL}`,
+    path: `/cells.zarr/cell_summary`,
   });
   const attrs = await arr.attrs.asObject();
-  const colDescriptors = attrs['column_descriptions'];
-  const values = await arr.get([index])
+  const colDescriptors = attrs.column_descriptions;
+  const values = await arr.get([index]);
 
-  const parentAttrs = await openGroup(`${ROOT_URL}/cells.zarr`)
+  const parentAttrs = await openGroup(`${ROOT_URL}/cells.zarr`);
   const parentAttrsObj = await parentAttrs.attrs.asObject();
   const methodsArr = await openArray({
-    store: `${ROOT_URL}`, path: `/cells.zarr//polygon_sets/0/method`
+    store: `${ROOT_URL}`,
+    path: `/cells.zarr//polygon_sets/0/method`,
   });
   const methodVal = await methodsArr.get([index]);
-  const textSegMethod = parentAttrsObj['segmentation_methods'][methodVal as any]
+  const textSegMethod = parentAttrsObj.segmentation_methods[methodVal as any];
 
-  //@ts-ignore
+  //@ts-expect-error
   const zipped = colDescriptors.map((desc, i) => `${desc}: ${values.data[i]}`);
-  zipped.push(`Segmentation method: ${textSegMethod}`)
+  zipped.push(`Segmentation method: ${textSegMethod}`);
 
-  //@ts-ignore
-  const htmlString = zipped.map(line => `<div>${line}</div>`).join("");
+  //@ts-expect-error
+  const htmlString = zipped.map((line) => `<div>${line}</div>`).join('');
 
   return htmlString;
-
 };
-
 
 export const getPolygonInfoOnClick = async (info: any, ROOT_URL: string) => {
   if (info.object !== undefined) {
     // Create or update tooltip
-    const tooltip = document.getElementById('deckgl-tooltip') || (() => {
-      const div = document.createElement('div');
-      div.id = 'deckgl-tooltip';
-      div.style.position = 'absolute';
-      div.style.pointerEvents = 'none';
-      div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-      div.style.color = 'white';
-      div.style.padding = '8px 12px';
-      div.style.borderRadius = '4px';
-      div.style.fontSize = '12px';
-      div.style.fontFamily = 'monospace';
-      div.style.zIndex = '1000';
-      div.style.transition = 'opacity 0.2s';
-      document.body.appendChild(div);
-      return div;
-    })();
+    const tooltip =
+      document.getElementById('deckgl-tooltip') ||
+      (() => {
+        const div = document.createElement('div');
+        div.id = 'deckgl-tooltip';
+        div.style.position = 'absolute';
+        div.style.pointerEvents = 'none';
+        div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
+        div.style.color = 'white';
+        div.style.padding = '8px 12px';
+        div.style.borderRadius = '4px';
+        div.style.fontSize = '12px';
+        div.style.fontFamily = 'monospace';
+        div.style.zIndex = '1000';
+        div.style.transition = 'opacity 0.2s';
+        document.body.appendChild(div);
+        return div;
+      })();
     tooltip.innerHTML = 'test';
     const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
     tooltip.innerHTML = `${polyInfo} ${info.layer.id}`;
@@ -149,4 +151,3 @@ export const getPolygonInfoOnClick = async (info: any, ROOT_URL: string) => {
     }
   }
 };
-

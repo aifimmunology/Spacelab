@@ -23,3 +23,6 @@ __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
 .venv/
+
+# Personal Claude Code settings (per-clone)
+.claude/settings.local.json

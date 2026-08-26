@@ -279,17 +279,46 @@ def stage_app_dir() -> str:
     root layout (src/, public/, index.html at the repo root). The HISE deckgl
     template still receives one self-contained application directory, so stage
     the app files into a temp dir shaped like the old layout.
+
+    Template behavior (confirmed from a Cloud Build log, 2026-08-26):
+    - it injects its OWN tsconfig/vite.config/server.js/Dockerfile and merges
+      ONLY the `dependencies` section of the uploaded package.json into its own
+      (merge_dependencies.js) — devDependencies and `overrides` are dropped
+    - its tsconfig compiles everything under src/, so test files must not ship
+    - its server.js serves /dataset_config.json, which must exist in the dir
+    Therefore the staged package.json re-adds the @types packages tsc needs as
+    plain dependencies, and re-expresses the repo's deck.gl `overrides` pins as
+    direct dependencies (otherwise viv's loose ^9.1.0 peer ranges can float
+    @deck.gl/mesh-layers to an incompatible 9.3.x on the template's fresh
+    install — the known `phongMaterial` vite-build breakage).
     '''
     staging_root = os.path.join(OUT_PATH, 'deploy_staging')
     app_dir = os.path.join(staging_root, 'home/workspace')
     if os.path.exists(staging_root):
         shutil.rmtree(staging_root)
     os.makedirs(app_dir)
-    for d in ('src', 'public'):
-        shutil.copytree(os.path.join(REPO_PATH, d), os.path.join(app_dir, d))
-    for f in ('index.html', 'package.json', 'bun.lock', 'dataset_config.json',
-              'tsconfig.json', 'tsconfig.node.json', 'vite.config.ts'):
+    shutil.copytree(
+        os.path.join(REPO_PATH, 'src'),
+        os.path.join(app_dir, 'src'),
+        ignore=shutil.ignore_patterns('*.test.ts', '*.test.tsx', '*.spec.ts', '*.spec.tsx'),
+    )
+    shutil.copytree(os.path.join(REPO_PATH, 'public'), os.path.join(app_dir, 'public'))
+    for f in ('index.html', 'dataset_config.json'):
         shutil.copy2(os.path.join(REPO_PATH, f), app_dir)
+
+    with open(os.path.join(REPO_PATH, 'package.json')) as f:
+        pkg = json.load(f)
+    deps = dict(pkg['dependencies'])
+    # deck.gl subtree pins (see `overrides` in the repo package.json)
+    deps.update(pkg.get('overrides', {}))
+    # type packages the template's tsc pass needs (it discards devDependencies)
+    for name in ('typescript', '@types/react', '@types/react-dom', '@types/node',
+                 '@types/file-saver'):
+        if name in pkg.get('devDependencies', {}):
+            deps[name] = pkg['devDependencies'][name]
+    with open(os.path.join(app_dir, 'package.json'), 'w') as f:
+        json.dump({'dependencies': deps}, f, indent=2)
+        f.write('\n')
     return app_dir
 
 

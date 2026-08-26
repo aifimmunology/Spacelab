@@ -27,6 +27,14 @@ import zarr
 from ome_types import from_xml
 from PIL import Image
 
+from xenium_utils import (
+    build_hierarchy_from_obs,
+    decode_cell_id_to_int,
+    encode_int_to_cell_id,
+    format_cell_count,
+    get_tissue_id_for_path,
+)
+
 # Configure robust logging
 logging.basicConfig(
     level=logging.INFO,
@@ -38,18 +46,6 @@ logger = logging.getLogger(__name__)
 # Fixes compatibility between NumPy 2.0+ and older zarr/anndata versions
 if not hasattr(np, 'product'):
     np.product = np.prod
-
-
-def format_cell_count(n: int) -> str:
-    """Formats cell counts to a clean string, e.g., 103, 1k, 999.9k, 2.3M."""
-    if n < 1000:
-        return str(n)
-    elif n < 1_000_000:
-        val = int(n / 100) / 10.0
-        return f"{val:g}k"
-    else:
-        val = int(n / 100000) / 10.0
-        return f"{val:g}M"
 
 
 def normalize_filterable_metadata_value(values: list):
@@ -94,38 +90,6 @@ def normalize_filterable_metadata_value(values: list):
     return deduped
 
 
-def decode_cell_id_to_int(cell_id_str: str) -> int:
-    shifted_str = str(cell_id_str).split('-')[0]
-    shifted_to_hex = {
-        'a': '0', 'b': '1', 'c': '2', 'd': '3',
-        'e': '4', 'f': '5', 'g': '6', 'h': '7',
-        'i': '8', 'j': '9', 'k': 'a', 'l': 'b',
-        'm': 'c', 'n': 'd', 'o': 'e', 'p': 'f'
-    }
-    hex_str = ''.join(shifted_to_hex.get(c, c) for c in shifted_str)
-    try:
-        return int(hex_str, 16)
-    except ValueError:
-        return cell_id_str
-
-
-def encode_int_to_cell_id(cell_id_int: int, suffix: str = "-1") -> str:
-    try:
-        hex_str = hex(cell_id_int)[2:]
-    except TypeError:
-        return str(cell_id_int)
-        
-    hex_str = hex_str.zfill(8)
-    hex_to_shifted = {
-        '0': 'a', '1': 'b', '2': 'c', '3': 'd',
-        '4': 'e', '5': 'f', '6': 'g', '7': 'h',
-        '8': 'i', '9': 'j', 'a': 'k', 'b': 'l',
-        'c': 'm', 'd': 'n', 'e': 'o', 'f': 'p'
-    }
-    shifted_str = ''.join(hex_to_shifted.get(c, c) for c in hex_str)
-    return f"{shifted_str}-{suffix}"
-
-
 def download_interaction_data(target_dir: str):
     logger.info("Downloading interaction_input.csv from CellPhoneDB...")
     url = "https://raw.githubusercontent.com/ventolab/cellphonedb-data/master/data/interaction_input.csv"
@@ -166,85 +130,8 @@ def match_cell_labs_based_on_id(id_to_lab_hash: dict, lab_key: str, zarr_ids: np
     
 
 def build_celltype_hierarchy(data_obj: sc.AnnData, level_cols: list[str]) -> dict:
-    if not all(col in data_obj.obs.columns for col in level_cols):
-        raise ValueError("Some level columns are missing in obs")
-      
-    hierarchy = {}
-    level1_labels = data_obj.obs[level_cols[0]].unique()
-      
-    for parent in level1_labels:
-        hierarchy[parent] = {}
-        idx = data_obj.obs[level_cols[0]] == parent
-        sub_obs = data_obj.obs[idx]
-          
-        for level in level_cols[1:]:
-            labels = sub_obs[level].unique()
-            labels = [lbl for lbl in labels if lbl is not None and not pd.isna(lbl)]
-              
-            for lbl in labels:
-                for other_parent in hierarchy:
-                    if other_parent == parent:
-                        continue
-                    if level in hierarchy[other_parent] and lbl in hierarchy[other_parent][level]:
-                        raise ValueError(f"Collision: '{lbl}' in {level} appears under multiple parents")
-              
-            hierarchy[parent][level] = list(labels)
-      
-    return hierarchy
-
-
-def get_tissue_id_for_path(
-    path: str,
-    tissue_ids: list[str],
-    cellcharter_paths: list[str],
-    cell_labels_paths: list[str],
-    gene_panel_paths: list[str]
-) -> str:
-    """
-    Robustly maps a file path to its corresponding tissue ID.
-    First, it checks if any tissue ID is a substring of the path.
-    If not, it checks which list (cellcharter, cell_labels, or gene_panel) the path belongs to,
-    and maps it by index to tissue_ids.
-    If all else fails, it defaults to the first tissue ID if there's only one, or raises/logs an error.
-    """
-    if not tissue_ids:
-        raise ValueError("tissue_ids list is empty")
-        
-    filename = os.path.basename(path)
-    
-    # 1. Try substring matching (case-insensitive or exact)
-    for tis in tissue_ids:
-        if tis.lower() in path.lower() or tis.lower() in filename.lower():
-            return tis
-            
-    # 2. Try index-based matching within the corresponding list
-    if cellcharter_paths and path in cellcharter_paths:
-        try:
-            idx = cellcharter_paths.index(path)
-            if idx < len(tissue_ids):
-                return tissue_ids[idx]
-        except ValueError:
-            pass
-    if cell_labels_paths and path in cell_labels_paths:
-        try:
-            idx = cell_labels_paths.index(path)
-            if idx < len(tissue_ids):
-                return tissue_ids[idx]
-        except ValueError:
-            pass
-    if gene_panel_paths and path in gene_panel_paths:
-        try:
-            idx = gene_panel_paths.index(path)
-            if idx < len(tissue_ids):
-                return tissue_ids[idx]
-        except ValueError:
-            pass
-            
-    # 3. Fallback: if only 1 tissue ID, default to it
-    if len(tissue_ids) == 1:
-        return tissue_ids[0]
-        
-    raise ValueError(f"Could not map path '{path}' to any tissue ID in {tissue_ids}")
+    """Build the cell-type hierarchy from adata.obs (see xenium_utils.build_hierarchy_from_obs)."""
+    return build_hierarchy_from_obs(data_obj.obs, level_cols)
 
 
 def run_self_tests():

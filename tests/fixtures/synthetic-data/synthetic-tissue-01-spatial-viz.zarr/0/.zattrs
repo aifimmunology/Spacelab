@@ -1,0 +1,96 @@
+{
+    "multiscales": [
+        {
+            "axes": [
+                {
+                    "name": "t",
+                    "type": "time"
+                },
+                {
+                    "name": "c",
+                    "type": "channel"
+                },
+                {
+                    "name": "z",
+                    "type": "space"
+                },
+                {
+                    "name": "y",
+                    "type": "space"
+                },
+                {
+                    "name": "x",
+                    "type": "space"
+                }
+            ],
+            "datasets": [
+                {
+                    "coordinateTransformations": [
+                        {
+                            "scale": [
+                                1,
+                                1,
+                                1,
+                                1,
+                                1
+                            ],
+                            "type": "scale"
+                        }
+                    ],
+                    "path": "0"
+                },
+                {
+                    "coordinateTransformations": [
+                        {
+                            "scale": [
+                                1,
+                                1,
+                                1,
+                                2,
+                                2
+                            ],
+                            "type": "scale"
+                        }
+                    ],
+                    "path": "1"
+                }
+            ],
+            "name": "synthetic tissue image",
+            "version": "0.4"
+        }
+    ],
+    "omero": {
+        "channels": [
+            {
+                "active": true,
+                "coefficient": 1.0,
+                "color": "001AFF",
+                "family": "linear",
+                "inverted": false,
+                "label": "DAPI",
+                "window": {
+                    "end": 18000,
+                    "max": 20000,
+                    "min": 0,
+                    "start": 500
+                }
+            },
+            {
+                "active": true,
+                "coefficient": 1.0,
+                "color": "00FF00",
+                "family": "linear",
+                "inverted": false,
+                "label": "CD45",
+                "window": {
+                    "end": 15000,
+                    "max": 20000,
+                    "min": 0,
+                    "start": 500
+                }
+            }
+        ],
+        "name": "Synthetic Tissue",
+        "version": "0.4"
+    }
+}

@@ -1,9 +1,9 @@
 name: Docker build
 
 # Verify the production image builds (runs tsc + vite build inside the
-# Dockerfile) and that the container starts and serves /health. Real tissue
-# data is not available in CI, so an empty data dir is mounted just so the
-# server can boot — this is a build + smoke test, not a data test.
+# Dockerfile) and that the container starts, serves /health, and serves the
+# committed synthetic dataset (tests/fixtures/synthetic-data) — landing-page
+# manifest, zarr metadata, and image chunks all answer over HTTP.
 
 on:
   pull_request:
@@ -18,6 +18,7 @@ on:
       - tsconfig*.json
       - vite.config.ts
       - bun.lock
+      - tests/fixtures/synthetic-data/**
       - .github/workflows/docker-build.yml
   # Allow manual runs from the Actions tab.
   workflow_dispatch:
@@ -47,28 +48,38 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke test — container boots and serves /health
+      - name: Smoke test — container boots, serves /health and the synthetic dataset
         run: |
-          mkdir -p empty-data
           docker run -d --name spatial-app-ci \
             -e DATA_DIR=/spatial_data_dir \
             -p 3000:3000 \
-            -v "$PWD/empty-data:/spatial_data_dir" \
+            -v "$PWD/tests/fixtures/synthetic-data:/spatial_data_dir:ro" \
             spatial-app:ci
 
           echo "Waiting for the server to become healthy..."
+          healthy=0
           for i in $(seq 1 30); do
             if curl -fsS http://localhost:3000/health >/dev/null 2>&1; then
-              echo "Healthy:"
-              curl -fsS http://localhost:3000/health
-              exit 0
+              healthy=1
+              break
             fi
             sleep 2
           done
+          if [ "$healthy" != 1 ]; then
+            echo "::error::Server did not become healthy in time"
+            docker logs spatial-app-ci
+            exit 1
+          fi
 
-          echo "::error::Server did not become healthy in time"
-          docker logs spatial-app-ci
-          exit 1
+          echo "Healthy. Verifying data serving..."
+          uuid=$(python3 -c "import json; print(next(iter(json.load(open('tests/fixtures/synthetic-data/tissue-set-manifest.json')))))")
+          curl -fsS http://localhost:3000/tissue-set-manifest.json >/dev/null
+          curl -fsS "http://localhost:3000/${uuid}-spatial-viz.zarr/0/.zattrs" \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); assert 'multiscales' in d and 'omero' in d"
+          curl -fsS "http://localhost:3000/${uuid}-spatial-viz.zarr/cells/.zattrs" >/dev/null
+          curl -fsS "http://localhost:3000/${uuid}-spatial-viz.zarr/transcripts/positions/.zattrs" >/dev/null
+          curl -fsS -o /dev/null "http://localhost:3000/${uuid}-spatial-viz.zarr/0/0/0.0.0.0.0"
+          echo "Build + data smoke test passed."
 
       - name: Container logs (always)
         if: always()

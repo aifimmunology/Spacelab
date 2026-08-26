@@ -10,6 +10,10 @@ dev = [
   "ruff>=0.9",
   "numpy",
   "zarr>=2.16,<3",
+  "pandas",
+  "h5py",
+  "tifffile",
+  "pillow",
 ]
 
 # Lint the Python pipeline code. Formatting is enforced for the test/fixture

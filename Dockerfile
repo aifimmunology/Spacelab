@@ -10,7 +10,7 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
 # Copy build configuration and source
-COPY tsconfig.json tsconfig.node.json vite.config.ts index.html ./
+COPY tsconfig.json tsconfig.build.json tsconfig.node.json vite.config.ts index.html ./
 COPY public ./public
 COPY src ./src
 

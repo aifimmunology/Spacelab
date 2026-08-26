@@ -1,0 +1,12 @@
+{
+  "payload": {
+    "panel": {
+      "species": "Human",
+      "tissue": "Tonsil",
+      "num_gene_targets": 20
+    },
+    "chemistry": {
+      "version": "1.0"
+    }
+  }
+}

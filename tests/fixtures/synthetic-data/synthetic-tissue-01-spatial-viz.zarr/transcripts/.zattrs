@@ -1,0 +1,8 @@
+{
+    "major_version": 5,
+    "minor_version": 0,
+    "name": "synthetic transcripts",
+    "number_genes": 20,
+    "number_rnas": 4241,
+    "spatial_units": "microns"
+}

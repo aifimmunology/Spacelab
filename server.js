@@ -12,8 +12,18 @@ const app = express();
 
 // Environment configuration
 // Bun automatically loads .env files
-const PORT = 3000;
+const PORT = Number(process.env.PORT ?? 3000);
 const HOST = '0.0.0.0';
+
+// Fail fast with a clear message instead of letting express.static(undefined)
+// throw a cryptic TypeError at startup.
+if (!process.env.DATA_DIR) {
+  console.error(
+    'DATA_DIR is not set. Point it at a *_app_ready data directory, e.g. ' +
+      'DATA_DIR=/spatial_data_dir bun run server.js',
+  );
+  process.exit(1);
+}
 
 // Log configuration on startup
 console.log('=== Server Configuration ===');

@@ -1,4 +1,8 @@
 # Spatial Data Explorer
+
+[![CI](https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial data. 
 
 <p align="center">
@@ -6,21 +10,48 @@ A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial da
   <img src="./docs/images/single-tissue-page.png" alt="Single-tissue page" width="49%" />
 </p>
 
-  
+## Quick start
 
-## Clone the repo
+Prerequisites: [Bun](https://bun.sh). (Also [Docker](https://docs.docker.com/get-docker/)
+for the production build, and Python + [uv](https://docs.astral.sh/uv/) for the
+data-prep pipeline and Python tests.)
 
-```
+```bash
 git clone https://github.com/aifimmunology/spatial-data-explorer.git
 cd spatial-data-explorer
+bun install
+DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```
+
+That serves the app at `http://localhost:3000/` against the small synthetic
+dataset committed in this repo — no real data needed. To view real data,
+prepare it with the pipeline below and point `DATA_DIR` at the resulting
+`*_app_ready` directory.
+
+## Repository layout
+
+```
+spatial-data-explorer/
+├── src/                 # the React + deck.gl app (Vite)
+├── public/              # static assets bundled into the app
+├── index.html           # app entry point
+├── server.js            # production Express server (serves dist/ + DATA_DIR)
+├── Dockerfile           # production image (typecheck + vite build + server)
+├── data/                # Python data-prep scripts (Xenium, Atera, CellDIVE)
+├── batch_pipeline/      # whole-tissue-set batch processing
+├── tests/               # server tests, e2e suite, Python tests, synthetic fixture
+├── dev/                 # internal dev utilities (HISE end-to-end test, iframe harness)
+└── docs/                # images and docs assets
+```
+
+Unit tests are colocated with the code (`src/**/*.test.ts`).
 
 ## Get data
 
 There are currently three supported data types: Xenium, Atera, and CellDIVE. 
 Data are prepared with `data/prep_xenium_data.py` for Xenium and Atera data and `data/prep_cell_dive_data.py` for CellDIVE data.
 To process a whole tissue set in one go, see [Batch processing pipeline](#batch-processing-pipeline-run_pipelinepy) below.
-These will convert the data into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to `/home/workspace/spatial-viz-tmp_app_ready`.
+These will convert the data into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to `spatial-viz-tmp_app_ready/` (paths like `/home/workspace/...` in the examples below refer to the working directory of a HISE IDE, not this repository).
 
 There are two ways to provide input, plus a manifest-only mode.
 
@@ -268,13 +299,9 @@ DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
 
 The app opens at `http://localhost:3000/` and reloads on save. `DATA_DIR` must
 point to a `*_app_ready` directory (the same thing you mount into the container).
-If `DATA_DIR` is omitted the app still runs but shows no tissues.
-
-No data handy? The committed synthetic test dataset works out of the box:
-
-```bash
-DATA_DIR=tests/fixtures/synthetic-data bun run dev
-```
+If `DATA_DIR` is omitted the app still runs but shows no tissues; with no real
+data handy, use the committed synthetic dataset
+(`DATA_DIR=tests/fixtures/synthetic-data`, as in the Quick start).
 
 > The data directory is served by a small dev-only Vite plugin (`serveDataDir`
 > in `vite.config.ts`). Production is unaffected — it uses `server.js`. Before
@@ -291,7 +318,9 @@ docker build -t spatial-app .
 docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 -v /path/to/data/dir:/spatial_data_dir spatial-app
 ```
 
-The app and data will be running at `http://localhost:3000/`
+The app and data will be running at `http://localhost:3000/`. (To smoke-test
+the image without real data, mount the synthetic fixture:
+`-v "$PWD/tests/fixtures/synthetic-data:/spatial_data_dir"` — this is what CI does.)
 
 ## Iframe testing (mimic public-facing app)
 The public-facing app is served in an iframe with a public URL which masks the public URL. To run a local 
@@ -303,22 +332,40 @@ environment that mimics this process:
 ## Testing
 
 Every PR runs lint, typecheck, unit tests, Python tests, and a Docker build +
-Playwright e2e suite in CI (`.github/workflows/ci.yml`). Locally:
+Playwright e2e suite in CI (`.github/workflows/ci.yml`) — all jobs must pass
+before merge. Locally:
 
 ```bash
-bun run lint            # Biome (JS/TS lint + format)
+bun run lint            # Biome (JS/TS lint + format); bun run lint:fix to autofix
 bun run typecheck       # tsc over src/ and tests
 bun run test            # Vitest unit + server tests (bun run test:coverage for coverage)
 uvx ruff check .        # Python lint
 uv run --group dev pytest        # Python pipeline tests
-bun run build && bun run test:e2e   # Playwright e2e against the synthetic fixture
+bun run build && bun run test:e2e   # Playwright e2e (first time: bunx playwright install chromium)
 ```
 
 The e2e suite and server tests run against the deterministic synthetic dataset
-committed at `tests/fixtures/synthetic-data/` (contract:
-`tests/fixtures/FIXTURE_CONTRACT.md`). See `CONTRIBUTING.md` for the full
-testing guide.
+committed at `tests/fixtures/synthetic-data/`. Its on-disk contract is
+documented in `tests/fixtures/FIXTURE_CONTRACT.md`, and it can be regenerated
+with `uv run --group dev python tests/fixtures/generate_fixture.py`. See
+[CONTRIBUTING.md](./CONTRIBUTING.md) for the full testing guide.
+
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) for the
+development setup, test layers, and PR expectations. Please also read the
+[Code of Conduct](./CODE_OF_CONDUCT.md). To report a security issue privately,
+see [SECURITY.md](./SECURITY.md).
+
+## License and citation
+
+Released under the [MIT License](./LICENSE). If you use this software in your
+research, please cite it — see [CITATION.cff](./CITATION.cff) (or the "Cite
+this repository" button on GitHub).
 
 ## Versions
 
-See [CHANGELOG.md](./CHANGELOG.md) for the full version history.
+See [CHANGELOG.md](./CHANGELOG.md) for the full version history. Versions are
+tagged automatically by `.github/workflows/release.yml` when `package.json`
+version bumps land on `development`; the app version is shown in the
+bottom-left of the viewer.

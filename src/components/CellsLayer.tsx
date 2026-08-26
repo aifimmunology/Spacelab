@@ -17,8 +17,9 @@ import {
   ROOT_URL, ANNOTATION_COLORS, polygonResolutionOptions, HIDDEN_CELL_ANNOTATION_FIELDS
 } from '../config/constants';
 import {
-  separateGroups, sumCellCountsOfVisibleGroups, valueToViridis, valueToScale, VIRIDIS_STOPS, formatContinuousValue, getPolygonTooltip
+  separateGroups, sumCellCountsOfVisibleGroups, valueToViridis, valueToScale, VIRIDIS_STOPS, formatContinuousValue
 } from '../utils/functions';
+import { getPolygonTooltip } from '../utils/tooltips';
 import CustomLoadingCircle from '../ui/Loading';
 import ContinuousColorBar from '../ui/ContinuousColorBar';
 import ValueHistogram from '../ui/ValueHistogram';

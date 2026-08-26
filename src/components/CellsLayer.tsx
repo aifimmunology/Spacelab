@@ -556,15 +556,7 @@ export const useCellsLayer = (
     });
     setCellAnnotationsColorMap(cellColorMap);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    cellsDataState.annotationType,
-    customEntry,
-    cellsDataState.cellAnnotationsSelection?.value,
-    setCellAnnotationsColorMap,
-    asRgb,
-    cellsDataState.cellAnnotationsCats,
-    asCategoryMap,
-  ]);
+  }, [customColors]);
 
   const [binaryPolygonData, setBinaryPolygonData] = useState<binaryPolygonDataType | null>(null);
   const polygonWorkerRef = useRef<Worker | null>(null);
@@ -625,7 +617,7 @@ export const useCellsLayer = (
     // handleCellAnnotationsChange is intentionally omitted: it is recreated each
     // render and the once-flag already guards against re-firing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parsedCellsShare, cellAnnotationDropdownOptions, handleCellAnnotationsChange]);
+  }, [parsedCellsShare, cellAnnotationDropdownOptions]);
 
   useEffect(() => {
     if (!parsedCellsShare || hiddenAppliedRef.current) return;
@@ -832,12 +824,7 @@ export const useCellsLayer = (
     const entry = customEntry(selectedKey);
     return (entry?.continuous === true ? asGradient(entry.colors) : null) ?? VIRIDIS_STOPS;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    cellsDataState.cellAnnotationsSelection?.value,
-    cellsDataState.annotationType,
-    customEntry,
-    asGradient,
-  ]);
+  }, [customColors, cellsDataState.cellAnnotationsSelection?.value, cellsDataState.annotationType]);
 
   // Per-cell RGB lookup (packed) for continuous annotations, using the optional
   // custom continuous gradient (viridis by default).
@@ -1116,8 +1103,6 @@ export const useCellsLayer = (
     expressionColors,
     expressionOverride?.values,
     expressionOverride?.gene,
-    cellsDataState.continuousValues,
-    cellsDataState,
   ]);
 
   // Parent-level accordion grouping, hoisted so the legend header can offer

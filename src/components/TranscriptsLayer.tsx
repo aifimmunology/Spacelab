@@ -51,7 +51,7 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
       if (!uuid) return;
       setStateMap((prevMap) => {
         const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
-        const nextVal = typeof action === 'function' ? (action as Function)(prevVal) : action;
+        const nextVal = typeof action === 'function' ? (action as (prev: T) => T)(prevVal) : action;
         return { ...prevMap, [uuid]: nextVal };
       });
     },
@@ -215,7 +215,7 @@ export const useTranscriptsLayer = (
   const [pasteNotFound, setPasteNotFound] = useState<string[]>([]);
   useEffect(() => {
     setPasteNotFound([]);
-  }, []);
+  }, [selectedDatasetUUID]);
 
   // Dismissible mode-specific notices. Keyed by a short id; reset whenever the
   // view type changes so a re-entered mode shows its notice again.
@@ -225,7 +225,7 @@ export const useTranscriptsLayer = (
   }, []);
   useEffect(() => {
     setDismissedAlerts({});
-  }, []);
+  }, [viewType]);
 
   // Whether the mode-specific help notice (heatmap / paired / counts) is revealed.
   // Hidden by default behind the info button next to the view-mode toggle, and
@@ -233,7 +233,7 @@ export const useTranscriptsLayer = (
   const [showModeHelp, setShowModeHelp] = useState(false);
   useEffect(() => {
     setShowModeHelp(false);
-  }, []);
+  }, [viewType]);
 
   // Paired Mode State
   const [pairedTranscripts, setPairedTranscripts] = usePerDatasetState<string[]>(
@@ -301,7 +301,7 @@ export const useTranscriptsLayer = (
   useEffect(() => {
     setPairedData({});
     setFetchingData({});
-  }, [setPairedData, setFetchingData]);
+  }, [heatmapGridSize, blendedHeatmapUpperBound, setPairedData, setFetchingData]);
 
   // --- BACKGROUND FETCH EFFECT FOR POLYGONS & COUNTS ---
   useEffect(() => {
@@ -440,8 +440,6 @@ export const useTranscriptsLayer = (
     setHeatmapGridSize,
     setBlendedHeatmapUpperBound,
     setTranscriptColorOverrides,
-    setUseZScore,
-    setGeneWeights,
   ]);
 
   // Serializes the gene selection (by label) + view type + the paired/focused
@@ -551,7 +549,7 @@ export const useTranscriptsLayer = (
     setScoreValues(null);
     setScoreRange(null);
     setScoreMissing([]);
-  }, []);
+  }, [selection, geneWeights, useZScore, selectedDatasetUUID]);
 
   const handleCalculateScore = useCallback(() => {
     if (!selectedDatasetUUID || selection.length < 2) return;
@@ -897,6 +895,7 @@ export const useTranscriptsLayer = (
     focusedTranscript,
     pairedTranscripts,
     pairedData,
+    blendedHeatmapUpperBound,
     blendedHeatmapColors,
     transcriptColorOverrides,
   ]);

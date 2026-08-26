@@ -111,7 +111,7 @@ export const useDatssetInfo = (uuid: string | null) => {
       });
 
     fetchGenePanelInfo();
-  }, [uuid, datasetInfo.major_version, datasetTranscriptsInfo.major_version]);
+  }, [uuid]);
 
   return {
     datasetInfo,
@@ -301,7 +301,7 @@ export const useTranscriptsData = (
       workerRef.current = null;
       pendingFetchesRef.current.clear();
     };
-  }, [uuid]);
+  }, [ROOT_URL, transcriptQualityScoreThreshold, maxPointsPerTranscript, omeTiffScaleFactor, uuid]);
 
   // fetching logic (diffing)
   useEffect(() => {

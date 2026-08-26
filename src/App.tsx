@@ -352,7 +352,7 @@ const App: React.FC = () => {
     if (parsed.cells !== undefined) handleDataVisibility('cells', parsed.cells);
     if (parsed.transcripts !== undefined) handleDataVisibility('transcripts', parsed.transcripts);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDatasetUUID, handleDataVisibility, sliceValue]);
+  }, [selectedDatasetUUID, handleDataVisibility]);
 
   // Encode the current view into a share blob (the base64url payload). Shared by
   // the share-link button and the save-view button. Null when no tissue is loaded.

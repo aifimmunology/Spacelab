@@ -65,7 +65,7 @@ export const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps>
   const linearGradient = React.useMemo(() => {
     const rgbaColors = colorRange.map(([r, g, b]) => `rgba(${r}, ${g}, ${b}, 1)`);
     return `linear-gradient(to right, ${rgbaColors.join(', ')})`;
-  }, [colorRange.map]);
+  }, []);
 
   // 2D Blended Gradient Setup (Mimics the bilinear interpolation)
   const blendedGradient = `

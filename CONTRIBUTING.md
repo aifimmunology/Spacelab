@@ -80,6 +80,12 @@ together.
   user-facing changes (maintainers handle version bumps).
 - Keep an eye on scale: tissues can carry 1M+ cells and millions of transcript
   points. `AGENTS.md` documents the performance review checklist we apply.
+- **Never bulk-edit React hook dependency arrays** (and never run
+  `biome check --write --unsafe`). The dependency arrays in this codebase are
+  curated by hand: deck.gl layer memos, once-guarded share-restore effects, and
+  intentionally extra or omitted triggers. Biome's `useExhaustiveDependencies`
+  rule is disabled in `biome.json` because its unsafe autofix once rewrote them
+  wholesale and caused a severe render-loop performance regression.
 
 ### Optional: local review hook
 

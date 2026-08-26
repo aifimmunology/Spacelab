@@ -1,4 +1,3 @@
-import type * as React from 'react';
 import { Box, Typography, ToggleButton, ToggleButtonGroup } from '@mui/material';
 
 export default function ViewCellsPolygonsAsToggle({

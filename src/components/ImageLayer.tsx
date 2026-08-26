@@ -306,7 +306,7 @@ export const useImageLayer = (
     // then lock that in — i.e. contrast/visibility leaking between tissues. Firing
     // only when omeTiffConfig changes keeps the seed aligned to the loaded tissue.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [omeTiffConfig, setChannelContrast, setActiveChannels]);
+  }, [omeTiffConfig]);
 
   // --- Shared-view restore (see utils/shareState.ts contract) ---
   // When opened from a ?share link for THIS dataset, overwrite the seed-if-empty

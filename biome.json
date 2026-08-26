@@ -13,6 +13,9 @@
       "*.json",
       "server.js",
       "!tests/fixtures/synthetic-data",
+      "!coverage",
+      "!playwright-report",
+      "!test-results",
       "!bun.lock"
     ]
   },
@@ -41,7 +44,7 @@
         "noNonNullAssertion": "off"
       },
       "correctness": {
-        "useExhaustiveDependencies": "warn"
+        "useExhaustiveDependencies": "off"
       }
     }
   },

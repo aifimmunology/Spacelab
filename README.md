@@ -290,10 +290,9 @@ Docker image on every change. It serves the app with hot module reload **and**
 serves your local data directory at the same origin (mirroring `server.js` in
 production), so the app loads real data while you edit.
 
-From the repo root:
+From the repo root (`bun install` first if you haven't already):
 
 ```bash
-bun install                                            # first time only
 DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
 ```
 
@@ -335,13 +334,19 @@ Every PR runs lint, typecheck, unit tests, Python tests, and a Docker build +
 Playwright e2e suite in CI (`.github/workflows/ci.yml`) — all jobs must pass
 before merge. Locally:
 
+| Layer | Command |
+| --- | --- |
+| Lint + format (JS/TS, Biome) | `bun run lint` — autofix with `bun run lint:fix` |
+| Typecheck (`tsc` over `src/` and tests) | `bun run typecheck` |
+| Unit + server tests (Vitest) | `bun run test` — coverage with `bun run test:coverage` |
+| Python lint (ruff) | `uvx ruff check .` |
+| Python pipeline tests (pytest) | `uv run --group dev pytest` |
+| E2E (Playwright) | `bun run build && bun run test:e2e` — first time: `bunx playwright install chromium` |
+
+Or everything the JS side of CI checks in one line:
+
 ```bash
-bun run lint            # Biome (JS/TS lint + format); bun run lint:fix to autofix
-bun run typecheck       # tsc over src/ and tests
-bun run test            # Vitest unit + server tests (bun run test:coverage for coverage)
-uvx ruff check .        # Python lint
-uv run --group dev pytest        # Python pipeline tests
-bun run build && bun run test:e2e   # Playwright e2e (first time: bunx playwright install chromium)
+bun run lint && bun run typecheck && bun run test
 ```
 
 The e2e suite and server tests run against the deterministic synthetic dataset

@@ -35,9 +35,7 @@ async function canvasShot(page: Page): Promise<Buffer> {
 async function openTissue(page: Page, name: string): Promise<void> {
   await page.goto('/');
   // scope to the tissue card containing this exact heading
-  const card = page
-    .locator('.MuiCard-root')
-    .filter({ has: page.getByText(name, { exact: true }) });
+  const card = page.locator('.MuiCard-root').filter({ has: page.getByText(name, { exact: true }) });
   await card.getByRole('button', { name: 'Load Tissue' }).click();
   // the viewer is up once the deck.gl canvas exists and the scale bar renders
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });

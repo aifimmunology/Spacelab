@@ -46,8 +46,7 @@ Key files: `src/{App.tsx, components/*, workers/*, utils/*, config/*}`.
 Because a single categorical recolor or resolution change can touch geometry for a million
 cells, the cost of a mistake is not "a little slow" — it is **hundreds of MB of transient
 allocation, multi-second GC pauses, or cells that silently never render**. Review with that
-scale in mind. Known prior findings are catalogued in `PERFORMANCE_FINDINGS.md` — check
-whether the change reintroduces, or fails to fix, anything there.
+scale in mind.
 
 ## Review checklist
 

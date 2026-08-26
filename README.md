@@ -270,6 +270,12 @@ The app opens at `http://localhost:3000/` and reloads on save. `DATA_DIR` must
 point to a `*_app_ready` directory (the same thing you mount into the container).
 If `DATA_DIR` is omitted the app still runs but shows no tissues.
 
+No data handy? The committed synthetic test dataset works out of the box:
+
+```bash
+DATA_DIR=tests/fixtures/synthetic-data bun run dev
+```
+
 > The data directory is served by a small dev-only Vite plugin (`serveDataDir`
 > in `vite.config.ts`). Production is unaffected — it uses `server.js`. Before
 > shipping, still verify with the real Docker build below, since that's what runs
@@ -293,6 +299,25 @@ environment that mimics this process:
 - Run the Bun dev environment as above on localhost:3000
 - Serve the iframe html file with `python3 -m http.server 8080`. Open localhost:8080 and navigate to 
   dev/iframe-test.html. This will open the app.
+
+## Testing
+
+Every PR runs lint, typecheck, unit tests, Python tests, and a Docker build +
+Playwright e2e suite in CI (`.github/workflows/ci.yml`). Locally:
+
+```bash
+bun run lint            # Biome (JS/TS lint + format)
+bun run typecheck       # tsc over src/ and tests
+bun run test            # Vitest unit + server tests (bun run test:coverage for coverage)
+uvx ruff check .        # Python lint
+uv run --group dev pytest        # Python pipeline tests
+bun run build && bun run test:e2e   # Playwright e2e against the synthetic fixture
+```
+
+The e2e suite and server tests run against the deterministic synthetic dataset
+committed at `tests/fixtures/synthetic-data/` (contract:
+`tests/fixtures/FIXTURE_CONTRACT.md`). See `CONTRIBUTING.md` for the full
+testing guide.
 
 ## Versions
 

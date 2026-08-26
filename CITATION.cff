@@ -1,0 +1,18 @@
+# Citation metadata for GitHub's "Cite this repository" widget.
+# TODO before publication: fill in the preferred-citation section with the
+# paper's final title, full author list, journal, year, and DOI.
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata below."
+title: "Spatial Data Explorer"
+type: software
+authors:
+  - name: "Allen Institute for Immunology"
+    city: Seattle
+    country: US
+repository-code: "https://github.com/aifimmunology/spatial-data-explorer"
+license: MIT
+keywords:
+  - spatial-transcriptomics
+  - xenium
+  - visualization
+  - deck.gl

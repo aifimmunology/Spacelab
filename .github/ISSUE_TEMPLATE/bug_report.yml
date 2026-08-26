@@ -1,0 +1,39 @@
+name: Bug report
+description: Something is broken or behaving unexpectedly
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Load tissue ...
+        2. Toggle ...
+        3. See error
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser + version, OS, app version (bottom-left of the viewer), and whether you ran the Docker image or the dev server.
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Dataset details
+      description: If data-related — data type (Xenium/Atera/CellDIVE), rough scale (cells/transcripts), and whether the synthetic fixture (tests/fixtures/synthetic-data) reproduces it.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console output
+      description: Any errors from the browser devtools console or the server log.
+      render: shell

@@ -5,14 +5,18 @@
 #
 # Bypass options:
 #   SPATIAL_REVIEW=0 git commit ...   # skip this review only
-#   git commit --no-verify ...        # skip all hooks
-
-
-echo "Running bun lint, typecheck, and tests"
-bun run lint && bun run typecheck && bun run test
-echo "Done."
+#   git commit --no-verify ...        # skips this review, but NOT the
+#                                     # lint/typecheck/test gate — that runs
+#                                     # from prepare-commit-msg, which git does
+#                                     # not skip under --no-verify.
 
 set -euo pipefail
+
+# Run the mandatory gate here as well, so a lint/type/test failure aborts in a
+# few seconds rather than after the (slow) review below. prepare-commit-msg
+# runs it again as the --no-verify safety net; at ~3s that is cheaper than
+# coordinating the two hooks through a marker file that could go stale.
+"$(cd "$(dirname "$0")" && pwd)/run-checks.sh"
 
 [ "${SPATIAL_REVIEW:-1}" = "0" ] && exit 0
 

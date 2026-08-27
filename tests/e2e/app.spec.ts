@@ -120,8 +120,7 @@ test.describe('tissue viewer', () => {
 
     const after = await canvasShot(page);
     expect(before.equals(after)).toBe(false);
-
-  })
+  });
 
   test('no console errors while loading a tissue', async ({ page }) => {
     const errors: string[] = [];

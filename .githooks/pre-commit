@@ -7,6 +7,11 @@
 #   SPATIAL_REVIEW=0 git commit ...   # skip this review only
 #   git commit --no-verify ...        # skip all hooks
 
+
+echo "Running bun lint, typecheck, and tests"
+bun run lint && bun run typecheck && bun run test
+echo "Done."
+
 set -euo pipefail
 
 [ "${SPATIAL_REVIEW:-1}" = "0" ] && exit 0

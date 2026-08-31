@@ -35,7 +35,7 @@ RUN_PIPELINE_PATH = '/home/workspace/spatial-data-explorer/batch_pipeline/run_pi
 STUDY_SPACE_UUID = 'fe996054-0efd-47f6-82c1-bae76149a7f8'
 
 DEPLOY_TEST_UUIDS = ['e6287d47-c4ec-4768-8f8a-9bbef6112e66', '11cf7f87-6009-43e7-a1a9-3b1ef682ea4d', '73240017-200e-40bf-b453-e2fefa65048a', '54cb4dfd-6d41-4351-8841-489a8d323493']
-
+STRESS_TEST_UUIDS = ['10ba72d9-90e8-4f04-9996-f01ddf0e03a9','d3d69926-fa80-4530-87be-51334dea516e','cd9893b6-0597-43c2-a510-1040a5d564e3']
 
 def get_git_info(path: str) -> dict:
     """Fetches the current Git branch and commit hash for deployment reproducibility.
@@ -293,11 +293,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--deploy-only", action="store_true", help='Use existint data to deploy test app, skipping processing')
+    ap.add_argument("--stress-test", action="store_true", help='Deploy test app with large data set for stress testing.')
     args = ap.parse_args()
 
     if not validate_account():
         raise Exception('You must be in the AIFI Internal account to run this script.')
 
+    if args.stress_test:
+        hp.cache_files(STRESS_TEST_UUIDS)
+        logger.info('Deploying app!!!')
+        title = generate_title('deploy-only-stress-test')
+        resp = deploy_app(title, STRESS_TEST_UUIDS)
+        logger.info(resp)
+        return
 
     if args.deploy_only:
         hp.cache_files(DEPLOY_TEST_UUIDS)

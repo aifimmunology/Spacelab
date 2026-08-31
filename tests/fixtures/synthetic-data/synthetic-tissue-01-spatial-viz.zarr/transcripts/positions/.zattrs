@@ -1,0 +1,25 @@
+{
+    "gene_names": [
+        "GENEA",
+        "GENEB",
+        "GENEC",
+        "GENED",
+        "GENEE",
+        "GENEF",
+        "GENEG",
+        "GENEH",
+        "GENEI",
+        "GENEJ",
+        "GENEK",
+        "GENEL",
+        "GENEM",
+        "GENEN",
+        "GENEO",
+        "GENEP",
+        "GENEQ",
+        "GENER",
+        "GENES",
+        "GENET"
+    ],
+    "info": "z.positions[i] contains flat array of x,y coordinates"
+}

@@ -1,0 +1,180 @@
+import type { COLOR_OPTIONS } from './constants';
+
+// general app
+export interface AppProps {
+  polygonData?: number[][];
+  autoHighlight?: boolean;
+  onTilesLoad?: () => void;
+}
+
+export type ColorOption = keyof typeof COLOR_OPTIONS;
+
+export type ActiveSelectionType = 'dataset-info' | 'tissue' | 'cells' | 'transcripts' | null;
+
+// data info layer
+export interface DataSetInfo {
+  major_version: number;
+  minor_version: number;
+  name?: string;
+  number_cells: number;
+  polygon_set_descriptions?: string[];
+  polygon_set_display_names?: string[];
+  polygon_set_names?: string[];
+  segmentation_methods?: string[];
+  spatial_units: string;
+}
+
+export interface DataSetTranscriptsInfo {
+  major_version: number;
+  minor_version: number;
+  name: string;
+  number_genes: number;
+  number_rnas: number;
+  spatial_units: string;
+}
+
+// image layer
+export interface Contrast {
+  min: number;
+  max: number;
+  defaultLower: number;
+  defaultUpper: number;
+}
+
+export interface Channel {
+  channel_number: number;
+  channel_name: string;
+  color: number[];
+  contrast: Contrast;
+  active?: boolean; // omero "active" flag — seeds the default displayed marker set
+}
+
+export interface TiffConfig {
+  physical_size_x: number;
+  channels: Channel[];
+  contrastFromManifest: boolean;
+}
+
+// yes yes, needs work :(
+export type OmeTiffDataType = {
+  data: any;
+  metadata: any;
+} | null;
+
+type RGB = [number, number, number];
+type ContrastLimits = [number, number];
+
+type ChannelSelection = {
+  z: number;
+  t: number;
+  c: number;
+};
+
+export type ChannelStateType = {
+  selections: ChannelSelection[];
+  colors: RGB[];
+  contrastLimits: ContrastLimits[];
+  channelsVisible: boolean[];
+} | null;
+
+export type SetChannelState = React.Dispatch<React.SetStateAction<ChannelStateType>>;
+
+// for DZI
+export type TilelayerDimensions = {
+  width: number;
+  height: number;
+  tileSize: number;
+};
+
+export interface ImageChannelSelections {
+  selections: Array<{
+    z: number;
+    t: number;
+    c: number;
+  }>;
+  colors: [number, number, number][];
+  contrastLimits: [number, number][];
+  channelsVisible: boolean[];
+}
+
+// cells layer
+export type CellAnnotationOptionType = {
+  label: string;
+  value: string;
+};
+
+export type PolygonPickingInfo = {
+  x: number;
+  y: number;
+  index: number;
+  layer: {
+    id: string;
+  };
+  [key: string]: any;
+};
+
+export type binaryPolygonDataType = {
+  [key: string]: {
+    positions: Float32Array;
+    startIndices: Uint32Array;
+    // Original cell index of each polygon in this buffer. Polygon index no
+    // longer equals cell index once the view-window cull drops cells, so
+    // per-cell coloring/tooltips must go through this mapping.
+    cellIndices: Uint32Array;
+    length: number;
+  };
+};
+
+export type CellAnnotationsColorMapType = {
+  [key: string]: [number, number, number];
+};
+
+export type CellsDataStateType = {
+  cellAnnotationsSelection: { label: string; value: string } | null; // the annotation from the cell annotaitons dropdown
+  cellAnnotationsCodes: Record<number, number[]>; // unique cell type codes as keys and indices of those cells as values
+  cellAnnotationsCats: string[]; // unique cell label strings to decode codes
+  annotationType?: 'categorical' | 'continuous'; // categorical (codes/categories) vs continuous (numeric array)
+  continuousValues?: Float32Array | null; // per-cell numeric values (cell-indexed) for continuous annotations
+  continuousRange?: [number, number] | null; // [min, max] of continuous values, ignoring NaN
+};
+
+export type polygonResolutionOptionsType = {
+  low: [number, number];
+  medium: [number, number];
+  high: [number, number];
+};
+
+export type PolygonResolutionLevelType = keyof polygonResolutionOptionsType;
+
+// What the user picked in the cells settings: a pinned level, or "auto" (the
+// default) which derives the level from the current zoom.
+export type PolygonResolutionModeType = 'auto' | PolygonResolutionLevelType;
+
+// World-space view rect as [minX, minY, maxX, maxY].
+export type WorldBounds = [number, number, number, number];
+
+// The geometry parameters actually handed to the polygon worker: the resolution
+// level in force, and the view rect to cull to (null = every cell).
+export type PolygonCullStateType = {
+  level: PolygonResolutionLevelType;
+  bounds: WorldBounds | null;
+};
+
+// transcripts layer
+export type TranscriptsDropdownSelectionType = {
+  label: string;
+  value: number;
+}[];
+
+export interface TranscriptInfo {
+  transcriptPositions: Float32Array;
+  transcriptQScores: Float32Array | Float64Array | Uint8Array;
+  transcriptIndex: number;
+  nTotalTranscripts: number;
+  nDownsampledTranscripts: number;
+  isDownsampled: boolean;
+}
+
+export type TranscriptsData = {
+  [transcriptName: string]: TranscriptInfo;
+};

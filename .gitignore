@@ -1,13 +1,13 @@
 # Dependencies
 node_modules/
 
-# Dev-server lockfile generated under the app source (the Docker build
-# regenerates its own lockfile from the merged package.json).
-home/workspace/bun.lock
-
 # Build output
 dist/
-home/workspace/dist/
+
+# Test output
+coverage/
+playwright-report/
+test-results/
 
 # Local env
 .env
@@ -15,8 +15,14 @@ home/workspace/dist/
 
 # Editor / OS cruft
 .DS_Store
+._*
 .last-review.md
 
 # Python
 __pycache__/
 *.py[cod]
+.ipynb_checkpoints/
+.venv/
+
+# Personal Claude Code settings (per-clone)
+.claude/settings.local.json

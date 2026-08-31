@@ -34,7 +34,7 @@ def qc_one(path):
     with tifffile.TiffFile(path) as t:
         ch = re.findall(r"<Channel [^>]*?Name=\"([^\"]*)\"", t.ome_metadata or "")
         levels = t.series[0].levels
-        sizes = [max(l.shape[-2:]) for l in levels]
+        sizes = [max(lvl.shape[-2:]) for lvl in levels]
         li = int(np.argmin([abs(s - TARGET_PX) for s in sizes]))
         arr = levels[li].asarray()
     print(f"{name}: {arr.shape[0]} channels at level {li} {arr.shape[-2:]}")

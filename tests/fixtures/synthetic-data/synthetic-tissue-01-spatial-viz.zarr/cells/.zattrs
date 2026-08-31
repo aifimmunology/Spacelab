@@ -1,0 +1,36 @@
+{
+    "X_gene_names": [
+        "GENEA",
+        "GENEB",
+        "GENEC",
+        "GENED",
+        "GENEE",
+        "GENEF",
+        "GENEG",
+        "GENEH",
+        "GENEI",
+        "GENEJ",
+        "GENEK",
+        "GENEL",
+        "GENEM",
+        "GENEN",
+        "GENEO",
+        "GENEP",
+        "GENEQ",
+        "GENER",
+        "GENES",
+        "GENET"
+    ],
+    "annotation_dropdown_options": [
+        "None",
+        "cell_type",
+        "score"
+    ],
+    "celltype_hierarchy": {},
+    "major_version": 6,
+    "minor_version": 2,
+    "name": "synthetic cells",
+    "number_cells": 300,
+    "polygon_offset": 50,
+    "spatial_units": "microns"
+}

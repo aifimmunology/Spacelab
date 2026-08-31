@@ -5,7 +5,6 @@ import time
 from datetime import datetime
 import subprocess
 import hisepy as hp
-import pandas as pd
 import  shutil
 import zipfile
 from pathlib import Path
@@ -192,7 +191,7 @@ def run_pipeline(anndata: str) -> str:
 
     # dry run test to fail fast
     command = ['python', RUN_PIPELINE_PATH, '--dry-run', 
-               f'--data-root', OUT_PATH, '--anndata', anndata]
+               '--data-root', OUT_PATH, '--anndata', anndata]
 
     result = subprocess.run(command, capture_output=True, text=True)
     logger.info(result.stdout)
@@ -200,7 +199,7 @@ def run_pipeline(anndata: str) -> str:
         logger.error(f"Error: {result.stderr}")
     
     # run full commnd 
-    full_cmd = ['python', RUN_PIPELINE_PATH, f'--data-root', OUT_PATH, '--anndata', anndata]
+    full_cmd = ['python', RUN_PIPELINE_PATH, '--data-root', OUT_PATH, '--anndata', anndata]
 
     result = subprocess.run(full_cmd, capture_output=True, text=True)
     logger.info(result.stdout)
@@ -263,7 +262,6 @@ def poll_upload_files(uuids: list[str]) -> list[str]:
     t0 = time.time()
     t1 = time.time()
     elapsed = t1 - t0
-    uploaded = False
     while elapsed < TIMEOUT:
         time.sleep(10*60)
         logger.info(uuids)
@@ -274,14 +272,63 @@ def poll_upload_files(uuids: list[str]) -> list[str]:
         return res
 
 
+def stage_app_dir() -> str:
+    '''Copy the app source into a home/workspace/ staging tree for HISE.
+
+    The repo used to keep the app under home/workspace/; it now uses a standard
+    root layout (src/, public/, index.html at the repo root). The HISE deckgl
+    template still receives one self-contained application directory, so stage
+    the app files into a temp dir shaped like the old layout.
+
+    Template behavior (confirmed from a Cloud Build log, 2026-08-26):
+    - it injects its OWN tsconfig/vite.config/server.js/Dockerfile and merges
+      ONLY the `dependencies` section of the uploaded package.json into its own
+      (merge_dependencies.js) — devDependencies and `overrides` are dropped
+    - its tsconfig compiles everything under src/, so test files must not ship
+    Therefore the staged package.json re-adds the @types packages tsc needs as
+    plain dependencies, and re-expresses the repo's deck.gl `overrides` pins as
+    direct dependencies (otherwise viv's loose ^9.1.0 peer ranges can float
+    @deck.gl/mesh-layers to an incompatible 9.3.x on the template's fresh
+    install — the known `phongMaterial` vite-build breakage).
+    '''
+    staging_root = os.path.join(OUT_PATH, 'deploy_staging')
+    app_dir = os.path.join(staging_root, 'home/workspace')
+    if os.path.exists(staging_root):
+        shutil.rmtree(staging_root)
+    os.makedirs(app_dir)
+    shutil.copytree(
+        os.path.join(REPO_PATH, 'src'),
+        os.path.join(app_dir, 'src'),
+        ignore=shutil.ignore_patterns('*.test.ts', '*.test.tsx', '*.spec.ts', '*.spec.tsx'),
+    )
+    shutil.copytree(os.path.join(REPO_PATH, 'public'), os.path.join(app_dir, 'public'))
+    shutil.copy2(os.path.join(REPO_PATH, 'index.html'), app_dir)
+
+    with open(os.path.join(REPO_PATH, 'package.json')) as f:
+        pkg = json.load(f)
+    deps = dict(pkg['dependencies'])
+    # deck.gl subtree pins (see `overrides` in the repo package.json)
+    deps.update(pkg.get('overrides', {}))
+    # type packages the template's tsc pass needs (it discards devDependencies)
+    for name in ('typescript', '@types/react', '@types/react-dom', '@types/node',
+                 '@types/file-saver'):
+        if name in pkg.get('devDependencies', {}):
+            deps[name] = pkg['devDependencies'][name]
+    with open(os.path.join(app_dir, 'package.json'), 'w') as f:
+        json.dump({'dependencies': deps}, f, indent=2)
+        f.write('\n')
+    return app_dir
+
+
 def deploy_app(title: str, uuids: list[str]) -> str:
     '''Deploy the app'''
+    app_dir = stage_app_dir()
     resp = hp.save_visualization_app(
         study_space_id=STUDY_SPACE_UUID,
         application_files=[],
-        title=title, 
-        application_dirs=[os.path.join(REPO_PATH,'home/workspace/')],
-        png_image=os.path.join(REPO_PATH, 'home/workspace/public/multi-tissue-page.png'),
+        title=title,
+        application_dirs=[app_dir + '/'],
+        png_image=os.path.join(REPO_PATH, 'docs/images/multi-tissue-page.png'),
         data_mount_path='fountain_of_data',
         data_source_file_ids=uuids,
         build_template_name='deckgl',
@@ -320,7 +367,7 @@ def main():
     # grab the data needed for the pipeline
     logger.info("Caching AnnData and Xenium outputs from HISE")
     anndata_path = cache_anndata()
-    xenium_tar_paths = cache_xenium_data()
+    cache_xenium_data()
     batch_ledger_path = generate_batch_ledger()
     alignment_files_path = get_alignment_files()
     additional_tiff_path = get_additional_tiff_images()

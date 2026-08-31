@@ -78,7 +78,7 @@ WORKDIR /app
 
 # omeconvert.py is invoked as `python omeconvert.py ...` from the working dir,
 # so both scripts must live together in WORKDIR.
-COPY prep_xenium_data.py omeconvert.py ./
+COPY prep_xenium_data.py xenium_utils.py omeconvert.py ./
 COPY entrypoint.sh ./
 RUN chmod +x ./entrypoint.sh
 

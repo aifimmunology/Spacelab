@@ -1,0 +1,115 @@
+{
+  "_comment": "Cross-language contract vectors for the Xenium cell-ID encoding (hex [0-9a-f] shifted to [a-p], zero-padded to 8 chars, '-<suffix>' appended). Consumed by src/utils/functions.test.ts (encodeCellIdToStr) and by the Python pipeline tests under tests/python (encode_int_to_cell_id / decode_cell_id_to_int in data/prep_xenium_data.py). Regenerate only if the encoding itself changes.",
+  "vectors": [
+    {
+      "int": 0,
+      "cellId": "aaaaaaaa-1",
+      "suffix": 1
+    },
+    {
+      "int": 1,
+      "cellId": "aaaaaaab-1",
+      "suffix": 1
+    },
+    {
+      "int": 15,
+      "cellId": "aaaaaaap-1",
+      "suffix": 1
+    },
+    {
+      "int": 16,
+      "cellId": "aaaaaaba-1",
+      "suffix": 1
+    },
+    {
+      "int": 255,
+      "cellId": "aaaaaapp-1",
+      "suffix": 1
+    },
+    {
+      "int": 4096,
+      "cellId": "aaaabaaa-1",
+      "suffix": 1
+    },
+    {
+      "int": 65535,
+      "cellId": "aaaapppp-1",
+      "suffix": 1
+    },
+    {
+      "int": 1437536272,
+      "cellId": "ffkpbaba-1",
+      "suffix": 1
+    },
+    {
+      "int": 4294967295,
+      "cellId": "pppppppp-1",
+      "suffix": 1
+    },
+    {
+      "int": 2746317213,
+      "cellId": "kdlbhjjn-1",
+      "suffix": 1
+    },
+    {
+      "int": 1181241943,
+      "cellId": "eggifcfh-1",
+      "suffix": 1
+    },
+    {
+      "int": 958682846,
+      "cellId": "djcefgno-1",
+      "suffix": 1
+    },
+    {
+      "int": 3163119785,
+      "cellId": "lmijgakj-1",
+      "suffix": 1
+    },
+    {
+      "int": 1812140441,
+      "cellId": "gmadbbjj-1",
+      "suffix": 1
+    },
+    {
+      "int": 127978094,
+      "cellId": "ahkamkgo-1",
+      "suffix": 1
+    },
+    {
+      "int": 939042955,
+      "cellId": "dhpikiil-1",
+      "suffix": 1
+    },
+    {
+      "int": 2340505846,
+      "cellId": "ilibeipg-1",
+      "suffix": 1
+    },
+    {
+      "int": 946785248,
+      "cellId": "digomloa-1",
+      "suffix": 1
+    },
+    {
+      "int": 2530876844,
+      "cellId": "jgnkbnkm-1",
+      "suffix": 1
+    },
+    {
+      "int": 3460967357,
+      "cellId": "moekclln-1",
+      "suffix": 1
+    },
+    {
+      "int": 2998485882,
+      "cellId": "lcljedhk-1",
+      "suffix": 1
+    },
+    {
+      "int": 305419896,
+      "cellId": "bcdefghi-7",
+      "suffix": 7
+    }
+  ]
+}

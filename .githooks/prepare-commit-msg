@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Mandatory lint/typecheck/test gate.
+#
+# This lives in prepare-commit-msg rather than pre-commit on purpose: git skips
+# pre-commit entirely under `git commit --no-verify`, but it still runs
+# prepare-commit-msg, and a non-zero exit here aborts the commit. This is the
+# only client-side hook that survives --no-verify.
+#
+# Bypass (deliberate, unlike a reflex --no-verify):
+#   SPATIAL_CHECKS=0 git commit ...
+set -euo pipefail
+
+MSG_SOURCE="${2:-}"
+
+# Merge and squash commits don't author new code; don't gate them.
+case "$MSG_SOURCE" in
+  merge | squash) exit 0 ;;
+esac
+
+HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+exec "$HOOK_DIR/run-checks.sh"

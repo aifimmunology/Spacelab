@@ -15,7 +15,7 @@ confirm a change actually ships. Do NOT substitute the dev server for this
 verification step.
 
 For fast day-to-day iteration (hot reload), there is a separate dev-server
-workflow — `cd home/workspace && DATA_DIR=<app_ready_dir> bun run dev` (see
+workflow — `DATA_DIR=<app_ready_dir> bun run dev` from the repo root (see
 "Local development" in the README). That's for editing; this Docker build is
 still the source of truth before shipping.
 

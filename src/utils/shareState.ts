@@ -395,7 +395,9 @@ export function parseImageSlice(value: unknown): ImageShareValue | null {
 }
 
 export type CellsRenderAs = 'solid' | 'outline';
-export type PolygonResolution = 'low' | 'medium' | 'high';
+// 'auto' derives the level from the zoom; the pinned levels predate it and still
+// restore as pinned so older links keep looking the way they were shared.
+export type PolygonResolution = 'auto' | 'low' | 'medium' | 'high';
 
 export interface CellsShareValue {
   annotation: string | null; // the cell-annotation dropdown value
@@ -419,7 +421,12 @@ export function parseCellsSlice(value: unknown): CellsShareValue | null {
   const opacity = asFiniteNumber(value.opacity);
   if (opacity !== undefined) out.opacity = opacity;
   if (renderAs === 'solid' || renderAs === 'outline') out.renderAs = renderAs;
-  if (resolution === 'low' || resolution === 'medium' || resolution === 'high')
+  if (
+    resolution === 'auto' ||
+    resolution === 'low' ||
+    resolution === 'medium' ||
+    resolution === 'high'
+  )
     out.resolution = resolution;
   const lineWidth = asFiniteNumber(value.lineWidth);
   if (lineWidth !== undefined) out.lineWidth = lineWidth;

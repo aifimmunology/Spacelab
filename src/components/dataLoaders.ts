@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import * as zarr from 'zarrita';
 import { ROOT_URL } from '../config/constants';
 
@@ -183,7 +183,12 @@ export const useDZIMetadata = (uuid: string | null) => {
   return { dimensions, loading, error };
 };
 
-export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
+// Cell polygon vertices for a dataset. `enabled` defers the fetch: the vertex
+// array is the largest single download in the app (~70 MB at 240k cells, ~200 MB
+// at 1M), so it is held back until the tissue image is up and the app is
+// interactive, then streamed in behind it. Callers must treat "not loaded yet"
+// as a normal state, not a loading gate.
+export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = true) => {
   const [obsKeysForPlottingAnnotations, setObsKeysForPlottingAnnotations] = useState<string[]>([]);
   const [polygonOffset, setPolygonOffset] = useState<number>(0);
   const [polygonCoords, setPolygonCoords] = useState<Float32Array>(new Float32Array());
@@ -191,8 +196,19 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
   const [loading, setLoading] = useState(false); // start false so welcome screen doesn't get stuck
   const [error, setError] = useState<string>();
 
+  // Clearing on uuid change is separate from the fetch effect below, which is
+  // gated on `enabled`: the previous tissue's vertices must be dropped the moment
+  // the selection changes, not whenever the new fetch happens to become eligible.
+  // Consumers key the polygon worker's geometry cache by uuid, so serving them
+  // the old array under the new uuid would cache the wrong dataset's geometry.
   useEffect(() => {
-    if (!uuid) return;
+    setPolygonCoords(new Float32Array());
+    setPolygonOffset(0);
+    setError(undefined);
+  }, [uuid]);
+
+  useEffect(() => {
+    if (!uuid || !enabled) return;
 
     let isMounted = true;
     setLoading(true);
@@ -243,9 +259,26 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null) => {
     return () => {
       isMounted = false;
     };
-  }, [ROOT_URL, uuid]);
+  }, [ROOT_URL, uuid, enabled]);
 
-  return { obsKeysForPlottingAnnotations, polygonOffset, polygonCoords, loading, error };
+  // Drop this hook's reference to the vertex array once the consumer has handed
+  // it to the polygon worker, which caches it for the dataset's lifetime. At 1M
+  // cells the array is ~200 MB, and holding it in both places doubles that for
+  // no reader — the cell count comes back from the worker. Safe against a
+  // StrictMode double-effect because the caller's effect closure keeps the array
+  // alive for its own re-run; only the React state reference is released.
+  const releasePolygonCoords = useCallback(() => {
+    setPolygonCoords((prev) => (prev.length > 0 ? new Float32Array() : prev));
+  }, []);
+
+  return {
+    obsKeysForPlottingAnnotations,
+    polygonOffset,
+    polygonCoords,
+    releasePolygonCoords,
+    loading,
+    error,
+  };
 };
 
 export const useTranscriptsData = (

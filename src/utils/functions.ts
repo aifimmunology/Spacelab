@@ -189,3 +189,84 @@ export const formatContinuousValue = (v: number): string => {
   if (abs >= 1000 || abs < 0.01) return v.toExponential(2);
   return Number(v.toPrecision(3)).toString();
 };
+
+// ---- Orthographic view-window geometry (cell-polygon culling) ----
+
+/** The zoom of an orthographic view state as a scalar (deck.gl allows a per-axis pair). */
+export const viewZoomScalar = (
+  detail: { zoom?: number | number[] } | null | undefined,
+): number | null => {
+  const zoom = detail?.zoom;
+  const z = Array.isArray(zoom) ? zoom[0] : zoom;
+  return typeof z === 'number' && Number.isFinite(z) ? z : null;
+};
+
+/**
+ * World-space [minX, minY, maxX, maxY] currently visible in an orthographic
+ * deck.gl view, given the canvas size in CSS pixels. Orthographic zoom is
+ * log2(pixels per world unit), so the visible extent is size / 2^zoom.
+ */
+export const viewportWorldBounds = (
+  detail: { target?: number[]; zoom?: number | number[] } | null | undefined,
+  width: number,
+  height: number,
+): [number, number, number, number] | null => {
+  const target = detail?.target;
+  if (!target || target.length < 2 || !(width > 0) || !(height > 0)) return null;
+  const zoom = detail?.zoom;
+  const zx = Array.isArray(zoom) ? zoom[0] : zoom;
+  const zy = Array.isArray(zoom) ? (zoom[1] ?? zoom[0]) : zoom;
+  if (typeof zx !== 'number' || !Number.isFinite(zx)) return null;
+  if (typeof zy !== 'number' || !Number.isFinite(zy)) return null;
+  const halfW = width / 2 / Math.pow(2, zx);
+  const halfH = height / 2 / Math.pow(2, zy);
+  return [target[0] - halfW, target[1] - halfH, target[0] + halfW, target[1] + halfH];
+};
+
+/** Grow a rect by `frac` of its own width/height, but never by less than `minPad`. */
+export const padBounds = (
+  bounds: [number, number, number, number],
+  frac: number,
+  minPad = 0,
+): [number, number, number, number] => {
+  const padX = Math.max((bounds[2] - bounds[0]) * frac, minPad);
+  const padY = Math.max((bounds[3] - bounds[1]) * frac, minPad);
+  return [bounds[0] - padX, bounds[1] - padY, bounds[2] + padX, bounds[3] + padY];
+};
+
+/** True when `inner` lies entirely within `outer`. */
+export const boundsContain = (
+  outer: [number, number, number, number],
+  inner: [number, number, number, number],
+): boolean =>
+  outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
+
+/**
+ * Resolution level for the current zoom: how many CSS pixels a typical cell
+ * covers on screen (its world-space extent scaled by 2^zoom), compared against
+ * the per-level thresholds. Zoomed way out -> low, zoomed in far -> high.
+ *
+ * `currentLevel` (the level in force) makes the boundaries sticky: a level is
+ * promoted the moment its threshold is met, but demoted only once the cell
+ * shrinks to `hysteresis` x the threshold it was admitted at. Without that,
+ * jitter around a boundary rebuilds geometry on every wobble. A zoom-out large
+ * enough to clear the band skips straight to the level it lands in.
+ */
+export const autoPolygonResolution = (
+  cellSizeWorld: number,
+  zoom: number,
+  thresholds: { medium: number; high: number },
+  currentLevel?: 'low' | 'medium' | 'high' | null,
+  hysteresis = 1,
+): 'low' | 'medium' | 'high' => {
+  const cellPx = cellSizeWorld * Math.pow(2, zoom);
+  const plain = cellPx >= thresholds.high ? 'high' : cellPx >= thresholds.medium ? 'medium' : 'low';
+  if (!currentLevel || currentLevel === plain) return plain;
+
+  const rank = { low: 0, medium: 1, high: 2 };
+  if (rank[plain] < rank[currentLevel]) {
+    const entry = currentLevel === 'high' ? thresholds.high : thresholds.medium;
+    if (cellPx >= entry * hysteresis) return currentLevel; // still inside the sticky band
+  }
+  return plain;
+};

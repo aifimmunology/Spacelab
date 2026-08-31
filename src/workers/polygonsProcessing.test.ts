@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { processPolygons } from './polygonsProcessing';
+import {
+  initGeometry,
+  buildCellGroup,
+  buildBinary,
+  deriveCenters,
+  buildGrid,
+  queryGrid,
+} from './polygonsProcessing';
 
 // Build a source buffer of `numPolys` polygons, each with `stride` floats,
 // filled with recognizable values: polygon p, float f → p * 1000 + f.
@@ -13,16 +20,23 @@ function makeCoords(numPolys: number, stride: number): Float32Array {
   return out;
 }
 
-describe('processPolygons', () => {
+// A tiny square polygon (4 vertices, stride 8) centered at (cx, cy).
+function squareAt(cx: number, cy: number, half = 1): number[] {
+  return [cx - half, cy - half, cx + half, cy - half, cx + half, cy + half, cx - half, cy + half];
+}
+
+// Geometry + groups in one call: the worker's INIT followed by SET_GROUPS.
+function setup(coords: Float32Array, stride: number, groups: Record<string, number[]> | 'all') {
+  const geom = initGeometry('test-uuid', coords, stride);
+  return { geom, groups: buildCellGroup(groups, geom.nCells) };
+}
+
+describe('buildBinary', () => {
   it('copies polygons exactly in high-resolution mode (nVerts === stride)', () => {
     const stride = 8; // 4 vertices per polygon
     const coords = makeCoords(3, stride);
-    const { result } = processPolygons({
-      polygonCoords: coords,
-      polygonOffset: stride,
-      resolutionLevel: [stride, 1],
-      separatedCellAnnotationsCodes: { 0: [0, 2] },
-    });
+    const { geom, groups } = setup(coords, stride, { 0: [0, 2] });
+    const { result } = buildBinary(geom, groups, [stride, 1], null);
 
     const group = result[0];
     expect(group.length).toBe(2);
@@ -31,17 +45,15 @@ describe('processPolygons', () => {
     expect(Array.from(group.positions.slice(stride))).toEqual([
       2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007,
     ]);
+    // each polygon maps back to its original cell index
+    expect(Array.from(group.cellIndices)).toEqual([0, 2]);
   });
 
   it('builds vertex startIndices with a sentinel total', () => {
     const stride = 8;
     const coords = makeCoords(4, stride);
-    const { result } = processPolygons({
-      polygonCoords: coords,
-      polygonOffset: stride,
-      resolutionLevel: [stride, 1],
-      separatedCellAnnotationsCodes: { a: [0, 1, 2] },
-    });
+    const { geom, groups } = setup(coords, stride, { a: [0, 1, 2] });
+    const { result } = buildBinary(geom, groups, [stride, 1], null);
 
     // 8 floats → 4 vertices per polygon
     expect(Array.from(result.a.startIndices)).toEqual([0, 4, 8, 12]);
@@ -52,12 +64,8 @@ describe('processPolygons', () => {
     const nVerts = 8; // 4 output vertices
     const step = 4; // every 2nd source vertex
     const coords = makeCoords(1, stride);
-    const { result } = processPolygons({
-      polygonCoords: coords,
-      polygonOffset: stride,
-      resolutionLevel: [nVerts, step],
-      separatedCellAnnotationsCodes: { 0: [0] },
-    });
+    const { geom, groups } = setup(coords, stride, { 0: [0] });
+    const { result } = buildBinary(geom, groups, [nVerts, step], null);
 
     const pos = Array.from(result[0].positions);
     // first point copied
@@ -72,36 +80,120 @@ describe('processPolygons', () => {
   it('is deterministic', () => {
     const stride = 16;
     const coords = makeCoords(5, stride);
-    const input = {
-      polygonCoords: coords,
-      polygonOffset: stride,
-      resolutionLevel: [8, 4] as [number, number],
-      separatedCellAnnotationsCodes: { 0: [0, 3], 1: [1, 2, 4] },
-    };
-    const a = processPolygons({ ...input, polygonCoords: coords.slice() });
-    const b = processPolygons({ ...input, polygonCoords: coords.slice() });
+    const groupSpec = { 0: [0, 3], 1: [1, 2, 4] };
+    const a = setup(coords.slice(), stride, groupSpec);
+    const b = setup(coords.slice(), stride, groupSpec);
+    const ra = buildBinary(a.geom, a.groups, [8, 4], null).result;
+    const rb = buildBinary(b.geom, b.groups, [8, 4], null).result;
     for (const key of ['0', '1']) {
-      expect(Array.from(a.result[key].positions)).toEqual(Array.from(b.result[key].positions));
-      expect(Array.from(a.result[key].startIndices)).toEqual(
-        Array.from(b.result[key].startIndices),
-      );
+      expect(Array.from(ra[key].positions)).toEqual(Array.from(rb[key].positions));
+      expect(Array.from(ra[key].startIndices)).toEqual(Array.from(rb[key].startIndices));
+      expect(Array.from(ra[key].cellIndices)).toEqual(Array.from(rb[key].cellIndices));
     }
   });
 
   it('skips empty annotation groups and lists all buffers for transfer', () => {
     const stride = 8;
     const coords = makeCoords(2, stride);
-    const { result, transferList } = processPolygons({
-      polygonCoords: coords,
-      polygonOffset: stride,
-      resolutionLevel: [stride, 1],
-      separatedCellAnnotationsCodes: { 0: [0], 1: [], 2: [1] },
-    });
+    const { geom, groups } = setup(coords, stride, { 0: [0], 1: [], 2: [1] });
+    const { result, transferList } = buildBinary(geom, groups, [stride, 1], null);
 
     expect(Object.keys(result).sort()).toEqual(['0', '2']);
-    // positions + startIndices per non-empty group
-    expect(transferList).toHaveLength(4);
+    // positions + startIndices + cellIndices per non-empty group
+    expect(transferList).toHaveLength(6);
     expect(transferList).toContain(result[0].positions.buffer);
     expect(transferList).toContain(result[2].startIndices.buffer);
+    expect(transferList).toContain(result[2].cellIndices.buffer);
+  });
+
+  it("builds every cell in one group for the 'all' sentinel", () => {
+    const stride = 8;
+    const coords = makeCoords(3, stride);
+    const { geom, groups } = setup(coords, stride, 'all');
+    const { result } = buildBinary(geom, groups, [stride, 1], null);
+
+    expect(Object.keys(result)).toEqual(['0']);
+    expect(result[0].length).toBe(3);
+    expect(Array.from(result[0].cellIndices)).toEqual([0, 1, 2]);
+  });
+
+  it('culls to the view bounds and keeps cellIndices pointing at original cells', () => {
+    const stride = 8;
+    // cells at x = 0, 10, 20, 30 (y = 0)
+    const coords = new Float32Array(
+      [squareAt(0, 0), squareAt(10, 0), squareAt(20, 0), squareAt(30, 0)].flat(),
+    );
+    const { geom, groups } = setup(coords, stride, 'all');
+    const { result } = buildBinary(geom, groups, [stride, 1], [5, -5, 25, 5]);
+
+    // only the cells centered at 10 and 20 are inside the rect
+    expect(result[0].length).toBe(2);
+    expect(Array.from(result[0].cellIndices).sort((a, b) => a - b)).toEqual([1, 2]);
+  });
+
+  it('ignores cells outside every group (cellGroup = -1)', () => {
+    const stride = 8;
+    const coords = makeCoords(3, stride);
+    const { geom, groups } = setup(coords, stride, { 0: [1] });
+    const { result } = buildBinary(geom, groups, [stride, 1], null);
+
+    expect(result[0].length).toBe(1);
+    expect(Array.from(result[0].cellIndices)).toEqual([1]);
+  });
+});
+
+describe('deriveCenters', () => {
+  it('computes bbox centers and the mean extent', () => {
+    const stride = 8;
+    const coords = new Float32Array([...squareAt(5, 5, 2), ...squareAt(20, -10, 4)]);
+    const { centerX, centerY, cellSizeWorld } = deriveCenters(coords, stride, 2);
+
+    expect(Array.from(centerX)).toEqual([5, 20]);
+    expect(Array.from(centerY)).toEqual([5, -10]);
+    // extents 4 and 8 → mean 6
+    expect(cellSizeWorld).toBe(6);
+  });
+
+  it('skips non-finite vertices and marks all-NaN cells with a NaN center', () => {
+    const stride = 8;
+    const good = squareAt(5, 5, 2);
+    const bad = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN];
+    const coords = new Float32Array([...good, ...bad]);
+    const { centerX, centerY, cellSizeWorld } = deriveCenters(coords, stride, 2);
+
+    expect(centerX[0]).toBe(5);
+    expect(Number.isNaN(centerX[1])).toBe(true);
+    expect(Number.isNaN(centerY[1])).toBe(true);
+    // the NaN cell is excluded from the mean, not propagated into it
+    expect(cellSizeWorld).toBe(4);
+  });
+});
+
+describe('buildGrid / queryGrid', () => {
+  it('returns exactly the cells whose center lies inside the rect', () => {
+    const n = 100;
+    const centerX = new Float32Array(n);
+    const centerY = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      centerX[i] = i % 10; // 10x10 lattice, coordinates 0..9
+      centerY[i] = Math.floor(i / 10);
+    }
+    const grid = buildGrid(centerX, centerY, n);
+    const hits = queryGrid(grid, centerX, centerY, [2, 3, 4.5, 5.5]);
+
+    const expected: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const x = centerX[i];
+      const y = centerY[i];
+      if (x >= 2 && x <= 4.5 && y >= 3 && y <= 5.5) expected.push(i);
+    }
+    expect(Array.from(hits).sort((a, b) => a - b)).toEqual(expected);
+  });
+
+  it('handles a rect entirely outside the data', () => {
+    const centerX = new Float32Array([0, 1, 2]);
+    const centerY = new Float32Array([0, 1, 2]);
+    const grid = buildGrid(centerX, centerY, 3);
+    expect(queryGrid(grid, centerX, centerY, [100, 100, 200, 200]).length).toBe(0);
   });
 });

@@ -304,6 +304,14 @@ describe('cells slice guard', () => {
     });
   });
 
+  it("accepts the zoom-driven 'auto' resolution (the default written by new links)", () => {
+    expect(parseCellsSlice({ annotation: null, hidden: [], resolution: 'auto' })).toEqual({
+      annotation: null,
+      hidden: [],
+      resolution: 'auto',
+    });
+  });
+
   it('drops malformed optional settings but keeps the core fields', () => {
     expect(
       parseCellsSlice({

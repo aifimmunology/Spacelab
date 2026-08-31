@@ -1,101 +1,336 @@
 // Pure polygon-geometry processing used by polygons.worker.ts.
 // Kept free of worker globals so it can be unit-tested directly.
+//
+// The worker caches a dataset's geometry (keyed by uuid) and the caller then
+// drives rebuilds with small parameter-only messages. That matters because
+// rebuilds are triggered by pan/zoom, not just by annotation changes:
+// re-posting polygonCoords would structured-clone ~50 MB per rebuild for a
+// 240k-cell dataset (~200 MB at 1M cells).
+//
+// A uniform grid over per-cell polygon bbox centers lets a rebuild emit only
+// the cells inside the current (padded) view rect, so medium/high resolution
+// never uploads the whole tissue's vertices to the GPU. Centers are derived
+// from the vertices already in hand rather than fetched from cells/obs
+// (x_centroid/y_centroid) — same information, no extra server trip.
 
-export interface PolygonsInput {
-  /** Flat [x0, y0, x1, y1, ...] vertex coordinates for ALL cells. */
+export interface Grid {
+  minX: number;
+  minY: number;
+  cellW: number;
+  cellH: number;
+  nx: number;
+  ny: number;
+  binStart: Uint32Array; // length nx*ny + 1
+  order: Uint32Array; // cell indices sorted by bin
+}
+
+export interface GeomCache {
+  uuid: string;
   polygonCoords: Float32Array;
-  /** The stride of the source array (floats per polygon). */
   polygonOffset: number;
-  /** [target float count per polygon, source step size]. */
-  resolutionLevel: [number, number];
-  /** Cell indices bucketed by annotation code. */
-  separatedCellAnnotationsCodes: Record<string, number[]>;
+  nCells: number;
+  centerX: Float32Array;
+  centerY: Float32Array;
+  cellSizeWorld: number; // mean polygon bbox extent, in world units
+  grid: Grid;
+}
+
+export interface GroupsCache {
+  keys: string[];
+  // cell index -> group ordinal into `keys`, or -1 for cells in no group.
+  // null means "every cell belongs to the single group keys[0]".
+  cellGroup: Int32Array | null;
 }
 
 export interface PolygonsGroupResult {
   positions: Float32Array;
   startIndices: Uint32Array;
+  // Original cell index of each polygon in this buffer. Polygon index no longer
+  // equals cell index once the view-window cull drops cells, so per-cell
+  // coloring/tooltips must go through this mapping.
+  cellIndices: Uint32Array;
   length: number;
 }
 
-export function processPolygons({
-  polygonCoords,
-  polygonOffset,
-  resolutionLevel,
-  separatedCellAnnotationsCodes,
-}: PolygonsInput): {
+// Per-cell polygon bbox centers + the mean bbox extent (used by the caller to
+// map zoom level -> on-screen cell size -> resolution level).
+//
+// Non-finite vertices are skipped rather than propagated: a single NaN in the
+// source array would otherwise make the mean extent NaN, and a NaN center makes
+// a cell invisible to every view-rect query. A cell with no finite vertex at all
+// gets a NaN center (so culling skips just that cell) and is left out of the mean.
+export const deriveCenters = (coords: Float32Array, offset: number, nCells: number) => {
+  const centerX = new Float32Array(nCells);
+  const centerY = new Float32Array(nCells);
+  let extentSum = 0;
+  let finiteCells = 0;
+
+  for (let i = 0; i < nCells; i++) {
+    const start = i * offset;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let k = 0; k < offset; k += 2) {
+      const x = coords[start + k];
+      const y = coords[start + k + 1];
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    if (minX === Infinity) {
+      centerX[i] = NaN;
+      centerY[i] = NaN;
+      continue;
+    }
+    centerX[i] = (minX + maxX) / 2;
+    centerY[i] = (minY + maxY) / 2;
+    extentSum += Math.max(maxX - minX, maxY - minY);
+    finiteCells++;
+  }
+
+  return { centerX, centerY, cellSizeWorld: finiteCells > 0 ? extentSum / finiteCells : 0 };
+};
+
+// Uniform grid, counting-sorted so a view-rect query is a scan of the bins it
+// overlaps. Bins are sized for ~64 cells each and kept roughly square.
+export const buildGrid = (centerX: Float32Array, centerY: Float32Array, nCells: number): Grid => {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < nCells; i++) {
+    const x = centerX[i];
+    const y = centerY[i];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue; // cell with no finite vertex
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    minY = 0;
+    maxX = 1;
+    maxY = 1;
+  }
+
+  const w = maxX - minX || 1;
+  const h = maxY - minY || 1;
+  const targetBins = Math.max(1, Math.ceil(nCells / 64));
+  const nx = Math.max(1, Math.round(Math.sqrt((targetBins * w) / h)));
+  const ny = Math.max(1, Math.ceil(targetBins / nx));
+  const cellW = w / nx;
+  const cellH = h / ny;
+  const nBins = nx * ny;
+
+  const binOf = (i: number) => {
+    let ix = Math.floor((centerX[i] - minX) / cellW);
+    let iy = Math.floor((centerY[i] - minY) / cellH);
+    if (ix < 0) ix = 0;
+    else if (ix >= nx) ix = nx - 1;
+    if (iy < 0) iy = 0;
+    else if (iy >= ny) iy = ny - 1;
+    return iy * nx + ix;
+  };
+
+  const binStart = new Uint32Array(nBins + 1);
+  for (let i = 0; i < nCells; i++) binStart[binOf(i) + 1]++;
+  for (let b = 0; b < nBins; b++) binStart[b + 1] += binStart[b];
+
+  const cursor = binStart.slice(0, nBins);
+  const order = new Uint32Array(nCells);
+  for (let i = 0; i < nCells; i++) order[cursor[binOf(i)]++] = i;
+
+  return { minX, minY, cellW, cellH, nx, ny, binStart, order };
+};
+
+// Cell indices whose bbox center falls inside [minX, minY, maxX, maxY].
+export const queryGrid = (
+  g: Grid,
+  centerX: Float32Array,
+  centerY: Float32Array,
+  bounds: [number, number, number, number],
+): Uint32Array => {
+  const [minX, minY, maxX, maxY] = bounds;
+  const clampX = (v: number) => (v < 0 ? 0 : v >= g.nx ? g.nx - 1 : v);
+  const clampY = (v: number) => (v < 0 ? 0 : v >= g.ny ? g.ny - 1 : v);
+  const ix0 = clampX(Math.floor((minX - g.minX) / g.cellW));
+  const ix1 = clampX(Math.floor((maxX - g.minX) / g.cellW));
+  const iy0 = clampY(Math.floor((minY - g.minY) / g.cellH));
+  const iy1 = clampY(Math.floor((maxY - g.minY) / g.cellH));
+
+  let capacity = 0;
+  for (let iy = iy0; iy <= iy1; iy++) {
+    const rowBase = iy * g.nx;
+    capacity += g.binStart[rowBase + ix1 + 1] - g.binStart[rowBase + ix0];
+  }
+
+  const out = new Uint32Array(capacity);
+  let m = 0;
+  for (let iy = iy0; iy <= iy1; iy++) {
+    const rowBase = iy * g.nx;
+    const from = g.binStart[rowBase + ix0];
+    const to = g.binStart[rowBase + ix1 + 1];
+    for (let p = from; p < to; p++) {
+      const i = g.order[p];
+      const x = centerX[i];
+      const y = centerY[i];
+      if (x >= minX && x <= maxX && y >= minY && y <= maxY) out[m++] = i;
+    }
+  }
+  // Bins are row-contiguous, so the scan above walks whole rows of the grid and
+  // needs the exact per-cell test to drop the columns outside the rect.
+  return out.subarray(0, m);
+};
+
+// The full per-dataset geometry cache: cell count, bbox centers, mean extent,
+// and the culling grid, all derived from the flat vertex array.
+export const initGeometry = (
+  uuid: string,
+  polygonCoords: Float32Array,
+  polygonOffset: number,
+): GeomCache => {
+  const nCells = polygonOffset > 0 ? Math.round(polygonCoords.length / polygonOffset) : 0;
+  const { centerX, centerY, cellSizeWorld } = deriveCenters(polygonCoords, polygonOffset, nCells);
+  return {
+    uuid,
+    polygonCoords,
+    polygonOffset,
+    nCells,
+    centerX,
+    centerY,
+    cellSizeWorld,
+    grid: buildGrid(centerX, centerY, nCells),
+  };
+};
+
+// The cell→group mapping for one slot. 'all' is the sentinel for "every cell in
+// one group" (continuous annotations / the base geometry) — sending 1M explicit
+// indices for that would be pure waste.
+export const buildCellGroup = (
+  groups: Record<string, number[]> | 'all',
+  nCells: number,
+): GroupsCache => {
+  if (groups === 'all') return { keys: ['0'], cellGroup: null };
+  const keys = Object.keys(groups);
+  const cellGroup = new Int32Array(nCells).fill(-1);
+  keys.forEach((key, ord) => {
+    const indices = groups[key];
+    for (let i = 0; i < indices.length; i++) {
+      const cell = indices[i];
+      if (cell >= 0 && cell < nCells) cellGroup[cell] = ord;
+    }
+  });
+  return { keys, cellGroup };
+};
+
+// Copy one polygon's vertices into the destination buffer, downsampling to
+// nVerts floats. Unchanged from the original single-resolution implementation.
+export const writePolygon = (
+  coords: Float32Array,
+  srcStart: number,
+  polygonOffset: number,
+  positions: Float32Array,
+  dstStart: number,
+  nVerts: number,
+  step: number,
+) => {
+  if (nVerts === polygonOffset) {
+    // "High": target size equals source size, so copy verbatim (faster, exact).
+    positions.set(coords.subarray(srcStart, srcStart + polygonOffset), dstStart);
+    return;
+  }
+
+  // first point
+  positions[dstStart] = coords[srcStart];
+  positions[dstStart + 1] = coords[srcStart + 1];
+
+  // middle points, without reading past the source polygon or writing past dst
+  let j = 2;
+  for (let k = step; j < nVerts - 2 && k < polygonOffset - 2; k += step, j += 2) {
+    positions[dstStart + j] = coords[srcStart + k];
+    positions[dstStart + j + 1] = coords[srcStart + k + 1];
+  }
+
+  // close the polygon (last point matches the first)
+  positions[dstStart + nVerts - 2] = positions[dstStart];
+  positions[dstStart + nVerts - 1] = positions[dstStart + 1];
+};
+
+export const buildBinary = (
+  cache: GeomCache,
+  groups: GroupsCache,
+  resolutionLevel: [number, number],
+  viewBounds: [number, number, number, number] | null,
+): {
   result: Record<string, PolygonsGroupResult>;
   transferList: ArrayBuffer[];
-} {
-  // resolutionLevel[0] is the target FLOAT count
-  // resolutionLevel[1] is the step size
+} => {
   const nVerts = resolutionLevel[0];
   const step = resolutionLevel[1];
+  const vertexCountPerPoly = nVerts / 2;
+
+  const candidates = viewBounds
+    ? queryGrid(cache.grid, cache.centerX, cache.centerY, viewBounds)
+    : null;
+  const nCandidates = candidates ? candidates.length : cache.nCells;
+
+  const { keys, cellGroup } = groups;
+  const nGroups = keys.length;
+
+  // Two passes so each group's buffers are allocated exactly once.
+  const counts = new Uint32Array(nGroups);
+  for (let t = 0; t < nCandidates; t++) {
+    const cell = candidates ? candidates[t] : t;
+    const ord = cellGroup ? cellGroup[cell] : 0;
+    if (ord >= 0) counts[ord]++;
+  }
 
   const result: Record<string, PolygonsGroupResult> = {};
   const transferList: ArrayBuffer[] = [];
+  const filled = new Uint32Array(nGroups);
 
-  // Iterate over each annotation group
-  const entries = Object.entries(separatedCellAnnotationsCodes);
+  for (let ord = 0; ord < nGroups; ord++) {
+    const n = counts[ord];
+    if (n === 0) continue;
+    const startIndices = new Uint32Array(n + 1);
+    for (let i = 0; i <= n; i++) startIndices[i] = i * vertexCountPerPoly;
+    result[keys[ord]] = {
+      positions: new Float32Array(n * nVerts),
+      startIndices,
+      cellIndices: new Uint32Array(n),
+      length: n,
+    };
+  }
 
-  for (const [key, indices] of entries) {
-    const numCells = indices.length;
-    if (numCells === 0) continue;
+  for (let t = 0; t < nCandidates; t++) {
+    const cell = candidates ? candidates[t] : t;
+    const ord = cellGroup ? cellGroup[cell] : 0;
+    if (ord < 0) continue;
+    const bucket = result[keys[ord]];
+    if (!bucket) continue;
+    const slotIndex = filled[ord]++;
+    bucket.cellIndices[slotIndex] = cell;
+    writePolygon(
+      cache.polygonCoords,
+      cell * cache.polygonOffset,
+      cache.polygonOffset,
+      bucket.positions,
+      slotIndex * nVerts,
+      nVerts,
+      step,
+    );
+  }
 
-    // Create buffers
-    const positions = new Float32Array(numCells * nVerts);
-
-    // DeckGL startIndices expects VERTEX indices (floats / 2)
-    const startIndices = new Uint32Array(numCells + 1);
-    const vertexCountPerPoly = nVerts / 2;
-
-    for (let i = 0; i < numCells; i++) {
-      const originalCellIndex = indices[i];
-
-      // Pointers
-      const srcStart = originalCellIndex * polygonOffset;
-      const dstStart = i * nVerts;
-
-      // Check if we are in "High" resolution mode.
-      // If the target size (nVerts) equals the source size (polygonOffset),
-      // we copy the raw data directly using .set() (much faster, exact copy).
-      if (nVerts === polygonOffset) {
-        // Create a view of the source data for this specific polygon
-        const sourceView = polygonCoords.subarray(srcStart, srcStart + polygonOffset);
-        // Copy directly into the destination buffer
-        positions.set(sourceView, dstStart);
-      } else {
-        // --- DOWNSAMPLING LOGIC (Low/Medium) ---
-
-        // first point
-        positions[dstStart] = polygonCoords[srcStart];
-        positions[dstStart + 1] = polygonCoords[srcStart + 1];
-
-        // middle points (Downsampling loop)
-        let j = 2;
-        // Ensure we don't read past the source polygon or write past the destination
-        for (let k = step; j < nVerts - 2 && k < polygonOffset - 2; k += step, j += 2) {
-          positions[dstStart + j] = polygonCoords[srcStart + k];
-          positions[dstStart + j + 1] = polygonCoords[srcStart + k + 1];
-        }
-
-        // close polygon (Force the last point to match the first)
-        positions[dstStart + nVerts - 2] = positions[dstStart];
-        positions[dstStart + nVerts - 1] = positions[dstStart + 1];
-      }
-
-      // Set the start index (Vertex Index) for this path
-      startIndices[i] = i * vertexCountPerPoly;
-    }
-
-    // Sentinel value (total vertices)
-    startIndices[numCells] = numCells * vertexCountPerPoly;
-
-    result[key] = { positions, startIndices, length: numCells };
-
-    transferList.push(positions.buffer);
-    transferList.push(startIndices.buffer);
+  for (const key in result) {
+    // Transferred, not cloned: these buffers were built here and are handed off.
+    transferList.push(result[key].positions.buffer as ArrayBuffer);
+    transferList.push(result[key].startIndices.buffer as ArrayBuffer);
+    transferList.push(result[key].cellIndices.buffer as ArrayBuffer);
   }
 
   return { result, transferList };
-}
+};

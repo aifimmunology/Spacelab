@@ -13,6 +13,11 @@ import {
   separateGroups,
   sumCellCountsOfVisibleGroups,
   formatContinuousValue,
+  viewZoomScalar,
+  viewportWorldBounds,
+  padBounds,
+  boundsContain,
+  autoPolygonResolution,
 } from './functions';
 import cellIdVectors from '../../tests/fixtures/cell_id_vectors.json';
 
@@ -206,5 +211,99 @@ describe('formatContinuousValue', () => {
     expect(formatContinuousValue(0.01)).toBe('0.01');
     expect(formatContinuousValue(1.23456)).toBe('1.23');
     expect(formatContinuousValue(2.5)).toBe('2.5');
+  });
+});
+
+describe('viewZoomScalar', () => {
+  it('returns a finite scalar zoom as-is', () => {
+    expect(viewZoomScalar({ zoom: -2.5 })).toBe(-2.5);
+  });
+
+  it('takes the x component of a per-axis zoom pair', () => {
+    expect(viewZoomScalar({ zoom: [-1, -3] })).toBe(-1);
+  });
+
+  it('returns null for a missing or non-finite zoom', () => {
+    expect(viewZoomScalar(null)).toBeNull();
+    expect(viewZoomScalar({})).toBeNull();
+    expect(viewZoomScalar({ zoom: NaN })).toBeNull();
+  });
+});
+
+describe('viewportWorldBounds', () => {
+  it('computes the visible world rect from target, zoom, and canvas size', () => {
+    // zoom 0 → 1 px per world unit, so an 800x600 canvas sees 800x600 world units
+    expect(viewportWorldBounds({ target: [100, 200], zoom: 0 }, 800, 600)).toEqual([
+      -300, -100, 500, 500,
+    ]);
+    // zoom 1 → 2 px per world unit → half the extent
+    expect(viewportWorldBounds({ target: [0, 0], zoom: 1 }, 800, 600)).toEqual([
+      -200, -150, 200, 150,
+    ]);
+  });
+
+  it('supports a per-axis zoom pair', () => {
+    expect(viewportWorldBounds({ target: [0, 0], zoom: [1, 0] }, 800, 600)).toEqual([
+      -200, -300, 200, 300,
+    ]);
+  });
+
+  it('returns null without a target, zoom, or positive canvas size', () => {
+    expect(viewportWorldBounds(null, 800, 600)).toBeNull();
+    expect(viewportWorldBounds({ target: [0, 0] }, 800, 600)).toBeNull();
+    expect(viewportWorldBounds({ zoom: 0 }, 800, 600)).toBeNull();
+    expect(viewportWorldBounds({ target: [0, 0], zoom: 0 }, 0, 600)).toBeNull();
+  });
+});
+
+describe('padBounds', () => {
+  it('grows the rect by a fraction of its own size', () => {
+    expect(padBounds([0, 0, 100, 50], 0.1)).toEqual([-10, -5, 110, 55]);
+  });
+
+  it('never pads by less than minPad', () => {
+    expect(padBounds([0, 0, 10, 10], 0.1, 40)).toEqual([-40, -40, 50, 50]);
+  });
+});
+
+describe('boundsContain', () => {
+  it('is true only when inner lies entirely within outer', () => {
+    expect(boundsContain([0, 0, 10, 10], [1, 1, 9, 9])).toBe(true);
+    expect(boundsContain([0, 0, 10, 10], [0, 0, 10, 10])).toBe(true);
+    expect(boundsContain([0, 0, 10, 10], [-1, 1, 9, 9])).toBe(false);
+    expect(boundsContain([0, 0, 10, 10], [1, 1, 9, 11])).toBe(false);
+  });
+});
+
+describe('autoPolygonResolution', () => {
+  const thresholds = { medium: 5, high: 24 };
+
+  it('picks the level from the on-screen cell size (extent x 2^zoom)', () => {
+    // 40 world units at zoom -4 → 2.5 px → low
+    expect(autoPolygonResolution(40, -4, thresholds)).toBe('low');
+    // 40 at zoom -3 → 5 px → medium
+    expect(autoPolygonResolution(40, -3, thresholds)).toBe('medium');
+    // 40 at zoom 0 → 40 px → high
+    expect(autoPolygonResolution(40, 0, thresholds)).toBe('high');
+  });
+
+  it('promotes immediately at a threshold regardless of the current level', () => {
+    expect(autoPolygonResolution(40, 0, thresholds, 'low', 0.75)).toBe('high');
+  });
+
+  it('holds the current level inside the sticky band on the way down', () => {
+    // 40 x 2^-3.2 ≈ 4.35 px: below medium's 5 px entry but above 5 x 0.75
+    expect(autoPolygonResolution(40, -3.2, thresholds, 'medium', 0.75)).toBe('medium');
+    // without a current level the same size resolves to low
+    expect(autoPolygonResolution(40, -3.2, thresholds)).toBe('low');
+  });
+
+  it('demotes once the cell shrinks past the hysteresis fraction', () => {
+    // 40 x 2^-3.5 ≈ 3.5 px < 5 x 0.75 → the band no longer holds
+    expect(autoPolygonResolution(40, -3.5, thresholds, 'medium', 0.75)).toBe('low');
+  });
+
+  it('skips straight past the band on a large zoom-out', () => {
+    expect(autoPolygonResolution(40, -6, thresholds, 'high', 0.75)).toBe('low');
   });
 });

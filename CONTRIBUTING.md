@@ -1,7 +1,7 @@
 # Contributing
 
 Thanks for your interest in improving the Spatial Data Explorer! This guide
-covers the development setup, the test layers, and what we expect in a PR.
+covers the development setup, the test layers, and what is expected in a PR.
 
 ## Development setup
 
@@ -31,10 +31,14 @@ prep pipeline — see the README.)
 - `src/` — the React + deck.gl app (Vite). `public/`, `index.html` at the root.
 - `server.js` — the production Express server (serves `dist/` + `DATA_DIR`).
 - `data/`, `batch_pipeline/` — the Python data-prep pipeline.
-- `tests/` — cross-cutting tests and fixtures (see below); unit tests are
+- `tests/` — High-level tests and fixtures (see below); unit tests are
   colocated with the code (`src/**/*.test.ts`).
 
 ## Testing
+
+Each commit runs simple linting, typechecks, and light-weight unit tests. A reviewer agent is also 
+called to review the diff (see AGENTS.md). The reviewer agent can be bybassed using `--no-verify` 
+when commiting. 
 
 Every PR runs lint, typecheck, unit tests, Python tests, and a Docker build +
 e2e suite in CI — all of them must pass. Locally:
@@ -63,17 +67,9 @@ uv run --group dev python tests/fixtures/generate_fixture.py
 
 The fixture is capped at 10 MB (enforced by a test) — keep it small.
 
-### The cell-ID contract
-
-The Xenium cell-ID encoding is implemented twice — `src/utils/functions.ts`
-(app) and `data/xenium_utils.py` (pipeline) — and locked together by the shared
-vectors in `tests/fixtures/cell_id_vectors.json`, exercised from both vitest
-and pytest. If you touch the encoding, both sides and the vectors must move
-together.
-
 ## Pull requests
 
-- Target the `development` branch.
+- Target the `stage` branch.
 - Add or update tests for any behavior you change; new pure logic should come
   with unit tests.
 - Add a `CHANGELOG.md` bullet under the current `### X.Y.Z` heading for
@@ -100,5 +96,4 @@ Skip it any time with `SPATIAL_REVIEW=0 git commit ...` or `--no-verify`.
 
 ## Reporting issues
 
-Use the issue templates. For suspected security problems, see `SECURITY.md`
-instead of opening a public issue.
+Use the issue templates to submit a new issue.

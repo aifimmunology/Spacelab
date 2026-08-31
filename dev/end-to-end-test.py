@@ -285,7 +285,6 @@ def stage_app_dir() -> str:
       ONLY the `dependencies` section of the uploaded package.json into its own
       (merge_dependencies.js) — devDependencies and `overrides` are dropped
     - its tsconfig compiles everything under src/, so test files must not ship
-    - its server.js serves /dataset_config.json, which must exist in the dir
     Therefore the staged package.json re-adds the @types packages tsc needs as
     plain dependencies, and re-expresses the repo's deck.gl `overrides` pins as
     direct dependencies (otherwise viv's loose ^9.1.0 peer ranges can float
@@ -303,8 +302,7 @@ def stage_app_dir() -> str:
         ignore=shutil.ignore_patterns('*.test.ts', '*.test.tsx', '*.spec.ts', '*.spec.tsx'),
     )
     shutil.copytree(os.path.join(REPO_PATH, 'public'), os.path.join(app_dir, 'public'))
-    for f in ('index.html', 'dataset_config.json'):
-        shutil.copy2(os.path.join(REPO_PATH, f), app_dir)
+    shutil.copy2(os.path.join(REPO_PATH, 'index.html'), app_dir)
 
     with open(os.path.join(REPO_PATH, 'package.json')) as f:
         pkg = json.load(f)

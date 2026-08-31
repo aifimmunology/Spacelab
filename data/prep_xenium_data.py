@@ -2260,9 +2260,6 @@ def main():
     
     
     os.makedirs(base_config['output_dir'], exist_ok=True)
-    with open(f"{base_config['output_dir']}/data-convert-config.json", 'w') as f:
-            json.dump(base_config, f, indent=4)
-
 
     # Check if we will need bioformats2raw
     needs_bioformats = False
@@ -2288,20 +2285,13 @@ def main():
             logger.error("Need to install bioformats2raw. Run `$ conda install -c ome bioformats2raw`")
             return
 
-    try:
-        with open(f"{base_config['output_dir']}/data-convert-config.json", 'r') as f:
-            config = json.load(f)
-    except Exception as e:
-        logger.error(f"Failed to load config file: {e}")
-        return
-
-    output_dir = config.get("output_dir", "./output")
+    output_dir = base_config["output_dir"]
     os.makedirs(output_dir, exist_ok=True)
-    threads = config.get("threads", 8)
-    tissues = config.get("tissues", [])
+    threads = base_config["threads"]
+    tissues = base_config["tissues"]
 
     if not tissues:
-        logger.warning("No tissues found in config file.")
+        logger.warning("No tissues found to process.")
         return
 
     logger.info(f"=== Starting Data Prep Pipeline for {len(tissues)} tissue(s) ===")

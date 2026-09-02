@@ -284,15 +284,20 @@ Notes:
   individually and fall back to the default color/scale.
 
 #### Finding a tissue on the landing page
-The landing page shows **25 tissue cards per page** and only requests the thumbnails
+The landing page shows **15 tissue cards per page** and only requests the thumbnails
 for the page you are on, so a set with hundreds of tissues stays fast. Two floating bubbles sit over the grid — the search box at
 the top and, at the bottom, the page numbers and result count together separated by a
-divider — `|< < 1 2 3 4 > >| | Showing 1–25 of 214 tissues`. On a
+divider — `|< < 1 2 3 4 > >| | 1–15 of 214 tissues`. On a
 single-page result set the pager drops out and the bubble keeps just the count
 (`3 of 100 tissues`). The cards run flush to the header and scroll behind the search
 bubble.
 
-The search box and the sidebar filter chips both apply to the **whole tissue set**, not
+The filter chips and saved views live in side panels that start **closed**; both open
+from icons beside the search field, and the filter icon carries a badge with the number
+of active filters so a closed panel can never hide one. On phones the panels open as
+drawers over the cards instead of squeezing them.
+
+The search box and the filter chips both apply to the **whole tissue set**, not
 just the visible page, and they compose (chips AND search). The field's ✕, or `Escape`,
 clears the term. Search is case-insensitive and token-AND: every whitespace-separated
 word must match somewhere, in any order, so `node lymph` finds a Lymph Node.
@@ -315,7 +320,7 @@ it findable — the other manifest fields are deliberately excluded to keep resu
 
 | Param | Effect |
 | --- | --- |
-| `?tissuePageSize=<n>` | Cards per page. Default `25`, clamped to `200`; anything that is not a positive integer is ignored. Read once on the initial navigation. |
+| `?tissuePageSize=<n>` | Cards per page. Default `15`, clamped to `200`; anything that is not a positive integer is ignored. Read once on the initial navigation. |
 | `?share=<blob>` | Opens a shared view directly (written by the share dialog; stripped from the URL on load). |
 
 ## Local development (hot reload)

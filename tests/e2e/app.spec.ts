@@ -19,6 +19,16 @@ const pageNav = (page: Page) => page.getByRole('navigation', { name: 'Tissue pag
 // The floating bubble at the bottom holds the pager and the result count together.
 const bubble = (page: Page) => page.locator('.MuiPaper-root').filter({ hasText: /tissues?$/ });
 
+// Both side panels start closed; their toggles live in the search bubble. Only the
+// sidebar's chips are clickable, so they are the only ones with role="button" —
+// card chips carry no role, which makes this locator unambiguous.
+const filterChip = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+async function openFilters(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Show filters' }).click();
+  await expect(page.getByRole('button', { name: 'Hide filters' })).toBeVisible();
+}
+
 function pixelStats(buffer: Buffer): { stddev: number; mean: number } {
   const png = PNG.sync.read(buffer);
   const { data } = png; // RGBA
@@ -66,7 +76,8 @@ test.describe('landing page', () => {
 
   test('metadata filter chips narrow the tissue list', async ({ page }) => {
     await page.goto('/');
-    await page.getByText('Mouse', { exact: true }).first().click();
+    await openFilters(page);
+    await filterChip(page, 'Mouse').click();
     await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
     await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
   });
@@ -120,7 +131,8 @@ test.describe('landing page', () => {
   test('search and metadata chips compose into a combined empty state', async ({ page }) => {
     await page.goto('/');
     // Mouse keeps only the Spleen, then search for the tissue it excluded
-    await page.getByText('Mouse', { exact: true }).first().click();
+    await openFilters(page);
+    await filterChip(page, 'Mouse').click();
     await searchBox(page).fill('Tonsil');
     await expect(page.getByText('No tissues match your search and filters')).toBeVisible();
     await expect(page.getByText(/1 tissue matches the search without the filters/)).toBeVisible();
@@ -131,6 +143,24 @@ test.describe('landing page', () => {
     await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toHaveCount(1);
     // Recovering from the empty state keeps the filter and drops only the search
     await page.getByRole('button', { name: 'Clear search term' }).click();
+    await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
+    await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
+  });
+
+  test('the filters panel starts closed and opens from the search bubble', async ({ page }) => {
+    await page.goto('/');
+    // closed by default, and the only way in is the toggle beside the search field
+    await expect(page.getByRole('heading', { name: 'Filters' })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show filters' })).toBeVisible();
+
+    await openFilters(page);
+    await expect(page.getByRole('heading', { name: 'Filters' })).toBeVisible();
+
+    // an active filter is advertised on the toggle, so a closed panel cannot hide it
+    await filterChip(page, 'Mouse').click();
+    await page.getByRole('button', { name: 'Hide filters' }).click();
+    await expect(page.getByRole('heading', { name: 'Filters' })).not.toBeVisible();
+    await expect(page.locator('.MuiBadge-badge').getByText('1')).toBeVisible();
     await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
     await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
   });
@@ -172,7 +202,8 @@ test.describe('landing page', () => {
   test('metadata chips span every page', async ({ page }) => {
     await page.goto(`/?${PAGE_SIZE_PARAM}=1`);
     await expect(page.getByText(TONSIL, { exact: true })).toBeVisible();
-    await page.getByText('Mouse', { exact: true }).first().click();
+    await openFilters(page);
+    await filterChip(page, 'Mouse').click();
     await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
   });
 

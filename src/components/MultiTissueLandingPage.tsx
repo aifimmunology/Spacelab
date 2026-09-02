@@ -11,7 +11,9 @@ import {
   CardContent,
   CardActions,
   Button,
+  Badge,
   Divider,
+  Drawer,
   IconButton,
   InputAdornment,
   Pagination,
@@ -188,6 +190,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   // On phones the two side columns would crowd out the tissue cards, so they
   // start collapsed there (the user can still expand them with the chevron).
   const isSmallScreen = useMediaQuery(theme.breakpoints.down('md'));
+  // Phones specifically: below sm the side panels become Drawers and the two
+  // floating bubbles drop to their compact form.
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
 
   // A single state object to hold all active filters
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
@@ -213,8 +218,10 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
 
   // Collapse state for the side panels so the user can hide them and give the
   // tissue cards more room.
-  const [filtersHidden, setFiltersHidden] = useState(isSmallScreen);
-  const [savedViewsHidden, setSavedViewsHidden] = useState(isSmallScreen);
+  // Closed at every size: the toggles live in the search bubble, and the cards are
+  // what the page is for. An active filter is still advertised by the badge there.
+  const [filtersHidden, setFiltersHidden] = useState(true);
+  const [savedViewsHidden, setSavedViewsHidden] = useState(true);
 
   const handleCopyLink = async (blob: string) => {
     const url = `${shareBase}?${SHARE_PARAM}=${blob}`;
@@ -254,7 +261,8 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
 
   const listReady = manifestStatus !== 'failed' && availableTissues != null;
   const hasQuery = deferredQuery.trim() !== '';
-  const hasFilters = Object.keys(activeFilters).length > 0;
+  const activeFilterCount = Object.keys(activeFilters).length;
+  const hasFilters = activeFilterCount > 0;
   const summary = resultSummary(rows.length, tissueIndex.length, safePage, PAGE_SIZE);
   const emptyKind = emptyStateKind(
     tissueIndex.length,
@@ -362,6 +370,258 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
     none: { primary: '', secondary: '' },
   }[emptyKind];
 
+  // Both side panels start closed and are opened from the icons in the search
+  // bubble. On a phone they open as Drawers: pushed inline at 80vw they squeezed
+  // the card column to 42px. Assigned to consts so one body serves both containers.
+  const filtersPanel = (
+    <Box
+      sx={{
+        width: { xs: 300, sm: 260 },
+        maxWidth: 300,
+        flexShrink: 0,
+        height: '100%',
+        overflowY: 'auto',
+        borderRight: `1px solid ${theme.palette.divider}`,
+        p: 3,
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+        <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
+          Filters
+        </Typography>
+        <Tooltip enterDelay={250} title="Close filters panel" arrow>
+          <IconButton
+            onClick={() => setFiltersHidden(true)}
+            size="small"
+            aria-label="Close filters panel"
+          >
+            <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
+          </IconButton>
+        </Tooltip>
+      </Box>
+
+      {manifestStatus === 'failed' ? (
+        <Typography variant="body2" color="text.secondary">
+          Filters unavailable.
+        </Typography>
+      ) : !availableTissues ? (
+        <CircularProgress />
+      ) : (
+        <Stack spacing={3}>
+          {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
+            const color = filterColors[index % filterColors.length];
+            return (
+              <Box key={metaKey}>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ mb: 1, textTransform: 'uppercase', letterSpacing: 1 }}
+                >
+                  {metaKey}
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                  {metaValues.map((val) => {
+                    const isActive = activeFilters[metaKey] === val;
+                    return (
+                      <Chip
+                        key={val}
+                        label={val}
+                        size="small"
+                        onClick={() => toggleFilter(metaKey, val)}
+                        color={isActive ? color : 'default'}
+                        variant={isActive ? 'filled' : 'outlined'}
+                      />
+                    );
+                  })}
+                </Box>
+              </Box>
+            );
+          })}
+        </Stack>
+      )}
+    </Box>
+  );
+
+  const savedViewsPanel = (
+    <Box
+      sx={{
+        width: { xs: 320, sm: 360 },
+        maxWidth: 400,
+        flexShrink: 0,
+        height: '100%',
+        overflowY: 'auto',
+        borderLeft: `1px solid ${theme.palette.divider}`,
+        p: 3,
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+          <Tooltip enterDelay={250} title="Close saved views panel" arrow>
+            <IconButton
+              onClick={() => setSavedViewsHidden(true)}
+              size="small"
+              sx={{ mr: 1 }}
+              aria-label="Close saved views panel"
+            >
+              <Icon icon="material-symbols-light:right-panel-close" width={22} height={22} />
+            </IconButton>
+          </Tooltip>
+          <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
+            Saved views
+          </Typography>
+        </Box>
+        <Button
+          size="small"
+          color="inherit"
+          onClick={() => {
+            // Only the views listed above. Corrupt entries are NOT swept in here
+            // (they have their own button) and foreign ones are left alone.
+            const ids = visibleSavedViews.map((v) => v.id);
+            if (ids.length === 0) return;
+            const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
+            const prompt = !scopeKnown
+              ? // Nothing was classifiable, so this really is everything in the browser.
+                `Clear all ${n} in this browser, including any saved for other tissue sets?`
+              : foreignCount > 0
+                ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
+                : `Clear all ${n}?`;
+            if (window.confirm(prompt)) onClearSavedViews(ids);
+          }}
+        >
+          Clear all
+        </Button>
+      </Box>
+
+      {/* Slots used out of the cap, which counts only the views listed below (the
+          cap is per tissue set). Hidden when the scope isn't known, since then the
+          count wouldn't describe what saving does — and saving is refused anyway. */}
+      <Box sx={{ mb: 2 }}>
+        {scopeKnown && (
+          <>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              {visibleSavedViews.length >= MAX_SAVED_VIEWS && (
+                <Icon
+                  icon="material-symbols-light:warning"
+                  width={20}
+                  height={20}
+                  color={theme.palette.error.main}
+                />
+              )}
+              {visibleSavedViews.length >= MAX_SAVED_VIEWS - 2 &&
+                visibleSavedViews.length < MAX_SAVED_VIEWS && (
+                  <Icon
+                    icon="material-symbols-light:warning"
+                    width={20}
+                    height={20}
+                    color={theme.palette.warning.main}
+                  />
+                )}
+              <Typography variant="body2" color="text.secondary">
+                {visibleSavedViews.length}/{MAX_SAVED_VIEWS} slots used
+              </Typography>
+            </Box>
+            {visibleSavedViews.length >= MAX_SAVED_VIEWS && (
+              <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
+                Adding a new saved view will delete the oldest one for this tissue set.
+              </Typography>
+            )}
+          </>
+        )}
+
+        {/* Entries whose share blob no longer decodes (e.g. saved by an older,
+            incompatible build). They belong to no tissue set, so no deployment
+            lists them — this is the only way to get the storage back. */}
+        {corruptIds.length > 0 && (
+          <Button
+            size="small"
+            color="inherit"
+            sx={{ mt: 1, px: 0 }}
+            onClick={() => {
+              const n = `${corruptIds.length} unreadable saved view${corruptIds.length === 1 ? '' : 's'}`;
+              if (
+                window.confirm(
+                  `Remove ${n}? They can no longer be opened by this version of the app.`,
+                )
+              ) {
+                onClearSavedViews(corruptIds);
+              }
+            }}
+          >
+            Remove {corruptIds.length} unreadable saved view{corruptIds.length === 1 ? '' : 's'}
+          </Button>
+        )}
+      </Box>
+
+      <Stack spacing={2}>
+        {visibleSavedViews.map((view) => (
+          <Card key={view.id} sx={{ boxShadow: 3 }}>
+            {view.thumbnail ? (
+              <Box
+                component="img"
+                src={view.thumbnail}
+                alt="Saved view preview"
+                onClick={() => onLoadSavedView(view.blob)}
+                sx={{ width: '100%', display: 'block', cursor: 'pointer' }}
+              />
+            ) : (
+              <Box
+                onClick={() => onLoadSavedView(view.blob)}
+                sx={{
+                  width: '100%',
+                  height: 140,
+                  cursor: 'pointer',
+                  backgroundColor: mode === 'dark' ? '#000' : '#eceff1',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Typography variant="caption" color="text.secondary">
+                  No preview
+                </Typography>
+              </Box>
+            )}
+            {view.name && (
+              <Typography variant="body2" sx={{ px: 1.5, pt: 1, wordBreak: 'break-word' }}>
+                {view.name}
+              </Typography>
+            )}
+            <CardActions sx={{ justifyContent: 'space-between', px: 1 }}>
+              <Button
+                variant="contained"
+                fullWidth
+                onClick={() => onLoadSavedView(view.blob)}
+                sx={{ width: '50%' }}
+              >
+                Load View
+              </Button>
+              <Box>
+                <Tooltip enterDelay={250} title="Copy a shareable link to this view" arrow>
+                  <IconButton
+                    onClick={() => handleCopyLink(view.blob)}
+                    size="small"
+                    aria-label="Copy a shareable link to this view"
+                  >
+                    <Icon icon="material-symbols:link-2" width={22} height={22} />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip enterDelay={250} title="Delete this saved view" arrow>
+                  <IconButton
+                    onClick={() => onDeleteSavedView(view.id)}
+                    size="small"
+                    aria-label="Delete this saved view"
+                  >
+                    <Icon icon="material-symbols-light:delete-outline" width={22} height={22} />
+                  </IconButton>
+                </Tooltip>
+              </Box>
+            </CardActions>
+          </Card>
+        ))}
+      </Stack>
+    </Box>
+  );
+
   return (
     <Box
       sx={{
@@ -373,100 +633,26 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         overflow: 'hidden',
       }}
     >
-      {/* FILTERS SIDEBAR */}
-      {filtersHidden && (
-        <Box
-          sx={{
-            flexShrink: 0,
-            height: '100%',
-            borderRight: `1px solid ${theme.palette.divider}`,
-            p: 1,
-            display: 'flex',
-            alignItems: 'center',
-          }}
+      {/* FILTERS PANEL — Drawer on a phone, inline Collapse from sm up */}
+      {isPhone ? (
+        <Drawer
+          anchor="left"
+          open={!filtersHidden}
+          onClose={() => setFiltersHidden(true)}
+          slotProps={{ paper: { sx: { backgroundImage: 'none' } } }}
         >
-          <Tooltip enterDelay={250} title="Show filters" arrow placement="right">
-            <IconButton onClick={() => setFiltersHidden(false)} aria-label="Show filters">
-              <Icon icon="material-symbols-light:chevron-right" width={30} height={30} />
-            </IconButton>
-          </Tooltip>
-        </Box>
+          {filtersPanel}
+        </Drawer>
+      ) : (
+        <Collapse
+          orientation="horizontal"
+          in={!filtersHidden}
+          timeout={300}
+          sx={{ flexShrink: 0, height: '100%' }}
+        >
+          {filtersPanel}
+        </Collapse>
       )}
-      <Collapse
-        orientation="horizontal"
-        in={!filtersHidden}
-        timeout={300}
-        sx={{ flexShrink: 0, height: '100%' }}
-      >
-        <Box
-          sx={{
-            width: { xs: '80vw', sm: 260 },
-            maxWidth: 300,
-            flexShrink: 0,
-            height: '100%',
-            overflowY: 'auto',
-            borderRight: `1px solid ${theme.palette.divider}`,
-            p: 3,
-          }}
-        >
-          <Box
-            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}
-          >
-            <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
-              Filters
-            </Typography>
-            <Tooltip enterDelay={250} title="Hide filters" arrow>
-              <IconButton
-                onClick={() => setFiltersHidden(true)}
-                size="small"
-                aria-label="Hide filters"
-              >
-                <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
-              </IconButton>
-            </Tooltip>
-          </Box>
-
-          {manifestStatus === 'failed' ? (
-            <Typography variant="body2" color="text.secondary">
-              Filters unavailable.
-            </Typography>
-          ) : !availableTissues ? (
-            <CircularProgress />
-          ) : (
-            <Stack spacing={3}>
-              {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
-                const color = filterColors[index % filterColors.length];
-                return (
-                  <Box key={metaKey}>
-                    <Typography
-                      variant="body2"
-                      color="text.secondary"
-                      sx={{ mb: 1, textTransform: 'uppercase', letterSpacing: 1 }}
-                    >
-                      {metaKey}
-                    </Typography>
-                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                      {metaValues.map((val) => {
-                        const isActive = activeFilters[metaKey] === val;
-                        return (
-                          <Chip
-                            key={val}
-                            label={val}
-                            size="small"
-                            onClick={() => toggleFilter(metaKey, val)}
-                            color={isActive ? color : 'default'}
-                            variant={isActive ? 'filled' : 'outlined'}
-                          />
-                        );
-                      })}
-                    </Box>
-                  </Box>
-                );
-              })}
-            </Stack>
-          )}
-        </Box>
-      </Collapse>
 
       {/* TISSUE CARDS — a full-height scroller with the search and the pager floating
           over it. Nothing takes layout height above the grid, so the cards start flush
@@ -498,9 +684,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               zIndex: 1,
               display: 'flex',
               alignItems: 'center',
-              width: { xs: 'calc(100% - 24px)', sm: 480, md: 620, lg: 720 },
-              maxWidth: 'calc(100% - 24px)',
-              px: 1,
+              width: { xs: 'calc(100% - 16px)', sm: 480, md: 620, lg: 720 },
+              maxWidth: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 24px)' },
+              px: { xs: 0.25, sm: 1 },
               py: 0.25,
               borderRadius: 6,
               backgroundColor: alpha(theme.palette.background.paper, 0.94),
@@ -524,7 +710,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && query !== '') clearSearch();
               }}
-              placeholder="Search tissues by name, description, metadata, cell count…"
+              placeholder={
+                isPhone ? 'Search tissues…' : 'Search tissues by name, description, metadata…'
+              }
               sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}
               slotProps={{
                 htmlInput: {
@@ -548,6 +736,53 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 },
               }}
             />
+
+            <Divider orientation="vertical" flexItem sx={{ my: 0.75 }} />
+
+            {/* The only way into the panels now that both start closed, so they sit
+                with the search rather than on the old edge rails (which cost ~57px
+                of column width on a phone to show one chevron). */}
+            <Tooltip enterDelay={250} title={filtersHidden ? 'Show filters' : 'Hide filters'} arrow>
+              <IconButton
+                color={filtersHidden ? 'default' : 'primary'}
+                onClick={() => setFiltersHidden((v) => !v)}
+                aria-label={filtersHidden ? 'Show filters' : 'Hide filters'}
+                aria-expanded={!filtersHidden}
+              >
+                {/* Hiding the panel by default risks an invisible active filter, so
+                    the count is advertised here. */}
+                <Badge badgeContent={activeFilterCount} color="primary">
+                  <Icon
+                    icon="material-symbols-light:filter-alt-outline"
+                    width={isPhone ? 20 : 24}
+                    height={isPhone ? 20 : 24}
+                  />
+                </Badge>
+              </IconButton>
+            </Tooltip>
+
+            {savedViewsColumnHasContent && (
+              <Tooltip
+                enterDelay={250}
+                title={savedViewsHidden ? 'Show saved views' : 'Hide saved views'}
+                arrow
+              >
+                <IconButton
+                  color={savedViewsHidden ? 'default' : 'primary'}
+                  onClick={() => setSavedViewsHidden((v) => !v)}
+                  aria-label={savedViewsHidden ? 'Show saved views' : 'Hide saved views'}
+                  aria-expanded={!savedViewsHidden}
+                >
+                  <Badge badgeContent={visibleSavedViews.length} color="primary">
+                    <Icon
+                      icon="material-symbols-light:bookmarks-outline"
+                      width={isPhone ? 20 : 24}
+                      height={isPhone ? 20 : 24}
+                    />
+                  </Badge>
+                </IconButton>
+              </Tooltip>
+            )}
           </Paper>
         )}
 
@@ -639,12 +874,12 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               right: 0,
               mx: 'auto',
               width: 'fit-content',
-              maxWidth: 'calc(100% - 24px)',
+              maxWidth: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 24px)' },
               zIndex: 1,
               display: 'flex',
               flexWrap: 'nowrap',
               alignItems: 'center',
-              px: 1.5,
+              px: { xs: 0.75, sm: 1.5 },
               py: 0.5,
               '& .MuiPagination-ul': { flexWrap: 'nowrap' },
               borderRadius: 6,
@@ -665,20 +900,26 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                   onChange={handlePageChange}
                   color="primary"
                   shape="rounded"
-                  showFirstButton
-                  showLastButton
+                  // First/last cost two more items on a 390px screen, where prev/next
+                  // plus the boundary numbers already reach every page.
+                  showFirstButton={!isPhone}
+                  showLastButton={!isPhone}
                   size={isSmallScreen ? 'small' : 'medium'}
                   siblingCount={isSmallScreen ? 0 : 1}
                   boundaryCount={1}
                 />
-                <Divider orientation="vertical" flexItem sx={{ mx: 1.5, my: 0.5 }} />
+                <Divider
+                  orientation="vertical"
+                  flexItem
+                  sx={{ mx: { xs: 0.75, sm: 1.5 }, my: 0.5 }}
+                />
               </>
             )}
 
             {/* Always mounted (the text empties, the node stays) — a live region
                 inserted at the same moment as its content is often not announced. */}
             <Typography
-              variant="body2"
+              variant={isPhone ? 'caption' : 'body2'}
               color="text.secondary"
               aria-live="polite"
               aria-atomic="true"
@@ -690,213 +931,28 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         )}
       </Box>
 
-      {/* SAVED VIEWS COLUMN — one tissue wide, stacked vertically. Also shown when the
-          only thing left is unreadable entries, so their reclaim button is reachable. */}
-      {savedViewsColumnHasContent && savedViewsHidden && (
-        <Box
-          sx={{
-            flexShrink: 0,
-            height: '100%',
-            borderLeft: `1px solid ${theme.palette.divider}`,
-            p: 1,
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <Tooltip enterDelay={250} title="Show saved views" arrow placement="left">
-            <IconButton onClick={() => setSavedViewsHidden(false)} aria-label="Show saved views">
-              <Icon icon="material-symbols-light:chevron-left" width={30} height={30} />
-            </IconButton>
-          </Tooltip>
-        </Box>
-      )}
-      <Collapse
-        orientation="horizontal"
-        in={savedViewsColumnHasContent && !savedViewsHidden}
-        timeout={300}
-        sx={{ flexShrink: 0, height: '100%' }}
-      >
-        <Box
-          sx={{
-            width: { xs: '85vw', sm: 360 },
-            maxWidth: 400,
-            flexShrink: 0,
-            height: '100%',
-            overflowY: 'auto',
-            borderLeft: `1px solid ${theme.palette.divider}`,
-            p: 3,
-          }}
-        >
-          <Box
-            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}
+      {/* SAVED VIEWS PANEL — same treatment. Only reachable when it has content
+          (including unreadable entries, so their reclaim button stays available). */}
+      {savedViewsColumnHasContent &&
+        (isPhone ? (
+          <Drawer
+            anchor="right"
+            open={!savedViewsHidden}
+            onClose={() => setSavedViewsHidden(true)}
+            slotProps={{ paper: { sx: { backgroundImage: 'none' } } }}
           >
-            <Box sx={{ display: 'flex', alignItems: 'center' }}>
-              <Tooltip enterDelay={250} title="Hide saved views" arrow>
-                <IconButton
-                  onClick={() => setSavedViewsHidden(true)}
-                  size="small"
-                  sx={{ mr: 1 }}
-                  aria-label="Hide saved views"
-                >
-                  <Icon icon="material-symbols-light:right-panel-close" width={22} height={22} />
-                </IconButton>
-              </Tooltip>
-              <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
-                Saved views
-              </Typography>
-            </Box>
-            <Button
-              size="small"
-              color="inherit"
-              onClick={() => {
-                // Only the views listed above. Corrupt entries are NOT swept in here
-                // (they have their own button) and foreign ones are left alone.
-                const ids = visibleSavedViews.map((v) => v.id);
-                if (ids.length === 0) return;
-                const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
-                const prompt = !scopeKnown
-                  ? // Nothing was classifiable, so this really is everything in the browser.
-                  `Clear all ${n} in this browser, including any saved for other tissue sets?`
-                  : foreignCount > 0
-                    ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
-                    : `Clear all ${n}?`;
-                if (window.confirm(prompt)) onClearSavedViews(ids);
-              }}
-            >
-              Clear all
-            </Button>
-          </Box>
-
-          {/* Slots used out of the cap, which counts only the views listed below (the
-              cap is per tissue set). Hidden when the scope isn't known, since then the
-              count wouldn't describe what saving does — and saving is refused anyway. */}
-          <Box sx={{ mb: 2 }}>
-            {scopeKnown && (
-              <>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                  {visibleSavedViews.length >= MAX_SAVED_VIEWS && (
-                    <Icon
-                      icon="material-symbols-light:warning"
-                      width={20}
-                      height={20}
-                      color={theme.palette.error.main}
-                    />
-                  )}
-                  {visibleSavedViews.length >= MAX_SAVED_VIEWS - 2 &&
-                    visibleSavedViews.length < MAX_SAVED_VIEWS && (
-                      <Icon
-                        icon="material-symbols-light:warning"
-                        width={20}
-                        height={20}
-                        color={theme.palette.warning.main}
-                      />
-                    )}
-                  <Typography variant="body2" color="text.secondary">
-                    {visibleSavedViews.length}/{MAX_SAVED_VIEWS} slots used
-                  </Typography>
-                </Box>
-                {visibleSavedViews.length >= MAX_SAVED_VIEWS && (
-                  <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
-                    Adding a new saved view will delete the oldest one for this tissue set.
-                  </Typography>
-                )}
-              </>
-            )}
-
-            {/* Entries whose share blob no longer decodes (e.g. saved by an older,
-                incompatible build). They belong to no tissue set, so no deployment
-                lists them — this is the only way to get the storage back. */}
-            {corruptIds.length > 0 && (
-              <Button
-                size="small"
-                color="inherit"
-                sx={{ mt: 1, px: 0 }}
-                onClick={() => {
-                  const n = `${corruptIds.length} unreadable saved view${corruptIds.length === 1 ? '' : 's'}`;
-                  if (
-                    window.confirm(
-                      `Remove ${n}? They can no longer be opened by this version of the app.`,
-                    )
-                  ) {
-                    onClearSavedViews(corruptIds);
-                  }
-                }}
-              >
-                Remove {corruptIds.length} unreadable saved view{corruptIds.length === 1 ? '' : 's'}
-              </Button>
-            )}
-          </Box>
-
-          <Stack spacing={2}>
-            {visibleSavedViews.map((view) => (
-              <Card key={view.id} sx={{ boxShadow: 3 }}>
-                {view.thumbnail ? (
-                  <Box
-                    component="img"
-                    src={view.thumbnail}
-                    alt="Saved view preview"
-                    onClick={() => onLoadSavedView(view.blob)}
-                    sx={{ width: '100%', display: 'block', cursor: 'pointer' }}
-                  />
-                ) : (
-                  <Box
-                    onClick={() => onLoadSavedView(view.blob)}
-                    sx={{
-                      width: '100%',
-                      height: 140,
-                      cursor: 'pointer',
-                      backgroundColor: mode === 'dark' ? '#000' : '#eceff1',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Typography variant="caption" color="text.secondary">
-                      No preview
-                    </Typography>
-                  </Box>
-                )}
-                {view.name && (
-                  <Typography variant="body2" sx={{ px: 1.5, pt: 1, wordBreak: 'break-word' }}>
-                    {view.name}
-                  </Typography>
-                )}
-                <CardActions sx={{ justifyContent: 'space-between', px: 1 }}>
-                  <Button
-                    variant="contained"
-                    fullWidth
-                    onClick={() => onLoadSavedView(view.blob)}
-                    sx={{ width: '50%' }}
-                  >
-                    Load View
-                  </Button>
-                  <Box>
-                    <Tooltip enterDelay={250} title="Copy a shareable link to this view" arrow>
-                      <IconButton
-                        onClick={() => handleCopyLink(view.blob)}
-                        size="small"
-                        aria-label="Copy a shareable link to this view"
-                      >
-                        <Icon icon="material-symbols:link-2" width={22} height={22} />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip enterDelay={250} title="Delete this saved view" arrow>
-                      <IconButton
-                        onClick={() => onDeleteSavedView(view.id)}
-                        size="small"
-                        aria-label="Delete this saved view"
-                      >
-                        <Icon icon="material-symbols-light:delete-outline" width={22} height={22} />
-                      </IconButton>
-                    </Tooltip>
-                  </Box>
-                </CardActions>
-              </Card>
-            ))}
-          </Stack>
-        </Box>
-      </Collapse>
-
+            {savedViewsPanel}
+          </Drawer>
+        ) : (
+          <Collapse
+            orientation="horizontal"
+            in={!savedViewsHidden}
+            timeout={300}
+            sx={{ flexShrink: 0, height: '100%' }}
+          >
+            {savedViewsPanel}
+          </Collapse>
+        ))}
       <Snackbar
         open={linkSnack.open && linkSnack.copied}
         autoHideDuration={3000}

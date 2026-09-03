@@ -50,7 +50,7 @@ export const useDatssetInfo = (uuid: string | null) => {
 
     // get cells.zarr attrs
     const fetchCellAttrs = async () => {
-      const store = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
+      const store = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cell_info.zarr/`);
       const attrsGroup = await zarr.open(store, { kind: 'group' });
       const attrs = attrsGroup.attrs;
       setDatasetInfo(attrs as unknown as DataSetInfo);
@@ -58,7 +58,7 @@ export const useDatssetInfo = (uuid: string | null) => {
     };
 
     const fetchTranscriptAttrs = async () => {
-      const store = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts`);
+      const store = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/transformed_transcripts.zarr`);
       const attrsGroup = await zarr.open(store, { kind: 'group' });
       const attrs = attrsGroup.attrs;
       setDatasetTranscriptsInfo(attrs as unknown as DataSetTranscriptsInfo);
@@ -216,7 +216,7 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = 
     const loadZarr = async () => {
       try {
         const arrStore = new zarr.FetchStore(
-          `${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/uns/polygon_vertices/`,
+          `${ROOT_URL}/${uuid}-spatial-viz.zarr/cell_info.zarr/uns/polygon_vertices/`,
         );
         const z = await zarr.open(arrStore, { kind: 'array' });
         const arr = await zarr.get(z);
@@ -226,7 +226,7 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = 
           rawData[i] = rawData[i] * omeTiffScaleFactor;
         }
 
-        const groupStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
+        const groupStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cell_info.zarr/`);
         const attrsGroup = await zarr.open(groupStore, { kind: 'group' });
         const attrs = attrsGroup.attrs as Record<string, any>;
         const polygonOffset = attrs.polygon_offset;
@@ -393,7 +393,7 @@ export const useTranscriptsData = (
 // anndata var index array. Returns [] if neither is readable.
 const loadCellExpressionGeneNames = async (ROOT_URL: string, uuid: string): Promise<string[]> => {
   try {
-    const grpStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
+    const grpStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cell_info.zarr/`);
     const grp = await zarr.open(grpStore, { kind: 'group' });
     const fromAttr = (grp.attrs as Record<string, any>).X_gene_names;
     if (Array.isArray(fromAttr) && fromAttr.length > 0) return fromAttr as string[];
@@ -401,11 +401,11 @@ const loadCellExpressionGeneNames = async (ROOT_URL: string, uuid: string): Prom
     // fall through to the var/_index path
   }
   try {
-    const varGrpStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/var/`);
+    const varGrpStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cell_info.zarr/var/`);
     const varGrp = await zarr.open(varGrpStore, { kind: 'group' });
     const indexKey = (varGrp.attrs as Record<string, any>)._index || '_index';
     const idxStore = new zarr.FetchStore(
-      `${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/var/${indexKey}/`,
+      `${ROOT_URL}/${uuid}-spatial-viz.zarr/cell_info.zarr/var/${indexKey}/`,
     );
     const idxArr = await zarr.open(idxStore, { kind: 'array' });
     const idxChunk = await zarr.get(idxArr);
@@ -461,7 +461,7 @@ export const useCellExpressionData = (
         return;
       }
 
-      const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/X/`);
+      const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cell_info.zarr/X/`);
       const xArr = await zarr.open(xStore, { kind: 'array' });
       const col = await zarr.get(xArr, [null, colIdx]);
       const values = new Float32Array(col.data as ArrayLike<number>);
@@ -539,7 +539,7 @@ export const loadCellScores = async (
     return { scoreValues: new Float32Array(0), scoreRange: [0, 1], missingGenes };
   }
 
-  const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/X/`);
+  const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cell_info.zarr/X/`);
   const xArr = await zarr.open(xStore, { kind: 'array' });
 
   let nCells = 0;

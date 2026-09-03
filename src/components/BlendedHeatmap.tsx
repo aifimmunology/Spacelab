@@ -22,7 +22,7 @@ export async function makeBlendedHeatmapPolygons(
   heatmapGridSize: number = 30,
   selectedDatasetUUID: string | null,
 ): Promise<Uint32Array> {
-  const basePath = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transcripts/density/gene`;
+  const basePath = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transformed_transcripts.zarr/density/gene`;
 
   // 1. Fetch Attributes
   const attrsResponse = await fetch(`${basePath}/.zattrs`);
@@ -122,7 +122,7 @@ export async function getTranscriptCounts(
   heatmapGridSize: number = 30,
   selectedDatasetUUID: string | null,
 ): Promise<Uint8Array> {
-  const basePath = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transcripts/density/gene`;
+  const basePath = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transformed_transcripts.zarr/density/gene`;
 
   // 1. Fetch Attributes
   const attrsResponse = await fetch(`${basePath}/.zattrs`);

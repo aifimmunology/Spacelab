@@ -281,7 +281,7 @@ export const useCellsLayer = (
 
       try {
         const store = new zarr.FetchStore(
-          `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`,
+          `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cell_info.zarr/`,
         );
         const obsAttrs = await zarr.open(store, { kind: 'group' });
         const attrs = obsAttrs.attrs as Record<string, any>;
@@ -389,7 +389,7 @@ export const useCellsLayer = (
         let isCategorical = false;
         try {
           const obsStore = new zarr.FetchStore(
-            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
+            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cell_info.zarr/obs/${selectedKey}/`,
           );
           const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
           attrs = obsAttrs.attrs as Record<string, any>;
@@ -417,7 +417,7 @@ export const useCellsLayer = (
         if (useContinuous) {
           // --- CONTINUOUS PATH ---
           const valStore = new zarr.FetchStore(
-            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
+            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cell_info.zarr/obs/${selectedKey}/`,
           );
           const valArr = await zarr.open(valStore, { kind: 'array' });
           const valChunk = await zarr.get(valArr);
@@ -458,7 +458,7 @@ export const useCellsLayer = (
           // ascending) and remap each cell to that category's index, mirroring
           // the shape of a real categorical column.
           const valStore = new zarr.FetchStore(
-            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
+            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cell_info.zarr/obs/${selectedKey}/`,
           );
           const valArr = await zarr.open(valStore, { kind: 'array' });
           const valChunk = await zarr.get(valArr);
@@ -476,7 +476,7 @@ export const useCellsLayer = (
           cats = attrs.categories;
 
           const codeStore = new zarr.FetchStore(
-            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`,
+            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cell_info.zarr/obs/${selectedKey}/codes/`,
           );
           const codeArrZarr = await zarr.open(codeStore, { kind: 'array' });
           const codes = await zarr.get(codeArrZarr);
@@ -484,7 +484,7 @@ export const useCellsLayer = (
         }
       } else {
         const obsStore = new zarr.FetchStore(
-          `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`,
+          `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cell_info.zarr/`,
         );
         const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
         const attrs = obsAttrs.attrs as Record<string, any>;

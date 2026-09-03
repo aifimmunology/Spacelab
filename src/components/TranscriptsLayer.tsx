@@ -103,7 +103,7 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
     const checkAvailability = async () => {
       try {
         const response = await fetch(
-          `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transcripts/positions/.zattrs`,
+          `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transformed_transcripts.zarr/positions/.zattrs`,
         );
 
         if (response.status === 404) {

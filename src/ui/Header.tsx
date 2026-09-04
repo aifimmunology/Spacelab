@@ -208,7 +208,7 @@ export default function HeaderBar({
           >
             allen institute/
             <PulsingText />
-            spatial data explorer
+            spacelab
           </Typography>
         </Box>
 

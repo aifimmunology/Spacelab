@@ -627,7 +627,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
       sx={{
         display: 'flex',
         flexDirection: 'row',
-        height: `calc(100vh - ${HEADER_HEIGHT}px)`,
+        // dvh, not vh: mobile browsers report 100vh as the viewport WITHOUT their
+        // retractable chrome, so the column overshot the visible area and the floating
+        // pager sat behind the address bar. App.tsx:481 already does this for the
+        // viewer. Identical to vh on desktop.
+        height: `calc(100dvh - ${HEADER_HEIGHT}px)`,
         backgroundColor: theme.palette.background.default,
         color: theme.palette.text.primary,
         overflow: 'hidden',
@@ -797,7 +801,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             // out from under it and up to the header edge. pb does the same for the
             // pager bubble at the other end.
             pt: 9,
-            pb: 9,
+            pb: { xs: 13, sm: 9 },
           }}
         >
           {manifestStatus === 'failed' ? (
@@ -865,7 +869,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             elevation={6}
             sx={{
               position: 'absolute',
-              bottom: 16,
+              // Phones only: clears the home indicator / gesture bar, which overlays
+              // the bottom of the viewport. env() needs viewport-fit=cover to be
+              // non-zero, so the literal is the working value and env() is headroom
+              // if that meta is ever added.
+              bottom: { xs: 'calc(32px + env(safe-area-inset-bottom, 0px))', sm: 16 },
               // Centred with left/right + auto margins rather than left:50% + a
               // translate: a shrink-to-fit absolute box anchored at 50% can only be
               // as wide as the remaining half of the column, which made the pager

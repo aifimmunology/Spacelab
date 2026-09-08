@@ -218,8 +218,8 @@ export const viewportWorldBounds = (
   const zy = Array.isArray(zoom) ? (zoom[1] ?? zoom[0]) : zoom;
   if (typeof zx !== 'number' || !Number.isFinite(zx)) return null;
   if (typeof zy !== 'number' || !Number.isFinite(zy)) return null;
-  const halfW = width / 2 / Math.pow(2, zx);
-  const halfH = height / 2 / Math.pow(2, zy);
+  const halfW = width / 2 / 2 ** zx;
+  const halfH = height / 2 / 2 ** zy;
   return [target[0] - halfW, target[1] - halfH, target[0] + halfW, target[1] + halfH];
 };
 
@@ -259,7 +259,7 @@ export const autoPolygonResolution = (
   currentLevel?: 'low' | 'medium' | 'high' | null,
   hysteresis = 1,
 ): 'low' | 'medium' | 'high' => {
-  const cellPx = cellSizeWorld * Math.pow(2, zoom);
+  const cellPx = cellSizeWorld * 2 ** zoom;
   const plain = cellPx >= thresholds.high ? 'high' : cellPx >= thresholds.medium ? 'medium' : 'low';
   if (!currentLevel || currentLevel === plain) return plain;
 

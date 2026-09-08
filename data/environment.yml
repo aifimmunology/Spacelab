@@ -1,4 +1,4 @@
-name: /home/workspace/environment/spatial-viz-app-pipeline
+name: spatial-viz-app-pipeline
 channels:
   - conda-forge
   - bioconda
@@ -637,7 +637,6 @@ dependencies:
   - zstandard=0.23.0=py311hbc35293_1
   - zstd=1.5.6=ha6fb4c9_0
   - pip:
-      - hisepy==0.3.0
       - ome-types==0.6.3
       - pydantic-extra-types==2.11.2
       - tifffile==2026.3.3

@@ -58,10 +58,6 @@ class TestCellIdCoding:
 
 class TestGetTissueIdForPath:
     tis_ids = ["TIS10737-001-001", "TIS200-002"]
-    cc_paths = [
-        "/path/to/xenium_TIS10737-001-001_adata_scvi_cellcharter.h5ad",
-        "/path/to/xenium_TIS200-002_adata_scvi_cellcharter.h5ad",
-    ]
     cl_paths = ["/path/to/adata_labels.csv"]
     gp_paths = [
         "/path/to/TIS10737-001-001_gene_panel.json",
@@ -71,13 +67,13 @@ class TestGetTissueIdForPath:
     def test_substring_matching(self):
         assert (
             get_tissue_id_for_path(
-                self.cc_paths[0], self.tis_ids, self.cc_paths, self.cl_paths, self.gp_paths
+                self.gp_paths[0], self.tis_ids, self.cl_paths, self.gp_paths
             )
             == "TIS10737-001-001"
         )
         assert (
             get_tissue_id_for_path(
-                self.gp_paths[1], self.tis_ids, self.cc_paths, self.cl_paths, self.gp_paths
+                self.gp_paths[1], self.tis_ids, self.cl_paths, self.gp_paths
             )
             == "TIS200-002"
         )
@@ -85,21 +81,21 @@ class TestGetTissueIdForPath:
     def test_index_based_fallback(self):
         assert (
             get_tissue_id_for_path(
-                self.cl_paths[0], self.tis_ids, self.cc_paths, self.cl_paths, self.gp_paths
+                self.cl_paths[0], self.tis_ids, self.cl_paths, self.gp_paths
             )
             == "TIS10737-001-001"
         )
 
     def test_single_tissue_fallback(self):
-        assert get_tissue_id_for_path("/some/random/file.csv", ["TIS_ONLY"], [], [], []) == "TIS_ONLY"
+        assert get_tissue_id_for_path("/some/random/file.csv", ["TIS_ONLY"], [], []) == "TIS_ONLY"
 
     def test_unmappable_raises(self):
         with pytest.raises(ValueError):
-            get_tissue_id_for_path("/nope.csv", self.tis_ids, [], [], [])
+            get_tissue_id_for_path("/nope.csv", self.tis_ids, [], [])
 
     def test_empty_tissue_ids_raises(self):
         with pytest.raises(ValueError):
-            get_tissue_id_for_path("/x.csv", [], [], [], [])
+            get_tissue_id_for_path("/x.csv", [], [], [])
 
 
 class TestBuildHierarchy:

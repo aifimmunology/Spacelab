@@ -1,5 +1,5 @@
 import type { OrthographicViewState } from '@deck.gl/core';
-import type { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
+import type { polygonResolutionOptionsType } from './types';
 
 export const APP_VERSION = '0.24.0';
 
@@ -8,13 +8,6 @@ export const ICON_HEIGHT: number = 25;
 export const ICON_WIDTH: number = 25;
 
 export const HEADER_HEIGHT = 55; // affects header height and vertical side menu width
-
-export const cellAnnotationOptions: CellAnnotationOptionType[] = [
-  'CellTypist_predicted_labels',
-  'cluster_cellcharter',
-  'segmentation_method',
-  'sample',
-].map((name) => ({ label: name, value: name }));
 
 // obs columns to hide from the cells annotation dropdown (not useful to plot)
 export const HIDDEN_CELL_ANNOTATION_FIELDS: string[] = [
@@ -44,7 +37,6 @@ export const ROOT_URL =
       window.location.pathname.replace(/\/+$/, '')
     : '';
 export const IMAGE_URL = 'http://localhost:8000/LuCa-7color_Scan.ome.tif';
-export const H5AD_PATH = 'xenium_TIS02790-001_adata_scvi_cellcharter.h5ad';
 
 // data config
 export const nObsCutoff = 30; // obs keys with more unique values than this will not be plottable for legibility

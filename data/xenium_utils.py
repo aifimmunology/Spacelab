@@ -97,14 +97,13 @@ def build_hierarchy_from_obs(obs: "pd.DataFrame", level_cols: list[str]) -> dict
 def get_tissue_id_for_path(
     path: str,
     tissue_ids: list[str],
-    cellcharter_paths: list[str],
     cell_labels_paths: list[str],
     gene_panel_paths: list[str]
 ) -> str:
     """
     Robustly maps a file path to its corresponding tissue ID.
     First, it checks if any tissue ID is a substring of the path.
-    If not, it checks which list (cellcharter, cell_labels, or gene_panel) the path belongs to,
+    If not, it checks which list (cell_labels or gene_panel) the path belongs to,
     and maps it by index to tissue_ids.
     If all else fails, it defaults to the first tissue ID if there's only one, or raises/logs an error.
     """
@@ -119,13 +118,6 @@ def get_tissue_id_for_path(
             return tis
 
     # 2. Try index-based matching within the corresponding list
-    if cellcharter_paths and path in cellcharter_paths:
-        try:
-            idx = cellcharter_paths.index(path)
-            if idx < len(tissue_ids):
-                return tissue_ids[idx]
-        except ValueError:
-            pass
     if cell_labels_paths and path in cell_labels_paths:
         try:
             idx = cell_labels_paths.index(path)

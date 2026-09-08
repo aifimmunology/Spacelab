@@ -6,7 +6,7 @@
 #   OUTPUT_DIR (outputFileMount) - receives only final app-ready artifacts
 #
 # Escape hatch: any args passed to the container are forwarded directly to
-# prep_xenium_data.py (e.g. `--test`, or a manual `-u ...` run).
+# prep_xenium_data.py (e.g. `--test`, or a manual `-d ...` run).
 set -euo pipefail
 
 INPUT_DIR="${INPUT_DIR:-/home/workspace/input}"

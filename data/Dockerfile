@@ -7,9 +7,9 @@
 #   -d /data/spatial-data/output-XETG00517__0076430__TIS10744-002-005__20251204__221218.tar \
 #   -o /data/spatial-data
 
-# -u/--uuids, -o/--output, -t/--tissue-ids, -d/--dirs,
-# -c/--cellcharter, -l/--cell-labels, -g/--gene-panel, -i/--ome-tiff-image,
-# -m/--metadata, --skip-tiff-processing, --cell-levels, --manifest, --test).
+# -d/--dirs, -o/--output, -t/--tissue-ids, -a/--anndata,
+# -l/--cell-labels, -g/--gene-panel, -i/--ome-tiff-image,
+# --skip-tiff-processing, --cell-levels, --manifest, --test).
 
 
 

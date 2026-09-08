@@ -40,7 +40,7 @@ spatial-data-explorer/
 ├── data/                # Python data-prep scripts (Xenium, Atera, CellDIVE)
 ├── batch_pipeline/      # whole-tissue-set batch processing
 ├── tests/               # server tests, e2e suite, Python tests, synthetic fixture
-├── dev/                 # internal dev utilities (HISE end-to-end test, iframe harness)
+├── dev/                 # internal dev utilities (iframe harness)
 └── docs/                # images and docs assets
 ```
 
@@ -51,18 +51,12 @@ Unit tests are colocated with the code (`src/**/*.test.ts`).
 There are currently three supported data types: Xenium, Atera, and CellDIVE. 
 Data are prepared with `data/prep_xenium_data.py` for Xenium and Atera data and `data/prep_cell_dive_data.py` for CellDIVE data.
 To process a whole tissue set in one go, see [Batch processing pipeline](#batch-processing-pipeline-run_pipelinepy) below.
-These will convert the data into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to `spatial-viz-tmp_app_ready/` (paths like `/home/workspace/...` in the examples below refer to the working directory of a HISE IDE, not this repository).
+These will convert the data into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to `spatial-viz-tmp_app_ready/`.
 
-There are two ways to provide input, plus a manifest-only mode.
+Input is provided as local directories, plus there is a manifest-only mode.
 
-### Option 1: From a HISE IDE, by UUID (recommended)
-Pass one or more `xenium-ranger-output` file UUIDs. The CellCharter, gene panel, and label files are fetched automatically from HISE based on the UUIDs.
-```bash
-python ./data/prep_xenium_data.py -u <uuid> [<uuid> ...] [-m sample.visitName sample.cohort]
-```
-
-### Option 2: From local directories
-Point at local Xenium run output directories. This mode requires the supporting files to be supplied explicitly.
+### From local directories
+Point at local Xenium run output directories (or `.tar`/`.tar.gz` archives of them). Only `-d` is required; the supporting files are optional.
 ```bash
 python ./data/prep_xenium_data.py \
   -d /path/to/run1 [/path/to/run2 ...] \
@@ -72,25 +66,21 @@ python ./data/prep_xenium_data.py \
   -l /path/to/labels.csv=cell_id
 ```
 
-You can also follow `data/upload_files_deploy_app.ipynb` for uploading prepared outputs and deploying the app.
-
 ### Regenerate only the tissue manifest
 Rebuild `tissue-set-manifest.json` from an already-processed output directory — no data conversion or other writes:
 ```bash
-python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app_ready [-m sample.visitName]
+python ./data/prep_xenium_data.py --manifest /path/to/spatial-viz-tmp_app_ready
 ```
 
 ### Arguments
 | Flag | Description |
 | --- | --- |
-| `-u`, `--uuids` | HISE file UUIDs of `xenium-ranger-output` runs. Supporting files are fetched automatically. Mutually exclusive with `-d`/`-t`/`-a`/`-l`/`-g`. |
-| `-d`, `--dirs` | Local directories containing Xenium run output. Requires `-t`, `-a`, `-l`, and `-g`. |
-| `-t`, `--tissue-ids` | Tissue / batch IDs (used as the displayed tissue ID). |
-| `-a`, `--anndata` | Path to a single AnnData object (`.h5ad`) containing all tissues. Split into per-tissue objects by the `sample` obs column (one unique sample id per input dir, equal to its tissue ID) and mapped to each `-d`/`-u` input. |
+| `-d`, `--dirs` | Local directories (or `.tar`/`.tar.gz` archives) containing Xenium run output. Required. |
+| `-t`, `--tissue-ids` | Tissue / batch IDs (used as the displayed tissue ID). Optional; a short random ID is generated per input dir when omitted. Required with `-a` for multi-directory runs, since the AnnData `sample` values must match the tissue IDs. |
+| `-a`, `--anndata` | Path to a single AnnData object (`.h5ad`) containing all tissues. Split into per-tissue objects by the `sample` obs column (one unique sample id per input dir, equal to its tissue ID) and mapped to each `-d` input. |
 | `-g`, `--gene-panel` | Paths to gene panel JSON files. |
 | `-l`, `--cell-labels` | Path to a celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
 | `-i`, `--ome-tiff-image` | Paths to custom OME-TIFF images (overrides auto-discovery). |
-| `-m`, `--metadata` | Column names to expose as filter chips on the tissue selection page (e.g. `sample.visitName`). Resolved from HISE descriptors (`-u` runs) and/or from `--anndata` obs columns. |
 | `--cell-levels` | Cell hierarchy level names (e.g. `aifi_l1 aifi_l2 aifi_l3`); must exist in `--cell-labels`. |
 | `--skip-tiff-processing` | Skip OME-TIFF → OME-Zarr conversion (use when images are already processed). |
 | `--manifest <dir>` | Regenerate only `tissue-set-manifest.json` from a processed directory; no conversion or other writes. |

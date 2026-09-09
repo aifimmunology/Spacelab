@@ -27,12 +27,22 @@ import zarr
 from ome_types import from_xml
 from PIL import Image
 
+from assistant_metadata import write_manifest_sidecars
+from expression_store import (
+    EXPRESSION_GENE_BATCH,
+    EXPRESSION_ROW_CHUNK,
+    align_expression_rows,
+    cells_output_attrs,
+    write_dense_expression_array,
+)
+
 from xenium_utils import (
     build_hierarchy_from_obs,
     decode_cell_id_to_int,
     encode_int_to_cell_id,
     format_cell_count,
     get_tissue_id_for_path,
+    plan_expression_transform,
 )
 
 # Configure robust logging
@@ -237,21 +247,11 @@ def _read_cell_feature_matrix(uuid: str, input_dir: str) -> sc.AnnData | None:
         logger.error(f"[{uuid}] Failed to read cell_feature_matrix in {input_dir}: {e}")
         return None
     ex.var_names_make_unique()
+    # Xenium's cell_feature_matrix is a count-matrix source. Declare that source
+    # provenance explicitly rather than guessing from whether values are integral.
+    if not ex.uns.get('assistant_expression_transform') and not ex.uns.get('expression_transform'):
+        ex.uns['assistant_expression_transform'] = 'raw_counts'
     return ex
-
-
-def _looks_normalized_log1p(X) -> bool:
-    """
-    Heuristic check for whether a count matrix has already been
-    normalized + log1p-transformed. Raw Xenium counts are non-negative
-    integers, so an all-integral (sampled) matrix is treated as raw and still
-    needs normalize_total + log1p.
-    """
-    data = X.data if scipy.sparse.issparse(X) else np.asarray(X).ravel()
-    if data.size == 0:
-        return True  # nothing to transform
-    sample = np.asarray(data[:100000], dtype=np.float64)
-    return not np.allclose(sample, np.round(sample))
 
 
 def attach_expression_matrix(
@@ -262,7 +262,8 @@ def attach_expression_matrix(
 ) -> sc.AnnData:
     """
     Replace the placeholder X with the run's actual per-cell gene-expression
-    counts from cell_feature_matrix, dense and normalized + log1p.
+    matrix from cell_feature_matrix. Raw-count sources are normalized + log1p;
+    explicitly transformed or unknown sources are preserved without guessing.
 
     These are the same counts cellcharter stores in its adata.X, so this runs
     whether or not a cellcharter h5ad was available. Rows are aligned to
@@ -283,38 +284,43 @@ def attach_expression_matrix(
         )
         return base_adata
 
-    # normalize + log1p only if the matrix still holds raw integer counts
-    if not _looks_normalized_log1p(ex.X):
-        logger.info(f"[{uuid}] cell_feature_matrix looks like raw counts; running normalize_total + log1p.")
+    should_transform, output_transform = plan_expression_transform(ex.uns)
+    if should_transform:
+        logger.info(f"[{uuid}] cell_feature_matrix declares raw counts; running normalize_total + log1p.")
         sc.pp.normalize_total(ex)
         sc.pp.log1p(ex)
     else:
-        logger.info(f"[{uuid}] cell_feature_matrix already normalized/log1p; skipping transform.")
+        logger.info(
+            f"[{uuid}] cell_feature_matrix transform is {output_transform!r}; "
+            "preserving values without inferring preprocessing from numeric values."
+        )
 
-    # align expression rows to the surviving barcodes (cells missing from the
-    # matrix are filled with zeros so row counts stay consistent)
-    row_of = {bc: r for r, bc in enumerate(ex.obs_names)}
-    src_rows = np.array([row_of.get(bc, -1) for bc in barcodes])
-    matched = src_rows >= 0
-    n_missing = int((~matched).sum())
-    if n_missing:
-        logger.warning(f"[{uuid}] {n_missing}/{len(barcodes)} cells missing from cell_feature_matrix; filling with zeros.")
-
-    exX = ex.X.tocsr() if scipy.sparse.issparse(ex.X) else scipy.sparse.csr_matrix(ex.X)
-    safe_rows = np.where(matched, src_rows, 0)
-    Xd = np.asarray(exX[safe_rows].todense(), dtype=np.float32)
-    if n_missing:
-        Xd[~matched] = 0.0
+    # Keep alignment sparse. The browser-compatible dense X array is written
+    # later in bounded blocks, so peak preparation memory scales with non-zero
+    # values plus a small block rather than cells x genes.
+    alignment = align_expression_rows(ex.X, ex.obs_names, barcodes)
+    if alignment.missing_cell_count:
+        logger.warning(
+            f"[{uuid}] {alignment.missing_cell_count}/{len(barcodes)} cells missing "
+            "from cell_feature_matrix; filling with zeros."
+        )
 
     # preserve obs columns already built (labels / clustering), positionally, and
     # re-key the index to the surviving barcodes
     new_obs = base_adata.obs.reset_index(drop=True).copy()
     new_obs.index = pd.Index(barcodes, name='cell_id')
 
-    adata = sc.AnnData(X=Xd, obs=new_obs, var=ex.var.copy())
+    adata = sc.AnnData(X=alignment.matrix, obs=new_obs, var=ex.var.copy())
     for k, v in base_adata.obsm.items():
         adata.obsm[k] = v
     adata.uns.update(base_adata.uns)
+    adata.uns['assistant_expression_available'] = True
+    adata.uns['assistant_expression_transform'] = output_transform
+    adata.uns['assistant_expression_missing_cell_count'] = alignment.missing_cell_count
+    adata.uns['assistant_expression_missing_cell_fraction'] = alignment.missing_cell_fraction
+    adata.uns['assistant_expression_missing_cells_zero_filled'] = (
+        alignment.missing_cells_zero_filled
+    )
 
     logger.info(
         f"[{uuid}] Attached cell_feature_matrix expression to cells AnnData: "
@@ -544,10 +550,9 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
             uuid, input_dir, adata, surviving_barcodes, annotation_options
         )
 
-    # In every case, populate X with the real per-cell gene-expression counts
-    # (dense, normalized+log1p) from cell_feature_matrix, replacing the 1-column
-    # placeholder. This must happen before the polygon/obs bookkeeping and the
-    # zarr write below so the fully-assembled AnnData is what gets persisted.
+    # In every case, populate X from cell_feature_matrix, replacing the 1-column
+    # placeholder. Explicit raw counts are normalized/log1p; other provenance is
+    # preserved. This happens before polygon/obs bookkeeping and the zarr write.
     if input_dir:
         adata = attach_expression_matrix(uuid, input_dir, adata, surviving_barcodes)
 
@@ -572,13 +577,6 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
     if adata.X is not None and scipy.sparse.issparse(adata.X) and adata.X.shape[0] != adata.n_obs:
         adata.X = scipy.sparse.csr_matrix((adata.n_obs, adata.X.shape[1]), dtype=np.float32)
 
-    # densify (adata.X may already be a dense ndarray from the cell_feature_matrix fallback)
-    if adata.X is not None:
-        if scipy.sparse.issparse(adata.X):
-            adata.X = adata.X.toarray().astype(np.float32)
-        else:
-            adata.X = np.asarray(adata.X, dtype=np.float32)
-
     if adata.raw is not None:
         del adata.raw
 
@@ -589,23 +587,65 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
             logger.warning(f"Failed to clear existing cells zarr directory {out_zarr_path}: {e}")
 
     logger.info(f"[{uuid}] Writing anndata to {out_zarr_path}")
+    expression_matrix = adata.X
     try:
-        adata.write_zarr(out_zarr_path, chunks=(adata.shape[0], 5))
+        # AnnData can write obs/var/uns without X. We write X ourselves below
+        # to keep its historical dense path/shape while bounding peak memory.
+        adata.X = None
+        adata.write_zarr(out_zarr_path)
     except Exception as e:
         logger.error(f"[{uuid}] Failed to write AnnData zarr to {out_zarr_path}: {e}")
         return 0
+    finally:
+        adata.X = expression_matrix
 
     try:
         z_out = zarr.open(out_zarr_path, mode='a')
-        z_out.attrs.update(z_cells.attrs)
+        compressor = numcodecs.Blosc(
+            cname='zstd', clevel=3, shuffle=numcodecs.Blosc.BITSHUFFLE
+        )
+        write_dense_expression_array(
+            z_out,
+            expression_matrix,
+            compressor=compressor,
+            row_chunk=EXPRESSION_ROW_CHUNK,
+            gene_batch=EXPRESSION_GENE_BATCH,
+        )
+        z_out.attrs.update(cells_output_attrs(z_cells.attrs, adata.n_obs))
         
         z_out.attrs['polygon_offset'] = polygon_offset
         z_out.attrs['obs_groups'] = adata.obs.columns.tolist()
         z_out.attrs['n_unique_obs'] = n_unique_obs
         z_out.attrs['annotation_dropdown_options'] = ['None'] + annotation_options
-        # Gene-name ordering for the columns of X (the dense per-cell expression
-        # matrix), so the app can map a gene to its column for "view as counts".
-        z_out.attrs['X_gene_names'] = adata.var_names.tolist()
+        # A one-column placeholder is used when the feature matrix is missing;
+        # persist provenance so downstream UI never presents it as expression.
+        expression_available = bool(adata.uns.get('assistant_expression_available', False))
+        z_out.attrs['assistant_expression_available'] = expression_available
+        z_out.attrs['assistant_expression_transform'] = (
+            str(adata.uns.get('assistant_expression_transform', 'unknown'))
+            if expression_available else 'unknown'
+        )
+        z_out.attrs['assistant_expression_missing_cell_count'] = (
+            int(adata.uns['assistant_expression_missing_cell_count'])
+            if expression_available else None
+        )
+        z_out.attrs['assistant_expression_missing_cell_fraction'] = (
+            float(adata.uns['assistant_expression_missing_cell_fraction'])
+            if expression_available else None
+        )
+        z_out.attrs['assistant_expression_missing_cells_zero_filled'] = (
+            bool(adata.uns['assistant_expression_missing_cells_zero_filled'])
+            if expression_available else False
+        )
+        z_out.attrs['assistant_expression_storage_layout'] = (
+            'cell_by_gene_column_chunks_v1'
+        )
+        z_out.attrs['assistant_expression_chunk_shape'] = [
+            min(max(1, adata.n_obs), EXPRESSION_ROW_CHUNK),
+            1,
+        ]
+        # Gene-name ordering for the columns of the real expression matrix.
+        z_out.attrs['X_gene_names'] = adata.var_names.tolist() if expression_available else []
 
         for obs in z_out.attrs['obs_groups']:
             try:
@@ -1693,6 +1733,8 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
     with open(tissue_set_path, "w") as ts_file:
         json.dump(tissue_set_metadata, ts_file, indent=4)
 
+    write_manifest_sidecars(directory, tissue_set_metadata)
+
     logger.info(f"Generated manifest file: {tissue_set_path}")
     logger.info("=== Manifest Generation Completed ===")
 
@@ -2457,6 +2499,8 @@ def main():
     tissue_set_path = os.path.join(output_dir, "tissue-set-manifest.json")
     with open(tissue_set_path, "w") as ts_file:
         json.dump(tissue_set_metadata, ts_file, indent=4)
+
+    write_manifest_sidecars(output_dir, tissue_set_metadata)
         
     logger.info(f"Generated map file: {tissue_set_path}")
     logger.info("=== Pipeline Completed ===")

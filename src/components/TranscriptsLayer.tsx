@@ -6,7 +6,7 @@ import type { TranscriptsDropdownSelectionType } from '../config/types';
 
 import { ROOT_URL, TRANSCRIPT_COLORS, omeTiffScaleFactor } from '../config/constants';
 
-import { useTranscriptsData, useCellExpressionData, loadCellScores } from './dataLoaders';
+import { useTranscriptsData, useCellExpressionData } from './dataLoaders';
 import {
   makeBlendedHeatmapPolygons,
   generateBlendedHeatmapColors,
@@ -14,6 +14,97 @@ import {
 } from './BlendedHeatmap';
 import { TranscriptsLayerMenu, TranscriptsLayerSettings } from '../ui/TranscriptsLayerMenu';
 import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
+import { boundedSearch, resolveUniqueName, ViewerInvariantError } from '../viewer/invariants';
+import type {
+  TranscriptsViewType,
+  TranscriptsViewerSnapshot,
+  ViewerAction,
+  ViewerSliceAdapter,
+} from '../viewer/types';
+import type { CellScoreResult, CellScoreWorkerResponse } from '../workers/cellScores';
+
+// Assistant-proposed panels are intentionally smaller than the general viewer
+// schema limit. The dedicated worker coalesces physical chunks, but scoring
+// still visits every cell for every gene, so this bounds interactive CPU time.
+export const MAX_ASSISTANT_SCORE_GENES = 20;
+
+export const requireAssistantScoreGeneCount = (genes: readonly string[]) => {
+  if (genes.length < 2) {
+    throw new ViewerInvariantError(
+      'score_requires_genes',
+      'Gene scores require at least two selected genes.',
+    );
+  }
+  if (genes.length > MAX_ASSISTANT_SCORE_GENES) {
+    throw new ViewerInvariantError(
+      'score_gene_limit',
+      `Assistant-triggered gene scores are limited to ${MAX_ASSISTANT_SCORE_GENES} genes.`,
+      { requestedGeneCount: genes.length, maximumGeneCount: MAX_ASSISTANT_SCORE_GENES },
+    );
+  }
+};
+
+export const scoreConfigurationRequiresCalculation = ({
+  requested,
+  nextViewType,
+  currentViewType,
+  hasScore,
+  nextInputKey,
+  currentInputKey,
+}: {
+  requested: boolean;
+  nextViewType: TranscriptsViewType;
+  currentViewType: string;
+  hasScore: boolean;
+  nextInputKey: string;
+  currentInputKey: string;
+}) =>
+  nextViewType === 'scores' &&
+  (requested || currentViewType !== 'scores' || !hasScore || nextInputKey !== currentInputKey);
+
+export const transcriptConfigurationSupportsUndo = ({
+  calculatesScore,
+  currentViewType,
+  nextViewType,
+  previousGeneCount,
+  previousWeightCount,
+}: {
+  calculatesScore: boolean;
+  currentViewType: TranscriptsViewType;
+  nextViewType: TranscriptsViewType;
+  previousGeneCount: number;
+  previousWeightCount: number;
+}) =>
+  !calculatesScore &&
+  currentViewType !== 'scores' &&
+  nextViewType !== 'scores' &&
+  (currentViewType === 'counts') === (nextViewType === 'counts') &&
+  previousGeneCount <= 100 &&
+  previousWeightCount <= 100;
+
+const scoreInputKey = (
+  datasetUuid: string | null,
+  genes: readonly string[],
+  weights: Readonly<Record<string, number>>,
+  zScore: boolean,
+) =>
+  JSON.stringify([
+    datasetUuid,
+    genes.map((gene) => [gene, Object.hasOwn(weights, gene) ? weights[gene] : 1]),
+    zScore,
+  ]);
+
+interface PendingScoreWorkerRequest {
+  requestId: number;
+  resolve: (result: CellScoreResult) => void;
+  reject: (error: Error) => void;
+}
+
+const scoreAbortError = (message: string) => {
+  const error = new Error(message);
+  error.name = 'AbortError';
+  return error;
+};
 
 // --- CUSTOM HOOK: Persists state automatically by dataset UUID ---
 function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
@@ -176,6 +267,84 @@ export const useTranscriptsLayer = (
   const [scoreRange, setScoreRange] = useState<[number, number] | null>(null);
   const [scoreCalculating, setScoreCalculating] = useState(false);
   const [scoreMissing, setScoreMissing] = useState<string[]>([]);
+  // Only completed values participate in the viewer revision. Loading toggles
+  // are intermediate states within one action transaction.
+  const [scoreResultRevision, setScoreResultRevision] = useState(0);
+  const scoreRequestRef = useRef(0);
+  const scoreWorkerRef = useRef<Worker | null>(null);
+  const pendingScoreWorkerRequestRef = useRef<PendingScoreWorkerRequest | null>(null);
+  // A successful action can atomically commit both new score inputs and their
+  // result. The normal input-invalidation effect consumes this exact key once so
+  // it does not immediately erase that just-computed result after React commits.
+  const scoreCommitInputRef = useRef<string | null>(null);
+  // Updated during render, rather than in an effect, so a dataset/input change is
+  // visible to an async calculation before it can commit a stale result.
+  const currentScoreInputRef = useRef('');
+  currentScoreInputRef.current = scoreInputKey(
+    selectedDatasetUUID,
+    selection.map((item) => item.label),
+    geneWeights,
+    useZScore,
+  );
+
+  const cancelScoreCalculation = useCallback((message: string) => {
+    const pending = pendingScoreWorkerRequestRef.current;
+    if (!pending) return;
+    pendingScoreWorkerRequestRef.current = null;
+    try {
+      scoreWorkerRef.current?.postMessage({ type: 'CANCEL', requestId: pending.requestId });
+    } catch {
+      // A terminated worker already cancelled its fetch and computation.
+    }
+    pending.reject(scoreAbortError(message));
+  }, []);
+
+  useEffect(() => {
+    const worker = new Worker(new URL('../workers/cellScores.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    scoreWorkerRef.current = worker;
+
+    worker.onmessage = (event: MessageEvent<CellScoreWorkerResponse>) => {
+      const response = event.data;
+      const pending = pendingScoreWorkerRequestRef.current;
+      if (!pending || pending.requestId !== response.requestId) return;
+      pendingScoreWorkerRequestRef.current = null;
+
+      if (response.type === 'SUCCESS') {
+        pending.resolve({
+          scoreValues: response.scoreValues,
+          scoreRange: response.scoreRange,
+          missingGenes: response.missingGenes,
+        });
+        return;
+      }
+      if (response.type === 'CANCELLED') {
+        pending.reject(scoreAbortError('The gene-score calculation was cancelled.'));
+        return;
+      }
+      const error = new Error(response.message);
+      error.name = response.name;
+      pending.reject(error);
+    };
+
+    worker.onerror = (event) => {
+      const pending = pendingScoreWorkerRequestRef.current;
+      pendingScoreWorkerRequestRef.current = null;
+      if (pending) pending.reject(new Error(event.message || 'The gene-score worker failed.'));
+      worker.terminate();
+      if (scoreWorkerRef.current === worker) scoreWorkerRef.current = null;
+    };
+
+    return () => {
+      const pending = pendingScoreWorkerRequestRef.current;
+      pendingScoreWorkerRequestRef.current = null;
+      if (pending) pending.reject(scoreAbortError('The transcript viewer was closed.'));
+      worker.terminate();
+      if (scoreWorkerRef.current === worker) scoreWorkerRef.current = null;
+      scoreRequestRef.current += 1;
+    };
+  }, []);
   // Free-text buffer for the paste-weights input; applied only on Confirm.
   const [pasteWeightsText, setPasteWeightsText] = useState('');
   // Whether the bulk paste-weights input is revealed (kept collapsed by default
@@ -393,7 +562,7 @@ export const useTranscriptsLayer = (
       const resolvedNames = new Set(resolved.map((r) => r.label));
       const restoredWeights: Record<string, number> = {};
       Object.entries(parsedTranscriptsShare.weights).forEach(([g, w]) => {
-        if (resolvedNames.has(g)) restoredWeights[g] = w;
+        if (resolvedNames.has(g) && Number.isFinite(w) && w > 0) restoredWeights[g] = w;
       });
       setGeneWeights(restoredWeights);
       if (parsedTranscriptsShare.zScore !== undefined) setUseZScore(parsedTranscriptsShare.zScore);
@@ -523,28 +692,130 @@ export const useTranscriptsLayer = (
   // keyed on viewType: toggling away from scores and back preserves the last
   // result. Re-Calculate (or share-restore) recomputes it.
   useEffect(() => {
+    const inputKey = scoreInputKey(
+      selectedDatasetUUID,
+      selection.map((item) => item.label),
+      geneWeights,
+      useZScore,
+    );
+    if (scoreCommitInputRef.current === inputKey) {
+      scoreCommitInputRef.current = null;
+      return;
+    }
+    scoreCommitInputRef.current = null;
+    cancelScoreCalculation('The gene-score inputs changed.');
+    scoreRequestRef.current += 1;
     setScoreValues(null);
     setScoreRange(null);
     setScoreMissing([]);
-  }, [selection, geneWeights, useZScore, selectedDatasetUUID]);
+    setScoreCalculating(false);
+  }, [selection, geneWeights, useZScore, selectedDatasetUUID, cancelScoreCalculation]);
+
+  const calculateScore = useCallback(
+    async ({
+      datasetUuid,
+      genes,
+      weights,
+      zScore,
+    }: {
+      datasetUuid: string;
+      genes: string[];
+      weights: Record<string, number>;
+      zScore: boolean;
+    }): Promise<CellScoreResult> => {
+      if (genes.length < 2) {
+        throw new ViewerInvariantError(
+          'score_requires_genes',
+          'Gene scores require at least two selected genes.',
+        );
+      }
+      cancelScoreCalculation('A newer gene-score calculation started.');
+      const worker = scoreWorkerRef.current;
+      if (!worker) throw new Error('The gene-score worker is not ready.');
+      const requestId = ++scoreRequestRef.current;
+      const startingViewerInput = currentScoreInputRef.current;
+      setScoreCalculating(true);
+      try {
+        const result = await new Promise<CellScoreResult>((resolve, reject) => {
+          pendingScoreWorkerRequestRef.current = { requestId, resolve, reject };
+          try {
+            worker.postMessage({
+              type: 'CALCULATE',
+              requestId,
+              rootUrl: ROOT_URL,
+              datasetUuid,
+              genes,
+              weights,
+              useZScore: zScore,
+            });
+          } catch (error) {
+            pendingScoreWorkerRequestRef.current = null;
+            reject(
+              error instanceof Error ? error : new Error('Could not start gene-score worker.'),
+            );
+          }
+        });
+        if (
+          scoreRequestRef.current !== requestId ||
+          currentScoreInputRef.current !== startingViewerInput
+        ) {
+          throw new ViewerInvariantError(
+            'score_calculation_superseded',
+            'The gene-score inputs changed while the score was being calculated.',
+          );
+        }
+        return result;
+      } catch (error) {
+        if (
+          (error instanceof Error && error.name === 'AbortError') ||
+          scoreRequestRef.current !== requestId ||
+          currentScoreInputRef.current !== startingViewerInput
+        ) {
+          throw new ViewerInvariantError(
+            'score_calculation_superseded',
+            'The gene-score inputs changed while the score was being calculated.',
+          );
+        }
+        throw error;
+      } finally {
+        if (scoreRequestRef.current === requestId) setScoreCalculating(false);
+      }
+    },
+    [cancelScoreCalculation],
+  );
+
+  const commitScore = useCallback((result: CellScoreResult) => {
+    setScoreValues(result.scoreValues);
+    setScoreRange(result.scoreRange);
+    setScoreMissing(result.missingGenes);
+    setScoreResultRevision((revision) => revision + 1);
+  }, []);
 
   const handleCalculateScore = useCallback(() => {
     if (!selectedDatasetUUID || selection.length < 2) return;
-    const genes = selection.map((s) => s.label);
-    setScoreCalculating(true);
-    loadCellScores(ROOT_URL, selectedDatasetUUID, genes, geneWeights, useZScore)
-      .then(({ scoreValues: vals, scoreRange: range, missingGenes }) => {
-        setScoreValues(vals.length > 0 ? vals : null);
-        setScoreRange(vals.length > 0 ? range : null);
-        setScoreMissing(missingGenes);
-      })
-      .catch((err) => {
-        console.error('Failed to compute gene scores:', err);
+    const genes = selection.map((item) => item.label);
+    setScoreValues(null);
+    setScoreRange(null);
+    setScoreMissing([]);
+    void calculateScore({
+      datasetUuid: selectedDatasetUUID,
+      genes,
+      weights: geneWeights,
+      zScore: useZScore,
+    })
+      .then(commitScore)
+      .catch((error) => {
+        if (
+          error instanceof ViewerInvariantError &&
+          error.code === 'score_calculation_superseded'
+        ) {
+          return;
+        }
+        console.error('Failed to compute gene scores:', error);
         setScoreValues(null);
         setScoreRange(null);
-      })
-      .finally(() => setScoreCalculating(false));
-  }, [selectedDatasetUUID, selection, geneWeights, useZScore]);
+      });
+  }, [calculateScore, commitScore, selectedDatasetUUID, selection, geneWeights, useZScore]);
 
   // Reset every weight back to the default (1.0 = equal weighting).
   const handleResetWeights = useCallback(() => {
@@ -572,13 +843,13 @@ export const useTranscriptsLayer = (
         if (m) {
           const gene = lowerMap.get(m[1].trim().toLowerCase());
           const w = parseFloat(m[2]);
-          if (gene && Number.isFinite(w)) {
+          if (gene && Number.isFinite(w) && w > 0) {
             next[gene] = w;
             applied = true;
           }
         } else {
           const w = parseFloat(tok);
-          if (Number.isFinite(w) && positional < labels.length) {
+          if (Number.isFinite(w) && w > 0 && positional < labels.length) {
             next[labels[positional]] = w;
             positional += 1;
             applied = true;
@@ -957,6 +1228,372 @@ export const useTranscriptsLayer = (
     />
   );
 
+  const viewerSnapshot = useMemo<TranscriptsViewerSnapshot>(
+    () => ({
+      available: isAvailable,
+      geneCount: transcriptNames.length,
+      selectedGeneCount: selection.length,
+      selectedGenes: selection.slice(0, 100).map((item) => item.label),
+      selectedGenesTruncated: selection.length > 100,
+      viewType: viewType as TranscriptsViewType,
+      focusedGene: focusedTranscript,
+      pairedGenes: pairedTranscripts,
+      weights: geneWeights,
+      zScore: useZScore,
+      pointSize,
+      maxPoints,
+      qScore: qScoreThreshold,
+      heatmapOpacity,
+      gridSize: heatmapGridSize,
+      blendedUpperBound: blendedHeatmapUpperBound,
+      loading: namesLoading || dataLoading || expressionLoading,
+      scoreStatus: scoreCalculating ? 'calculating' : scoreValues ? 'ready' : 'idle',
+    }),
+    [
+      blendedHeatmapUpperBound,
+      dataLoading,
+      expressionLoading,
+      focusedTranscript,
+      geneWeights,
+      heatmapGridSize,
+      heatmapOpacity,
+      isAvailable,
+      maxPoints,
+      namesLoading,
+      pairedTranscripts,
+      pointSize,
+      qScoreThreshold,
+      scoreCalculating,
+      scoreValues,
+      selection,
+      transcriptNames.length,
+      useZScore,
+      viewType,
+    ],
+  );
+
+  const viewerAdapter = useMemo<ViewerSliceAdapter<TranscriptsViewerSnapshot>>(() => {
+    const accepts = (action: ViewerAction) => action.type.startsWith('transcripts.');
+    const resolveGene = (name: string) => resolveUniqueName(name, transcriptNames, 'Gene');
+    const currentGenes = selection.map((item) => item.label);
+    const requireAvailable = () => {
+      if (!selectedDatasetUUID || !isAvailable || transcriptNames.length === 0) {
+        throw new ViewerInvariantError(
+          'transcripts_not_ready',
+          'The transcript gene panel is not available yet.',
+        );
+      }
+    };
+    const normalizeConfig = (action: Extract<ViewerAction, { type: 'transcripts.configure' }>) => {
+      const genes = action.genes?.map(resolveGene) ?? currentGenes;
+      const geneSet = new Set(genes);
+      if (geneSet.size !== genes.length) {
+        throw new ViewerInvariantError(
+          'duplicate_gene',
+          'The transcript selection resolves to duplicate genes.',
+        );
+      }
+      const nextViewType = action.viewType ?? (viewType as TranscriptsViewType);
+      const requestedFocus = action.focusedGene === null ? null : action.focusedGene;
+      let focused =
+        requestedFocus !== undefined
+          ? requestedFocus === null
+            ? null
+            : resolveGene(requestedFocus)
+          : focusedTranscript;
+      if (focused !== null && !geneSet.has(focused)) {
+        if (action.focusedGene !== undefined) {
+          throw new ViewerInvariantError(
+            'focused_gene_not_selected',
+            `Focused gene “${focused}” must also be selected.`,
+          );
+        }
+        focused = genes[0] ?? null;
+      }
+      // The selection-sync effect establishes this same invariant. Set it in
+      // the action transaction so React does not publish a second, apparently
+      // external viewer revision after the controller has returned its receipt.
+      if (!focused && genes.length > 0) {
+        focused = genes[0] ?? null;
+      }
+
+      const pair = (action.pairedGenes?.map(resolveGene) ?? pairedTranscripts).filter((gene) =>
+        geneSet.has(gene),
+      );
+      if (action.pairedGenes && pair.length !== 2) {
+        throw new ViewerInvariantError(
+          'paired_gene_not_selected',
+          'Both paired genes must also be selected.',
+        );
+      }
+      const normalizedWeights: Record<string, number> = {};
+      Object.entries(action.weights ?? geneWeights).forEach(([rawGene, weight]) => {
+        const gene = resolveGene(rawGene);
+        if (!Number.isFinite(weight) || weight <= 0) {
+          throw new ViewerInvariantError(
+            'invalid_score_weight',
+            `Gene-score weight for “${gene}” must be a finite number greater than zero.`,
+          );
+        }
+        if (!geneSet.has(gene)) {
+          if (action.weights !== undefined) {
+            throw new ViewerInvariantError(
+              'weight_gene_not_selected',
+              `Weighted gene “${gene}” must also be selected.`,
+            );
+          }
+          return;
+        }
+        if (Object.hasOwn(normalizedWeights, gene)) {
+          throw new ViewerInvariantError(
+            'duplicate_weight',
+            `Multiple weight entries resolve to gene “${gene}”.`,
+          );
+        }
+        normalizedWeights[gene] = weight;
+      });
+      if (action.calculateScore && nextViewType !== 'scores') {
+        throw new ViewerInvariantError(
+          'score_mode_required',
+          'A requested gene-score calculation must use scores view.',
+        );
+      }
+      const nextZScore = action.zScore ?? useZScore;
+      const calculateScore = scoreConfigurationRequiresCalculation({
+        requested: action.calculateScore === true,
+        nextViewType,
+        currentViewType: viewType,
+        hasScore: scoreValues !== null,
+        nextInputKey: scoreInputKey(selectedDatasetUUID, genes, normalizedWeights, nextZScore),
+        currentInputKey: scoreInputKey(selectedDatasetUUID, currentGenes, geneWeights, useZScore),
+      });
+      if (calculateScore) requireAssistantScoreGeneCount(genes);
+      return {
+        genes,
+        viewType: nextViewType,
+        focused,
+        pair,
+        weights: normalizedWeights,
+        zScore: nextZScore,
+        pointSize: action.pointSize ?? pointSize,
+        maxPoints: action.maxPoints ?? maxPoints,
+        qScore: action.qScore ?? qScoreThreshold,
+        heatmapOpacity: action.heatmapOpacity ?? heatmapOpacity,
+        gridSize: action.gridSize ?? heatmapGridSize,
+        blendedUpperBound: action.blendedUpperBound ?? blendedHeatmapUpperBound,
+        calculateScore,
+      };
+    };
+    const selectedItems = (genes: readonly string[]) =>
+      genes.map((gene) => ({ label: gene, value: transcriptNames.indexOf(gene) }));
+    const sameList = (a: readonly string[], b: readonly string[]) =>
+      a.length === b.length && a.every((value, index) => value === b[index]);
+    const sameRecord = (a: Record<string, number>, b: Record<string, number>) => {
+      const aKeys = Object.keys(a);
+      const bKeys = Object.keys(b);
+      return (
+        aKeys.length === bKeys.length &&
+        aKeys.every((key) => Object.hasOwn(b, key) && a[key] === b[key])
+      );
+    };
+    const applyConfig = (config: ReturnType<typeof normalizeConfig>) => {
+      setSelection(selectedItems(config.genes));
+      setViewType(config.viewType);
+      setMenuAlignment(config.viewType);
+      setFocusedTranscript(config.focused);
+      setPairedTranscripts(config.pair);
+      setGeneWeights(config.weights);
+      setUseZScore(config.zScore);
+      setPointSize(config.pointSize);
+      setMaxPoints(config.maxPoints);
+      setQScoreThreshold(config.qScore);
+      setHeatmapOpacity(config.heatmapOpacity);
+      setHeatmapGridSize(config.gridSize);
+      setBlendedHeatmapUpperBound(config.blendedUpperBound);
+    };
+
+    return {
+      snapshot: viewerSnapshot,
+      revisionKey: JSON.stringify([
+        currentGenes,
+        viewType,
+        focusedTranscript,
+        pairedTranscripts,
+        geneWeights,
+        useZScore,
+        pointSize,
+        maxPoints,
+        qScoreThreshold,
+        heatmapOpacity,
+        heatmapGridSize,
+        blendedHeatmapUpperBound,
+        scoreResultRevision,
+      ]),
+      accepts,
+      wouldChange(action) {
+        if (!accepts(action)) return false;
+        requireAvailable();
+        if (action.type === 'transcripts.calculate_score') {
+          if (viewType !== 'scores' || selection.length < 2) {
+            throw new ViewerInvariantError(
+              'score_mode_required',
+              'Enter scores mode with at least two genes before calculating a score.',
+            );
+          }
+          requireAssistantScoreGeneCount(currentGenes);
+          if (scoreCalculating) {
+            throw new ViewerInvariantError(
+              'score_in_progress',
+              'A gene score is already being calculated.',
+            );
+          }
+          return true;
+        }
+        if (action.type !== 'transcripts.configure') return false;
+        const next = normalizeConfig(action);
+        return (
+          !sameList(next.genes, currentGenes) ||
+          next.viewType !== viewType ||
+          next.focused !== focusedTranscript ||
+          !sameList(next.pair, pairedTranscripts) ||
+          !sameRecord(next.weights, geneWeights) ||
+          next.zScore !== useZScore ||
+          next.pointSize !== pointSize ||
+          next.maxPoints !== maxPoints ||
+          next.qScore !== qScoreThreshold ||
+          next.heatmapOpacity !== heatmapOpacity ||
+          next.gridSize !== heatmapGridSize ||
+          next.blendedUpperBound !== blendedHeatmapUpperBound ||
+          next.calculateScore
+        );
+      },
+      async apply(action) {
+        if (action.type === 'transcripts.calculate_score') {
+          if (!selectedDatasetUUID) {
+            throw new ViewerInvariantError(
+              'transcripts_not_ready',
+              'The transcript gene panel is not available yet.',
+            );
+          }
+          requireAssistantScoreGeneCount(currentGenes);
+          setScoreValues(null);
+          setScoreRange(null);
+          setScoreMissing([]);
+          const result = await calculateScore({
+            datasetUuid: selectedDatasetUUID,
+            genes: currentGenes,
+            weights: geneWeights,
+            zScore: useZScore,
+          });
+          commitScore(result);
+          return { changed: true };
+        }
+        if (action.type !== 'transcripts.configure') return { changed: false };
+        const next = normalizeConfig(action);
+        const before = {
+          genes: currentGenes,
+          viewType: viewType as TranscriptsViewType,
+          focused: focusedTranscript,
+          pair: pairedTranscripts,
+          weights: geneWeights,
+          zScore: useZScore,
+          pointSize,
+          maxPoints,
+          qScore: qScoreThreshold,
+          heatmapOpacity,
+          gridSize: heatmapGridSize,
+          blendedUpperBound: blendedHeatmapUpperBound,
+          calculateScore: false,
+        };
+        const nextScoreInputKey = scoreInputKey(
+          selectedDatasetUUID,
+          next.genes,
+          next.weights,
+          next.zScore,
+        );
+        const currentScoreInputKey = scoreInputKey(
+          selectedDatasetUUID,
+          currentGenes,
+          geneWeights,
+          useZScore,
+        );
+        if (next.calculateScore && !selectedDatasetUUID) {
+          throw new ViewerInvariantError(
+            'transcripts_not_ready',
+            'The transcript gene panel is not available yet.',
+          );
+        }
+        const result = next.calculateScore
+          ? await calculateScore({
+              datasetUuid: selectedDatasetUUID!,
+              genes: next.genes,
+              weights: next.weights,
+              zScore: next.zScore,
+            })
+          : null;
+
+        // applyConfig replaces selection/weight containers even when their values
+        // are equal, so preserve a valid score across those referential changes.
+        if (result || (scoreValues !== null && nextScoreInputKey === currentScoreInputKey)) {
+          scoreCommitInputRef.current = nextScoreInputKey;
+        }
+        applyConfig(next);
+        if (result) commitScore(result);
+        const undoable = transcriptConfigurationSupportsUndo({
+          calculatesScore: next.calculateScore,
+          currentViewType: before.viewType,
+          nextViewType: next.viewType,
+          previousGeneCount: before.genes.length,
+          previousWeightCount: Object.keys(before.weights).length,
+        });
+        return {
+          changed: true,
+          ...(undoable ? { undo: () => applyConfig(before) } : {}),
+        };
+      },
+      searchCapabilities(query) {
+        return query.kind === 'genes'
+          ? boundedSearch('genes', transcriptNames, query.query, query.limit)
+          : null;
+      },
+    };
+  }, [
+    blendedHeatmapUpperBound,
+    focusedTranscript,
+    geneWeights,
+    calculateScore,
+    commitScore,
+    heatmapGridSize,
+    heatmapOpacity,
+    isAvailable,
+    maxPoints,
+    pairedTranscripts,
+    pointSize,
+    qScoreThreshold,
+    scoreCalculating,
+    scoreResultRevision,
+    scoreValues,
+    selectedDatasetUUID,
+    selection,
+    setBlendedHeatmapUpperBound,
+    setFocusedTranscript,
+    setGeneWeights,
+    setHeatmapGridSize,
+    setHeatmapOpacity,
+    setMaxPoints,
+    setMenuAlignment,
+    setPairedTranscripts,
+    setPointSize,
+    setQScoreThreshold,
+    setSelection,
+    setUseZScore,
+    setViewType,
+    transcriptNames,
+    useZScore,
+    viewType,
+    viewerSnapshot,
+  ]);
+
   return {
     layers,
     renderControls,
@@ -977,5 +1614,6 @@ export const useTranscriptsLayer = (
     expressionValues: isScoresMode ? scoreValues : expressionValues,
     expressionRange: isScoresMode ? scoreRange : expressionRange,
     exitCountsMode,
+    viewerAdapter,
   };
 };

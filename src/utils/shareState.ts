@@ -495,7 +495,7 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
     const weights: Record<string, number> = {};
     Object.entries(value.weights).forEach(([k, v]) => {
       const n = asFiniteNumber(v);
-      if (n !== undefined) weights[k] = n;
+      if (n !== undefined && n > 0) weights[k] = n;
     });
     if (Object.keys(weights).length) out.weights = weights;
   }

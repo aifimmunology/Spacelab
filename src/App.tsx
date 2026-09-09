@@ -26,6 +26,18 @@ import MultiTissueLandingPage, { type TissueSet } from './components/MultiTissue
 import { handleImageDownload, captureViewThumbnail } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
 import {
+  ChatDrawer,
+  buildChatContextSnapshot,
+  loadAssistantMetadata,
+  loadAssistantRuntimeConfig,
+  type ChatDrawerProps,
+} from './chat';
+import {
+  useGalleryViewerAdapter,
+  useLayerVisibilityViewerAdapter,
+  useViewerAdapter,
+} from './viewer';
+import {
   getSharedStateFromUrl,
   hasShareParam,
   encodeShareState,
@@ -80,6 +92,20 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 // transcripts layer hooks; the DeckGL canvas itself lives in <DeckLayers />.
 const App: React.FC = () => {
   const deckRef = useRef<{ deck: typeof Deck }>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [assistantConfig, setAssistantConfig] = useState({ enabled: false, apiBaseUrl: '' });
+  const openChat = useCallback(() => setChatOpen(true), []);
+  const closeChat = useCallback(() => setChatOpen(false), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadAssistantRuntimeConfig(controller.signal)
+      .then(setAssistantConfig)
+      .catch(() => {
+        // An aborted mount has no state to update; other failures resolve disabled.
+      });
+    return () => controller.abort();
+  }, []);
 
   // --- Shared-view restore: parse ?share once (non-reactive). Both reads are
   // defensive (never throw), so a malformed link can't crash startup. See utils/shareState.ts. ---
@@ -218,6 +244,8 @@ const App: React.FC = () => {
     [tissueManifest, selectedDatasetUUID],
   );
 
+  const gallery = useGalleryViewerAdapter(tissueManifest, manifestStatus, setSelectedDatasetUUID);
+
   // Every dataset UUID this deployment serves — the scope that bounds what saving is
   // allowed to evict (see the SCOPING note in utils/shareState.ts). null means "not
   // known yet / unreadable", which disables saving rather than guessing a scope.
@@ -269,6 +297,7 @@ const App: React.FC = () => {
     },
     [setDataVisibility, setTissueLayerVisible, setCellsLayerVisible],
   );
+  const layersViewerAdapter = useLayerVisibilityViewerAdapter(dataVisibility, handleDataVisibility);
 
   // Tissue image layer (OME-Zarr loading, view state, channels, image layers,
   // minimap) lives in its own hook; tissueLayerVisible (the eye toggle) stays
@@ -294,6 +323,7 @@ const App: React.FC = () => {
     expressionValues,
     expressionRange,
     exitCountsMode,
+    viewerAdapter: transcriptsViewerAdapter,
   } = useTranscriptsLayer(
     dataVisibility.transcripts,
     selectedDatasetUUID,
@@ -316,8 +346,65 @@ const App: React.FC = () => {
       range: expressionRange,
       gene: expressionGene,
     },
-    exitCountsMode,
+    transcriptsViewType === 'counts' || transcriptsViewType === 'scores'
+      ? exitCountsMode
+      : undefined,
     image.viewState?.detail,
+  );
+
+  const viewer = useViewerAdapter({
+    datasetUuid: selectedDatasetUUID,
+    gallery: gallery.adapter,
+    layers: layersViewerAdapter,
+    image: image.viewerAdapter,
+    cells: cells.viewerAdapter,
+    transcripts: transcriptsViewerAdapter,
+  });
+
+  const [assistantMetadata, setAssistantMetadata] = useState<unknown | null>(null);
+  const assistantMetadataRequest = useRef(0);
+  useEffect(() => {
+    const request = ++assistantMetadataRequest.current;
+    setAssistantMetadata(null);
+    if (!selectedDatasetUUID) return;
+    const controller = new AbortController();
+    loadAssistantMetadata(selectedDatasetUUID, controller.signal)
+      .then((metadata) => {
+        if (assistantMetadataRequest.current === request) setAssistantMetadata(metadata);
+      })
+      .catch((error) => {
+        if (assistantMetadataRequest.current !== request) return;
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        console.warn(`Assistant metadata unavailable for ${selectedDatasetUUID}:`, error);
+      });
+    return () => {
+      controller.abort();
+      if (assistantMetadataRequest.current === request) assistantMetadataRequest.current += 1;
+    };
+  }, [selectedDatasetUUID]);
+
+  // Camera movement updates the viewer many times per second. Keep only current
+  // references during rendering and build the bounded chat payload on demand.
+  const tissueManifestRef = useRef(tissueManifest);
+  const assistantMetadataRef = useRef(assistantMetadata);
+  tissueManifestRef.current = tissueManifest;
+  assistantMetadataRef.current = assistantMetadata;
+  const getChatContext = useCallback(
+    () =>
+      buildChatContextSnapshot(
+        viewer.getSnapshot(),
+        tissueManifestRef.current,
+        assistantMetadataRef.current,
+      ),
+    [viewer.getSnapshot],
+  );
+  const applyChatAction: ChatDrawerProps['onApplyAction'] = useCallback(
+    (action) => viewer.dispatch(action, { confirmed: true }),
+    [viewer.dispatch],
+  );
+  const undoChatAction: NonNullable<ChatDrawerProps['onUndoAction']> = useCallback(
+    (action, receipt) => viewer.undo(receipt?.revision, action.actionId),
+    [viewer.undo],
   );
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
@@ -486,7 +573,22 @@ const App: React.FC = () => {
             onDownloadImage={onDownloadImage}
             cellsAvailable={cellsAvailable}
             transcriptsAvailable={transcriptsAvailable}
-            onHideUI={() => setUiHidden(true)}
+            onOpenChat={assistantConfig.enabled ? openChat : undefined}
+            onHideUI={() => {
+              setChatOpen(false);
+              setUiHidden(true);
+            }}
+          />
+        )}
+
+        {assistantConfig.enabled && (
+          <ChatDrawer
+            open={chatOpen && !uiHidden}
+            onClose={closeChat}
+            getContextSnapshot={getChatContext}
+            onApplyAction={applyChatAction}
+            onUndoAction={undoChatAction}
+            apiBaseUrl={assistantConfig.apiBaseUrl}
           />
         )}
 
@@ -548,6 +650,8 @@ const App: React.FC = () => {
             onDeleteSavedView={onDeleteSavedView}
             onClearSavedViews={onClearSavedViews}
             shareBase={SHARE_BASE}
+            activeFilters={gallery.activeFilters}
+            onActiveFiltersChange={gallery.setActiveFilters}
           />
         ) : !image.loader || !image.viewState ? (
           // Only the tissue image blocks the page. Cell polygons are the largest

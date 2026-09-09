@@ -23,8 +23,8 @@ still the source of truth before shipping.
 
 - Optional argument: a **host path to the `*_app_ready` data directory** to mount.
   If provided, use it as `<DATA_PATH>` below. **Default** (no argument):
-  `/Users/christian.lafrance/testing-grounds/spatial-data/pipeline_data_app_ready`.
-  Expand `~` / make the path absolute before passing it to `-v`.
+  `/Users/cole.phalen/Desktop/data_for_cole`.
+  Expand `~` and make the bind-mount source path absolute before running Docker.
 
 ## Commands
 
@@ -39,7 +39,7 @@ Run both from the app root (`apps/spatial-data-explorer/`, where the `Dockerfile
    if given, otherwise the default above):
    ```bash
    docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 \
-     -v <DATA_PATH>:/spatial_data_dir \
+     --mount type=bind,src=<DATA_PATH>,dst=/spatial_data_dir,readonly \
      spatial-app
    ```
 
@@ -71,7 +71,7 @@ Run both from the app root (`apps/spatial-data-explorer/`, where the `Dockerfile
 ## Notes
 
 - The default host data path
-  `/Users/christian.lafrance/testing-grounds/spatial-data/pipeline_data_app_ready`
+  `/Users/cole.phalen/Desktop/data_for_cole`
   is the user's local `*_app_ready` dataset; a different one can be passed as the
   skill argument. The mounted path must exist for the app to show data — if it's
   missing, the build still validates but the app will have no tissues to load, so

@@ -897,8 +897,8 @@ export function TranscriptsLayerMenu({
                               const raw = e.target.value;
                               setWeightDrafts((prev) => ({ ...prev, [name]: raw }));
                               const v = parseFloat(raw);
-                              // commit only a valid number; leave geneWeights as-is while empty
-                              if (raw !== '' && Number.isFinite(v)) {
+                              // Weights form a conventional weighted mean and must stay positive.
+                              if (raw !== '' && Number.isFinite(v) && v > 0) {
                                 setGeneWeights((prev) => ({ ...prev, [name]: v }));
                               }
                             }}
@@ -909,7 +909,7 @@ export function TranscriptsLayerMenu({
                                 return next;
                               });
                             }}
-                            slotProps={{ htmlInput: { step: 0.1 } }}
+                            slotProps={{ htmlInput: { step: 0.1, min: 0.000001 } }}
                             sx={{ ml: 'auto', width: 90, '& input': { py: 0.5 } }}
                           />
                         )}

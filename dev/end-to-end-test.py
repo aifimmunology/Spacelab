@@ -304,6 +304,25 @@ def stage_app_dir() -> str:
     shutil.copytree(os.path.join(REPO_PATH, 'public'), os.path.join(app_dir, 'public'))
     shutil.copy2(os.path.join(REPO_PATH, 'index.html'), app_dir)
 
+    # The managed deckgl template replaces this repo's Express server, so it
+    # cannot inherit the same-origin /api gateway. Publish an explicit runtime
+    # route only when the platform ingress has provisioned it on the app's
+    # authenticated origin. With no route, the UI fails closed and hides Ask.
+    assistant_api_url = os.environ.get('SPATIAL_ASSISTANT_API_URL', '').strip()
+    if assistant_api_url and (
+        not assistant_api_url.startswith('/')
+        or assistant_api_url.startswith('//')
+        or any(character in assistant_api_url for character in ('\\', '?', '#', '\r', '\n'))
+    ):
+        raise ValueError('SPATIAL_ASSISTANT_API_URL must be a same-origin path without URL delimiters')
+    with open(os.path.join(app_dir, 'public', 'spatial-assistant-config.json'), 'w') as f:
+        json.dump({
+            'schemaVersion': 1,
+            'enabled': bool(assistant_api_url),
+            'apiBaseUrl': assistant_api_url,
+        }, f, indent=2)
+        f.write('\n')
+
     with open(os.path.join(REPO_PATH, 'package.json')) as f:
         pkg = json.load(f)
     deps = dict(pkg['dependencies'])
@@ -399,5 +418,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-
-

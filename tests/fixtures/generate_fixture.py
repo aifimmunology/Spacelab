@@ -24,12 +24,17 @@ Deterministic: fixed RNG seed, no timestamps. Regenerate with:
 
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import numpy as np
 import zarr
 from numcodecs import Zlib
 from PIL import Image
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "data"))
+from assistant_metadata import write_manifest_sidecars  # noqa: E402
 
 OUT = Path(__file__).resolve().parent / "synthetic-data"
 
@@ -358,6 +363,7 @@ def main() -> None:
     }
 
     (OUT / "tissue-set-manifest.json").write_text(json.dumps(manifest, indent=2))
+    write_manifest_sidecars(OUT, manifest, expression_transform="raw_counts")
 
     total = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file())
     print(f"Wrote {OUT} ({total / 1e6:.2f} MB across {sum(1 for _ in OUT.rglob('*'))} entries)")

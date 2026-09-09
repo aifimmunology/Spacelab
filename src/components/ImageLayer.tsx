@@ -15,6 +15,7 @@ import { ROOT_URL, MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../confi
 import ImageLayerMenu from '../ui/ImageLayerMenu';
 import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
+import { useImageViewerAdapter } from '../viewer/imageAdapter';
 
 const NO_DROPPED: string[] = []; // image channels are uuid-stable, so nothing is ever dropped
 
@@ -565,6 +566,26 @@ export const useImageLayer = (
     />
   );
 
+  const viewerAdapter = useImageViewerAdapter({
+    loader,
+    omeTiffConfig,
+    viewState,
+    activeChannels,
+    channelVisibility,
+    channelContrast,
+    channelGamma,
+    isolatedChannel,
+    preIsolationVisibility,
+    setActiveChannels,
+    setChannelVisibility,
+    setChannelContrast,
+    setChannelGamma,
+    setIsolatedChannel,
+    setPreIsolationVisibility,
+    toggleIsolate,
+    handleViewStateChange,
+  });
+
   return {
     imageLayers,
     boundingBoxLayer,
@@ -577,5 +598,6 @@ export const useImageLayer = (
     shareSlice,
     imageLegend,
     tilesLoading,
+    viewerAdapter,
   };
 };

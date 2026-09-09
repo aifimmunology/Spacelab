@@ -23,10 +23,55 @@ bun install
 DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```
 
-That serves the app at `http://localhost:3000/` against the small synthetic
-dataset committed in this repo — no real data needed. To view real data,
-prepare it with the pipeline below and point `DATA_DIR` at the resulting
-`*_app_ready` directory.
+The development command above uses the small synthetic dataset committed in
+this repository. To build the production image and run it against the local
+app-ready dataset in `data_for_cole` instead:
+
+```bash
+# Data App without Chat Bot:
+open -a Docker
+docker info
+docker build -t spatial .
+docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 \
+  --mount type=bind,src=/Users/cole.phalen/Desktop/data_for_cole,dst=/spatial_data_dir,readonly \
+  spatial
+```
+
+```bash
+# Final Chatbot Steps:
+# [1] Inside `abc_atlas_helper_chatbot` and Open Docker
+cd /Users/cole.phalen/Desktop/Exps Projects/ChatNOVA/abc_atlas_helper_chatbot
+open -a Docker
+docker info
+# [2] Build and Start ChatBot
+docker build --target final -t chatnova-assistant .
+docker run --rm \
+  --name chatnova-api \
+  -p 8081:8080 \
+  -e ASSISTANT_AUTH_MODE=development \
+  -e ASSISTANT_BACKEND=context-only \
+  chatnova-assistant
+
+# verify in other terminal:
+curl http://127.0.0.1:8081/api/health
+
+# [3] Start Data App:
+cd "/Users/cole.phalen/Desktop/Exps Projects/ChatNOVA/spatial-data-explorer"
+
+DATA_DIR="/Users/cole.phalen/Desktop/data_for_cole" \
+CHAT_API_URL="http://127.0.0.1:8081" \
+bun run dev
+
+```
+
+
+That serves the real dataset at `http://localhost:3000/`. For a different
+dataset, prepare it with the pipeline below and point `DATA_DIR` at the
+resulting `*_app_ready` directory.
+
+## Spatial assistant
+
+When a runtime assistant route is configured, the header's **Ask** control opens a dataset-aware assistant that streams grounded answers and proposes viewer changes for explicit confirmation. See [Spatial assistant integration](./docs/spatial-assistant.md) for local and managed-HISE setup, architecture, security boundaries, the action contract, and current scientific limits.
 
 ## Repository layout
 
@@ -74,8 +119,8 @@ python ./data/prep_xenium_data.py \
 
 You can also follow `data/upload_files_deploy_app.ipynb` for uploading prepared outputs and deploying the app.
 
-### Regenerate only the tissue manifest
-Rebuild `tissue-set-manifest.json` from an already-processed output directory — no data conversion or other writes:
+### Regenerate the tissue manifest and assistant metadata
+Rebuild `tissue-set-manifest.json` and the compact per-dataset assistant sidecars from an already-processed output directory, without rerunning data conversion:
 ```bash
 python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app_ready [-m sample.visitName]
 ```

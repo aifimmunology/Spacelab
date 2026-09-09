@@ -158,3 +158,7 @@ def test_supporting_files_exist(manifest):
         panel = json.loads((root / "gene_panel.json").read_text())
         assert "panel" in panel["payload"] and "chemistry" in panel["payload"]
         assert (root / "thumbnail.png").stat().st_size > 0
+        assistant = json.loads((root / "assistant-metadata.json").read_text())
+        assert assistant["schemaVersion"] == 1
+        assert assistant["dataset"]["id"] == uuid
+        assert assistant["cells"]["expressionSemantics"]["rawCounts"] is True

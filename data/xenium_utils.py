@@ -12,6 +12,25 @@ import os
 import pandas as pd
 
 
+def plan_expression_transform(source_metadata: dict) -> tuple[bool, str]:
+    """Return whether to normalize/log1p and the transform provenance to persist.
+
+    Numeric values cannot establish preprocessing provenance. Only an explicit
+    source declaration of ``raw_counts`` authorizes this pipeline to transform
+    the matrix; other declarations are preserved and missing metadata stays
+    ``unknown``.
+    """
+    declared = source_metadata.get("assistant_expression_transform")
+    if not isinstance(declared, str) or not declared.strip():
+        declared = source_metadata.get("expression_transform")
+    if not isinstance(declared, str) or not declared.strip():
+        return False, "unknown"
+    declared = declared.strip()
+    if declared == "raw_counts":
+        return True, "normalized_log1p"
+    return False, declared
+
+
 def format_cell_count(n: int) -> str:
     """Formats cell counts to a clean string, e.g., 103, 1k, 999.9k, 2.3M."""
     if n < 1000:

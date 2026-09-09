@@ -15,6 +15,7 @@ import {
   TRANSCRIPTS_ZARR_MAJOR_VERSION,
   CELLS_ZARR_MAJOR_VERSION,
 } from '../config/supportedXeniumVersions';
+import { loadCellExpressionColumn, loadCellExpressionGeneNames } from '../workers/cellScores';
 
 export const useDatssetInfo = (uuid: string | null) => {
   const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({
@@ -388,40 +389,8 @@ export const useTranscriptsData = (
   return { transcriptsData, loading, error };
 };
 
-// Gene names for the columns of cells/X (the dense per-cell expression matrix).
-// Prefers the `X_gene_names` attr written by the prep script; falls back to the
-// anndata var index array. Returns [] if neither is readable.
-const loadCellExpressionGeneNames = async (ROOT_URL: string, uuid: string): Promise<string[]> => {
-  try {
-    const grpStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
-    const grp = await zarr.open(grpStore, { kind: 'group' });
-    const fromAttr = (grp.attrs as Record<string, any>).X_gene_names;
-    if (Array.isArray(fromAttr) && fromAttr.length > 0) return fromAttr as string[];
-  } catch {
-    // fall through to the var/_index path
-  }
-  try {
-    const varGrpStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/var/`);
-    const varGrp = await zarr.open(varGrpStore, { kind: 'group' });
-    const indexKey = (varGrp.attrs as Record<string, any>)._index || '_index';
-    const idxStore = new zarr.FetchStore(
-      `${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/var/${indexKey}/`,
-    );
-    const idxArr = await zarr.open(idxStore, { kind: 'array' });
-    const idxChunk = await zarr.get(idxArr);
-    return Array.from(idxChunk.data as ArrayLike<any>).map(String);
-  } catch (e) {
-    console.warn('Could not load cells.X gene names', e);
-    return [];
-  }
-};
-
-// Fetches a single gene's per-cell expression column from cells/X (dense,
-// cell-indexed) for the "view as counts" cell-polygon coloring. Resolves the
-// gene's column index via the X gene-name list, slices that column, and computes
-// its [min, max] range (ignoring non-finite values). Cleared when uuid/gene is
-// null (e.g. leaving counts mode). Gene names are cached per uuid to avoid
-// re-fetching the index on every gene change.
+// Fetches one per-cell expression column for counts coloring. The shared loader
+// understands both legacy multi-gene chunks and the bounded one-gene layout.
 export const useCellExpressionData = (
   ROOT_URL: string,
   uuid: string | null,
@@ -440,13 +409,14 @@ export const useCellExpressionData = (
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
 
     const run = async () => {
       // gene-name list for the X columns (cached per dataset)
       let names = geneNamesRef.current.uuid === uuid ? geneNamesRef.current.names : [];
       if (names.length === 0) {
-        names = await loadCellExpressionGeneNames(ROOT_URL, uuid);
+        names = await loadCellExpressionGeneNames(ROOT_URL, uuid, controller.signal);
         geneNamesRef.current = { uuid, names };
       }
 
@@ -461,10 +431,7 @@ export const useCellExpressionData = (
         return;
       }
 
-      const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/X/`);
-      const xArr = await zarr.open(xStore, { kind: 'array' });
-      const col = await zarr.get(xArr, [null, colIdx]);
-      const values = new Float32Array(col.data as ArrayLike<number>);
+      const values = await loadCellExpressionColumn(ROOT_URL, uuid, colIdx, controller.signal);
 
       let min = Infinity;
       let max = -Infinity;
@@ -484,6 +451,7 @@ export const useCellExpressionData = (
     };
 
     run().catch((err) => {
+      if (err instanceof Error && err.name === 'AbortError') return;
       console.error('Failed to load cell expression data:', err);
       if (!cancelled) {
         setExpressionValues(null);
@@ -494,114 +462,11 @@ export const useCellExpressionData = (
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [ROOT_URL, uuid, geneName]);
 
   return { expressionValues, expressionRange, loading };
-};
-
-// Computes a per-cell gene score = weighted mean of the selected genes'
-// per-cell expression from cells/X: score(cell) = Σ(wᵢ·exprᵢ) / Σ(wᵢ), over the
-// genes that resolve to a column in X. Used by the transcripts "Scores" view to
-// color cell polygons (same viridis overlay as "Counts"). Unlike the live counts
-// hook, this is a plain async fn invoked on a "Calculate" click.
-// - Genes absent from cells/X are dropped entirely (returned in `missingGenes`)
-//   and never contribute to numerator or denominator.
-// - Per cell, non-finite expression entries are skipped (their weight excluded
-//   from that cell's denominator) so NaNs don't poison a cell.
-// - A cell with no finite contributions is left as NaN (rendered grey by viridis).
-// - When `useZScore` is true, each gene's expression is standardized across cells
-//   (subtract the gene's mean, divide by its population std) BEFORE the weighted
-//   average, so genes on different expression scales contribute comparably. Genes
-//   with zero variance contribute 0 (their std is treated as 1 to avoid /0).
-export const loadCellScores = async (
-  ROOT_URL: string,
-  uuid: string,
-  genes: string[],
-  weights: Record<string, number>,
-  useZScore = false,
-): Promise<{ scoreValues: Float32Array; scoreRange: [number, number]; missingGenes: string[] }> => {
-  const names = await loadCellExpressionGeneNames(ROOT_URL, uuid);
-
-  const missingGenes: string[] = [];
-  const resolved: { col: number; weight: number }[] = [];
-  for (const gene of genes) {
-    const colIdx = names.indexOf(gene);
-    if (colIdx === -1) {
-      missingGenes.push(gene);
-      continue;
-    }
-    const w = weights[gene];
-    resolved.push({ col: colIdx, weight: Number.isFinite(w) ? w : 1.0 });
-  }
-
-  if (resolved.length === 0) {
-    return { scoreValues: new Float32Array(0), scoreRange: [0, 1], missingGenes };
-  }
-
-  const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/X/`);
-  const xArr = await zarr.open(xStore, { kind: 'array' });
-
-  let nCells = 0;
-  let weightedSum: Float64Array | null = null;
-  let weightTotal: Float64Array | null = null;
-
-  for (const { col, weight } of resolved) {
-    const colData = await zarr.get(xArr, [null, col]);
-    const values = colData.data as ArrayLike<number>;
-    if (!weightedSum) {
-      nCells = values.length;
-      weightedSum = new Float64Array(nCells);
-      weightTotal = new Float64Array(nCells);
-    }
-
-    // When standardizing, first pass computes this gene's mean/std over finite
-    // cells; zero variance falls back to std=1 so a flat gene contributes 0.
-    let mean = 0;
-    let std = 1;
-    if (useZScore) {
-      let sum = 0;
-      let sumSq = 0;
-      let count = 0;
-      for (let i = 0; i < nCells; i++) {
-        const v = values[i];
-        if (Number.isFinite(v)) {
-          sum += v;
-          sumSq += v * v;
-          count += 1;
-        }
-      }
-      if (count > 0) {
-        mean = sum / count;
-        const variance = sumSq / count - mean * mean;
-        std = variance > 0 ? Math.sqrt(variance) : 1;
-      }
-    }
-
-    for (let i = 0; i < nCells; i++) {
-      const v = values[i];
-      if (Number.isFinite(v)) {
-        const contribution = useZScore ? (v - mean) / std : v;
-        weightedSum![i] += weight * contribution;
-        weightTotal![i] += weight;
-      }
-    }
-  }
-
-  const scoreValues = new Float32Array(nCells);
-  let min = Infinity;
-  let max = -Infinity;
-  for (let i = 0; i < nCells; i++) {
-    const denom = weightTotal![i];
-    const score = denom > 0 ? weightedSum![i] / denom : NaN;
-    scoreValues[i] = score;
-    if (Number.isFinite(score)) {
-      if (score < min) min = score;
-      if (score > max) max = score;
-    }
-  }
-
-  return { scoreValues, scoreRange: min <= max ? [min, max] : [0, 1], missingGenes };
 };
 
 export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {

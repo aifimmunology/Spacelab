@@ -44,6 +44,8 @@ interface HeaderBarProps {
   // corresponding sections in the help drawer.
   cellsAvailable: boolean;
   transcriptsAvailable: boolean;
+  // Opens the native contextual assistant on both the gallery and tissue view.
+  onOpenChat?: () => void;
   // Hides the entire UI chrome (header, sidebar, minimap) for a clean view; the
   // scale bar stays and a floating button brings the UI back. Shown only when a
   // tissue is selected.
@@ -99,6 +101,7 @@ export default function HeaderBar({
   onDownloadImage,
   cellsAvailable,
   transcriptsAvailable,
+  onOpenChat,
   onHideUI,
 }: HeaderBarProps) {
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
@@ -401,6 +404,25 @@ export default function HeaderBar({
               >
                 <Icon icon="material-symbols-light:fullscreen" height={ICON_HEIGHT} />
               </IconButton>
+            </Tooltip>
+          )}
+
+          {onOpenChat && (
+            <Tooltip title="Ask the spatial assistant" arrow>
+              <Button
+                onClick={onOpenChat}
+                aria-label="Ask the spatial assistant"
+                startIcon={<Icon icon="material-symbols-light:chat-outline" height={20} />}
+                sx={{
+                  color: 'white',
+                  minWidth: { xs: 'auto', sm: 64 },
+                  '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
+                }}
+              >
+                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                  Ask
+                </Box>
+              </Button>
             </Tooltip>
           )}
 

@@ -16,6 +16,7 @@ from xenium_utils import (
     encode_int_to_cell_id,
     format_cell_count,
     get_tissue_id_for_path,
+    plan_expression_transform,
 )
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -37,6 +38,27 @@ class TestFormatCellCount:
     )
     def test_formatting(self, n, expected):
         assert format_cell_count(n) == expected
+
+
+class TestExpressionTransformProvenance:
+    def test_raw_source_is_the_only_case_that_authorizes_normalize_log1p(self):
+        assert plan_expression_transform(
+            {"assistant_expression_transform": "raw_counts"}
+        ) == (True, "normalized_log1p")
+
+    @pytest.mark.parametrize("declared", ["normalized_log1p", "sqrt_normalized", "unknown"])
+    def test_explicit_non_raw_source_is_preserved(self, declared):
+        assert plan_expression_transform(
+            {"assistant_expression_transform": declared}
+        ) == (False, declared)
+
+    def test_missing_source_metadata_remains_unknown(self):
+        assert plan_expression_transform({}) == (False, "unknown")
+
+    def test_legacy_explicit_source_metadata_is_preserved(self):
+        assert plan_expression_transform(
+            {"expression_transform": "library_size_scaled"}
+        ) == (False, "library_size_scaled")
 
 
 class TestCellIdCoding:

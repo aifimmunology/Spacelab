@@ -110,6 +110,10 @@ interface MultiTissueLandingPageProps {
   // Public-facing base URL (origin + pathname) that share links are built on, so
   // links copied from this page survive iframe-embedding behind a proxy.
   shareBase: string;
+  // Optional controlled filter state used by the viewer/chat adapter. Existing
+  // callers remain uncontrolled until App opts into the adapter bridge.
+  activeFilters?: Readonly<Record<string, string>>;
+  onActiveFiltersChange?: (filters: Record<string, string>) => void;
 }
 
 // Color mapping for dynamic filter sections
@@ -131,6 +135,8 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   onDeleteSavedView,
   onClearSavedViews,
   shareBase,
+  activeFilters: controlledActiveFilters,
+  onActiveFiltersChange,
 }) => {
   const theme = useTheme();
   // On phones the two side columns would crowd out the tissue cards, so they
@@ -138,7 +144,17 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   const isSmallScreen = useMediaQuery(theme.breakpoints.down('md'));
 
   // A single state object to hold all active filters
-  const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
+  const [uncontrolledActiveFilters, setUncontrolledActiveFilters] = useState<
+    Record<string, string>
+  >({});
+  const activeFilters = controlledActiveFilters ?? uncontrolledActiveFilters;
+  const updateActiveFilters = (
+    update: (previous: Readonly<Record<string, string>>) => Record<string, string>,
+  ) => {
+    const next = update(activeFilters);
+    if (onActiveFiltersChange) onActiveFiltersChange(next);
+    else setUncontrolledActiveFilters(next);
+  };
 
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
@@ -338,7 +354,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                             label={val}
                             size="small"
                             onClick={() =>
-                              setActiveFilters((prev) => {
+                              updateActiveFilters((prev) => {
                                 const next = { ...prev };
                                 // Toggle filter on/off or swap to new value
                                 if (isActive) delete next[metaKey];

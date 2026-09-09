@@ -7,6 +7,33 @@ import { existsSync } from 'node:fs';
 // like server.js does in production. Set DATA_DIR to a `*_app_ready` directory:
 //   DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
 const DATA_DIR = process.env.DATA_DIR;
+const CHAT_API_URL = process.env.CHAT_API_URL;
+
+function unavailableChatApi(apiUrl?: string): PluginOption {
+  return {
+    name: 'unavailable-chat-api',
+    apply: 'serve',
+    configureServer(server: ViteDevServer) {
+      server.middlewares.use('/spatial-assistant-config.json', (_req, res) => {
+        res.statusCode = 200;
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ schemaVersion: 1, enabled: Boolean(apiUrl), apiBaseUrl: '' }));
+      });
+      if (apiUrl) return;
+      server.middlewares.use('/api', (_req, res) => {
+        res.statusCode = 503;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(
+          JSON.stringify({
+            error: 'assistant_unavailable',
+            message: 'Set CHAT_API_URL to enable the assistant in development.',
+          }),
+        );
+      });
+    },
+  };
+}
 
 function serveDataDir(dir?: string): PluginOption {
   return {
@@ -42,12 +69,23 @@ function serveDataDir(dir?: string): PluginOption {
 
 export default defineConfig({
   base: './', // Set the base public path to a relative path
-  plugins: [react(), serveDataDir(DATA_DIR)],
+  plugins: [react(), unavailableChatApi(CHAT_API_URL), serveDataDir(DATA_DIR)],
   optimizeDeps: {
     include: ['@deck.gl/core', '@deck.gl/react', '@hms-dbmi/viv', 'zarr', 'zarrita'],
     esbuildOptions: { target: 'esnext' },
   },
   worker: { format: 'es' },
-  server: { port: 3000, open: true },
+  server: {
+    port: 3000,
+    open: true,
+    proxy: CHAT_API_URL
+      ? {
+          '/api': {
+            target: CHAT_API_URL,
+            changeOrigin: true,
+          },
+        }
+      : undefined,
+  },
   build: { target: 'esnext', outDir: 'dist', sourcemap: true },
 });

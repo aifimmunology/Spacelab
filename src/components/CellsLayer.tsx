@@ -40,6 +40,8 @@ import {
 import { getPolygonTooltip } from '../utils/tooltips';
 import { CellsLayerMenu, CellsLayerSettings } from '../ui/CellsLayerMenu';
 import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
+import { boundedSearch, resolveUniqueName, ViewerInvariantError } from '../viewer/invariants';
+import type { CellsViewerSnapshot, ViewerAction, ViewerSliceAdapter } from '../viewer/types';
 
 // Per-cell viridis RGB lookup (packed) for expression values over [min, max].
 const computeExpressionColors = (
@@ -165,6 +167,16 @@ export const useCellsLayer = (
     CellAnnotationOptionType[]
   >([]);
   const [isLoadingAnnotations, setIsLoadingAnnotations] = useState<boolean>(false);
+  const annotationRequestRef = useRef(0);
+  const currentDatasetRef = useRef(selectedDatasetUUID);
+  currentDatasetRef.current = selectedDatasetUUID;
+  useEffect(() => {
+    annotationRequestRef.current += 1;
+    setIsLoadingPolygonAnnotations(false);
+    return () => {
+      annotationRequestRef.current += 1;
+    };
+  }, [selectedDatasetUUID]);
 
   const [cellColorOverrides, setCellColorOverrides] = usePerDatasetState<
     Record<string, [number, number, number]>
@@ -355,7 +367,14 @@ export const useCellsLayer = (
     if (newAlignment !== null) setCellsMenuAlignment(newAlignment);
   };
 
-  const handleCellAnnotationsChange = async (_event: React.SyntheticEvent, selectedKey: string) => {
+  const handleCellAnnotationsChange = async (
+    _event: React.SyntheticEvent,
+    selectedKey: string,
+  ): Promise<boolean> => {
+    const requestId = ++annotationRequestRef.current;
+    const requestDataset = selectedDatasetUUID;
+    const isCurrentRequest = () =>
+      annotationRequestRef.current === requestId && currentDatasetRef.current === requestDataset;
     setIsLoadingPolygonAnnotations(true);
     try {
       let cats: string[] = [];
@@ -413,6 +432,7 @@ export const useCellsLayer = (
             }
           }
 
+          if (!isCurrentRequest()) return false;
           setCellsDataState({
             cellAnnotationsSelection: { label: selectedKey, value: selectedKey },
             // No per-cell index array: the worker builds continuous annotations
@@ -427,7 +447,7 @@ export const useCellsLayer = (
           // continuous column to another queues no rebuild (the worker's group
           // sentinel is unchanged) — nothing else would clear this flag.
           setIsLoadingPolygonAnnotations(false);
-          return;
+          return true;
         }
 
         if (!isCategorical) {
@@ -472,6 +492,7 @@ export const useCellsLayer = (
         codeData = new Uint8Array(attrs.number_cells);
       }
 
+      if (!isCurrentRequest()) return false;
       const separatedCellAnnotationsCodes = separateGroups(codeData);
 
       setCellsDataState({
@@ -498,8 +519,11 @@ export const useCellsLayer = (
         cellColorMap[category] = custom ?? ANNOTATION_COLORS[i];
       });
       setCellAnnotationsColorMap(cellColorMap);
+      return true;
     } catch (error) {
       console.error('Failed to fetch cell annotation data:', error);
+      if (isCurrentRequest()) setIsLoadingPolygonAnnotations(false);
+      return false;
     }
   };
 
@@ -688,6 +712,7 @@ export const useCellsLayer = (
 
   // Resets the active cell-annotation coloring back to "None" (all cells).
   const clearCellAnnotations = useCallback(() => {
+    annotationRequestRef.current += 1;
     setCellsDataState((prev) => ({
       ...prev,
       cellAnnotationsSelection: null,
@@ -1306,7 +1331,7 @@ export const useCellsLayer = (
     const perCategory = !expressionActive && cellsDataState.annotationType !== 'continuous';
     let total = 0;
     for (const key in data) {
-      if (perCategory && layerVisibility[parseInt(key)] === false) continue;
+      if (perCategory && layerVisibility[parseInt(key, 10)] === false) continue;
       total += data[key].length;
     }
     return total;
@@ -1424,6 +1449,241 @@ export const useCellsLayer = (
     />
   );
 
+  const viewerSnapshot = useMemo<CellsViewerSnapshot>(() => {
+    const annotations = cellAnnotationDropdownOptions.slice(0, 100).map((option) => option.value);
+    const categories = cellsDataState.cellAnnotationsCats.slice(0, 100).map((name, index) => ({
+      name,
+      visible: layerVisibility[index] !== false,
+    }));
+    return {
+      ready: selectedDatasetUUID !== null && !isLoadingAnnotations,
+      annotation: cellsDataState.cellAnnotationsSelection?.value ?? null,
+      annotationType: cellsDataState.annotationType ?? 'categorical',
+      availableAnnotationCount: cellAnnotationDropdownOptions.length,
+      availableAnnotations: annotations,
+      annotationsTruncated: cellAnnotationDropdownOptions.length > annotations.length,
+      categoryCount: cellsDataState.cellAnnotationsCats.length,
+      categories,
+      categoriesTruncated: cellsDataState.cellAnnotationsCats.length > categories.length,
+      opacity: polygonOpacity,
+      lineWidth: polygonLineWidth,
+      renderAs: cellsMenuAlignment === 'outline' ? 'outline' : 'solid',
+      resolution: polygonResolutionMode,
+      cellCount: nCells,
+      loading:
+        isLoadingAnnotations ||
+        isLoadingPolygonAnnotations ||
+        cellsGeometryLoading ||
+        polygonFetching,
+    };
+  }, [
+    cellAnnotationDropdownOptions,
+    cellsDataState.annotationType,
+    cellsDataState.cellAnnotationsCats,
+    cellsDataState.cellAnnotationsSelection,
+    cellsGeometryLoading,
+    cellsMenuAlignment,
+    isLoadingAnnotations,
+    isLoadingPolygonAnnotations,
+    layerVisibility,
+    nCells,
+    polygonFetching,
+    polygonLineWidth,
+    polygonOpacity,
+    polygonResolutionMode,
+    selectedDatasetUUID,
+  ]);
+
+  const viewerAdapter = useMemo<ViewerSliceAdapter<CellsViewerSnapshot>>(() => {
+    const annotations = cellAnnotationDropdownOptions.map((option) => option.value);
+    const categories = cellsDataState.cellAnnotationsCats;
+    const accepts = (action: ViewerAction) => action.type.startsWith('cells.');
+    const requireDataset = () => {
+      if (!selectedDatasetUUID) {
+        throw new ViewerInvariantError('dataset_not_ready', 'No spatial dataset is selected.');
+      }
+    };
+    const annotationName = (name: string) =>
+      resolveUniqueName(name, annotations, 'Cell annotation');
+    const categoryName = (name: string) => resolveUniqueName(name, categories, 'Cell category');
+    const resolvedCategories = (requested: readonly string[]) => {
+      const resolved = requested.map((name) => categoryName(name));
+      if (new Set(resolved).size !== resolved.length) {
+        throw new ViewerInvariantError(
+          'duplicate_category',
+          'The request resolves to duplicate cell categories.',
+        );
+      }
+      return resolved;
+    };
+    const restoreAnnotation = async (annotation: string | null) => {
+      if (annotation === null) {
+        clearCellAnnotations();
+      } else {
+        const loaded = await handleCellAnnotationsChange({} as React.SyntheticEvent, annotation);
+        if (!loaded) {
+          throw new ViewerInvariantError(
+            'annotation_load_failed',
+            `Cell annotation “${annotation}” could not be loaded.`,
+          );
+        }
+      }
+      // Selecting an annotation exits transcript expression/score mode. Do this
+      // only after the replacement annotation is known to be usable; otherwise a
+      // failed network load would still mutate the transcript viewer.
+      onCellAnnotationSelected?.();
+    };
+
+    return {
+      snapshot: viewerSnapshot,
+      affectedSlices: (action) =>
+        action.type === 'cells.set_annotation' && onCellAnnotationSelected
+          ? ['cells', 'transcripts']
+          : ['cells'],
+      revisionKey: JSON.stringify([
+        cellsDataState.cellAnnotationsSelection?.value ?? null,
+        cellsDataState.annotationType ?? 'categorical',
+        cellsDataState.cellAnnotationsCats,
+        layerVisibility,
+        polygonOpacity,
+        polygonLineWidth,
+        cellsMenuAlignment,
+        polygonResolutionMode,
+      ]),
+      accepts,
+      wouldChange(action) {
+        if (!accepts(action)) return false;
+        requireDataset();
+        switch (action.type) {
+          case 'cells.set_annotation': {
+            if (action.annotation !== null && !viewerSnapshot.ready) {
+              throw new ViewerInvariantError(
+                'cells_not_ready',
+                'Cell annotation choices are still loading.',
+              );
+            }
+            const resolved = action.annotation === null ? null : annotationName(action.annotation);
+            return resolved !== (cellsDataState.cellAnnotationsSelection?.value ?? null);
+          }
+          case 'cells.set_category_visibility': {
+            if (isLoadingPolygonAnnotations || categories.length === 0) {
+              throw new ViewerInvariantError(
+                'cells_not_ready',
+                'Cell annotation categories are still loading.',
+              );
+            }
+            if ((cellsDataState.annotationType ?? 'categorical') !== 'categorical') {
+              throw new ViewerInvariantError(
+                'continuous_annotation',
+                'Category visibility is only available for categorical cell annotations.',
+              );
+            }
+            const indices = resolvedCategories(action.categories).map((name) =>
+              categories.indexOf(name),
+            );
+            return indices.some((index) => (layerVisibility[index] ?? true) !== action.visible);
+          }
+          case 'cells.set_style':
+            return (
+              (action.opacity !== undefined && action.opacity !== polygonOpacity) ||
+              (action.lineWidth !== undefined && action.lineWidth !== polygonLineWidth) ||
+              (action.renderAs !== undefined && action.renderAs !== cellsMenuAlignment) ||
+              (action.resolution !== undefined && action.resolution !== polygonResolutionMode)
+            );
+          default:
+            return false;
+        }
+      },
+      async apply(action) {
+        switch (action.type) {
+          case 'cells.set_annotation': {
+            const resolved = action.annotation === null ? null : annotationName(action.annotation);
+            await restoreAnnotation(resolved);
+            // Restoring only the previous annotation cannot safely restore the
+            // transcript expression/score mode that this action exits. Do not
+            // advertise a partial undo.
+            return { changed: true };
+          }
+          case 'cells.set_category_visibility': {
+            const resolved = resolvedCategories(action.categories);
+            const indices = resolved.map((name) => categories.indexOf(name));
+            const before = indices.map((index) => layerVisibility[index] ?? true);
+            setLayerVisibility((previous) => {
+              const next = { ...previous };
+              indices.forEach((index) => {
+                next[index] = action.visible;
+              });
+              return next;
+            });
+            return {
+              changed: true,
+              undo: () =>
+                setLayerVisibility((previous) => {
+                  const next = { ...previous };
+                  indices.forEach((index, position) => {
+                    next[index] = before[position];
+                  });
+                  return next;
+                }),
+            };
+          }
+          case 'cells.set_style': {
+            const before = {
+              opacity: polygonOpacity,
+              lineWidth: polygonLineWidth,
+              renderAs: cellsMenuAlignment,
+              resolution: polygonResolutionMode,
+            };
+            if (action.opacity !== undefined) setPolygonOpacity(action.opacity);
+            if (action.lineWidth !== undefined) setPolygonLineWidth(action.lineWidth);
+            if (action.renderAs !== undefined) setCellsMenuAlignment(action.renderAs);
+            if (action.resolution !== undefined) setPolygonResolutionMode(action.resolution);
+            return {
+              changed: true,
+              undo: () => {
+                setPolygonOpacity(before.opacity);
+                setPolygonLineWidth(before.lineWidth);
+                setCellsMenuAlignment(before.renderAs);
+                setPolygonResolutionMode(before.resolution);
+              },
+            };
+          }
+          default:
+            return { changed: false };
+        }
+      },
+      searchCapabilities(query) {
+        if (query.kind === 'cell_annotations') {
+          return boundedSearch('cell_annotations', annotations, query.query, query.limit);
+        }
+        if (query.kind === 'cell_categories') {
+          return boundedSearch('cell_categories', categories, query.query, query.limit);
+        }
+        return null;
+      },
+    };
+  }, [
+    cellAnnotationDropdownOptions,
+    cellsDataState.annotationType,
+    cellsDataState.cellAnnotationsCats,
+    cellsDataState.cellAnnotationsSelection,
+    cellsMenuAlignment,
+    clearCellAnnotations,
+    handleCellAnnotationsChange,
+    layerVisibility,
+    onCellAnnotationSelected,
+    polygonLineWidth,
+    polygonOpacity,
+    polygonResolutionMode,
+    selectedDatasetUUID,
+    setCellsMenuAlignment,
+    setLayerVisibility,
+    setPolygonLineWidth,
+    setPolygonOpacity,
+    setPolygonResolutionMode,
+    viewerSnapshot,
+  ]);
+
   return {
     layers: polygonLayers,
     renderControls,
@@ -1441,5 +1701,6 @@ export const useCellsLayer = (
     // continuous gradient for the selected annotation (viridis unless overridden)
     continuousScale,
     shareSlice,
+    viewerAdapter,
   };
 };

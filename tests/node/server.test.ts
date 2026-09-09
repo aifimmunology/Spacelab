@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -56,6 +58,7 @@ beforeAll(async () => {
   serverDir = mkdtempSync(join(tmpdir(), 'spatial-server-app-'));
   const { copyFileSync } = await import('node:fs');
   copyFileSync(join(root, 'server.js'), join(serverDir, 'server.js'));
+  writeFileSync(join(serverDir, 'package.json'), JSON.stringify({ type: 'module' }));
   mkdirSync(join(serverDir, 'node_modules'));
   const { symlinkSync } = await import('node:fs');
   symlinkSync(join(root, 'node_modules', 'express'), join(serverDir, 'node_modules', 'express'));
@@ -128,6 +131,159 @@ describe('server.js', () => {
   it('answers OPTIONS preflight with 204', async () => {
     const res = await fetch(`${baseUrl}/tissue-set-manifest.json`, { method: 'OPTIONS' });
     expect(res.status).toBe(204);
+  });
+
+  it('returns a bounded service-unavailable response when chat is not configured', async () => {
+    const config = await fetch(`${baseUrl}/spatial-assistant-config.json`);
+    expect(config.headers.get('cache-control')).toContain('no-store');
+    expect(await config.json()).toEqual({ schemaVersion: 1, enabled: false, apiBaseUrl: '' });
+
+    const res = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'What am I looking at?' }),
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: 'assistant_unavailable',
+      message: 'The assistant service is not configured for this deployment.',
+    });
+  });
+
+  it('streams the same-origin chat gateway response from its configured service', async () => {
+    let receivedBody = '';
+    let receivedIdentity: string | undefined;
+    let receivedCookie: string | undefined;
+    const upstream = createServer((req, res) => {
+      receivedIdentity = req.headers['x-amzn-oidc-identity'] as string | undefined;
+      receivedCookie = req.headers.cookie;
+      req.setEncoding('utf8');
+      req.on('data', (chunk) => {
+        receivedBody += chunk;
+      });
+      req.on('end', () => {
+        expect(req.url).toBe('/api/chat');
+        expect(req.headers.authorization).toBe('Bearer service-token');
+        res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+        res.write('{"type":"run.started","request_id":"req-1"}\n');
+        res.end('{"type":"assistant.completed","request_id":"req-1"}\n');
+      });
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    const upstreamPort = (upstream.address() as AddressInfo).port;
+
+    const proxyPort = 3500 + Math.floor(Math.random() * 300);
+    const proxyBase = `http://127.0.0.1:${proxyPort}`;
+    const proxy = spawnServer({
+      DATA_DIR: dataDir,
+      PORT: String(proxyPort),
+      CHAT_API_URL: `http://127.0.0.1:${upstreamPort}`,
+      CHAT_API_TOKEN: 'service-token',
+    });
+
+    try {
+      await waitForHealthy(proxyBase);
+      await expect(
+        fetch(`${proxyBase}/spatial-assistant-config.json`).then((response) => response.json()),
+      ).resolves.toEqual({ schemaVersion: 1, enabled: true, apiBaseUrl: '' });
+      const response = await fetch(`${proxyBase}/api/chat`, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer test-token',
+          'content-type': 'application/json',
+          cookie: 'sensitive=session',
+          'x-amzn-oidc-identity': 'caller-controlled',
+        },
+        body: JSON.stringify({ text: 'Describe this tissue' }),
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('application/x-ndjson');
+      expect(await response.text()).toContain('assistant.completed');
+      expect(JSON.parse(receivedBody)).toEqual({ text: 'Describe this tissue' });
+      expect(receivedIdentity).toBeUndefined();
+      expect(receivedCookie).toBeUndefined();
+    } finally {
+      proxy.kill();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+
+  it('aborts the upstream stream when the browser disconnects', async () => {
+    let resolveClosed: (() => void) | undefined;
+    const upstreamClosed = new Promise<void>((resolve) => {
+      resolveClosed = resolve;
+    });
+    const upstream = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      res.write('{"type":"run.started"}\n');
+      const heartbeat = setInterval(() => res.write('{"type":"assistant.delta"}\n'), 50);
+      res.on('close', () => {
+        clearInterval(heartbeat);
+        resolveClosed?.();
+      });
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    const upstreamPort = (upstream.address() as AddressInfo).port;
+    const proxyPort = 3700 + Math.floor(Math.random() * 100);
+    const proxyBase = `http://127.0.0.1:${proxyPort}`;
+    const proxy = spawnServer({
+      DATA_DIR: dataDir,
+      PORT: String(proxyPort),
+      CHAT_API_URL: `http://127.0.0.1:${upstreamPort}`,
+    });
+
+    try {
+      await waitForHealthy(proxyBase);
+      const controller = new AbortController();
+      const response = await fetch(`${proxyBase}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'Keep streaming' }),
+        signal: controller.signal,
+      });
+      await response.body?.getReader().read();
+      controller.abort();
+      await Promise.race([
+        upstreamClosed,
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('upstream stream stayed open')), 2_000),
+        ),
+      ]);
+    } finally {
+      proxy.kill();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+
+  it('forwards trusted OIDC identity only when the ingress trust boundary is enabled', async () => {
+    let receivedIdentity: string | undefined;
+    const upstream = createServer((req, res) => {
+      receivedIdentity = req.headers['x-amzn-oidc-identity'] as string | undefined;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"status":"ok"}');
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    const upstreamPort = (upstream.address() as AddressInfo).port;
+    const proxyPort = 3800 + Math.floor(Math.random() * 100);
+    const proxyBase = `http://127.0.0.1:${proxyPort}`;
+    const proxy = spawnServer({
+      DATA_DIR: dataDir,
+      PORT: String(proxyPort),
+      CHAT_API_URL: `http://127.0.0.1:${upstreamPort}`,
+      CHAT_TRUST_AUTH_HEADERS: 'true',
+    });
+
+    try {
+      await waitForHealthy(proxyBase);
+      const response = await fetch(`${proxyBase}/api/health`, {
+        headers: { 'x-amzn-oidc-identity': 'verified-scientist' },
+      });
+      expect(response.status).toBe(200);
+      expect(receivedIdentity).toBe('verified-scientist');
+    } finally {
+      proxy.kill();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
   });
 
   it('returns 404 for unknown paths (no wildcard SPA fallback)', async () => {

@@ -48,7 +48,11 @@ Group attrs: `major_version` **6** (warn-gated vs supportedXeniumVersions.ts),
 it), `spatial_units`, `polygon_offset` (**floats per polygon** = 2 × vertices),
 `annotation_dropdown_options` (["None", ...obs cols]; names in
 HIDDEN_CELL_ANNOTATION_FIELDS are filtered), `celltype_hierarchy` ({} ok),
-`X_gene_names` (column order of `X`).
+`X_gene_names` (column order of `X`). Prepared Xenium datasets additionally
+record `assistant_expression_missing_cell_count`,
+`assistant_expression_missing_cell_fraction`, and
+`assistant_expression_missing_cells_zero_filled`; these describe barcode-row
+alignment and must not be inferred from the expression transform.
 
 - `uns/polygon_vertices`: **required**, 1-D float32, length
   `n_cells * polygon_offset`, `[x0,y0,x1,y1,…]` per cell, closed rings, microns.
@@ -57,7 +61,8 @@ HIDDEN_CELL_ANNOTATION_FIELDS are filtered), `celltype_hierarchy` ({} ok),
   what the app reads) + `codes` int8 array. Continuous: a plain float array.
   Column names matching `/cluster/i` are always treated as categorical.
 - `X`: optional `(n_cells, n_genes)` float32 dense matrix for counts/scores
-  cell coloring, sliced by column.
+  cell coloring, sliced by column. New production output uses bounded row chunks
+  with one gene per chunk; the browser also supports legacy five-gene chunks.
 
 ## Transcripts: `transcripts/` (dataLoaders.ts, TranscriptsLayer.tsx, workers/, BlendedHeatmap.tsx)
 

@@ -45,6 +45,8 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import tifffile
 
+from assistant_metadata import write_assistant_metadata
+
 try:
     import cv2
     _HAVE_CV2 = True
@@ -383,6 +385,12 @@ def _update_manifest(output_dir, uuid, channels):
 
     with open(manifest_path, "w") as f:
         json.dump(manifest, f, indent=4)
+    write_assistant_metadata(
+        os.path.join(output_dir, f"{uuid}-spatial-viz.zarr"),
+        uuid,
+        entry,
+        expression_transform="not_applicable",
+    )
     logger.info(f"[{uuid}] wrote channel contrast to {manifest_path}")
 
 

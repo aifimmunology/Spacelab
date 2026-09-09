@@ -55,6 +55,12 @@ These will convert the data into the OME-Zarr + cells/transcripts format the app
 
 There are two ways to provide input, plus a manifest-only mode.
 
+> Working with Claude Code? The `convert-and-deploy` skill
+> (`.claude/skills/convert-and-deploy/`) walks the whole path — choosing a
+> conversion environment (the `data/Dockerfile` prep image or an existing one),
+> single vs. batch runs, validating the app-ready output, then serving locally in
+> Docker or deploying to HISE.
+
 ### Option 1: From a HISE IDE, by UUID (recommended)
 Pass one or more `xenium-ranger-output` file UUIDs. The CellCharter, gene panel, and label files are fetched automatically from HISE based on the UUIDs.
 ```bash

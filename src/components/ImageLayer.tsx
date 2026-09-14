@@ -11,7 +11,7 @@ import {
 
 import type { Channel, OmeTiffDataType } from '../config/types';
 import { useOMEZarrConfig } from './dataLoaders';
-import { ROOT_URL, MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../config/constants';
+import { MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../config/constants';
 import ImageLayerMenu from '../ui/ImageLayerMenu';
 import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
@@ -49,8 +49,9 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 export const useImageLayer = (
   selectedDatasetUUID: string | null,
   tissueLayerVisible: boolean,
-  sharedValue?: unknown,
-  manifestChannels?: any[],
+  sharedValue: unknown,
+  manifestChannels: any[] | undefined,
+  rootUrl: string,
 ) => {
   const [loader, setLoader] = useState<OmeTiffDataType | null>(null);
   const { omeTiffConfig } = useOMEZarrConfig(loader, manifestChannels);
@@ -126,9 +127,16 @@ export const useImageLayer = (
     }
     let mounted = true;
 
-    const zarrUrl = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/0/`;
+    const zarrUrl = `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/0/`;
 
-    loadOmeZarr(zarrUrl, { type: 'multiscales' })
+    loadOmeZarr(zarrUrl, {
+      type: 'multiscales',
+      // Some buckets (e.g. public GCS buckets) only allow GET in their CORS
+      // policy; HTTPStore's existence checks (.zgroup/.zarray) default to HEAD,
+      // which then fails as a CORS error before the GET is ever attempted.
+      // Restricting to GET makes it use GET for those checks too.
+      supportedMethods: ['GET'],
+    } as Parameters<typeof loadOmeZarr>[1])
       .then((loader: any) => {
         if (!mounted) return;
         setLoader(loader);
@@ -162,7 +170,7 @@ export const useImageLayer = (
     return () => {
       mounted = false;
     };
-  }, [selectedDatasetUUID, parsedImageShare]);
+  }, [selectedDatasetUUID, parsedImageShare, rootUrl]);
 
   const boundingBoxLayer = useMemo(() => {
     if (!viewState?.detail) return null;

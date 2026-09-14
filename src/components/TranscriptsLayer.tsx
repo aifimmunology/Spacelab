@@ -4,7 +4,7 @@ import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 
 import type { TranscriptsDropdownSelectionType } from '../config/types';
 
-import { ROOT_URL, TRANSCRIPT_COLORS, omeTiffScaleFactor } from '../config/constants';
+import { TRANSCRIPT_COLORS, omeTiffScaleFactor } from '../config/constants';
 
 import { useTranscriptsData, useCellExpressionData, loadCellScores } from './dataLoaders';
 import {
@@ -60,7 +60,7 @@ const usePersistentTranscriptColors = (
 };
 
 // --- Helper: Check Availability & Get Names ---
-const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
+const useTranscriptAvailability = (selectedDatasetUUID: string | null, rootUrl: string) => {
   const [names, setNames] = useState<string[]>([]);
   const [isAvailable, setIsAvailable] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
@@ -80,7 +80,7 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
     const checkAvailability = async () => {
       try {
         const response = await fetch(
-          `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transcripts/positions/.zattrs`,
+          `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/transcripts/positions/.zattrs`,
         );
 
         if (response.status === 404) {
@@ -116,7 +116,7 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
     return () => {
       isMounted = false;
     };
-  }, [selectedDatasetUUID]);
+  }, [selectedDatasetUUID, rootUrl]);
 
   return { names, isAvailable, loading, error, selectedDatasetUUID };
 };
@@ -125,13 +125,14 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null) => {
 export const useTranscriptsLayer = (
   visible: boolean,
   selectedDatasetUUID: string | null,
-  sharedValue?: unknown,
+  sharedValue: unknown,
+  rootUrl: string,
 ) => {
   const {
     names: transcriptNames,
     isAvailable,
     loading: namesLoading,
-  } = useTranscriptAvailability(selectedDatasetUUID);
+  } = useTranscriptAvailability(selectedDatasetUUID, rootUrl);
 
   // --- CHANGED: Apply the per-dataset state hook ---
   const [selection, setSelection] = usePerDatasetState<TranscriptsDropdownSelectionType>(
@@ -290,9 +291,9 @@ export const useTranscriptsLayer = (
 
         // Fire both the polygon math AND the counts fetching at the same time
         Promise.all([
-          makeBlendedHeatmapPolygons(ROOT_URL, geneName, heatmapGridSize, selectedDatasetUUID),
+          makeBlendedHeatmapPolygons(rootUrl, geneName, heatmapGridSize, selectedDatasetUUID),
           getTranscriptCounts(
-            ROOT_URL,
+            rootUrl,
             geneName,
             blendedHeatmapUpperBound,
             24,
@@ -321,6 +322,7 @@ export const useTranscriptsLayer = (
     selectedDatasetUUID,
     setFetchingData,
     setPairedData,
+    rootUrl,
   ]);
 
   // --- Shared-view restore (see utils/shareState.ts contract) ---
@@ -477,7 +479,7 @@ export const useTranscriptsLayer = (
   );
 
   const { transcriptsData, loading: dataLoading } = useTranscriptsData(
-    ROOT_URL,
+    rootUrl,
     selection,
     qScoreThreshold,
     maxPoints,
@@ -496,7 +498,7 @@ export const useTranscriptsLayer = (
     expressionValues,
     expressionRange,
     loading: expressionLoading,
-  } = useCellExpressionData(ROOT_URL, selectedDatasetUUID, isCountsMode ? focusedTranscript : null);
+  } = useCellExpressionData(rootUrl, selectedDatasetUUID, isCountsMode ? focusedTranscript : null);
 
   // --- "VIEW AS SCORES": per-cell weighted-average expression overlay ---
   // Computed on demand (Calculate click), then fed into the same expression
@@ -532,7 +534,7 @@ export const useTranscriptsLayer = (
     if (!selectedDatasetUUID || selection.length < 2) return;
     const genes = selection.map((s) => s.label);
     setScoreCalculating(true);
-    loadCellScores(ROOT_URL, selectedDatasetUUID, genes, geneWeights, useZScore)
+    loadCellScores(rootUrl, selectedDatasetUUID, genes, geneWeights, useZScore)
       .then(({ scoreValues: vals, scoreRange: range, missingGenes }) => {
         setScoreValues(vals.length > 0 ? vals : null);
         setScoreRange(vals.length > 0 ? range : null);
@@ -544,7 +546,7 @@ export const useTranscriptsLayer = (
         setScoreRange(null);
       })
       .finally(() => setScoreCalculating(false));
-  }, [selectedDatasetUUID, selection, geneWeights, useZScore]);
+  }, [selectedDatasetUUID, selection, geneWeights, useZScore, rootUrl]);
 
   // Reset every weight back to the default (1.0 = equal weighting).
   const handleResetWeights = useCallback(() => {

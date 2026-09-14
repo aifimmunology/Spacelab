@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import * as zarr from 'zarrita';
-import { ROOT_URL } from '../config/constants';
 
 import type {
   DataSetInfo,
@@ -16,7 +15,7 @@ import {
   CELLS_ZARR_MAJOR_VERSION,
 } from '../config/supportedXeniumVersions';
 
-export const useDatssetInfo = (uuid: string | null) => {
+export const useDatssetInfo = (uuid: string | null, rootUrl: string) => {
   const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({
     major_version: 0,
     minor_version: 0,
@@ -50,7 +49,7 @@ export const useDatssetInfo = (uuid: string | null) => {
 
     // get cells.zarr attrs
     const fetchCellAttrs = async () => {
-      const store = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
+      const store = new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`);
       const attrsGroup = await zarr.open(store, { kind: 'group' });
       const attrs = attrsGroup.attrs;
       setDatasetInfo(attrs as unknown as DataSetInfo);
@@ -58,7 +57,7 @@ export const useDatssetInfo = (uuid: string | null) => {
     };
 
     const fetchTranscriptAttrs = async () => {
-      const store = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts`);
+      const store = new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/transcripts`);
       const attrsGroup = await zarr.open(store, { kind: 'group' });
       const attrs = attrsGroup.attrs;
       setDatasetTranscriptsInfo(attrs as unknown as DataSetTranscriptsInfo);
@@ -66,7 +65,7 @@ export const useDatssetInfo = (uuid: string | null) => {
     };
 
     const fetchGenePanelInfo = async () => {
-      const response = await fetch(`${ROOT_URL}/${uuid}-spatial-viz.zarr/gene_panel.json`);
+      const response = await fetch(`${rootUrl}/${uuid}-spatial-viz.zarr/gene_panel.json`);
       const data = await response.json();
       const panelInfo = {
         Species: data.payload.panel.species,
@@ -111,7 +110,7 @@ export const useDatssetInfo = (uuid: string | null) => {
       });
 
     fetchGenePanelInfo();
-  }, [uuid]);
+  }, [uuid, rootUrl]);
 
   return {
     datasetInfo,
@@ -122,7 +121,7 @@ export const useDatssetInfo = (uuid: string | null) => {
   };
 };
 
-export const useDZIMetadata = (uuid: string | null) => {
+export const useDZIMetadata = (uuid: string | null, rootUrl: string) => {
   const [dimensions, setDimensions] = useState<TilelayerDimensions>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -133,7 +132,7 @@ export const useDZIMetadata = (uuid: string | null) => {
 
     const _fetchMetadata = async () => {
       try {
-        const dziSource = `${ROOT_URL}/${uuid}_morphology_focus_0000.dzi`;
+        const dziSource = `${rootUrl}/${uuid}_morphology_focus_0000.dzi`;
         const response = await fetch(dziSource);
 
         if (!response.ok) {
@@ -178,7 +177,7 @@ export const useDZIMetadata = (uuid: string | null) => {
     return () => {
       isMounted = false;
     };
-  }, [uuid]);
+  }, [uuid, rootUrl]);
 
   return { dimensions, loading, error };
 };

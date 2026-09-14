@@ -39,6 +39,7 @@ import {
   type SavedView,
 } from './utils/shareState';
 import { resolveShareBase } from './utils/shareBase';
+import { resolveBucketUrl } from './utils/bucketUrl';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
 
@@ -172,13 +173,20 @@ const App: React.FC = () => {
   const [uiHidden, setUiHidden] = useState(false);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // The base URL data is fetched from. Defaults to this deployment's own origin
+  // (ROOT_URL); overridden by BucketLinkDialog when the user points the app at a
+  // cloud bucket instead. Every ROOT_URL-shaped fetch across the app reads THIS
+  // value rather than the constant, so switching it re-points everything at once.
+  const [rootUrl, setRootUrl] = useState(ROOT_URL);
+
   const {
     datasetInfo,
     datasetTranscriptsInfo,
     datasetGenePanelInfo,
     cellsAvailable,
     transcriptsAvailable,
-  } = useDatssetInfo(selectedDatasetUUID);
+  } = useDatssetInfo(selectedDatasetUUID, rootUrl);
 
   // The whole tissue-set manifest, fetched ONCE here and passed down. Two things
   // derive from it — the landing page's tissue cards and the saved-view scope — and
@@ -186,29 +194,57 @@ const App: React.FC = () => {
   // copies (two fetches can disagree across a mid-session redeploy or a single 5xx).
   const [tissueManifest, setTissueManifest] = useState<TissueSet | null>(null);
   const [manifestStatus, setManifestStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  // Set only when a USER-provided bucket URL fails to resolve or load, so the
+  // BucketLinkDialog can show it next to the field the user just submitted — the
+  // initial "no local manifest" case (rootUrl still at its default) has its own,
+  // unrelated message and doesn't touch this.
+  const [bucketUrlError, setBucketUrlError] = useState<string | null>(null);
+
+  const handleBucketUrlSubmit = useCallback((url: string) => {
+    let resolved: string;
+    try {
+      resolved = resolveBucketUrl(url);
+    } catch (err) {
+      setBucketUrlError(err instanceof Error ? err.message : 'Enter a valid bucket URL.');
+      return;
+    }
+    setBucketUrlError(null);
+    setRootUrl(resolved);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`${ROOT_URL}/tissue-set-manifest.json`)
+    setManifestStatus('loading');
+    fetch(`${rootUrl}/tissue-set-manifest.json`)
       .then((res) => res.json())
       .then((data) => {
         if (cancelled) return;
         if (data && typeof data === 'object' && !Array.isArray(data)) {
           setTissueManifest(data as TissueSet);
           setManifestStatus('ready');
+          setBucketUrlError(null);
         } else {
           console.warn('tissue-set-manifest.json is not an object', data);
           setManifestStatus('failed');
+          if (rootUrl !== ROOT_URL) {
+            setBucketUrlError('No tissue-set-manifest.json found at that link.');
+          }
         }
       })
       .catch((err) => {
         console.warn('Failed to load tissue-set-manifest.json', err);
-        if (!cancelled) setManifestStatus('failed');
+        if (cancelled) return;
+        setManifestStatus('failed');
+        if (rootUrl !== ROOT_URL) {
+          setBucketUrlError(
+            'Could not reach that link. Check the URL and that the bucket allows cross-origin requests (CORS).',
+          );
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [rootUrl]);
 
   // Current tissue's manifest entry (majorLabel + filterableMetadata), used to
   // name downloaded images.
@@ -278,6 +314,7 @@ const App: React.FC = () => {
     tissueLayerVisible,
     sliceValue('image'),
     tissueManifestEntry?.channels,
+    rootUrl,
   );
 
   const {
@@ -298,6 +335,7 @@ const App: React.FC = () => {
     dataVisibility.transcripts,
     selectedDatasetUUID,
     sliceValue('transcripts'),
+    rootUrl,
   );
 
   // Cells layer (state, polygon worker, layer construction, sidebar UI) lives in
@@ -318,6 +356,7 @@ const App: React.FC = () => {
     },
     exitCountsMode,
     image.viewState?.detail,
+    rootUrl,
   );
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
@@ -548,6 +587,9 @@ const App: React.FC = () => {
             onDeleteSavedView={onDeleteSavedView}
             onClearSavedViews={onClearSavedViews}
             shareBase={SHARE_BASE}
+            rootUrl={rootUrl}
+            onBucketUrlSubmit={handleBucketUrlSubmit}
+            bucketUrlError={bucketUrlError}
           />
         ) : !image.loader || !image.viewState ? (
           // Only the tissue image blocks the page. Cell polygons are the largest

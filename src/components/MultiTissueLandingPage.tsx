@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Alert,
   Box,
@@ -21,7 +21,8 @@ import { useTheme } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
-import { ROOT_URL, HEADER_HEIGHT } from '../config/constants';
+import BucketLinkDialog from '../ui/BucketLinkDialog';
+import { HEADER_HEIGHT } from '../config/constants';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
 
 // Shape of the tissue-set manifest, keyed by dataset UUID.
@@ -55,9 +56,10 @@ const toMetadataValues = (val: string | string[] | undefined): string[] =>
 
 interface TissueThumbnailProps {
   uuid: string;
+  rootUrl: string;
 }
 
-export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid }) => {
+export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid, rootUrl }) => {
   const [isLoading, setIsLoading] = useState(true);
 
   return (
@@ -76,7 +78,7 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid }) => {
       {isLoading && <CircularProgress size={40} />}
 
       <img
-        src={`${ROOT_URL}/${uuid}-spatial-viz.zarr/thumbnail.png`}
+        src={`${rootUrl}/${uuid}-spatial-viz.zarr/thumbnail.png`}
         alt="Tissue preview"
         onLoad={() => setIsLoading(false)}
         onError={() => setIsLoading(false)}
@@ -110,6 +112,16 @@ interface MultiTissueLandingPageProps {
   // Public-facing base URL (origin + pathname) that share links are built on, so
   // links copied from this page survive iframe-embedding behind a proxy.
   shareBase: string;
+  // The base URL tissue data (thumbnails, manifest, zarr) is currently served
+  // from — this deployment's own origin, or a bucket URL the user has pointed
+  // the app at via BucketLinkDialog.
+  rootUrl: string;
+  // Called with the pasted bucket URL when the manifest fails to load and the
+  // user submits the BucketLinkDialog.
+  onBucketUrlSubmit: (url: string) => void;
+  // Set when a user-submitted bucket URL itself failed (bad format, unreachable,
+  // no manifest at that location, CORS). null otherwise.
+  bucketUrlError: string | null;
 }
 
 // Color mapping for dynamic filter sections
@@ -131,6 +143,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   onDeleteSavedView,
   onClearSavedViews,
   shareBase,
+  rootUrl,
+  onBucketUrlSubmit,
+  bucketUrlError,
 }) => {
   const theme = useTheme();
   // On phones the two side columns would crowd out the tissue cards, so they
@@ -152,6 +167,16 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   // tissue cards more room.
   const [filtersHidden, setFiltersHidden] = useState(isSmallScreen);
   const [savedViewsHidden, setSavedViewsHidden] = useState(isSmallScreen);
+
+  // BucketLinkDialog's open state, tracked separately from manifestStatus so a
+  // retry (manifestStatus briefly back to 'loading' while the new URL fetches)
+  // doesn't flash the dialog closed then reopened — it only opens on 'failed'
+  // and only closes on 'ready'.
+  const [bucketDialogOpen, setBucketDialogOpen] = useState(false);
+  useEffect(() => {
+    if (manifestStatus === 'failed') setBucketDialogOpen(true);
+    else if (manifestStatus === 'ready') setBucketDialogOpen(false);
+  }, [manifestStatus]);
 
   const handleCopyLink = async (blob: string) => {
     const url = `${shareBase}?${SHARE_PARAM}=${blob}`;
@@ -402,7 +427,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                   boxShadow: 3,
                 }}
               >
-                <TissueThumbnail uuid={uuid} />
+                <TissueThumbnail uuid={uuid} rootUrl={rootUrl} />
 
                 <CardContent sx={{ flexGrow: 1 }}>
                   <Typography variant="h5" component="div" gutterBottom>
@@ -674,6 +699,13 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         open={linkSnack.open && !linkSnack.copied}
         url={linkSnack.url}
         onClose={() => setLinkSnack((s) => ({ ...s, open: false }))}
+      />
+
+      <BucketLinkDialog
+        open={bucketDialogOpen}
+        loading={manifestStatus === 'loading'}
+        error={bucketUrlError}
+        onSubmit={onBucketUrlSubmit}
       />
     </Box>
   );

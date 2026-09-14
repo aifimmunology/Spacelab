@@ -15,6 +15,7 @@ import { Icon as IconifyIcon } from '@iconify/react';
 import type { Channel } from '../config/types';
 import { MAX_ACTIVE_CHANNELS } from '../config/constants';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
+import { buildChannelOptions } from '../utils/channelGroups';
 
 // Setter shape returned by useImageLayer's per-dataset state hook.
 type SetState<T> = (action: T | ((prev: T) => T)) => void;
@@ -35,7 +36,7 @@ interface ImageLayerMenuProps {
   isolatedChannel: number | null;
   maxAlertDismissed: boolean;
   setMaxAlertDismissed: SetState<boolean>;
-  addChannel: (channelNumber: number) => void;
+  addChannels: (channelNumbers: number[]) => void;
   removeChannel: (channelNumber: number) => void;
   toggleIsolate: (channelNumber: number) => void;
 }
@@ -58,7 +59,7 @@ export default function ImageLayerMenu({
   isolatedChannel,
   maxAlertDismissed,
   setMaxAlertDismissed,
-  addChannel,
+  addChannels,
   removeChannel,
   toggleIsolate,
 }: ImageLayerMenuProps) {
@@ -66,10 +67,19 @@ export default function ImageLayerMenu({
   const activeList = activeChannels
     .map((n) => byNumber.get(n))
     .filter((ch): ch is Channel => ch !== undefined);
-  const available = channels
-    .filter((ch) => !activeChannels.includes(ch.channel_number))
-    .sort((a, b) => a.channel_name.localeCompare(b.channel_name));
+  // Pickable options: one per channel, except that an RGB triple ("H&E R/G/B")
+  // collapses into a single option that adds all of its bands at once. An option
+  // drops off the list once every channel it carries is already displayed.
+  const activeSet = new Set(activeChannels);
+  const available = buildChannelOptions(channels)
+    .map((option) => ({ ...option, missing: option.channels.filter((n) => !activeSet.has(n)) }))
+    .filter((option) => option.missing.length > 0)
+    .sort((a, b) => a.label.localeCompare(b.label));
   const atMax = activeChannels.length >= MAX_ACTIVE_CHANNELS;
+  // A multi-channel option needs room for every band it still has to add, so it
+  // can be out of reach before the cap itself is hit — disable it rather than let
+  // it add a partial (and meaningless) triple.
+  const freeSlots = MAX_ACTIVE_CHANNELS - activeChannels.length;
 
   return (
     <Box sx={{ p: 2, overflowY: 'auto' }}>
@@ -92,17 +102,33 @@ export default function ImageLayerMenu({
             size="small"
             fullWidth
             disabled={atMax}
-            options={available.map((channel) => ({
-              label: channel.channel_name,
-              value: channel.channel_number,
-            }))}
+            options={available}
             value={null}
             blurOnSelect
             clearOnBlur
             onChange={(_, newValue) => {
-              if (newValue) addChannel(newValue.value);
+              if (newValue) addChannels(newValue.missing);
             }}
-            isOptionEqualToValue={(option, val) => option.value === val.value}
+            getOptionDisabled={(option) => option.missing.length > freeSlots}
+            isOptionEqualToValue={(option, val) => option.label === val.label}
+            renderOption={({ key, ...optionProps }, option) => {
+              const shortBy = option.missing.length - freeSlots;
+              return (
+                <Box component="li" key={key} {...optionProps} sx={{ gap: 1 }}>
+                  <span>{option.label}</span>
+                  {option.channels.length > 1 && (
+                    <Typography
+                      variant="caption"
+                      sx={{ ml: 'auto', opacity: 0.7, whiteSpace: 'nowrap' }}
+                    >
+                      {shortBy > 0
+                        ? `remove ${shortBy} marker${shortBy > 1 ? 's' : ''}`
+                        : `${option.channels.length} channels`}
+                    </Typography>
+                  )}
+                </Box>
+              );
+            }}
             renderInput={(params) => (
               <TextField
                 {...params}

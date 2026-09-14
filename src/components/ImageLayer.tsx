@@ -467,22 +467,35 @@ export const useImageLayer = (
     }
   }, []);
 
-  const addChannel = useCallback(
-    (channelNumber: number) => {
-      setActiveChannels((prev) =>
-        prev.includes(channelNumber) || prev.length >= MAX_ACTIVE_CHANNELS
-          ? prev
-          : [...prev, channelNumber],
-      );
+  // Adds one marker, or every band of an RGB group at once (see utils/channelGroups).
+  // All-or-nothing against the cap: a group that doesn't fit is rejected outright
+  // rather than displayed with bands missing. The menu disables such an option, so
+  // this is the backstop.
+  const addChannels = useCallback(
+    (channelNumbers: number[]) => {
+      setActiveChannels((prev) => {
+        const toAdd = channelNumbers.filter((n) => !prev.includes(n));
+        if (toAdd.length === 0 || prev.length + toAdd.length > MAX_ACTIVE_CHANNELS) return prev;
+        return [...prev, ...toAdd];
+      });
       if (isolatedChannel !== null) {
-        // A marker is isolated: the newly added one stays hidden for now, but is
-        // recorded as visible in the restore snapshot so it appears once isolation
+        // A marker is isolated: the newly added ones stay hidden for now, but are
+        // recorded as visible in the restore snapshot so they appear once isolation
         // ends (matching the normal "added markers start visible" behavior).
-        setChannelVisibility((prev) => ({ ...prev, [channelNumber]: false }));
-        setPreIsolationVisibility((prev) => ({ ...(prev || {}), [channelNumber]: true }));
+        setChannelVisibility((prev) => ({
+          ...prev,
+          ...Object.fromEntries(channelNumbers.map((n) => [n, false])),
+        }));
+        setPreIsolationVisibility((prev) => ({
+          ...(prev || {}),
+          ...Object.fromEntries(channelNumbers.map((n) => [n, true])),
+        }));
       } else {
         // Adding a marker (re)enables its eye toggle so it renders immediately.
-        setChannelVisibility((prev) => ({ ...prev, [channelNumber]: true }));
+        setChannelVisibility((prev) => ({
+          ...prev,
+          ...Object.fromEntries(channelNumbers.map((n) => [n, true])),
+        }));
       }
     },
     [setActiveChannels, setChannelVisibility, isolatedChannel, setPreIsolationVisibility],
@@ -559,7 +572,7 @@ export const useImageLayer = (
       isolatedChannel={isolatedChannel}
       maxAlertDismissed={maxAlertDismissed}
       setMaxAlertDismissed={setMaxAlertDismissed}
-      addChannel={addChannel}
+      addChannels={addChannels}
       removeChannel={removeChannel}
       toggleIsolate={toggleIsolate}
     />

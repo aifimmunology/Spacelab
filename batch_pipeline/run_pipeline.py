@@ -15,6 +15,11 @@ For each tissue in processing_manifest.json (built by batch_pipeline/build_manif
 Resumable: tissues with state 'done' are skipped (--force to redo). Logs per
 tissue in logs/<TIS>.log.
 
+This is the GCS/ledger batch route. For a tissue (or a handful) already on
+local disk, convert_tissue.py does the same conversion with no manifest, ledger
+or h5ad, and writes the app-ready OME-Zarr in one pass instead of going through
+an intermediate OME-TIFF and bioformats2raw.
+
 All inputs/outputs (h5ad, ledger, manifest, staging/, logs/, data_app_ready/)
 live under a DATA ROOT, which defaults to the current working directory and can
 be overridden with --data-root. Helper scripts are resolved relative to
@@ -183,6 +188,11 @@ def process_tissue(tis, info, state, subject_meta, args):
         for rnd in rounds:
             cmd += ["--round",
                     f"{rnd['name']}={rnd['tif']}={','.join(rnd['matrices'])}"]
+            # a brightfield round ("invert": true in the manifest, or named in
+            # --invert) has dark tissue on a bright slide; inverting makes it
+            # composite over the fluorescence channels instead of washing them out
+            if rnd.get("invert") or rnd["name"] in (args.invert or []):
+                cmd += ["--invert", rnd["name"]]
         print(f"  [{tis}] merging {len(rounds)} post-Xenium round(s)...")
         r = run_logged(cmd, log_path)
         if r.returncode:
@@ -238,6 +248,9 @@ def main():
                     help="keep merged_tifs/*.ome.tif after prep")
     ap.add_argument("--merge-level", type=int, default=0,
                     help="pyramid level for the post-Xenium merge (0 = full res)")
+    ap.add_argument("--invert", action="append", default=[], metavar="NAME",
+                    help="invert this round in every tissue (brightfield/H&E); "
+                         "per-tissue rounds can also carry \"invert\": true")
     ap.add_argument("--anndata", type=str, help='Path to assembled anndata object as h5ad.')
     args = ap.parse_args()
     set_data_root(args.data_root)

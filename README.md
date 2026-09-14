@@ -38,7 +38,7 @@ spatial-data-explorer/
 ├── server.js            # production Express server (serves dist/ + DATA_DIR)
 ├── Dockerfile           # production image (typecheck + vite build + server)
 ├── data/                # Python data-prep scripts (Xenium, Atera, CellDIVE)
-├── batch_pipeline/      # whole-tissue-set batch processing
+├── batch_pipeline/      # tissue conversion + post-Xenium alignment, single or batch
 ├── tests/               # server tests, e2e suite, Python tests, synthetic fixture
 ├── dev/                 # internal dev utilities (HISE end-to-end test, iframe harness)
 └── docs/                # images and docs assets
@@ -97,6 +97,93 @@ python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app
 | `--test` | Run self-tests and exit. |
 
 **Next:** download the prepared `*_app_ready` data locally (and untar if needed).
+
+## Converting a tissue, with aligned post-Xenium imaging (`convert_tissue.py`)
+
+`batch_pipeline/convert_tissue.py` turns a Xenium run plus any number of aligned
+post-Xenium images into an app-ready tissue in one command. It needs nothing but a
+directory of Xenium output — no `processing_manifest.json`, no batch ledger, no GCS,
+no assembled h5ad — and writes the OME-Zarr the app reads directly, with no
+intermediate OME-TIFF and no `bioformats2raw` pass.
+
+Each post-Xenium round is an OME-TIFF plus a Xenium Explorer alignment matrix; the
+round is warped onto the morphology pixel grid and appended as extra channels.
+Rounds may be planar multi-channel (e.g. 2-channel BFMono/DAPI) or interleaved RGB
+(e.g. H&E) — one output channel per plane. A round aligned in pieces can carry
+several matrices, comma-separated; the image is warped once per matrix and the
+results composited with a per-pixel maximum.
+
+```bash
+# one tissue, with a post-Xenium H&E round
+python /path/to/spatial-data-explorer/batch_pipeline/convert_tissue.py \
+    --xenium-dir ~/data/Xenium_V1_Human_Kidney_FFPE_Protein_xe_outs \
+    --tissue-id Xenium_V1_Human_Kidney_FFPE_Protein \
+    --round HE=~/data/he_image.ome.tif=~/data/he_imagealignment.csv \
+    --description "Human kidney FFPE protein panel with aligned H&E" \
+    -o ~/data/kidney
+```
+
+That writes `~/data/kidney_app_ready/` — the directory the app mounts at
+`/spatial_data_dir` — containing `<uuid>-spatial-viz.zarr` (image pyramid, cells,
+transcripts, thumbnail) and `tissue-set-manifest.json`.
+
+For several tissues, describe them in a JSON file and pass `--jobs`:
+
+```json
+[
+  {"tissue_id": "TIS10736-002-001",
+   "xenium_dir": "staging/TIS10736-002-001",
+   "description": "...",
+   "rounds": [
+     {"name": "T1", "tif": "ome_tif/T1.ome.tif",
+      "matrices": ["alignment_matix/T1_matrix.csv"]},
+     {"name": "T2", "tif": "ome_tif/T2.ome.tif",
+      "matrices": ["alignment_matix/T2_upper.csv", "alignment_matix/T2_lower.csv"]}
+   ]},
+  {"tissue_id": "TIS02790-001", "xenium_dir": "staging/TIS02790-001"}
+]
+```
+
+```bash
+python .../convert_tissue.py --jobs jobs.json -o ~/data/cohort --dry-run
+python .../convert_tissue.py --jobs jobs.json -o ~/data/cohort
+```
+
+Runs are resumable: per-tissue status lives in `<output>_state.json`, finished
+tissues are skipped on re-run (`--force` to redo), and each tissue logs to
+`<output>_logs/<tissue>.log`. Tissues accumulate in one
+`tissue-set-manifest.json` rather than overwriting each other.
+
+Useful flags:
+
+| Flag | Description |
+| --- | --- |
+| `-o`, `--output` | Output base; tissues land in `<output>_app_ready` (same convention as `prep -o`). |
+| `--xenium-dir <dir>` | Single tissue: the Xenium run output directory. |
+| `--tissue-id <id>` | Card label (default: the `--xenium-dir` name). |
+| `--round NAME=TIF=MATRIX[,MATRIX2]` | A post-Xenium round to align. Repeatable. |
+| `--invert NAME` | Invert a round so dark brightfield tissue reads bright, which composites over the fluorescence channels. For an RGB round this yields a colour **negative** (H&E nuclei turn green), so leave it off when you want true-colour H&E. Repeatable; also settable per round as `"invert": true`. |
+| `--jobs <file>` | JSON list of tissues to convert. |
+| `--tissues ID...` | With `--jobs`: only these tissue IDs. |
+| `--level <n>` | Morphology pyramid level to build from (0 = full resolution). |
+| `--levels <n>` | How many pyramid levels to write (0 = all). |
+| `--skip-image` | Cells/transcripts only; leave the image untouched. |
+| `--force`, `--dry-run` | Re-run finished tissues / list what would run. |
+| `-a`, `-l`, `--cell-levels`, `-m` | Passed through to `prep_xenium_data.py`. |
+
+Channel display metadata is handled for you: the first four morphology channels get
+the app's default palette, an RGB round keeps its natural red/green/blue so enabling
+all three reads as true colour, and contrast windows are recomputed from the data.
+An RGB round's three bands are pinned to one shared window — per-band auto-contrast
+would move the neutral white point and oversaturate the tissue.
+
+Note the app shows at most `MAX_ACTIVE_CHANNELS` (6) channels at once, so a
+true-colour H&E round leaves room for three markers alongside it.
+
+`merge_post_xenium.py` can also be run on its own, e.g. to write a merged
+pyramidal OME-TIFF for `prep_xenium_data.py -i` / `bioformats2raw` instead of a
+zarr — pass `--out <name>.ome.tif`. `--out <name>.zarr` selects the direct
+OME-Zarr path, which needs no full-size intermediate.
 
 ## Batch processing pipeline (`run_pipeline.py`)
 
@@ -171,6 +258,7 @@ Useful flags:
 | `--keep-staging` | Keep the extracted tar in `staging/` after prep (post-mortems). |
 | `--keep-merged` | Keep `merged_tifs/*.ome.tif` after prep. |
 | `--merge-level <n>` | Pyramid level for the post-Xenium merge (0 = full resolution). |
+| `--invert NAME` | Invert this round in every tissue (brightfield/H&E); per-tissue rounds can also carry `"invert": true`. |
 
 Progress prints to stdout; each tissue also logs to `logs/<TIS>.log`. A failed
 tissue is recorded in `pipeline_state.json` and does not stop the rest of the run.

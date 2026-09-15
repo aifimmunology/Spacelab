@@ -178,11 +178,20 @@ const App: React.FC = () => {
   // (ROOT_URL); overridden by the "connect a data source" prompt on the landing
   // page when the user points the app at a cloud bucket instead. Every
   // ROOT_URL-shaped fetch across the app reads THIS value rather than the
-  // constant, so switching it re-points everything at once. Initialized from
-  // sessionStorage (see utils/bucketUrl.ts) so a same-tab reload — notably
-  // onLoadSavedView's window.location.search navigation — doesn't lose a
-  // connected bucket and silently fall back to this deployment's own origin.
-  const [rootUrl, setRootUrl] = useState(() => loadPersistedRootUrl(ROOT_URL));
+  // constant, so switching it re-points everything at once.
+  //
+  // Initialized with two fallbacks, in priority order:
+  //  1. A rootUrl embedded in the ?share link itself (see getShareBlob) — this
+  //     is what makes a shared/saved link for a bucket-connected view work on
+  //     a FRESH session (a different browser, or this one after sessionStorage
+  //     is gone): the link is self-contained rather than relying on local state.
+  //  2. sessionStorage (see utils/bucketUrl.ts), so a same-tab reload with no
+  //     share param — notably onLoadSavedView's window.location.search
+  //     navigation used to carry one, but a plain browser refresh doesn't —
+  //     still doesn't lose a connected bucket.
+  const [rootUrl, setRootUrl] = useState(
+    () => sharedStateRef.current?.rootUrl || loadPersistedRootUrl(ROOT_URL),
+  );
   useEffect(() => {
     persistRootUrl(rootUrl, ROOT_URL);
   }, [rootUrl]);
@@ -490,7 +499,14 @@ const App: React.FC = () => {
       const value = s.serialize();
       if (value !== undefined) slices[s.key] = value;
     }
-    return encodeShareState({ v: 1, uuid: selectedDatasetUUID, slices });
+    return encodeShareState({
+      v: 1,
+      uuid: selectedDatasetUUID,
+      slices,
+      // Only when it's a connected bucket, not this deployment's own default
+      // origin — see the rootUrl field comment in utils/shareState.ts.
+      ...(rootUrl !== ROOT_URL ? { rootUrl } : {}),
+    });
   };
 
   const getShareUrl = (): string => {

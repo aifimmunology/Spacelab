@@ -23,6 +23,16 @@ export const SHARE_PARAM = 'share';
 export interface SharedState {
   v: 1;
   uuid: string;
+  // The rootUrl the view's data was loaded from, when it ISN'T this deployment's
+  // own default origin (i.e. a connected bucket). Without this, a shared/saved
+  // link for a bucket-connected view carries only the uuid + camera/layer
+  // state — enough to LOOK like it resolves, but with nowhere to fetch the
+  // actual tissue data from once opened on a fresh session (new browser, or
+  // this same one after sessionStorage's bucket connection is gone). Omitted
+  // for the common case (this deployment's own data) so old links, and links
+  // shared between two sessions of the same non-bucket deployment, are
+  // unaffected.
+  rootUrl?: string;
   slices: Record<string, unknown>;
 }
 
@@ -86,7 +96,9 @@ export function decodeShareState(raw: string | null | undefined): SharedState | 
   if (parsed.v !== 1) return null;
   if (typeof parsed.uuid !== 'string' || parsed.uuid.length === 0) return null;
   if (!isPlainObject(parsed.slices)) return null;
-  return { v: 1, uuid: parsed.uuid, slices: parsed.slices };
+  const rootUrl =
+    typeof parsed.rootUrl === 'string' && parsed.rootUrl.length > 0 ? parsed.rootUrl : undefined;
+  return { v: 1, uuid: parsed.uuid, slices: parsed.slices, ...(rootUrl ? { rootUrl } : {}) };
 }
 
 // True if the current URL carries a ?share param at all (regardless of whether

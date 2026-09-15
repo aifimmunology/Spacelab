@@ -6,7 +6,7 @@ import DeckGL from '@deck.gl/react';
 import { DetailView, OverviewView } from '@hms-dbmi/viv';
 
 import type { useImageLayer } from './ImageLayer';
-import SizeLegend from './SizeLegend';
+import SizeLegend from '../ui/SizeLegend';
 
 // Flatten a layer hook's output (single layer, array, or null) into an array.
 const toLayerArray = (layers: any): any[] =>

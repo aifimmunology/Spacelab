@@ -21,8 +21,8 @@ import HeaderBar from './ui/Header';
 import TissueLoadingScreen from './ui/TissueLoadingScreen';
 import CustomLoadingCircle from './ui/Loading';
 import SideBarMenu from './ui/SideBarMenu';
-import DatasetInfoDisplay from './components/Info';
-import MultiTissueLandingPage from './components/MultiTissueLandingPage';
+import DatasetInfoDisplay from './ui/DataInfoMenu';
+import MultiTissueLandingPage, { type TissueSet } from './components/MultiTissueLandingPage';
 import { handleImageDownload, captureViewThumbnail } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
 import {

@@ -228,6 +228,27 @@ const App: React.FC = () => {
   // (and re-running the effect) for a value-equal state update.
   const [manifestRetryToken, setManifestRetryToken] = useState(0);
 
+  // Bumped by the header's "connect a data source" icon to force the landing
+  // page's connect prompt open even when a manifest is already loaded (to
+  // switch buckets). An edge-triggered counter rather than a boolean so
+  // MultiTissueLandingPage's own dismiss (closing it back to the tissue grid)
+  // isn't immediately re-opened by the same still-true value.
+  const [bucketPromptRequestToken, setBucketPromptRequestToken] = useState(0);
+  const handleConnectDataSource = useCallback(() => {
+    setSelectedDatasetUUID(null);
+    setBucketPromptRequestToken((t) => t + 1);
+  }, []);
+
+  // Selecting a tissue consumes any pending connect-prompt request — without
+  // this, MultiTissueLandingPage unmounts (a tissue is now open) and its
+  // mount-time effect would re-open the prompt on every LATER return to the
+  // landing page for the rest of the session, since the token would still be
+  // the same nonzero value it saw once before.
+  const handleSelectTissue = useCallback((uuid: string) => {
+    setBucketPromptRequestToken(0);
+    setSelectedDatasetUUID(uuid);
+  }, []);
+
   const handleBucketUrlSubmit = useCallback((url: string) => {
     let resolved: string;
     try {
@@ -639,6 +660,7 @@ const App: React.FC = () => {
             cellsAvailable={cellsAvailable}
             transcriptsAvailable={transcriptsAvailable}
             onHideUI={() => setUiHidden(true)}
+            onConnectDataSource={handleConnectDataSource}
           />
         )}
 
@@ -711,7 +733,7 @@ const App: React.FC = () => {
         {!selectedDatasetUUID ? (
           <MultiTissueLandingPage
             mode={mode}
-            onSelectTissue={setSelectedDatasetUUID}
+            onSelectTissue={handleSelectTissue}
             availableTissues={tissueManifest}
             manifestStatus={manifestStatus}
             savedViews={savedViews}
@@ -723,6 +745,7 @@ const App: React.FC = () => {
             onBucketUrlSubmit={handleBucketUrlSubmit}
             bucketUrlError={bucketUrlError}
             manifestFetchError={manifestFetchError}
+            bucketPromptRequestToken={bucketPromptRequestToken}
           />
         ) : !image.loader || !image.viewState ? (
           // Only the tissue image blocks the page. Cell polygons are the largest

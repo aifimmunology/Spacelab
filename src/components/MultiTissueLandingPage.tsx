@@ -129,6 +129,10 @@ interface MultiTissueLandingPageProps {
   // prompt so a broken (rather than simply unconfigured) deployment doesn't
   // read as "paste a bucket link, nothing was ever here".
   manifestFetchError: string | null;
+  // Bumped by the header's "connect a data source" icon to force the prompt
+  // open even when a manifest is already loaded (to switch buckets). An
+  // edge-triggered counter, not a boolean — see the effect below.
+  bucketPromptRequestToken: number;
 }
 
 // Color mapping for dynamic filter sections
@@ -154,6 +158,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   onBucketUrlSubmit,
   bucketUrlError,
   manifestFetchError,
+  bucketPromptRequestToken,
 }) => {
   const theme = useTheme();
   // On phones the two side columns would crowd out the tissue cards, so they
@@ -186,6 +191,13 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
     if (manifestStatus === 'failed') setShowBucketPrompt(true);
     else if (manifestStatus === 'ready') setShowBucketPrompt(false);
   }, [manifestStatus]);
+
+  // Header's "connect a data source" icon: force the prompt open even with a
+  // manifest already loaded. Guarded to skip the initial (0) value so mounting
+  // doesn't itself count as a request.
+  useEffect(() => {
+    if (bucketPromptRequestToken > 0) setShowBucketPrompt(true);
+  }, [bucketPromptRequestToken]);
 
   // Filters are useless with no manifest to derive them from, so the sidebar
   // stays hidden (rather than showing a disabled/empty panel) until a data
@@ -423,6 +435,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
           <Card
             variant="outlined"
             sx={{
+              position: 'relative',
               maxWidth: 640,
               mx: 'auto',
               p: 4,
@@ -430,6 +443,20 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               borderRadius: 2,
             }}
           >
+            {/* Only when there's an existing connection to go back to — the
+                "no data at all" case has nothing to cancel out of. */}
+            {availableTissues && (
+              <Tooltip enterDelay={250} title="Cancel" arrow>
+                <IconButton
+                  onClick={() => setShowBucketPrompt(false)}
+                  aria-label="Cancel"
+                  size="small"
+                  sx={{ position: 'absolute', top: 8, right: 8 }}
+                >
+                  <Icon icon="material-symbols-light:close" width={20} height={20} />
+                </IconButton>
+              </Tooltip>
+            )}
             <Box
               sx={{
                 width: 48,
@@ -444,7 +471,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               }}
             >
               <Icon
-                icon="material-symbols:cloud-outline"
+                icon="material-symbols-light:cloud-outline"
                 width={26}
                 height={26}
                 color={theme.palette.text.secondary}

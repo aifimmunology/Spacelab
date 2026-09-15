@@ -11,10 +11,11 @@ import {
 
 import type { Channel, OmeTiffDataType } from '../config/types';
 import { useOMEZarrConfig } from './dataLoaders';
-import { ROOT_URL, MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../config/constants';
+import { MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../config/constants';
 import ImageLayerMenu from '../ui/ImageLayerMenu';
 import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
+import { describeDataLoadError } from '../utils/dataLoadError';
 
 const NO_DROPPED: string[] = []; // image channels are uuid-stable, so nothing is ever dropped
 
@@ -49,12 +50,18 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 export const useImageLayer = (
   selectedDatasetUUID: string | null,
   tissueLayerVisible: boolean,
-  sharedValue?: unknown,
-  manifestChannels?: any[],
+  sharedValue: unknown,
+  manifestChannels: any[] | undefined,
+  rootUrl: string,
 ) => {
   const [loader, setLoader] = useState<OmeTiffDataType | null>(null);
   const { omeTiffConfig } = useOMEZarrConfig(loader, manifestChannels);
   const [viewState, setViewState] = useState<any>(null);
+  // Set when the OME-Zarr tissue image fails to load (bad/incomplete zarr data
+  // at the connected location) — surfaced by App as a dismissible alert. This is
+  // the one resource every tissue must have, so its failure isn't a normal
+  // "this dataset doesn't have X" case like a missing cells/transcripts group.
+  const [imageLoadError, setImageLoadError] = useState<string | null>(null);
 
   // True while viv is actually fetching tiles for the current viewport (e.g. after
   // a pan/zoom, while high-res tiles stream in over the low-res placeholder).
@@ -117,6 +124,7 @@ export const useImageLayer = (
 
   useEffect(() => {
     manifestContrastSeededRef.current = false;
+    setImageLoadError(null);
     if (!selectedDatasetUUID) {
       // Returning to the landing page: clear the image so the next selection
       // re-loads from scratch (previously done in deckLayers' return handler).
@@ -126,9 +134,16 @@ export const useImageLayer = (
     }
     let mounted = true;
 
-    const zarrUrl = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/0/`;
+    const zarrUrl = `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/0/`;
 
-    loadOmeZarr(zarrUrl, { type: 'multiscales' })
+    loadOmeZarr(zarrUrl, {
+      type: 'multiscales',
+      // Some buckets (e.g. public GCS buckets) only allow GET in their CORS
+      // policy; HTTPStore's existence checks (.zgroup/.zarray) default to HEAD,
+      // which then fails as a CORS error before the GET is ever attempted.
+      // Restricting to GET makes it use GET for those checks too.
+      supportedMethods: ['GET'],
+    } as Parameters<typeof loadOmeZarr>[1])
       .then((loader: any) => {
         if (!mounted) return;
         setLoader(loader);
@@ -157,12 +172,16 @@ export const useImageLayer = (
           });
         }
       })
-      .catch(console.error);
+      .catch((err) => {
+        console.error(err);
+        if (!mounted) return;
+        setImageLoadError(describeDataLoadError(err));
+      });
 
     return () => {
       mounted = false;
     };
-  }, [selectedDatasetUUID, parsedImageShare]);
+  }, [selectedDatasetUUID, parsedImageShare, rootUrl]);
 
   const boundingBoxLayer = useMemo(() => {
     if (!viewState?.detail) return null;
@@ -577,5 +596,6 @@ export const useImageLayer = (
     shareSlice,
     imageLegend,
     tilesLoading,
+    imageLoadError,
   };
 };

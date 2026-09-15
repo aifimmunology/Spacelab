@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useState, useMemo, useRef, useDeferredValue, memo } from 'react';
+import { useState, useMemo, useRef, useEffect, useDeferredValue, memo } from 'react';
 import {
   Alert,
   Box,
@@ -22,13 +22,15 @@ import {
   Tooltip,
   Snackbar,
   Collapse,
+  Link,
   useMediaQuery,
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
+import { keyframes } from '@mui/system';
 import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
-import { ROOT_URL, HEADER_HEIGHT } from '../config/constants';
+import { HEADER_HEIGHT } from '../config/constants';
 import type { TissueEntry, TissueSet } from '../config/types';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
 import {
@@ -46,9 +48,10 @@ import {
 
 interface TissueThumbnailProps {
   uuid: string;
+  rootUrl: string;
 }
 
-export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid }) => (
+export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid, rootUrl }) => (
   <Box
     sx={{
       width: '100%',
@@ -60,11 +63,12 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid }) => (
       overflow: 'hidden',
     }}
   >
-    {/* No display:none placeholder: an element with no layout box can never
-        intersect the viewport, so it would deadlock loading="lazy" (never shown →
-        never loads → never shown). The black box above is the placeholder. */}
+    {/* No display:none placeholder (and so no loading spinner overlay): an element
+        with no layout box can never intersect the viewport, so it would deadlock
+        loading="lazy" (never shown → never loads → never shown). The black box
+        above is the placeholder. */}
     <img
-      src={`${ROOT_URL}/${uuid}-spatial-viz.zarr/thumbnail.png`}
+      src={`${rootUrl}/${uuid}-spatial-viz.zarr/thumbnail.png`}
       alt="Tissue preview"
       loading="lazy"
       decoding="async"
@@ -92,6 +96,26 @@ interface MultiTissueLandingPageProps {
   // Public-facing base URL (origin + pathname) that share links are built on, so
   // links copied from this page survive iframe-embedding behind a proxy.
   shareBase: string;
+  // The base URL tissue data (thumbnails, manifest, zarr) is currently served
+  // from — this deployment's own origin, or a bucket URL the user has pointed
+  // the app at via the "connect a data source" prompt below.
+  rootUrl: string;
+  // Called with the pasted bucket URL when the manifest fails to load and the
+  // user submits the embedded prompt.
+  onBucketUrlSubmit: (url: string) => void;
+  // Set when a user-submitted bucket URL itself failed (bad format, unreachable,
+  // no manifest at that location, CORS). null otherwise.
+  bucketUrlError: string | null;
+  // Set when THIS deployment's own default manifest fetch failed for a reason
+  // other than "no data configured yet" (403, 5xx, ...) — distinct from
+  // bucketUrlError, which is about a URL the user typed in. Shown above the
+  // prompt so a broken (rather than simply unconfigured) deployment doesn't
+  // read as "paste a bucket link, nothing was ever here".
+  manifestFetchError: string | null;
+  // Bumped by the header's "connect a data source" icon to force the prompt
+  // open even when a manifest is already loaded (to switch buckets). An
+  // edge-triggered counter, not a boolean — see the effect below.
+  bucketPromptRequestToken: number;
 }
 
 // Color mapping for dynamic filter sections
@@ -102,6 +126,73 @@ const filterColors: ('primary' | 'secondary' | 'success' | 'warning' | 'info')[]
   'warning',
   'info',
 ];
+
+// Example links cycled through the bucket-URL field's animated placeholder
+// (see useTypewriterPlaceholder below) — one of each accepted form (gs://,
+// s3://, and a full https:// URL for each provider) so users can see at a
+// glance that all of these are valid, not just the gs:// shown statically
+// before.
+const BUCKET_URL_EXAMPLES = [
+  'gs://my-bucket/spatial-data',
+  's3://my-bucket/spatial-data',
+  'https://storage.googleapis.com/my-bucket/spatial-data',
+  'https://my-bucket.s3.amazonaws.com/spatial-data',
+];
+
+const caretBlink = keyframes`
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+`;
+
+// Types out, holds, then deletes each example in BUCKET_URL_EXAMPLES in turn,
+// looping forever. Self-contained (no deps): runs once on mount and cleans up
+// its own timeout on unmount. Respects prefers-reduced-motion by freezing on
+// the first example instead of animating.
+function useTypewriterPlaceholder(examples: string[]): string {
+  const [text, setText] = useState('');
+
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setText(examples[0] ?? '');
+      return;
+    }
+
+    let cancelled = false;
+    let timeoutId: number;
+
+    const TYPE_MS = 45;
+    const DELETE_MS = 25;
+    const HOLD_MS = 1400;
+    const GAP_MS = 400;
+
+    const step = (linkIndex: number, charIndex: number, deleting: boolean) => {
+      if (cancelled) return;
+      const target = examples[linkIndex % examples.length];
+      setText(target.slice(0, charIndex));
+
+      if (!deleting) {
+        if (charIndex < target.length) {
+          timeoutId = window.setTimeout(() => step(linkIndex, charIndex + 1, false), TYPE_MS);
+        } else {
+          timeoutId = window.setTimeout(() => step(linkIndex, charIndex, true), HOLD_MS);
+        }
+      } else if (charIndex > 0) {
+        timeoutId = window.setTimeout(() => step(linkIndex, charIndex - 1, true), DELETE_MS);
+      } else {
+        timeoutId = window.setTimeout(() => step(linkIndex + 1, 0, false), GAP_MS);
+      }
+    };
+
+    step(0, 0, false);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [examples]);
+
+  return text;
+}
 
 // The greeting collapses away when the search opens, so the page's h1 can't live
 // on it — this keeps a stable one in the accessibility tree either way.
@@ -124,14 +215,15 @@ const PAGE_SIZE = resolveTissuePageSize();
 interface TissueCardProps {
   uuid: string;
   tissue: TissueEntry;
+  rootUrl: string;
   onSelect: (uuid: string) => void;
 }
 
 // Memoized because a keystroke in the search box re-renders this page while a
 // page holds up to PAGE_SIZE of these. `tissue` is the manifest object by
-// reference and `onSelect` is App's setSelectedDatasetUUID, so the shallow
-// compare actually bails out — don't add a prop built inline in the parent.
-const TissueCard = memo<TissueCardProps>(({ uuid, tissue, onSelect }) => (
+// reference, `rootUrl` a string and `onSelect` App's setSelectedDatasetUUID, so the
+// shallow compare actually bails out — don't add a prop built inline in the parent.
+const TissueCard = memo<TissueCardProps>(({ uuid, tissue, rootUrl, onSelect }) => (
   <Card
     sx={{
       width: { xs: '100%', sm: 320 },
@@ -141,7 +233,7 @@ const TissueCard = memo<TissueCardProps>(({ uuid, tissue, onSelect }) => (
       boxShadow: 3,
     }}
   >
-    <TissueThumbnail uuid={uuid} />
+    <TissueThumbnail uuid={uuid} rootUrl={rootUrl} />
 
     <CardContent sx={{ flexGrow: 1 }}>
       <Typography variant="h5" component="div" gutterBottom>
@@ -185,6 +277,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   onDeleteSavedView,
   onClearSavedViews,
   shareBase,
+  rootUrl,
+  onBucketUrlSubmit,
+  bucketUrlError,
+  manifestFetchError,
+  bucketPromptRequestToken,
 }) => {
   const theme = useTheme();
   // On phones the two side columns would crowd out the tissue cards, so they
@@ -223,6 +320,37 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   const [filtersHidden, setFiltersHidden] = useState(true);
   const [savedViewsHidden, setSavedViewsHidden] = useState(true);
 
+  // Whether the "connect a data source" prompt (embedded below, in place of the
+  // tissue grid) is showing — tracked separately from manifestStatus so a retry
+  // (manifestStatus briefly back to 'loading' while the new URL fetches)
+  // doesn't flash it away and back; it only appears on 'failed' and only
+  // clears on 'ready'.
+  const [showBucketPrompt, setShowBucketPrompt] = useState(false);
+  useEffect(() => {
+    if (manifestStatus === 'failed') setShowBucketPrompt(true);
+    else if (manifestStatus === 'ready') setShowBucketPrompt(false);
+  }, [manifestStatus]);
+
+  // Header's "connect a data source" icon: force the prompt open even with a
+  // manifest already loaded. Guarded to skip the initial (0) value so mounting
+  // doesn't itself count as a request.
+  useEffect(() => {
+    if (bucketPromptRequestToken > 0) setShowBucketPrompt(true);
+  }, [bucketPromptRequestToken]);
+
+  // Filters are useless with no manifest to derive them from, and the toggle that
+  // would reopen this panel lives in the search bubble, which is hidden while the
+  // connect-a-data-source prompt is up — so a failed manifest always collapses it.
+  // It does NOT reopen on success: both panels are opt-in from the bubble.
+  useEffect(() => {
+    if (manifestStatus === 'failed') setFiltersHidden(true);
+  }, [manifestStatus]);
+  const [bucketUrlInput, setBucketUrlInput] = useState('');
+  const animatedPlaceholder = useTypewriterPlaceholder(BUCKET_URL_EXAMPLES);
+  const handleBucketUrlSubmit = () => {
+    const trimmed = bucketUrlInput.trim();
+    if (trimmed && manifestStatus !== 'loading') onBucketUrlSubmit(trimmed);
+  };
   const handleCopyLink = async (blob: string) => {
     const url = `${shareBase}?${SHARE_PARAM}=${blob}`;
     try {
@@ -317,12 +445,12 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   //   corrupt — no longer decodes, so it belongs to NO tissue set and no deployment
   //             will ever list it. It needs its own reclaim button or it occupies
   //             storage forever.
-  // If the manifest failed to load we can't classify anything: show every view
-  // rather than let a network error read as "you have no saved views".
+  // If the manifest failed to load (including "no data source configured yet" —
+  // the connect-a-data-source prompt state) we can't classify anything against
+  // it, so saved views stay hidden rather than shown unscoped. They reappear
+  // once a manifest (local or from a connected bucket) loads and they can be
+  // checked against it.
   const { visibleSavedViews, foreignCount, corruptIds } = useMemo(() => {
-    if (manifestStatus === 'failed') {
-      return { visibleSavedViews: savedViews, foreignCount: 0, corruptIds: [] as string[] };
-    }
     if (!availableTissues)
       return { visibleSavedViews: [] as SavedView[], foreignCount: 0, corruptIds: [] as string[] };
     const visible: SavedView[] = [];
@@ -335,7 +463,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
       else foreign += 1;
     }
     return { visibleSavedViews: visible, foreignCount: foreign, corruptIds: corrupt };
-  }, [savedViews, availableTissues, manifestStatus]);
+  }, [savedViews, availableTissues]);
 
   // Whether the cap's scope is knowable right now. When it isn't, the slot counter
   // would be meaningless (and App refuses to save at all), so it's hidden.
@@ -677,7 +805,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         {/* Same floating-bubble treatment as the pager below. The bubble IS the
             field's chrome, so the input's own outline is removed — which means the
             focus ring has to move to the bubble too. */}
-        {listReady && (
+        {listReady && !showBucketPrompt && (
           <Paper
             elevation={6}
             sx={{
@@ -804,11 +932,158 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             pb: { xs: 13, sm: 9 },
           }}
         >
-          {manifestStatus === 'failed' ? (
-            <Typography color="error" sx={{ mt: 4, textAlign: 'center' }}>
-              Couldn't load the tissue list. Check your connection and reload the page.
-              {savedViews.length > 0 && ' Your saved views are listed on the right.'}
-            </Typography>
+          {showBucketPrompt || manifestStatus === 'failed' ? (
+            <Card
+              variant="outlined"
+              sx={{
+                position: 'relative',
+                maxWidth: 640,
+                mx: 'auto',
+                p: 4,
+                borderColor: 'divider',
+                borderRadius: 2,
+              }}
+            >
+              {/* Only when there's an existing connection to go back to — the
+                  "no data at all" case has nothing to cancel out of. */}
+              {availableTissues && (
+                <Tooltip enterDelay={250} title="Cancel" arrow>
+                  <IconButton
+                    onClick={() => setShowBucketPrompt(false)}
+                    aria-label="Cancel"
+                    size="small"
+                    sx={{ position: 'absolute', top: 8, right: 8 }}
+                  >
+                    <Icon icon="material-symbols-light:close" width={20} height={20} />
+                  </IconButton>
+                </Tooltip>
+              )}
+              <Box
+                sx={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: '50%',
+                  bgcolor: mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  mx: 'auto',
+                  mb: 2,
+                }}
+              >
+                <Icon
+                  icon="material-symbols-light:cloud-outline"
+                  width={26}
+                  height={26}
+                  color={theme.palette.text.secondary}
+                />
+              </Box>
+              {/* h2, not h1: the column now carries a permanent visually hidden h1
+                  (above), so this would be a second one. */}
+              <Typography
+                variant="h6"
+                component="h2"
+                color="text.primary"
+                sx={{ mb: 1, textAlign: 'center', fontWeight: 600 }}
+              >
+                Welcome! Connect to a data source
+              </Typography>
+              {manifestFetchError && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  {manifestFetchError}
+                </Alert>
+              )}
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{ mb: 2, textAlign: 'center' }}
+              >
+                Paste a link to a cloud storage folder containing tissue-set-manifest.json.
+              </Typography>
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{ mb: 2, textAlign: 'center' }}
+              >
+                Read the{' '}
+                <Link
+                  href="https://github.com/aifimmunology/spatial-data-explorer/tree/development#get-data"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  docs
+                </Link>{' '}
+                to prepare your data.
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                <Box sx={{ position: 'relative', flexGrow: 1 }}>
+                  <TextField
+                    autoFocus
+                    value={bucketUrlInput}
+                    onChange={(e) => setBucketUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleBucketUrlSubmit();
+                    }}
+                    fullWidth
+                    size="small"
+                    disabled={manifestStatus === 'loading'}
+                    error={!!bucketUrlError}
+                    slotProps={{ input: { sx: { fontFamily: 'monospace', fontSize: '0.8rem' } } }}
+                  />
+                  {/* Animated placeholder cycling through every accepted link form
+                      (gs://, s3://, and a full https:// URL for each), so the
+                      static placeholder alone doesn't read as "only GCS links
+                      work". Purely decorative — the real <input placeholder>
+                      stays underneath as the non-JS/accessible fallback — so it's
+                      hidden the instant there's a real value to show instead. */}
+                  {!bucketUrlInput && (
+                    <Box
+                      aria-hidden
+                      sx={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        pl: '14px',
+                        pointerEvents: 'none',
+                        overflow: 'hidden',
+                        fontFamily: 'monospace',
+                        fontSize: '0.8rem',
+                        color: 'text.disabled',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {animatedPlaceholder}
+                      <Box
+                        component="span"
+                        sx={{
+                          ml: '1px',
+                          '@media (prefers-reduced-motion: no-preference)': {
+                            animation: `${caretBlink} 1s step-start infinite`,
+                          },
+                        }}
+                      >
+                        |
+                      </Box>
+                    </Box>
+                  )}
+                </Box>
+                <Button
+                  onClick={handleBucketUrlSubmit}
+                  disabled={!bucketUrlInput.trim() || manifestStatus === 'loading'}
+                  variant="contained"
+                  size="small"
+                  sx={{ flexShrink: 0 }}
+                >
+                  {manifestStatus === 'loading' ? 'Loading…' : 'Load'}
+                </Button>
+              </Box>
+              {bucketUrlError && (
+                <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
+                  {bucketUrlError}
+                </Typography>
+              )}
+            </Card>
           ) : !availableTissues ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
               <CircularProgress />
@@ -848,6 +1123,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                   key={row.uuid}
                   uuid={row.uuid}
                   tissue={row.entry}
+                  rootUrl={rootUrl}
                   onSelect={onSelectTissue}
                 />
               ))}
@@ -864,7 +1140,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             (the pager drops out, the count stays), so the count never disappears and
             the aria-live node is never unmounted. resultSummary returns '' only for an
             empty manifest, which is the one case with nothing to report. */}
-        {listReady && summary !== '' && (
+        {listReady && !showBucketPrompt && summary !== '' && (
           <Paper
             elevation={6}
             sx={{

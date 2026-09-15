@@ -15,7 +15,6 @@ import type {
 } from '../config/types';
 import { usePolygonData } from './dataLoaders';
 import {
-  ROOT_URL,
   ANNOTATION_COLORS,
   polygonResolutionOptions,
   HIDDEN_CELL_ANNOTATION_FIELDS,
@@ -97,16 +96,17 @@ export interface CellExpressionOverride {
 export const useCellsLayer = (
   selectedDatasetUUID: string | null,
   cellsLayerVisible: boolean,
-  sharedValue?: unknown,
-  expressionOverride?: CellExpressionOverride,
+  sharedValue: unknown,
+  expressionOverride: CellExpressionOverride | undefined,
   // Called when the user actively changes the cell annotation, so the caller can
   // exit the transcripts "counts" expression overlay — the most recent of the two
   // is what colors the polygons.
-  onCellAnnotationSelected?: () => void,
+  onCellAnnotationSelected: (() => void) | undefined,
   // The detail view's orthographic view state ({ target, zoom }). Drives the
   // zoom-based resolution level and the view-window cull. Sampled on a debounce,
   // so a pan/zoom gesture does NOT rebuild geometry per frame.
-  viewStateDetail?: { target?: number[]; zoom?: number | number[] } | null,
+  viewStateDetail: { target?: number[]; zoom?: number | number[] } | null | undefined,
+  rootUrl: string,
 ) => {
   const expressionActive = !!expressionOverride?.active;
   const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
@@ -159,7 +159,7 @@ export const useCellsLayer = (
     releasePolygonCoords,
     loading: polygonFetching,
     error: polygonError,
-  } = usePolygonData(ROOT_URL, selectedDatasetUUID, imageReady);
+  } = usePolygonData(rootUrl, selectedDatasetUUID, imageReady);
 
   const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<
     CellAnnotationOptionType[]
@@ -195,7 +195,7 @@ export const useCellsLayer = (
       return;
     }
     let cancelled = false;
-    fetch(`${ROOT_URL}/tissue-set-manifest.json`)
+    fetch(`${rootUrl}/tissue-set-manifest.json`)
       .then((res) => res.json())
       .then((data) => {
         if (cancelled) return;
@@ -216,7 +216,7 @@ export const useCellsLayer = (
     return () => {
       cancelled = true;
     };
-  }, [selectedDatasetUUID]);
+  }, [selectedDatasetUUID, rootUrl]);
 
   // Validate a manifest color entry ([r, g, b] with each channel 0–255);
   // returns null for anything malformed so callers fall back to the default.
@@ -261,7 +261,7 @@ export const useCellsLayer = (
 
       try {
         const store = new zarr.FetchStore(
-          `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`,
+          `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`,
         );
         const obsAttrs = await zarr.open(store, { kind: 'group' });
         const attrs = obsAttrs.attrs as Record<string, any>;
@@ -311,7 +311,7 @@ export const useCellsLayer = (
     return () => {
       isMounted = false;
     };
-  }, [selectedDatasetUUID, obsColumnsToKeep]);
+  }, [selectedDatasetUUID, obsColumnsToKeep, rootUrl]);
 
   const handleOpacityChange = useCallback(
     (_event: Event, value: number | number[]) => {
@@ -369,7 +369,7 @@ export const useCellsLayer = (
         let isCategorical = false;
         try {
           const obsStore = new zarr.FetchStore(
-            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
+            `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
           );
           const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
           attrs = obsAttrs.attrs as Record<string, any>;
@@ -397,7 +397,7 @@ export const useCellsLayer = (
         if (useContinuous) {
           // --- CONTINUOUS PATH ---
           const valStore = new zarr.FetchStore(
-            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
+            `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
           );
           const valArr = await zarr.open(valStore, { kind: 'array' });
           const valChunk = await zarr.get(valArr);
@@ -438,7 +438,7 @@ export const useCellsLayer = (
           // ascending) and remap each cell to that category's index, mirroring
           // the shape of a real categorical column.
           const valStore = new zarr.FetchStore(
-            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
+            `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
           );
           const valArr = await zarr.open(valStore, { kind: 'array' });
           const valChunk = await zarr.get(valArr);
@@ -456,7 +456,7 @@ export const useCellsLayer = (
           cats = attrs.categories;
 
           const codeStore = new zarr.FetchStore(
-            `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`,
+            `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`,
           );
           const codeArrZarr = await zarr.open(codeStore, { kind: 'array' });
           const codes = await zarr.get(codeArrZarr);
@@ -464,7 +464,7 @@ export const useCellsLayer = (
         }
       } else {
         const obsStore = new zarr.FetchStore(
-          `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`,
+          `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`,
         );
         const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
         const attrs = obsAttrs.attrs as Record<string, any>;
@@ -1432,6 +1432,11 @@ export const useCellsLayer = (
     // it. Drives the on-canvas indicator so cells appearing late is legible.
     cellsGeometryLoading,
     polygonFetching,
+    // Set when the cell-polygon vertex fetch fails; used above to stop
+    // cellsGeometryLoading from spinning forever. Not itself alarming — many
+    // tissues legitimately have no cells group at all — so it isn't surfaced
+    // as an alert (see App's tissueLoadError, gated on the image only).
+    polygonError,
     // exposed for the image export + cells badge in deckLayers
     cellsDataState,
     cellAnnotationsColorMap,

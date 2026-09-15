@@ -48,6 +48,10 @@ interface HeaderBarProps {
   // scale bar stays and a floating button brings the UI back. Shown only when a
   // tissue is selected.
   onHideUI?: () => void;
+  // Opens the "connect a data source" prompt on the landing page (to switch to
+  // a different bucket, or reconnect one) — navigates back to the landing page
+  // first if a tissue is currently open.
+  onConnectDataSource?: () => void;
 }
 
 // 1. Dynamically generate the CSS keyframe string based on the array length
@@ -100,6 +104,7 @@ export default function HeaderBar({
   cellsAvailable,
   transcriptsAvailable,
   onHideUI,
+  onConnectDataSource,
 }: HeaderBarProps) {
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
@@ -400,6 +405,19 @@ export default function HeaderBar({
                 sx={{ color: 'white' }}
               >
                 <Icon icon="material-symbols-light:fullscreen" height={ICON_HEIGHT} />
+              </IconButton>
+            </Tooltip>
+          )}
+
+          {/* Connect a data source (switch/reconnect a bucket) */}
+          {onConnectDataSource && (
+            <Tooltip enterDelay={250} title="Connect a data source" arrow>
+              <IconButton
+                onClick={onConnectDataSource}
+                aria-label="Connect a data source"
+                sx={{ color: 'white' }}
+              >
+                <Icon icon="material-symbols-light:cloud-outline" height={ICON_HEIGHT} />
               </IconButton>
             </Tooltip>
           )}

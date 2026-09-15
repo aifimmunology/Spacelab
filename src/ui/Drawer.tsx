@@ -78,8 +78,32 @@ function TissueViewerHelp({
             the transcript layer controls to modify the transcript display.
           </LayerSection>
         )}
+
+        <ConnectDataSourceHelp />
       </Stack>
     </>
+  );
+}
+
+// Shown regardless of which screen the user is on, since the header's cloud
+// icon (that opens this same flow) is visible everywhere too.
+function ConnectDataSourceHelp() {
+  return (
+    <LayerSection icon="material-symbols-light:cloud-outline" title="Connect a Data Source">
+      Click the cloud icon in the header — or, when no tissue data is configured, use the prompt
+      shown directly on the tissue selection screen — to paste a link to a cloud storage folder
+      containing a tissue-set-manifest.json. Google Cloud Storage (<code>gs://…</code> or a full{' '}
+      <code>https://storage.googleapis.com/…</code> URL) and Amazon S3 (<code>s3://…</code> or a
+      full <code>https://…s3.amazonaws.com/…</code> URL) are both supported. Read the{' '}
+      <Link
+        href="https://github.com/aifimmunology/spatial-data-explorer/tree/development#get-data"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        docs
+      </Link>{' '}
+      to prepare your data.
+    </LayerSection>
   );
 }
 
@@ -112,6 +136,8 @@ function TissueGalleryHelp() {
           each with a thumbnail. Click a saved view (or its load icon) to reopen it exactly as you
           left it, or the trash icon to delete it.
         </LayerSection>
+
+        <ConnectDataSourceHelp />
       </Stack>
     </>
   );

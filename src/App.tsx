@@ -175,9 +175,10 @@ const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   // The base URL data is fetched from. Defaults to this deployment's own origin
-  // (ROOT_URL); overridden by BucketLinkDialog when the user points the app at a
-  // cloud bucket instead. Every ROOT_URL-shaped fetch across the app reads THIS
-  // value rather than the constant, so switching it re-points everything at once.
+  // (ROOT_URL); overridden by the "connect a data source" prompt on the landing
+  // page when the user points the app at a cloud bucket instead. Every
+  // ROOT_URL-shaped fetch across the app reads THIS value rather than the
+  // constant, so switching it re-points everything at once.
   const [rootUrl, setRootUrl] = useState(ROOT_URL);
 
   const {
@@ -195,10 +196,22 @@ const App: React.FC = () => {
   const [tissueManifest, setTissueManifest] = useState<TissueSet | null>(null);
   const [manifestStatus, setManifestStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   // Set only when a USER-provided bucket URL fails to resolve or load, so the
-  // BucketLinkDialog can show it next to the field the user just submitted — the
-  // initial "no local manifest" case (rootUrl still at its default) has its own,
-  // unrelated message and doesn't touch this.
+  // landing page's prompt can show it next to the field the user just submitted
+  // — the initial "no local manifest" case (rootUrl still at its default) has
+  // its own, unrelated message and doesn't touch this.
   const [bucketUrlError, setBucketUrlError] = useState<string | null>(null);
+  // Set when the manifest fetch on THIS deployment's own default rootUrl fails
+  // for a reason other than "no data configured yet" (404 / SPA-fallback HTML)
+  // — e.g. a 403 from a misconfigured bucket, or a 5xx. Distinguishes "there
+  // was never any data here" from "this deployment is broken right now", so
+  // the landing page's prompt doesn't tell a correctly-configured site's user
+  // to go paste a bucket link.
+  const [manifestFetchError, setManifestFetchError] = useState<string | null>(null);
+  // Bumped on every submit so retrying the SAME url after a failure (e.g. a
+  // transient 503) still re-runs the fetch below — setRootUrl alone is a no-op
+  // when the resolved URL hasn't changed, since React bails out of re-rendering
+  // (and re-running the effect) for a value-equal state update.
+  const [manifestRetryToken, setManifestRetryToken] = useState(0);
 
   const handleBucketUrlSubmit = useCallback((url: string) => {
     let resolved: string;
@@ -210,28 +223,68 @@ const App: React.FC = () => {
     }
     setBucketUrlError(null);
     setRootUrl(resolved);
+    setManifestRetryToken((t) => t + 1);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     setManifestStatus('loading');
     fetch(`${rootUrl}/tissue-set-manifest.json`)
-      .then((res) => res.json())
-      .then((data) => {
+      .then((res) => {
+        if (!res.ok) {
+          // A true 404 (no local DATA_DIR, no bucket connected yet) is the
+          // expected "no data configured" state, not an error worth a console
+          // warning. Anything else (403, 5xx, ...) is a genuine server-side
+          // problem, not "there was never any data here" — surface it for
+          // debugging rather than silently folding it into "not found".
+          if (res.status !== 404) {
+            console.warn(`tissue-set-manifest.json returned ${res.status} ${res.statusText}`);
+          }
+          return { data: null, notFound: res.status === 404 };
+        }
+        // A dev/prod server's SPA fallback serves index.html (200, text/html)
+        // for any unmatched path instead of a real 404 — same "not found" case.
+        if ((res.headers.get('content-type') ?? '').includes('html')) {
+          return { data: null, notFound: true };
+        }
+        // Otherwise trust the body over the header: buckets often serve JSON
+        // as application/octet-stream or text/plain when uploaded without
+        // MIME metadata (rclone/boto/console uploads to GCS/S3), so a
+        // content-type check here would reject perfectly valid manifests.
+        return res.text().then((text) => {
+          try {
+            return { data: JSON.parse(text), notFound: false };
+          } catch (err) {
+            console.warn('tissue-set-manifest.json response is not valid JSON', err);
+            return { data: null, notFound: false };
+          }
+        });
+      })
+      .then(({ data, notFound }) => {
         if (cancelled) return;
         if (data && typeof data === 'object' && !Array.isArray(data)) {
           setTissueManifest(data as TissueSet);
           setManifestStatus('ready');
           setBucketUrlError(null);
+          setManifestFetchError(null);
         } else {
-          console.warn('tissue-set-manifest.json is not an object', data);
           setManifestStatus('failed');
           if (rootUrl !== ROOT_URL) {
-            setBucketUrlError('No tissue-set-manifest.json found at that link.');
+            setBucketUrlError(
+              notFound
+                ? 'No tissue-set-manifest.json found at that link.'
+                : 'That link responded, but its tissue-set-manifest.json could not be read.',
+            );
+          } else if (!notFound) {
+            setManifestFetchError(
+              "Couldn't load the tissue list from this deployment. Try reloading the page.",
+            );
           }
         }
       })
       .catch((err) => {
+        // A genuine network/CORS failure, distinct from the "not found" case
+        // above — still worth surfacing for debugging.
         console.warn('Failed to load tissue-set-manifest.json', err);
         if (cancelled) return;
         setManifestStatus('failed');
@@ -239,12 +292,14 @@ const App: React.FC = () => {
           setBucketUrlError(
             'Could not reach that link. Check the URL and that the bucket allows cross-origin requests (CORS).',
           );
+        } else {
+          setManifestFetchError("Couldn't reach this deployment's server. Try reloading the page.");
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [rootUrl]);
+  }, [rootUrl, manifestRetryToken]);
 
   // Current tissue's manifest entry (majorLabel + filterableMetadata), used to
   // name downloaded images.
@@ -316,6 +371,30 @@ const App: React.FC = () => {
     tissueManifestEntry?.channels,
     rootUrl,
   );
+
+  // Message for the alert below, named after the tissue that failed. Captured
+  // into its own state (rather than read straight from image.imageLoadError)
+  // because reverting to the landing page just below clears selectedDatasetUUID,
+  // which resets image.imageLoadError back to null on the very next render —
+  // this copy is what the alert still has something to show.
+  const [tissueLoadError, setTissueLoadError] = useState<string | null>(null);
+  // Mirrors tissueManifestEntry every render WITHOUT being an effect dependency:
+  // clearing selectedDatasetUUID below changes tissueManifestEntry's reference
+  // (to null) one render before ImageLayer's own effect resets imageLoadError
+  // back to null — if tissueManifestEntry were a dependency, that reference
+  // change alone would re-run this effect with the label already gone.
+  const tissueManifestEntryRef = useRef(tissueManifestEntry);
+  tissueManifestEntryRef.current = tissueManifestEntry;
+  useEffect(() => {
+    if (!image.imageLoadError) return;
+    const entry = tissueManifestEntryRef.current;
+    const label = entry?.majorLabel || entry?.tissueID || 'This tissue';
+    setTissueLoadError(`${label}: ${image.imageLoadError}`);
+    // The tissue image is the one thing every dataset must have; failing to
+    // load it leaves the viewer with nothing to show, so return to the landing
+    // page instead of sitting on the loading screen forever.
+    setSelectedDatasetUUID(null);
+  }, [image.imageLoadError]);
 
   const {
     layers: transcriptLayers,
@@ -430,6 +509,18 @@ const App: React.FC = () => {
   const [savedToastOpen, setSavedToastOpen] = useState(false);
   // Why a save didn't happen, shown as an error toast ('' = nothing to report).
   const [saveFailed, setSaveFailed] = useState('');
+
+  // Dismissal for the tissue-load-error alert below — tissueLoadError doesn't
+  // clear itself once set, so dismissal is tracked separately and reset per
+  // tissue.
+  const [dataLoadErrorDismissed, setDataLoadErrorDismissed] = useState(false);
+  useEffect(() => {
+    // A new selection starts fresh; the guard keeps the failure path (which
+    // sets the error then nulls the UUID in this same effect elsewhere) from
+    // wiping the message it just set.
+    if (selectedDatasetUUID) setTissueLoadError(null);
+    setDataLoadErrorDismissed(false);
+  }, [selectedDatasetUUID]);
 
   const onSaveView = (name?: string) => {
     const blob = getShareBlob();
@@ -576,6 +667,25 @@ const App: React.FC = () => {
           </Alert>
         </Snackbar>
 
+        {/* The tissue image failed to load — the one resource every tissue must
+            have. A tissue may legitimately have only an image (no cells or
+            transcripts groups), so a cells/transcripts fetch failure alone does
+            NOT trigger this; only the image does. No auto-hide: worth a
+            deliberate dismissal. */}
+        <Snackbar
+          open={!dataLoadErrorDismissed && !!tissueLoadError}
+          // MUI fires onClose with reason 'clickaway' on any outside click —
+          // ignore that so only the Alert's own close button dismisses it.
+          onClose={(_event, reason) => {
+            if (reason !== 'clickaway') setDataLoadErrorDismissed(true);
+          }}
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        >
+          <Alert severity="error" variant="filled" onClose={() => setDataLoadErrorDismissed(true)}>
+            {tissueLoadError}
+          </Alert>
+        </Snackbar>
+
         {!selectedDatasetUUID ? (
           <MultiTissueLandingPage
             mode={mode}
@@ -590,6 +700,7 @@ const App: React.FC = () => {
             rootUrl={rootUrl}
             onBucketUrlSubmit={handleBucketUrlSubmit}
             bucketUrlError={bucketUrlError}
+            manifestFetchError={manifestFetchError}
           />
         ) : !image.loader || !image.viewState ? (
           // Only the tissue image blocks the page. Cell polygons are the largest

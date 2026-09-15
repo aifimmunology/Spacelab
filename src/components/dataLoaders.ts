@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import * as zarr from 'zarrita';
+import { describeDataLoadError } from '../utils/dataLoadError';
 
 import type {
   DataSetInfo,
@@ -244,7 +245,7 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = 
       } catch (err) {
         if (isMounted) {
           console.error(err);
-          setError('CORS error - use http-server --cors or python CORS server');
+          setError(describeDataLoadError(err));
         }
       } finally {
         if (isMounted) {

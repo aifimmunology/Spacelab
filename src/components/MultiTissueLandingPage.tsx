@@ -15,13 +15,14 @@ import {
   Tooltip,
   Snackbar,
   Collapse,
+  TextField,
+  Link,
   useMediaQuery,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
-import BucketLinkDialog from '../ui/BucketLinkDialog';
 import { HEADER_HEIGHT } from '../config/constants';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
 
@@ -114,14 +115,20 @@ interface MultiTissueLandingPageProps {
   shareBase: string;
   // The base URL tissue data (thumbnails, manifest, zarr) is currently served
   // from — this deployment's own origin, or a bucket URL the user has pointed
-  // the app at via BucketLinkDialog.
+  // the app at via the "connect a data source" prompt below.
   rootUrl: string;
   // Called with the pasted bucket URL when the manifest fails to load and the
-  // user submits the BucketLinkDialog.
+  // user submits the embedded prompt.
   onBucketUrlSubmit: (url: string) => void;
   // Set when a user-submitted bucket URL itself failed (bad format, unreachable,
   // no manifest at that location, CORS). null otherwise.
   bucketUrlError: string | null;
+  // Set when THIS deployment's own default manifest fetch failed for a reason
+  // other than "no data configured yet" (403, 5xx, ...) — distinct from
+  // bucketUrlError, which is about a URL the user typed in. Shown above the
+  // prompt so a broken (rather than simply unconfigured) deployment doesn't
+  // read as "paste a bucket link, nothing was ever here".
+  manifestFetchError: string | null;
 }
 
 // Color mapping for dynamic filter sections
@@ -146,6 +153,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   rootUrl,
   onBucketUrlSubmit,
   bucketUrlError,
+  manifestFetchError,
 }) => {
   const theme = useTheme();
   // On phones the two side columns would crowd out the tissue cards, so they
@@ -165,19 +173,34 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
 
   // Collapse state for the side panels so the user can hide them and give the
   // tissue cards more room.
-  const [filtersHidden, setFiltersHidden] = useState(isSmallScreen);
+  const [filtersHidden, setFiltersHidden] = useState(true);
   const [savedViewsHidden, setSavedViewsHidden] = useState(isSmallScreen);
 
-  // BucketLinkDialog's open state, tracked separately from manifestStatus so a
-  // retry (manifestStatus briefly back to 'loading' while the new URL fetches)
-  // doesn't flash the dialog closed then reopened — it only opens on 'failed'
-  // and only closes on 'ready'.
-  const [bucketDialogOpen, setBucketDialogOpen] = useState(false);
+  // Whether the "connect a data source" prompt (embedded below, in place of the
+  // tissue grid) is showing — tracked separately from manifestStatus so a retry
+  // (manifestStatus briefly back to 'loading' while the new URL fetches)
+  // doesn't flash it away and back; it only appears on 'failed' and only
+  // clears on 'ready'.
+  const [showBucketPrompt, setShowBucketPrompt] = useState(false);
   useEffect(() => {
-    if (manifestStatus === 'failed') setBucketDialogOpen(true);
-    else if (manifestStatus === 'ready') setBucketDialogOpen(false);
+    if (manifestStatus === 'failed') setShowBucketPrompt(true);
+    else if (manifestStatus === 'ready') setShowBucketPrompt(false);
   }, [manifestStatus]);
 
+  // Filters are useless with no manifest to derive them from, so the sidebar
+  // stays hidden (rather than showing a disabled/empty panel) until a data
+  // source actually connects — then it opens automatically.
+  useEffect(() => {
+    if (manifestStatus === 'failed') setFiltersHidden(true);
+    // On phones the two side columns crowd out the tissue cards, so a newly
+    // connected source still starts with filters collapsed there.
+    else if (manifestStatus === 'ready') setFiltersHidden(isSmallScreen);
+  }, [manifestStatus, isSmallScreen]);
+  const [bucketUrlInput, setBucketUrlInput] = useState('');
+  const handleBucketUrlSubmit = () => {
+    const trimmed = bucketUrlInput.trim();
+    if (trimmed && manifestStatus !== 'loading') onBucketUrlSubmit(trimmed);
+  };
   const handleCopyLink = async (blob: string) => {
     const url = `${shareBase}?${SHARE_PARAM}=${blob}`;
     try {
@@ -245,12 +268,12 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   //   corrupt — no longer decodes, so it belongs to NO tissue set and no deployment
   //             will ever list it. It needs its own reclaim button or it occupies
   //             storage forever.
-  // If the manifest failed to load we can't classify anything: show every view
-  // rather than let a network error read as "you have no saved views".
+  // If the manifest failed to load (including "no data source configured yet" —
+  // the connect-a-data-source prompt state) we can't classify anything against
+  // it, so saved views stay hidden rather than shown unscoped. They reappear
+  // once a manifest (local or from a connected bucket) loads and they can be
+  // checked against it.
   const { visibleSavedViews, foreignCount, corruptIds } = useMemo(() => {
-    if (manifestStatus === 'failed') {
-      return { visibleSavedViews: savedViews, foreignCount: 0, corruptIds: [] as string[] };
-    }
     if (!availableTissues)
       return { visibleSavedViews: [] as SavedView[], foreignCount: 0, corruptIds: [] as string[] };
     const visible: SavedView[] = [];
@@ -263,7 +286,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
       else foreign += 1;
     }
     return { visibleSavedViews: visible, foreignCount: foreign, corruptIds: corrupt };
-  }, [savedViews, availableTissues, manifestStatus]);
+  }, [savedViews, availableTissues]);
 
   // Whether the cap's scope is knowable right now. When it isn't, the slot counter
   // would be meaningless (and App refuses to save at all), so it's hidden.
@@ -396,25 +419,115 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
           px: 3,
         }}
       >
-        <Typography
-          variant="h6"
-          component="h1"
-          color="text.secondary"
-          sx={{ mb: 4, textAlign: 'center' }}
-        >
-          Welcome! Select a tissue to get started.
-        </Typography>
-
-        {manifestStatus === 'failed' ? (
-          <Typography color="error" sx={{ mt: 4, textAlign: 'center' }}>
-            Couldn't load the tissue list. Check your connection and reload the page.
-            {savedViews.length > 0 && ' Your saved views are listed on the right.'}
-          </Typography>
-        ) : !availableTissues ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
-            <CircularProgress />
-          </Box>
+        {showBucketPrompt ? (
+          <Card
+            variant="outlined"
+            sx={{
+              maxWidth: 640,
+              mx: 'auto',
+              p: 4,
+              borderColor: 'divider',
+              borderRadius: 2,
+            }}
+          >
+            <Box
+              sx={{
+                width: 48,
+                height: 48,
+                borderRadius: '50%',
+                bgcolor: mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                mx: 'auto',
+                mb: 2,
+              }}
+            >
+              <Icon
+                icon="material-symbols:cloud-outline"
+                width={26}
+                height={26}
+                color={theme.palette.text.secondary}
+              />
+            </Box>
+            <Typography
+              variant="h6"
+              component="h1"
+              color="text.primary"
+              sx={{ mb: 1, textAlign: 'center', fontWeight: 600 }}
+            >
+              Welcome! Connect to a data source
+            </Typography>
+            {manifestFetchError && (
+              <Alert severity="warning" sx={{ mb: 2 }}>
+                {manifestFetchError}
+              </Alert>
+            )}
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2, textAlign: 'center' }}>
+              Paste a link to a cloud storage folder containing tissue-set-manifest.json.
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2, textAlign: 'center' }}>
+              Read the{' '}
+              <Link
+                href="https://github.com/aifimmunology/spatial-data-explorer/tree/development#get-data"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                docs
+              </Link>{' '}
+              to prepare your data.
+            </Typography>
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <TextField
+                autoFocus
+                value={bucketUrlInput}
+                onChange={(e) => setBucketUrlInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleBucketUrlSubmit();
+                }}
+                placeholder="gs://my-bucket/spatial-data"
+                fullWidth
+                size="small"
+                disabled={manifestStatus === 'loading'}
+                error={!!bucketUrlError}
+                slotProps={{ input: { sx: { fontFamily: 'monospace', fontSize: '0.8rem' } } }}
+              />
+              <Button
+                onClick={handleBucketUrlSubmit}
+                disabled={!bucketUrlInput.trim() || manifestStatus === 'loading'}
+                variant="contained"
+                size="small"
+                sx={{ flexShrink: 0 }}
+              >
+                {manifestStatus === 'loading' ? 'Loading…' : 'Load'}
+              </Button>
+            </Box>
+            {bucketUrlError && (
+              <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
+                {bucketUrlError}
+              </Typography>
+            )}
+          </Card>
         ) : (
+          <>
+            <Typography
+              variant="h6"
+              component="h1"
+              color="text.secondary"
+              sx={{ mb: 4, textAlign: 'center' }}
+            >
+              Welcome! Select a tissue to get started.
+            </Typography>
+
+            {!availableTissues && (
+              <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
+                <CircularProgress />
+              </Box>
+            )}
+          </>
+        )}
+
+        {!showBucketPrompt && availableTissues && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
             {filteredTissues.map(([uuid, tissue]) => (
               <Card
@@ -539,7 +652,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
                 const prompt = !scopeKnown
                   ? // Nothing was classifiable, so this really is everything in the browser.
-                    `Clear all ${n} in this browser, including any saved for other tissue sets?`
+                  `Clear all ${n} in this browser, including any saved for other tissue sets?`
                   : foreignCount > 0
                     ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
                     : `Clear all ${n}?`;
@@ -699,13 +812,6 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         open={linkSnack.open && !linkSnack.copied}
         url={linkSnack.url}
         onClose={() => setLinkSnack((s) => ({ ...s, open: false }))}
-      />
-
-      <BucketLinkDialog
-        open={bucketDialogOpen}
-        loading={manifestStatus === 'loading'}
-        error={bucketUrlError}
-        onSubmit={onBucketUrlSubmit}
       />
     </Box>
   );

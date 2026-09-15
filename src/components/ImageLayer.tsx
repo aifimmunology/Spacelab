@@ -15,6 +15,7 @@ import { MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../config/constant
 import ImageLayerMenu from '../ui/ImageLayerMenu';
 import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
+import { describeDataLoadError } from '../utils/dataLoadError';
 
 const NO_DROPPED: string[] = []; // image channels are uuid-stable, so nothing is ever dropped
 
@@ -56,6 +57,11 @@ export const useImageLayer = (
   const [loader, setLoader] = useState<OmeTiffDataType | null>(null);
   const { omeTiffConfig } = useOMEZarrConfig(loader, manifestChannels);
   const [viewState, setViewState] = useState<any>(null);
+  // Set when the OME-Zarr tissue image fails to load (bad/incomplete zarr data
+  // at the connected location) — surfaced by App as a dismissible alert. This is
+  // the one resource every tissue must have, so its failure isn't a normal
+  // "this dataset doesn't have X" case like a missing cells/transcripts group.
+  const [imageLoadError, setImageLoadError] = useState<string | null>(null);
 
   // True while viv is actually fetching tiles for the current viewport (e.g. after
   // a pan/zoom, while high-res tiles stream in over the low-res placeholder).
@@ -118,6 +124,7 @@ export const useImageLayer = (
 
   useEffect(() => {
     manifestContrastSeededRef.current = false;
+    setImageLoadError(null);
     if (!selectedDatasetUUID) {
       // Returning to the landing page: clear the image so the next selection
       // re-loads from scratch (previously done in deckLayers' return handler).
@@ -165,7 +172,11 @@ export const useImageLayer = (
           });
         }
       })
-      .catch(console.error);
+      .catch((err) => {
+        console.error(err);
+        if (!mounted) return;
+        setImageLoadError(describeDataLoadError(err));
+      });
 
     return () => {
       mounted = false;
@@ -585,5 +596,6 @@ export const useImageLayer = (
     shareSlice,
     imageLegend,
     tilesLoading,
+    imageLoadError,
   };
 };

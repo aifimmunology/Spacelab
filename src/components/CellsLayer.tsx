@@ -1432,6 +1432,11 @@ export const useCellsLayer = (
     // it. Drives the on-canvas indicator so cells appearing late is legible.
     cellsGeometryLoading,
     polygonFetching,
+    // Set when the cell-polygon vertex fetch fails; used above to stop
+    // cellsGeometryLoading from spinning forever. Not itself alarming — many
+    // tissues legitimately have no cells group at all — so it isn't surfaced
+    // as an alert (see App's tissueLoadError, gated on the image only).
+    polygonError,
     // exposed for the image export + cells badge in deckLayers
     cellsDataState,
     cellAnnotationsColorMap,

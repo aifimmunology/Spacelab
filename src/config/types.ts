@@ -11,6 +11,33 @@ export type ColorOption = keyof typeof COLOR_OPTIONS;
 
 export type ActiveSelectionType = 'dataset-info' | 'tissue' | 'cells' | 'transcripts' | null;
 
+// tissue-set manifest
+// Shape of the tissue-set manifest, keyed by dataset UUID.
+// A filterable metadata value may be a single value or a list of values
+// (e.g. a tissue with multiple disease states); a list becomes several chips.
+export interface TissueEntry {
+  // Primary card heading; generalized from the old `tissueID` so it can be
+  // customized to any label (tissue ID, sample name, condition, etc.).
+  majorLabel: string;
+  // Legacy key — still honored as a fallback for older manifests.
+  tissueID?: string;
+  description: string;
+  nCells?: string;
+  filterableMetadata?: Record<string, string | string[]>;
+  // Optional free-form label/value rows shown in the Data info tab.
+  sampleInfo?: { label: string; value: string }[];
+  // Optional per-channel contrast overrides for the tissue image, matched to
+  // the OME-Zarr omero channels by label (see useOMEZarrConfig).
+  channels?: {
+    label: string;
+    window?: { min?: number; max?: number; start?: number; end?: number };
+  }[];
+}
+
+export interface TissueSet {
+  [uuid: string]: TissueEntry;
+}
+
 // data info layer
 export interface DataSetInfo {
   major_version: number;

@@ -4,6 +4,14 @@
 
 import { openArray, openGroup } from 'zarr';
 
+// The tooltip is a bare div appended to <body>, so it outlives the DeckGL canvas
+// that spawned it — hiding it only sets display:none and leaves the node in the
+// DOM. Callers that leave the canvas (e.g. returning to the tissue-select page)
+// use this to drop it entirely; the next hover recreates it.
+export const removeDeckTooltip = () => {
+  document.getElementById('deckgl-tooltip')?.remove();
+};
+
 export const getPolygonTooltip = (info: any, displayText?: string) => {
   if (info.picked) {
     // create or update tooltip

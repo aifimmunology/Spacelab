@@ -6,6 +6,7 @@ The version numbers track the **spatial-data-explorer** app version (`package.js
 Entries are added by the `bump-version` skill.
 
 ### 0.24.0
+- Landing page: replaced the welcome message with a type-to-search box that matches any manifest field (label, description, metadata keys and values, cell count, sample info) and paginated the tissue cards at 25 per page, so a set with hundreds of tissues no longer requests every thumbnail at once. Search and the metadata filter chips both apply to the whole tissue set, not the visible page. Page size can be deep-linked with `?tissuePageSize=` (max 200), and thumbnails now load lazily.
 - Contrast limit defaults (min, max, default low, default high) can now be read from `tissue-set-manifest.json` so they can be hand-edited per channel; the OME-Zarr attributes remain the fallback when no custom values are present. OME-Zarr channel indexing is also more robust.
 - Fixed share links exposing the internal proxy URL when an app is made public, and reworked the share dialog UI/UX (header, saved-view cards, copy-link flow) with a guard against phishing-style share URLs.
 - Reduced tissue thumbnail resolution to shrink the landing-page payload for tissue sets with many tissues.

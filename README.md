@@ -100,18 +100,48 @@ python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app
 
 ## Converting a tissue, with aligned post-Xenium imaging (`convert_tissue.py`)
 
-`batch_pipeline/convert_tissue.py` turns a Xenium run plus any number of aligned
+`batch_pipeline/convert_tissue.py` turns a Xenium run plus any number of
 post-Xenium images into an app-ready tissue in one command. It needs nothing but a
 directory of Xenium output — no `processing_manifest.json`, no batch ledger, no GCS,
 no assembled h5ad — and writes the OME-Zarr the app reads directly, with no
 intermediate OME-TIFF and no `bioformats2raw` pass.
 
-Each post-Xenium round is an OME-TIFF plus a Xenium Explorer alignment matrix; the
-round is warped onto the morphology pixel grid and appended as extra channels.
-Rounds may be planar multi-channel (e.g. 2-channel BFMono/DAPI) or interleaved RGB
-(e.g. H&E) — one output channel per plane. A round aligned in pieces can carry
-several matrices, comma-separated; the image is warped once per matrix and the
-results composited with a per-pixel maximum.
+It absorbs the common input states without being told which one it has:
+
+- **classic Xenium output, or a new-style all-`.zarr.zip` bundle** — the latter
+  gets a classic-layout shim (symlinks + a few rebuilt files, under
+  `<output>_shims/`) built automatically via `data/make_classic_inputs.py`
+- **post-Xenium rounds with or without an alignment matrix** — with a Xenium
+  Explorer matrix the round is warped onto the morphology grid; without one it is
+  taken to be pre-aligned and resampled as-is
+- **one master `.h5ad` for many tissues, a per-tissue `.h5ad`, or none** — a
+  combined AnnData is split by its `sample` obs column (sample id == tissue id);
+  with no AnnData, labels fall back to the run's own clusterings
+
+The lowest-effort path is discovery — point it at a directory, state your matrix
+naming convention, and check what it resolved before letting it run:
+
+```bash
+python .../batch_pipeline/convert_tissue.py --discover ~/data/HE_test_data \
+    --matrix-pattern '{stem}alignment.csv' -o ~/data/kidney --dry-run
+python .../batch_pipeline/convert_tissue.py --discover ~/data/HE_test_data \
+    --matrix-pattern '{stem}alignment.csv' -o ~/data/kidney
+```
+
+Discovery finds every Xenium run under the directory (deduping shims of the same
+run), pairs each `*.ome.tif` outside a run to the run sharing its filename prefix,
+and maps `.h5ad` files onto tissues. Alignment matrices are matched only by the
+`--matrix-pattern` templates you pass (`{stem}` = the image filename without
+`.ome.tif`, `{dir}` = its directory, globs allowed, relative paths resolve next to
+the image) — no filename convention is assumed, and an image with no matched matrix
+is treated as pre-aligned. The resolved jobs are written to `<output>_jobs.json`;
+if it guessed wrong, edit that file and re-run with `--jobs`.
+
+Each post-Xenium round is an OME-TIFF, warped onto the morphology pixel grid and
+appended as extra channels. Rounds may be planar multi-channel (e.g. 2-channel
+BFMono/DAPI) or interleaved RGB (e.g. H&E) — one output channel per plane. A round
+aligned in pieces can carry several matrices, comma-separated; the image is warped
+once per matrix and the results composited with a per-pixel maximum.
 
 ```bash
 # one tissue, with a post-Xenium H&E round
@@ -134,11 +164,13 @@ For several tissues, describe them in a JSON file and pass `--jobs`:
   {"tissue_id": "TIS10736-002-001",
    "xenium_dir": "staging/TIS10736-002-001",
    "description": "...",
+   "anndata": "combined_tissues.h5ad",
    "rounds": [
      {"name": "T1", "tif": "ome_tif/T1.ome.tif",
       "matrices": ["alignment_matix/T1_matrix.csv"]},
      {"name": "T2", "tif": "ome_tif/T2.ome.tif",
-      "matrices": ["alignment_matix/T2_upper.csv", "alignment_matix/T2_lower.csv"]}
+      "matrices": ["alignment_matix/T2_upper.csv", "alignment_matix/T2_lower.csv"]},
+     {"name": "HE", "tif": "ome_tif/he_prealigned.ome.tif"}
    ]},
   {"tissue_id": "TIS02790-001", "xenium_dir": "staging/TIS02790-001"}
 ]
@@ -161,7 +193,9 @@ Useful flags:
 | `-o`, `--output` | Output base; tissues land in `<output>_app_ready` (same convention as `prep -o`). |
 | `--xenium-dir <dir>` | Single tissue: the Xenium run output directory. |
 | `--tissue-id <id>` | Card label (default: the `--xenium-dir` name). |
-| `--round NAME=TIF=MATRIX[,MATRIX2]` | A post-Xenium round to align. Repeatable. |
+| `--round NAME=TIF[=MATRIX[,MATRIX2]]` | A post-Xenium round. No matrix means it is already on the morphology grid. Repeatable. |
+| `--discover <dir>` | Scan a directory tree for runs, images and a master `.h5ad`, and convert what it finds. |
+| `--matrix-pattern <template>` | With `--discover`: where a round's alignment matrix lives (`{stem}`, `{dir}`, globs). Repeatable; no convention is assumed without it. |
 | `--invert NAME` | Invert a round so dark brightfield tissue reads bright, which composites over the fluorescence channels. For an RGB round this yields a colour **negative** (H&E nuclei turn green), so leave it off when you want true-colour H&E. Repeatable; also settable per round as `"invert": true`. |
 | `--jobs <file>` | JSON list of tissues to convert. |
 | `--tissues ID...` | With `--jobs`: only these tissue IDs. |

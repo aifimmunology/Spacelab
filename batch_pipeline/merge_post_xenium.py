@@ -4,7 +4,9 @@ pyramidal image on the morphology pixel grid.
 
 Each round is an OME-TIFF plus a Xenium Explorer alignment matrix mapping
 ALIGNED-image pixels -> MORPHOLOGY-image pixels (both full resolution):
-[x_m, y_m, 1]^T = M @ [x_a, y_a, 1]^T. Rounds may be planar multi-channel
+[x_m, y_m, 1]^T = M @ [x_a, y_a, 1]^T. A round given with no matrix
+(--round NAME=TIF) is taken to be already on the morphology pixel grid and
+resampled with the identity. Rounds may be planar multi-channel
 (e.g. 2-channel BFMono/DAPI) or interleaved RGB (e.g. post-Xenium H&E); both
 are handled, one output channel per plane.
 
@@ -215,6 +217,14 @@ def value_range(path, is_ome=True):
 
 # -------------------------------------------------------------------- transform
 
+def load_matrix(path):
+    """A Xenium Explorer alignment matrix, or the identity when path is None
+    (a round that is already on the morphology pixel grid). The identity still
+    goes through the warp path so pyramid-depth and size differences between
+    the round and the morphology image are handled the same way."""
+    return np.eye(3) if path is None else np.loadtxt(path, delimiter=",")
+
+
 def scaled_inverse(M, dst_level, src_level=None):
     """(matrix, offset) in (row, col) order mapping MORPHOLOGY -> ALIGNED coords,
     for scipy.ndimage.affine_transform (which pulls: input_coord =
@@ -359,7 +369,8 @@ def build_plan(xenium_dir, rounds, inverts, level, log):
                 "shared_window": (0, ref) if (rgb and not inverting) else None,
             })
         log(f"round {rname}: {nplanes} plane(s) {pnames} ({pmode}), "
-            f"{len(matrices)} matrix(es)")
+            + ("pre-aligned (identity)" if matrices == [None]
+               else f"{len(matrices)} matrix(es)"))
 
     return plan, mfiles, mshapes, px_um, n_morph
 
@@ -420,8 +431,8 @@ def write_zarr(out, plan, mshapes, px_um, base_level, nlevels, order, workers,
                     copy_into(view, src, plane=ch["plane"], workers=workers)
                 else:
                     for mi, mpath in enumerate(ch["matrices"]):
-                        M = np.loadtxt(mpath, delimiter=",")
-                        mat, off = scaled_inverse(M, L, src_level)
+                        mat, off = scaled_inverse(load_matrix(mpath),
+                                                  L, src_level)
                         warp_into(view, src, ch["plane"], mat, off,
                                   order=order, workers=workers,
                                   combine="replace" if mi == 0 else "max",
@@ -587,8 +598,8 @@ def write_tiff(out, plan, mshapes, px_um, level, order, workers, tmpdir,
                     copy_into(base[ci], src, plane=ch["plane"], workers=workers)
                 else:
                     for mi, mpath in enumerate(ch["matrices"]):
-                        M = np.loadtxt(mpath, delimiter=",")
-                        mat, off = scaled_inverse(M, level, src_level)
+                        mat, off = scaled_inverse(load_matrix(mpath),
+                                                  level, src_level)
                         combine = "replace" if mi == 0 else "max"
                         log(f"  warping {ch['name']} (matrix {mi + 1}/"
                             f"{len(ch['matrices'])}, {combine}) -> channel {ci}")
@@ -617,14 +628,17 @@ def free_gb(path):
 
 
 def parse_round(spec):
-    """'NAME=TIF=MATRIX[,MATRIX2]' -> (name, tif, [matrices])"""
+    """'NAME=TIF[=MATRIX[,MATRIX2]]' -> (name, tif, [matrices]).
+
+    No matrix means the image is already on the morphology pixel grid
+    (e.g. exported pre-aligned): matrices is [None], the identity."""
     parts = spec.split("=")
-    if len(parts) != 3:
+    if len(parts) not in (2, 3):
         raise argparse.ArgumentTypeError(
-            f"--round must be NAME=TIF=MATRIX[,MATRIX2]: {spec!r}")
-    name, tif, mtx = parts
-    matrices = mtx.split(",")
-    for p in [tif] + matrices:
+            f"--round must be NAME=TIF[=MATRIX[,MATRIX2]]: {spec!r}")
+    name, tif = parts[0], parts[1]
+    matrices = parts[2].split(",") if len(parts) == 3 and parts[2] else [None]
+    for p in [tif] + [m for m in matrices if m]:
         if not os.path.exists(p):
             raise argparse.ArgumentTypeError(f"not found: {p}")
     return name, tif, matrices
@@ -636,8 +650,9 @@ def build_parser():
     ap.add_argument("--xenium-dir", required=True,
                     help="extracted xenium run dir (contains morphology_focus/)")
     ap.add_argument("--round", dest="rounds", action="append", default=[],
-                    type=parse_round, metavar="NAME=TIF=MATRIX[,MATRIX2]",
-                    help="a post-Xenium round; repeat for several rounds")
+                    type=parse_round, metavar="NAME=TIF[=MATRIX[,MATRIX2]]",
+                    help="a post-Xenium round; no matrix = already aligned to "
+                         "the morphology grid; repeat for several rounds")
     ap.add_argument("--invert", action="append", default=[], metavar="NAME",
                     help="invert this round's pixels so dark brightfield tissue "
                          "reads bright, which composites well over fluorescence "

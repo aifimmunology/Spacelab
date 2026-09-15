@@ -39,7 +39,7 @@ import {
   type SavedView,
 } from './utils/shareState';
 import { resolveShareBase } from './utils/shareBase';
-import { resolveBucketUrl } from './utils/bucketUrl';
+import { resolveBucketUrl, loadPersistedRootUrl, persistRootUrl } from './utils/bucketUrl';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
 
@@ -178,8 +178,14 @@ const App: React.FC = () => {
   // (ROOT_URL); overridden by the "connect a data source" prompt on the landing
   // page when the user points the app at a cloud bucket instead. Every
   // ROOT_URL-shaped fetch across the app reads THIS value rather than the
-  // constant, so switching it re-points everything at once.
-  const [rootUrl, setRootUrl] = useState(ROOT_URL);
+  // constant, so switching it re-points everything at once. Initialized from
+  // sessionStorage (see utils/bucketUrl.ts) so a same-tab reload — notably
+  // onLoadSavedView's window.location.search navigation — doesn't lose a
+  // connected bucket and silently fall back to this deployment's own origin.
+  const [rootUrl, setRootUrl] = useState(() => loadPersistedRootUrl(ROOT_URL));
+  useEffect(() => {
+    persistRootUrl(rootUrl, ROOT_URL);
+  }, [rootUrl]);
 
   const {
     datasetInfo,

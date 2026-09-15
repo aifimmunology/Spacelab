@@ -20,6 +20,7 @@ import {
   useMediaQuery,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
+import { keyframes } from '@mui/system';
 import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
@@ -144,6 +145,73 @@ const filterColors: ('primary' | 'secondary' | 'success' | 'warning' | 'info')[]
   'info',
 ];
 
+// Example links cycled through the bucket-URL field's animated placeholder
+// (see useTypewriterPlaceholder below) — one of each accepted form (gs://,
+// s3://, and a full https:// URL for each provider) so users can see at a
+// glance that all of these are valid, not just the gs:// shown statically
+// before.
+const BUCKET_URL_EXAMPLES = [
+  'gs://my-bucket/spatial-data',
+  's3://my-bucket/spatial-data',
+  'https://storage.googleapis.com/my-bucket/spatial-data',
+  'https://my-bucket.s3.amazonaws.com/spatial-data',
+];
+
+const caretBlink = keyframes`
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+`;
+
+// Types out, holds, then deletes each example in BUCKET_URL_EXAMPLES in turn,
+// looping forever. Self-contained (no deps): runs once on mount and cleans up
+// its own timeout on unmount. Respects prefers-reduced-motion by freezing on
+// the first example instead of animating.
+function useTypewriterPlaceholder(examples: string[]): string {
+  const [text, setText] = useState('');
+
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setText(examples[0] ?? '');
+      return;
+    }
+
+    let cancelled = false;
+    let timeoutId: number;
+
+    const TYPE_MS = 45;
+    const DELETE_MS = 25;
+    const HOLD_MS = 1400;
+    const GAP_MS = 400;
+
+    const step = (linkIndex: number, charIndex: number, deleting: boolean) => {
+      if (cancelled) return;
+      const target = examples[linkIndex % examples.length];
+      setText(target.slice(0, charIndex));
+
+      if (!deleting) {
+        if (charIndex < target.length) {
+          timeoutId = window.setTimeout(() => step(linkIndex, charIndex + 1, false), TYPE_MS);
+        } else {
+          timeoutId = window.setTimeout(() => step(linkIndex, charIndex, true), HOLD_MS);
+        }
+      } else if (charIndex > 0) {
+        timeoutId = window.setTimeout(() => step(linkIndex, charIndex - 1, true), DELETE_MS);
+      } else {
+        timeoutId = window.setTimeout(() => step(linkIndex + 1, 0, false), GAP_MS);
+      }
+    };
+
+    step(0, 0, false);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [examples]);
+
+  return text;
+}
+
 const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   mode,
   onSelectTissue,
@@ -209,6 +277,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
     else if (manifestStatus === 'ready') setFiltersHidden(isSmallScreen);
   }, [manifestStatus, isSmallScreen]);
   const [bucketUrlInput, setBucketUrlInput] = useState('');
+  const animatedPlaceholder = useTypewriterPlaceholder(BUCKET_URL_EXAMPLES);
   const handleBucketUrlSubmit = () => {
     const trimmed = bucketUrlInput.trim();
     if (trimmed && manifestStatus !== 'loading') onBucketUrlSubmit(trimmed);
@@ -505,20 +574,58 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               to prepare your data.
             </Typography>
             <Box sx={{ display: 'flex', gap: 1 }}>
-              <TextField
-                autoFocus
-                value={bucketUrlInput}
-                onChange={(e) => setBucketUrlInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleBucketUrlSubmit();
-                }}
-                placeholder="gs://my-bucket/spatial-data"
-                fullWidth
-                size="small"
-                disabled={manifestStatus === 'loading'}
-                error={!!bucketUrlError}
-                slotProps={{ input: { sx: { fontFamily: 'monospace', fontSize: '0.8rem' } } }}
-              />
+              <Box sx={{ position: 'relative', flexGrow: 1 }}>
+                <TextField
+                  autoFocus
+                  value={bucketUrlInput}
+                  onChange={(e) => setBucketUrlInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleBucketUrlSubmit();
+                  }}
+                  fullWidth
+                  size="small"
+                  disabled={manifestStatus === 'loading'}
+                  error={!!bucketUrlError}
+                  slotProps={{ input: { sx: { fontFamily: 'monospace', fontSize: '0.8rem' } } }}
+                />
+                {/* Animated placeholder cycling through every accepted link form
+                    (gs://, s3://, and a full https:// URL for each), so the
+                    static placeholder alone doesn't read as "only GCS links
+                    work". Purely decorative — the real <input placeholder>
+                    stays underneath as the non-JS/accessible fallback — so it's
+                    hidden the instant there's a real value to show instead. */}
+                {!bucketUrlInput && (
+                  <Box
+                    aria-hidden
+                    sx={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      pl: '14px',
+                      pointerEvents: 'none',
+                      overflow: 'hidden',
+                      fontFamily: 'monospace',
+                      fontSize: '0.8rem',
+                      color: 'text.disabled',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {animatedPlaceholder}
+                    <Box
+                      component="span"
+                      sx={{
+                        ml: '1px',
+                        '@media (prefers-reduced-motion: no-preference)': {
+                          animation: `${caretBlink} 1s step-start infinite`,
+                        },
+                      }}
+                    >
+                      |
+                    </Box>
+                  </Box>
+                )}
+              </Box>
               <Button
                 onClick={handleBucketUrlSubmit}
                 disabled={!bucketUrlInput.trim() || manifestStatus === 'loading'}
@@ -679,7 +786,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
                 const prompt = !scopeKnown
                   ? // Nothing was classifiable, so this really is everything in the browser.
-                    `Clear all ${n} in this browser, including any saved for other tissue sets?`
+                  `Clear all ${n} in this browser, including any saved for other tissue sets?`
                   : foreignCount > 0
                     ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
                     : `Clear all ${n}?`;

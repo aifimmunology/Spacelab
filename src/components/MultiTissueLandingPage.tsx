@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useRef, useEffect, useDeferredValue, memo } from 'react';
 import {
   Alert,
   Box,
@@ -11,89 +11,71 @@ import {
   CardContent,
   CardActions,
   Button,
+  Badge,
+  Divider,
+  Drawer,
   IconButton,
+  InputAdornment,
+  Pagination,
+  Paper,
+  TextField,
   Tooltip,
   Snackbar,
   Collapse,
-  TextField,
   Link,
   useMediaQuery,
 } from '@mui/material';
-import { useTheme } from '@mui/material/styles';
+import { alpha, useTheme } from '@mui/material/styles';
 import { keyframes } from '@mui/system';
 import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
 import { HEADER_HEIGHT } from '../config/constants';
+import type { TissueEntry, TissueSet } from '../config/types';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
-
-// Shape of the tissue-set manifest, keyed by dataset UUID.
-// A filterable metadata value may be a single value or a list of values
-// (e.g. a tissue with multiple disease states); a list becomes several chips.
-export interface TissueSet {
-  [uuid: string]: {
-    // Primary card heading; generalized from the old `tissueID` so it can be
-    // customized to any label (tissue ID, sample name, condition, etc.).
-    majorLabel: string;
-    // Legacy key — still honored as a fallback for older manifests.
-    tissueID?: string;
-    description: string;
-    nCells?: string;
-    filterableMetadata?: Record<string, string | string[]>;
-    // Optional free-form label/value rows shown on the tissue card.
-    sampleInfo?: { label: string; value: string }[];
-    // Optional per-channel contrast overrides for the tissue image, matched to
-    // the OME-Zarr omero channels by label (see useOMEZarrConfig).
-    channels?: {
-      label: string;
-      window?: { min?: number; max?: number; start?: number; end?: number };
-    }[];
-  };
-}
-
-// Normalize a metadata value to an array so single values and lists are
-// handled uniformly.
-const toMetadataValues = (val: string | string[] | undefined): string[] =>
-  val == null ? [] : Array.isArray(val) ? val : [val];
+import {
+  buildTissueIndex,
+  clampPage,
+  emptyStateKind,
+  filterTissueIndex,
+  metadataFilterOptions,
+  pageCount,
+  pageSlice,
+  resolveTissuePageSize,
+  resultSummary,
+  toMetadataValues,
+} from '../utils/tissueFilter';
 
 interface TissueThumbnailProps {
   uuid: string;
   rootUrl: string;
 }
 
-export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid, rootUrl }) => {
-  const [isLoading, setIsLoading] = useState(true);
-
-  return (
-    <Box
-      sx={{
-        width: '100%',
-        height: 180,
-        backgroundColor: '#000',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-        position: 'relative',
-      }}
-    >
-      {isLoading && <CircularProgress size={40} />}
-
-      <img
-        src={`${rootUrl}/${uuid}-spatial-viz.zarr/thumbnail.png`}
-        alt="Tissue preview"
-        onLoad={() => setIsLoading(false)}
-        onError={() => setIsLoading(false)}
-        style={{
-          maxWidth: '100%',
-          maxHeight: '100%',
-          objectFit: 'contain',
-          display: isLoading ? 'none' : 'block',
-        }}
-      />
-    </Box>
-  );
-};
+export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid, rootUrl }) => (
+  <Box
+    sx={{
+      width: '100%',
+      height: 180,
+      backgroundColor: '#000',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    }}
+  >
+    {/* No display:none placeholder (and so no loading spinner overlay): an element
+        with no layout box can never intersect the viewport, so it would deadlock
+        loading="lazy" (never shown → never loads → never shown). The black box
+        above is the placeholder. */}
+    <img
+      src={`${rootUrl}/${uuid}-spatial-viz.zarr/thumbnail.png`}
+      alt="Tissue preview"
+      loading="lazy"
+      decoding="async"
+      style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }}
+    />
+  </Box>
+);
 
 interface MultiTissueLandingPageProps {
   mode: 'light' | 'dark';
@@ -212,6 +194,79 @@ function useTypewriterPlaceholder(examples: string[]): string {
   return text;
 }
 
+// The greeting collapses away when the search opens, so the page's h1 can't live
+// on it — this keeps a stable one in the accessibility tree either way.
+const visuallyHidden = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  p: 0,
+  m: -1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+} as const;
+
+// Read once at import, like App's SHARE_BASE. Keeping page size out of state
+// makes it immutable at runtime, which removes a whole class of stale-page bugs.
+const PAGE_SIZE = resolveTissuePageSize();
+
+interface TissueCardProps {
+  uuid: string;
+  tissue: TissueEntry;
+  rootUrl: string;
+  onSelect: (uuid: string) => void;
+}
+
+// Memoized because a keystroke in the search box re-renders this page while a
+// page holds up to PAGE_SIZE of these. `tissue` is the manifest object by
+// reference, `rootUrl` a string and `onSelect` App's setSelectedDatasetUUID, so the
+// shallow compare actually bails out — don't add a prop built inline in the parent.
+const TissueCard = memo<TissueCardProps>(({ uuid, tissue, rootUrl, onSelect }) => (
+  <Card
+    sx={{
+      width: { xs: '100%', sm: 320 },
+      maxWidth: 360,
+      display: 'flex',
+      flexDirection: 'column',
+      boxShadow: 3,
+    }}
+  >
+    <TissueThumbnail uuid={uuid} rootUrl={rootUrl} />
+
+    <CardContent sx={{ flexGrow: 1 }}>
+      <Typography variant="h5" component="div" gutterBottom>
+        {tissue.majorLabel ?? tissue.tissueID}
+      </Typography>
+
+      {/* DYNAMIC CARD METADATA CHIPS */}
+      <Box sx={{ mb: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        {tissue.filterableMetadata &&
+          Object.entries(tissue.filterableMetadata).flatMap(([mKey, mVal]) =>
+            toMetadataValues(mVal)
+              .filter((v) => v && v !== 'Unknown')
+              .map((v) => <Chip key={`${mKey}-${v}`} label={v} size="small" variant="outlined" />),
+          )}
+
+        {tissue.nCells && <Chip label={`${tissue.nCells} Cells`} size="small" variant="outlined" />}
+      </Box>
+
+      {tissue.description && (
+        <Typography variant="body2" color="text.secondary">
+          {tissue.description}
+        </Typography>
+      )}
+    </CardContent>
+    <CardActions sx={{ p: 2, pt: 0 }}>
+      <Button variant="contained" fullWidth onClick={() => onSelect(uuid)}>
+        Load Tissue
+      </Button>
+    </CardActions>
+  </Card>
+));
+TissueCard.displayName = 'TissueCard';
+
 const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   mode,
   onSelectTissue,
@@ -232,9 +287,23 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   // On phones the two side columns would crowd out the tissue cards, so they
   // start collapsed there (the user can still expand them with the chevron).
   const isSmallScreen = useMediaQuery(theme.breakpoints.down('md'));
+  // Phones specifically: below sm the side panels become Drawers and the two
+  // floating bubbles drop to their compact form.
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
 
   // A single state object to hold all active filters
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
+
+  // The raw search box value, and the DESIRED page. Neither is rendered directly:
+  // the list reads a deferred copy of the query, and `page` is always run through
+  // clampPage first, so the page indicator can never disagree with the cards.
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+
+  // The card column is the scroll container (the page root is overflow:hidden), so
+  // a page change has to scroll this, not the window.
+  const gridRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
@@ -246,8 +315,10 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
 
   // Collapse state for the side panels so the user can hide them and give the
   // tissue cards more room.
+  // Closed at every size: the toggles live in the search bubble, and the cards are
+  // what the page is for. An active filter is still advertised by the badge there.
   const [filtersHidden, setFiltersHidden] = useState(true);
-  const [savedViewsHidden, setSavedViewsHidden] = useState(isSmallScreen);
+  const [savedViewsHidden, setSavedViewsHidden] = useState(true);
 
   // Whether the "connect a data source" prompt (embedded below, in place of the
   // tissue grid) is showing — tracked separately from manifestStatus so a retry
@@ -267,15 +338,13 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
     if (bucketPromptRequestToken > 0) setShowBucketPrompt(true);
   }, [bucketPromptRequestToken]);
 
-  // Filters are useless with no manifest to derive them from, so the sidebar
-  // stays hidden (rather than showing a disabled/empty panel) until a data
-  // source actually connects — then it opens automatically.
+  // Filters are useless with no manifest to derive them from, and the toggle that
+  // would reopen this panel lives in the search bubble, which is hidden while the
+  // connect-a-data-source prompt is up — so a failed manifest always collapses it.
+  // It does NOT reopen on success: both panels are opt-in from the bubble.
   useEffect(() => {
     if (manifestStatus === 'failed') setFiltersHidden(true);
-    // On phones the two side columns crowd out the tissue cards, so a newly
-    // connected source still starts with filters collapsed there.
-    else if (manifestStatus === 'ready') setFiltersHidden(isSmallScreen);
-  }, [manifestStatus, isSmallScreen]);
+  }, [manifestStatus]);
   const [bucketUrlInput, setBucketUrlInput] = useState('');
   const animatedPlaceholder = useTypewriterPlaceholder(BUCKET_URL_EXAMPLES);
   const handleBucketUrlSubmit = () => {
@@ -296,49 +365,76 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
     setLinkSnack({ open: true, copied: false, url });
   };
 
-  // Dynamically compute all available metadata keys and their unique options
-  const metadataOptions = useMemo(() => {
-    if (!availableTissues) return {};
-    const options: Record<string, Set<string>> = {};
+  // Keeps typing responsive: the input updates urgently, the (re-filtered,
+  // re-paginated) card grid follows in a lower-priority render.
+  const deferredQuery = useDeferredValue(query);
 
-    Object.values(availableTissues).forEach((tissue) => {
-      if (tissue.filterableMetadata) {
-        Object.entries(tissue.filterableMetadata).forEach(([key, val]) => {
-          toMetadataValues(val).forEach((v) => {
-            if (!v || v === 'Unknown') return;
-            if (!options[key]) options[key] = new Set();
-            options[key].add(v);
-          });
-        });
-      }
+  // Both read the WHOLE manifest — the chips and the search have to see tissues
+  // that aren't on the current page.
+  const metadataOptions = useMemo(
+    () => metadataFilterOptions(availableTissues),
+    [availableTissues],
+  );
+  const tissueIndex = useMemo(() => buildTissueIndex(availableTissues), [availableTissues]);
+
+  const { rows, queryOnlyCount } = useMemo(
+    () => filterTissueIndex(tissueIndex, activeFilters, deferredQuery),
+    [tissueIndex, activeFilters, deferredQuery],
+  );
+
+  // Paginate LAST, and derive all three from the same `rows` in the same render.
+  const pages = pageCount(rows.length, PAGE_SIZE);
+  const safePage = clampPage(page, rows.length, PAGE_SIZE);
+  const visible = useMemo(() => pageSlice(rows, safePage, PAGE_SIZE), [rows, safePage]);
+
+  const listReady = manifestStatus !== 'failed' && availableTissues != null;
+  const hasQuery = deferredQuery.trim() !== '';
+  const activeFilterCount = Object.keys(activeFilters).length;
+  const hasFilters = activeFilterCount > 0;
+  const summary = resultSummary(rows.length, tissueIndex.length, safePage, PAGE_SIZE);
+  const emptyKind = emptyStateKind(
+    tissueIndex.length,
+    rows.length,
+    queryOnlyCount,
+    hasQuery,
+    hasFilters,
+  );
+
+  // Every input that changes the result set sends the user back to page 1;
+  // clampPage above is the safety net for anything that doesn't go through here.
+  const handleQueryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setQuery(e.target.value);
+    setPage(1);
+  };
+
+  const clearSearch = () => {
+    setQuery('');
+    setPage(1);
+    searchRef.current?.focus();
+  };
+
+  const clearFilters = () => {
+    setActiveFilters({});
+    setPage(1);
+  };
+
+  const toggleFilter = (metaKey: string, val: string) => {
+    setActiveFilters((prev) => {
+      const next = { ...prev };
+      // Toggle filter on/off or swap to new value
+      if (next[metaKey] === val) delete next[metaKey];
+      else next[metaKey] = val;
+      return next;
     });
+    setPage(1);
+  };
 
-    // Convert sets to sorted arrays
-    const sortedOptions: Record<string, string[]> = {};
-    Object.keys(options)
-      .sort()
-      .forEach((key) => {
-        sortedOptions[key] = Array.from(options[key]).sort();
-      });
-
-    return sortedOptions;
-  }, [availableTissues]);
-
-  // Filter tissues dynamically based on active filters
-  const filteredTissues = useMemo(() => {
-    if (!availableTissues) return [];
-
-    return Object.entries(availableTissues).filter(([, tissue]) => {
-      const filterKeys = Object.keys(activeFilters);
-      if (filterKeys.length === 0) return true;
-
-      // Must match ALL active filters; for list values, match if any element does
-      return filterKeys.every((key) => {
-        const expectedVal = activeFilters[key];
-        return toMetadataValues(tissue.filterableMetadata?.[key]).includes(expectedVal);
-      });
-    });
-  }, [availableTissues, activeFilters]);
+  const handlePageChange = (_e: React.ChangeEvent<unknown>, next: number) => {
+    setPage(next);
+    // In the handler and not an effect on [safePage], so a filter that clamps the
+    // page down doesn't yank a scrolled-down user to the top mid-typing.
+    gridRef.current?.scrollTo({ top: 0 });
+  };
 
   // The manifest is the authority over which saved views belong here (scope: see the
   // SCOPING note in utils/shareState.ts). Three outcomes, which need different
@@ -375,558 +471,772 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
 
   const savedViewsColumnHasContent = visibleSavedViews.length > 0 || corruptIds.length > 0;
 
+  // Fixed strings, never the user's query interpolated back at them. The combined
+  // case is the payoff of queryOnlyCount: it names which constraint has no hits,
+  // instead of blaming the filters for a typo.
+  const emptyCopy = {
+    'no-tissues': {
+      primary: 'No tissues available',
+      secondary: "This deployment's tissue set is empty.",
+    },
+    'no-query-match': {
+      primary: 'No tissues match your search',
+      secondary:
+        'Search covers the tissue name, description, metadata, cell count and sample info.',
+    },
+    'no-combined-match': {
+      primary: 'No tissues match your search and filters',
+      secondary:
+        queryOnlyCount === 1
+          ? '1 tissue matches the search without the filters.'
+          : `${queryOnlyCount} tissues match the search without the filters.`,
+    },
+    'no-filter-match': {
+      primary: 'No tissues match your filters',
+      secondary: 'Try removing a filter, or search by name instead.',
+    },
+    none: { primary: '', secondary: '' },
+  }[emptyKind];
+
+  // Both side panels start closed and are opened from the icons in the search
+  // bubble. On a phone they open as Drawers: pushed inline at 80vw they squeezed
+  // the card column to 42px. Assigned to consts so one body serves both containers.
+  const filtersPanel = (
+    <Box
+      sx={{
+        width: { xs: 300, sm: 260 },
+        maxWidth: 300,
+        flexShrink: 0,
+        height: '100%',
+        overflowY: 'auto',
+        borderRight: `1px solid ${theme.palette.divider}`,
+        p: 3,
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+        <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
+          Filters
+        </Typography>
+        <Tooltip enterDelay={250} title="Close filters panel" arrow>
+          <IconButton
+            onClick={() => setFiltersHidden(true)}
+            size="small"
+            aria-label="Close filters panel"
+          >
+            <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
+          </IconButton>
+        </Tooltip>
+      </Box>
+
+      {manifestStatus === 'failed' ? (
+        <Typography variant="body2" color="text.secondary">
+          Filters unavailable.
+        </Typography>
+      ) : !availableTissues ? (
+        <CircularProgress />
+      ) : (
+        <Stack spacing={3}>
+          {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
+            const color = filterColors[index % filterColors.length];
+            return (
+              <Box key={metaKey}>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ mb: 1, textTransform: 'uppercase', letterSpacing: 1 }}
+                >
+                  {metaKey}
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                  {metaValues.map((val) => {
+                    const isActive = activeFilters[metaKey] === val;
+                    return (
+                      <Chip
+                        key={val}
+                        label={val}
+                        size="small"
+                        onClick={() => toggleFilter(metaKey, val)}
+                        color={isActive ? color : 'default'}
+                        variant={isActive ? 'filled' : 'outlined'}
+                      />
+                    );
+                  })}
+                </Box>
+              </Box>
+            );
+          })}
+        </Stack>
+      )}
+    </Box>
+  );
+
+  const savedViewsPanel = (
+    <Box
+      sx={{
+        width: { xs: 320, sm: 360 },
+        maxWidth: 400,
+        flexShrink: 0,
+        height: '100%',
+        overflowY: 'auto',
+        borderLeft: `1px solid ${theme.palette.divider}`,
+        p: 3,
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+          <Tooltip enterDelay={250} title="Close saved views panel" arrow>
+            <IconButton
+              onClick={() => setSavedViewsHidden(true)}
+              size="small"
+              sx={{ mr: 1 }}
+              aria-label="Close saved views panel"
+            >
+              <Icon icon="material-symbols-light:right-panel-close" width={22} height={22} />
+            </IconButton>
+          </Tooltip>
+          <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
+            Saved views
+          </Typography>
+        </Box>
+        <Button
+          size="small"
+          color="inherit"
+          onClick={() => {
+            // Only the views listed above. Corrupt entries are NOT swept in here
+            // (they have their own button) and foreign ones are left alone.
+            const ids = visibleSavedViews.map((v) => v.id);
+            if (ids.length === 0) return;
+            const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
+            const prompt = !scopeKnown
+              ? // Nothing was classifiable, so this really is everything in the browser.
+                `Clear all ${n} in this browser, including any saved for other tissue sets?`
+              : foreignCount > 0
+                ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
+                : `Clear all ${n}?`;
+            if (window.confirm(prompt)) onClearSavedViews(ids);
+          }}
+        >
+          Clear all
+        </Button>
+      </Box>
+
+      {/* Slots used out of the cap, which counts only the views listed below (the
+          cap is per tissue set). Hidden when the scope isn't known, since then the
+          count wouldn't describe what saving does — and saving is refused anyway. */}
+      <Box sx={{ mb: 2 }}>
+        {scopeKnown && (
+          <>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              {visibleSavedViews.length >= MAX_SAVED_VIEWS && (
+                <Icon
+                  icon="material-symbols-light:warning"
+                  width={20}
+                  height={20}
+                  color={theme.palette.error.main}
+                />
+              )}
+              {visibleSavedViews.length >= MAX_SAVED_VIEWS - 2 &&
+                visibleSavedViews.length < MAX_SAVED_VIEWS && (
+                  <Icon
+                    icon="material-symbols-light:warning"
+                    width={20}
+                    height={20}
+                    color={theme.palette.warning.main}
+                  />
+                )}
+              <Typography variant="body2" color="text.secondary">
+                {visibleSavedViews.length}/{MAX_SAVED_VIEWS} slots used
+              </Typography>
+            </Box>
+            {visibleSavedViews.length >= MAX_SAVED_VIEWS && (
+              <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
+                Adding a new saved view will delete the oldest one for this tissue set.
+              </Typography>
+            )}
+          </>
+        )}
+
+        {/* Entries whose share blob no longer decodes (e.g. saved by an older,
+            incompatible build). They belong to no tissue set, so no deployment
+            lists them — this is the only way to get the storage back. */}
+        {corruptIds.length > 0 && (
+          <Button
+            size="small"
+            color="inherit"
+            sx={{ mt: 1, px: 0 }}
+            onClick={() => {
+              const n = `${corruptIds.length} unreadable saved view${corruptIds.length === 1 ? '' : 's'}`;
+              if (
+                window.confirm(
+                  `Remove ${n}? They can no longer be opened by this version of the app.`,
+                )
+              ) {
+                onClearSavedViews(corruptIds);
+              }
+            }}
+          >
+            Remove {corruptIds.length} unreadable saved view{corruptIds.length === 1 ? '' : 's'}
+          </Button>
+        )}
+      </Box>
+
+      <Stack spacing={2}>
+        {visibleSavedViews.map((view) => (
+          <Card key={view.id} sx={{ boxShadow: 3 }}>
+            {view.thumbnail ? (
+              <Box
+                component="img"
+                src={view.thumbnail}
+                alt="Saved view preview"
+                onClick={() => onLoadSavedView(view.blob)}
+                sx={{ width: '100%', display: 'block', cursor: 'pointer' }}
+              />
+            ) : (
+              <Box
+                onClick={() => onLoadSavedView(view.blob)}
+                sx={{
+                  width: '100%',
+                  height: 140,
+                  cursor: 'pointer',
+                  backgroundColor: mode === 'dark' ? '#000' : '#eceff1',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Typography variant="caption" color="text.secondary">
+                  No preview
+                </Typography>
+              </Box>
+            )}
+            {view.name && (
+              <Typography variant="body2" sx={{ px: 1.5, pt: 1, wordBreak: 'break-word' }}>
+                {view.name}
+              </Typography>
+            )}
+            <CardActions sx={{ justifyContent: 'space-between', px: 1 }}>
+              <Button
+                variant="contained"
+                fullWidth
+                onClick={() => onLoadSavedView(view.blob)}
+                sx={{ width: '50%' }}
+              >
+                Load View
+              </Button>
+              <Box>
+                <Tooltip enterDelay={250} title="Copy a shareable link to this view" arrow>
+                  <IconButton
+                    onClick={() => handleCopyLink(view.blob)}
+                    size="small"
+                    aria-label="Copy a shareable link to this view"
+                  >
+                    <Icon icon="material-symbols:link-2" width={22} height={22} />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip enterDelay={250} title="Delete this saved view" arrow>
+                  <IconButton
+                    onClick={() => onDeleteSavedView(view.id)}
+                    size="small"
+                    aria-label="Delete this saved view"
+                  >
+                    <Icon icon="material-symbols-light:delete-outline" width={22} height={22} />
+                  </IconButton>
+                </Tooltip>
+              </Box>
+            </CardActions>
+          </Card>
+        ))}
+      </Stack>
+    </Box>
+  );
+
   return (
     <Box
       sx={{
         display: 'flex',
         flexDirection: 'row',
-        height: `calc(100vh - ${HEADER_HEIGHT}px)`,
+        // dvh, not vh: mobile browsers report 100vh as the viewport WITHOUT their
+        // retractable chrome, so the column overshot the visible area and the floating
+        // pager sat behind the address bar. App.tsx:481 already does this for the
+        // viewer. Identical to vh on desktop.
+        height: `calc(100dvh - ${HEADER_HEIGHT}px)`,
         backgroundColor: theme.palette.background.default,
         color: theme.palette.text.primary,
         overflow: 'hidden',
       }}
     >
-      {/* FILTERS SIDEBAR */}
-      {filtersHidden && (
-        <Box
-          sx={{
-            flexShrink: 0,
-            height: '100%',
-            borderRight: `1px solid ${theme.palette.divider}`,
-            p: 1,
-            display: 'flex',
-            alignItems: 'center',
-          }}
+      {/* FILTERS PANEL — Drawer on a phone, inline Collapse from sm up */}
+      {isPhone ? (
+        <Drawer
+          anchor="left"
+          open={!filtersHidden}
+          onClose={() => setFiltersHidden(true)}
+          slotProps={{ paper: { sx: { backgroundImage: 'none' } } }}
         >
-          <Tooltip enterDelay={250} title="Show filters" arrow placement="right">
-            <IconButton onClick={() => setFiltersHidden(false)} aria-label="Show filters">
-              <Icon icon="material-symbols-light:chevron-right" width={30} height={30} />
-            </IconButton>
-          </Tooltip>
-        </Box>
+          {filtersPanel}
+        </Drawer>
+      ) : (
+        <Collapse
+          orientation="horizontal"
+          in={!filtersHidden}
+          timeout={300}
+          sx={{ flexShrink: 0, height: '100%' }}
+        >
+          {filtersPanel}
+        </Collapse>
       )}
-      <Collapse
-        orientation="horizontal"
-        in={!filtersHidden}
-        timeout={300}
-        sx={{ flexShrink: 0, height: '100%' }}
-      >
-        <Box
-          sx={{
-            width: { xs: '80vw', sm: 260 },
-            maxWidth: 300,
-            flexShrink: 0,
-            height: '100%',
-            overflowY: 'auto',
-            borderRight: `1px solid ${theme.palette.divider}`,
-            p: 3,
-          }}
-        >
-          <Box
-            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}
-          >
-            <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
-              Filters
-            </Typography>
-            <Tooltip enterDelay={250} title="Hide filters" arrow>
-              <IconButton
-                onClick={() => setFiltersHidden(true)}
-                size="small"
-                aria-label="Hide filters"
-              >
-                <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
-              </IconButton>
-            </Tooltip>
-          </Box>
 
-          {manifestStatus === 'failed' ? (
-            <Typography variant="body2" color="text.secondary">
-              Filters unavailable.
-            </Typography>
-          ) : !availableTissues ? (
-            <CircularProgress />
-          ) : (
-            <Stack spacing={3}>
-              {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
-                const color = filterColors[index % filterColors.length];
-                return (
-                  <Box key={metaKey}>
-                    <Typography
-                      variant="body2"
-                      color="text.secondary"
-                      sx={{ mb: 1, textTransform: 'uppercase', letterSpacing: 1 }}
-                    >
-                      {metaKey}
-                    </Typography>
-                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                      {metaValues.map((val) => {
-                        const isActive = activeFilters[metaKey] === val;
-                        return (
-                          <Chip
-                            key={val}
-                            label={val}
-                            size="small"
-                            onClick={() =>
-                              setActiveFilters((prev) => {
-                                const next = { ...prev };
-                                // Toggle filter on/off or swap to new value
-                                if (isActive) delete next[metaKey];
-                                else next[metaKey] = val;
-                                return next;
-                              })
-                            }
-                            color={isActive ? color : 'default'}
-                            variant={isActive ? 'filled' : 'outlined'}
-                          />
-                        );
-                      })}
-                    </Box>
-                  </Box>
-                );
-              })}
-            </Stack>
-          )}
-        </Box>
-      </Collapse>
-
-      {/* SCROLLABLE TISSUE CARDS */}
+      {/* TISSUE CARDS — a full-height scroller with the search and the pager floating
+          over it. Nothing takes layout height above the grid, so the cards start flush
+          against the header and slide behind the search bubble as they scroll. */}
       <Box
         sx={{
+          position: 'relative',
           flexGrow: 1,
+          minWidth: 0,
           height: '100%',
-          overflowY: 'auto',
-          pt: 4,
-          pb: 10,
-          px: 3,
+          overflow: 'hidden',
         }}
       >
-        {showBucketPrompt ? (
-          <Card
-            variant="outlined"
+        <Box component="h1" sx={visuallyHidden}>
+          Spatial data explorer — select a tissue
+        </Box>
+
+        {/* Same floating-bubble treatment as the pager below. The bubble IS the
+            field's chrome, so the input's own outline is removed — which means the
+            focus ring has to move to the bubble too. */}
+        {listReady && !showBucketPrompt && (
+          <Paper
+            elevation={6}
             sx={{
-              position: 'relative',
-              maxWidth: 640,
-              mx: 'auto',
-              p: 4,
-              borderColor: 'divider',
-              borderRadius: 2,
+              position: 'absolute',
+              top: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 1,
+              display: 'flex',
+              alignItems: 'center',
+              width: { xs: 'calc(100% - 16px)', sm: 480, md: 620, lg: 720 },
+              maxWidth: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 24px)' },
+              px: { xs: 0.25, sm: 1 },
+              py: 0.25,
+              borderRadius: 6,
+              backgroundColor: alpha(theme.palette.background.paper, 0.94),
+              backdropFilter: 'blur(8px)',
+              border: `1px solid ${theme.palette.divider}`,
+              transition: theme.transitions.create(['border-color', 'box-shadow'], {
+                duration: theme.transitions.duration.shorter,
+              }),
+              '&:focus-within': {
+                borderColor: theme.palette.primary.main,
+                boxShadow: `0 0 0 3px ${alpha(theme.palette.primary.main, 0.2)}`,
+              },
             }}
           >
-            {/* Only when there's an existing connection to go back to — the
-                "no data at all" case has nothing to cancel out of. */}
-            {availableTissues && (
-              <Tooltip enterDelay={250} title="Cancel" arrow>
+            <TextField
+              fullWidth
+              size="small"
+              value={query}
+              inputRef={searchRef}
+              onChange={handleQueryChange}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && query !== '') clearSearch();
+              }}
+              placeholder={
+                isPhone ? 'Search tissues…' : 'Search tissues by name, description, metadata…'
+              }
+              sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}
+              slotProps={{
+                htmlInput: {
+                  'aria-label': 'Search tissues',
+                  autoComplete: 'off',
+                  spellCheck: false,
+                },
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <Icon icon="material-symbols-light:search" width={22} height={22} />
+                    </InputAdornment>
+                  ),
+                  endAdornment: query ? (
+                    <InputAdornment position="end">
+                      <IconButton size="small" aria-label="Clear search" onClick={clearSearch}>
+                        <Icon icon="material-symbols-light:close" width={20} height={20} />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : null,
+                },
+              }}
+            />
+
+            <Divider orientation="vertical" flexItem sx={{ my: 0.75 }} />
+
+            {/* The only way into the panels now that both start closed, so they sit
+                with the search rather than on the old edge rails (which cost ~57px
+                of column width on a phone to show one chevron). */}
+            <Tooltip enterDelay={250} title={filtersHidden ? 'Show filters' : 'Hide filters'} arrow>
+              <IconButton
+                color={filtersHidden ? 'default' : 'primary'}
+                onClick={() => setFiltersHidden((v) => !v)}
+                aria-label={filtersHidden ? 'Show filters' : 'Hide filters'}
+                aria-expanded={!filtersHidden}
+              >
+                {/* Hiding the panel by default risks an invisible active filter, so
+                    the count is advertised here. */}
+                <Badge badgeContent={activeFilterCount} color="primary">
+                  <Icon
+                    icon="material-symbols-light:filter-alt-outline"
+                    width={isPhone ? 20 : 24}
+                    height={isPhone ? 20 : 24}
+                  />
+                </Badge>
+              </IconButton>
+            </Tooltip>
+
+            {savedViewsColumnHasContent && (
+              <Tooltip
+                enterDelay={250}
+                title={savedViewsHidden ? 'Show saved views' : 'Hide saved views'}
+                arrow
+              >
                 <IconButton
-                  onClick={() => setShowBucketPrompt(false)}
-                  aria-label="Cancel"
-                  size="small"
-                  sx={{ position: 'absolute', top: 8, right: 8 }}
+                  color={savedViewsHidden ? 'default' : 'primary'}
+                  onClick={() => setSavedViewsHidden((v) => !v)}
+                  aria-label={savedViewsHidden ? 'Show saved views' : 'Hide saved views'}
+                  aria-expanded={!savedViewsHidden}
                 >
-                  <Icon icon="material-symbols-light:close" width={20} height={20} />
+                  <Badge badgeContent={visibleSavedViews.length} color="primary">
+                    <Icon
+                      icon="material-symbols-light:bookmarks-outline"
+                      width={isPhone ? 20 : 24}
+                      height={isPhone ? 20 : 24}
+                    />
+                  </Badge>
                 </IconButton>
               </Tooltip>
             )}
-            <Box
-              sx={{
-                width: 48,
-                height: 48,
-                borderRadius: '50%',
-                bgcolor: mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                mx: 'auto',
-                mb: 2,
-              }}
-            >
-              <Icon
-                icon="material-symbols-light:cloud-outline"
-                width={26}
-                height={26}
-                color={theme.palette.text.secondary}
-              />
-            </Box>
-            <Typography
-              variant="h6"
-              component="h1"
-              color="text.primary"
-              sx={{ mb: 1, textAlign: 'center', fontWeight: 600 }}
-            >
-              Welcome! Connect to a data source
-            </Typography>
-            {manifestFetchError && (
-              <Alert severity="warning" sx={{ mb: 2 }}>
-                {manifestFetchError}
-              </Alert>
-            )}
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2, textAlign: 'center' }}>
-              Paste a link to a cloud storage folder containing tissue-set-manifest.json.
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2, textAlign: 'center' }}>
-              Read the{' '}
-              <Link
-                href="https://github.com/aifimmunology/spatial-data-explorer/tree/development#get-data"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                docs
-              </Link>{' '}
-              to prepare your data.
-            </Typography>
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <Box sx={{ position: 'relative', flexGrow: 1 }}>
-                <TextField
-                  autoFocus
-                  value={bucketUrlInput}
-                  onChange={(e) => setBucketUrlInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleBucketUrlSubmit();
-                  }}
-                  fullWidth
-                  size="small"
-                  disabled={manifestStatus === 'loading'}
-                  error={!!bucketUrlError}
-                  slotProps={{ input: { sx: { fontFamily: 'monospace', fontSize: '0.8rem' } } }}
-                />
-                {/* Animated placeholder cycling through every accepted link form
-                    (gs://, s3://, and a full https:// URL for each), so the
-                    static placeholder alone doesn't read as "only GCS links
-                    work". Purely decorative — the real <input placeholder>
-                    stays underneath as the non-JS/accessible fallback — so it's
-                    hidden the instant there's a real value to show instead. */}
-                {!bucketUrlInput && (
-                  <Box
-                    aria-hidden
-                    sx={{
-                      position: 'absolute',
-                      inset: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      pl: '14px',
-                      pointerEvents: 'none',
-                      overflow: 'hidden',
-                      fontFamily: 'monospace',
-                      fontSize: '0.8rem',
-                      color: 'text.disabled',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {animatedPlaceholder}
-                    <Box
-                      component="span"
-                      sx={{
-                        ml: '1px',
-                        '@media (prefers-reduced-motion: no-preference)': {
-                          animation: `${caretBlink} 1s step-start infinite`,
-                        },
-                      }}
-                    >
-                      |
-                    </Box>
-                  </Box>
-                )}
-              </Box>
-              <Button
-                onClick={handleBucketUrlSubmit}
-                disabled={!bucketUrlInput.trim() || manifestStatus === 'loading'}
-                variant="contained"
-                size="small"
-                sx={{ flexShrink: 0 }}
-              >
-                {manifestStatus === 'loading' ? 'Loading…' : 'Load'}
-              </Button>
-            </Box>
-            {bucketUrlError && (
-              <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
-                {bucketUrlError}
-              </Typography>
-            )}
-          </Card>
-        ) : (
-          <>
-            <Typography
-              variant="h6"
-              component="h1"
-              color="text.secondary"
-              sx={{ mb: 4, textAlign: 'center' }}
-            >
-              Welcome! Select a tissue to get started.
-            </Typography>
-
-            {!availableTissues && (
-              <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
-                <CircularProgress />
-              </Box>
-            )}
-          </>
+          </Paper>
         )}
 
-        {!showBucketPrompt && availableTissues && (
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
-            {filteredTissues.map(([uuid, tissue]) => (
-              <Card
-                key={uuid}
-                sx={{
-                  width: { xs: '100%', sm: 320 },
-                  maxWidth: 360,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  boxShadow: 3,
-                }}
-              >
-                <TissueThumbnail uuid={uuid} rootUrl={rootUrl} />
-
-                <CardContent sx={{ flexGrow: 1 }}>
-                  <Typography variant="h5" component="div" gutterBottom>
-                    {tissue.majorLabel ?? tissue.tissueID}
-                  </Typography>
-
-                  {/* DYNAMIC CARD METADATA CHIPS */}
-                  <Box sx={{ mb: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                    {tissue.filterableMetadata &&
-                      Object.entries(tissue.filterableMetadata).flatMap(([mKey, mVal]) =>
-                        toMetadataValues(mVal)
-                          .filter((v) => v && v !== 'Unknown')
-                          .map((v) => (
-                            <Chip key={`${mKey}-${v}`} label={v} size="small" variant="outlined" />
-                          )),
-                      )}
-
-                    {tissue.nCells && (
-                      <Chip label={`${tissue.nCells} Cells`} size="small" variant="outlined" />
-                    )}
-                  </Box>
-
-                  {tissue.description && (
-                    <Typography variant="body2" color="text.secondary">
-                      {tissue.description}
-                    </Typography>
-                  )}
-                </CardContent>
-                <CardActions sx={{ p: 2, pt: 0 }}>
-                  <Button variant="contained" fullWidth onClick={() => onSelectTissue(uuid)}>
-                    Load Tissue
-                  </Button>
-                </CardActions>
-              </Card>
-            ))}
-
-            {filteredTissues.length === 0 && (
-              <Typography color="text.secondary" sx={{ mt: 4 }}>
-                No datasets match your selected filters.
-              </Typography>
-            )}
-          </Box>
-        )}
-      </Box>
-
-      {/* SAVED VIEWS COLUMN — one tissue wide, stacked vertically. Also shown when the
-          only thing left is unreadable entries, so their reclaim button is reachable. */}
-      {savedViewsColumnHasContent && savedViewsHidden && (
         <Box
+          ref={gridRef}
           sx={{
-            flexShrink: 0,
-            height: '100%',
-            borderLeft: `1px solid ${theme.palette.divider}`,
-            p: 1,
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <Tooltip enterDelay={250} title="Show saved views" arrow placement="left">
-            <IconButton onClick={() => setSavedViewsHidden(false)} aria-label="Show saved views">
-              <Icon icon="material-symbols-light:chevron-left" width={30} height={30} />
-            </IconButton>
-          </Tooltip>
-        </Box>
-      )}
-      <Collapse
-        orientation="horizontal"
-        in={savedViewsColumnHasContent && !savedViewsHidden}
-        timeout={300}
-        sx={{ flexShrink: 0, height: '100%' }}
-      >
-        <Box
-          sx={{
-            width: { xs: '85vw', sm: 360 },
-            maxWidth: 400,
-            flexShrink: 0,
             height: '100%',
             overflowY: 'auto',
-            borderLeft: `1px solid ${theme.palette.divider}`,
-            p: 3,
+            px: 3,
+            // Padding, not a margin or a spacer above the scroller: it is part of the
+            // scrollable content, so the cards REST below the search bubble but scroll
+            // out from under it and up to the header edge. pb does the same for the
+            // pager bubble at the other end.
+            pt: 9,
+            pb: { xs: 13, sm: 9 },
           }}
         >
-          <Box
-            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}
-          >
-            <Box sx={{ display: 'flex', alignItems: 'center' }}>
-              <Tooltip enterDelay={250} title="Hide saved views" arrow>
-                <IconButton
-                  onClick={() => setSavedViewsHidden(true)}
-                  size="small"
-                  sx={{ mr: 1 }}
-                  aria-label="Hide saved views"
-                >
-                  <Icon icon="material-symbols-light:right-panel-close" width={22} height={22} />
-                </IconButton>
-              </Tooltip>
-              <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
-                Saved views
-              </Typography>
-            </Box>
-            <Button
-              size="small"
-              color="inherit"
-              onClick={() => {
-                // Only the views listed above. Corrupt entries are NOT swept in here
-                // (they have their own button) and foreign ones are left alone.
-                const ids = visibleSavedViews.map((v) => v.id);
-                if (ids.length === 0) return;
-                const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
-                const prompt = !scopeKnown
-                  ? // Nothing was classifiable, so this really is everything in the browser.
-                    `Clear all ${n} in this browser, including any saved for other tissue sets?`
-                  : foreignCount > 0
-                    ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
-                    : `Clear all ${n}?`;
-                if (window.confirm(prompt)) onClearSavedViews(ids);
+          {showBucketPrompt || manifestStatus === 'failed' ? (
+            <Card
+              variant="outlined"
+              sx={{
+                position: 'relative',
+                maxWidth: 640,
+                mx: 'auto',
+                p: 4,
+                borderColor: 'divider',
+                borderRadius: 2,
               }}
             >
-              Clear all
-            </Button>
-          </Box>
-
-          {/* Slots used out of the cap, which counts only the views listed below (the
-              cap is per tissue set). Hidden when the scope isn't known, since then the
-              count wouldn't describe what saving does — and saving is refused anyway. */}
-          <Box sx={{ mb: 2 }}>
-            {scopeKnown && (
-              <>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                  {visibleSavedViews.length >= MAX_SAVED_VIEWS && (
-                    <Icon
-                      icon="material-symbols-light:warning"
-                      width={20}
-                      height={20}
-                      color={theme.palette.error.main}
-                    />
+              {/* Only when there's an existing connection to go back to — the
+                  "no data at all" case has nothing to cancel out of. */}
+              {availableTissues && (
+                <Tooltip enterDelay={250} title="Cancel" arrow>
+                  <IconButton
+                    onClick={() => setShowBucketPrompt(false)}
+                    aria-label="Cancel"
+                    size="small"
+                    sx={{ position: 'absolute', top: 8, right: 8 }}
+                  >
+                    <Icon icon="material-symbols-light:close" width={20} height={20} />
+                  </IconButton>
+                </Tooltip>
+              )}
+              <Box
+                sx={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: '50%',
+                  bgcolor: mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  mx: 'auto',
+                  mb: 2,
+                }}
+              >
+                <Icon
+                  icon="material-symbols-light:cloud-outline"
+                  width={26}
+                  height={26}
+                  color={theme.palette.text.secondary}
+                />
+              </Box>
+              {/* h2, not h1: the column now carries a permanent visually hidden h1
+                  (above), so this would be a second one. */}
+              <Typography
+                variant="h6"
+                component="h2"
+                color="text.primary"
+                sx={{ mb: 1, textAlign: 'center', fontWeight: 600 }}
+              >
+                Welcome! Connect to a data source
+              </Typography>
+              {manifestFetchError && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  {manifestFetchError}
+                </Alert>
+              )}
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{ mb: 2, textAlign: 'center' }}
+              >
+                Paste a link to a cloud storage folder containing tissue-set-manifest.json.
+              </Typography>
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{ mb: 2, textAlign: 'center' }}
+              >
+                Read the{' '}
+                <Link
+                  href="https://github.com/aifimmunology/spatial-data-explorer/tree/development#get-data"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  docs
+                </Link>{' '}
+                to prepare your data.
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                <Box sx={{ position: 'relative', flexGrow: 1 }}>
+                  <TextField
+                    autoFocus
+                    value={bucketUrlInput}
+                    onChange={(e) => setBucketUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleBucketUrlSubmit();
+                    }}
+                    fullWidth
+                    size="small"
+                    disabled={manifestStatus === 'loading'}
+                    error={!!bucketUrlError}
+                    slotProps={{ input: { sx: { fontFamily: 'monospace', fontSize: '0.8rem' } } }}
+                  />
+                  {/* Animated placeholder cycling through every accepted link form
+                      (gs://, s3://, and a full https:// URL for each), so the
+                      static placeholder alone doesn't read as "only GCS links
+                      work". Purely decorative — the real <input placeholder>
+                      stays underneath as the non-JS/accessible fallback — so it's
+                      hidden the instant there's a real value to show instead. */}
+                  {!bucketUrlInput && (
+                    <Box
+                      aria-hidden
+                      sx={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        pl: '14px',
+                        pointerEvents: 'none',
+                        overflow: 'hidden',
+                        fontFamily: 'monospace',
+                        fontSize: '0.8rem',
+                        color: 'text.disabled',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {animatedPlaceholder}
+                      <Box
+                        component="span"
+                        sx={{
+                          ml: '1px',
+                          '@media (prefers-reduced-motion: no-preference)': {
+                            animation: `${caretBlink} 1s step-start infinite`,
+                          },
+                        }}
+                      >
+                        |
+                      </Box>
+                    </Box>
                   )}
-                  {visibleSavedViews.length >= MAX_SAVED_VIEWS - 2 &&
-                    visibleSavedViews.length < MAX_SAVED_VIEWS && (
-                      <Icon
-                        icon="material-symbols-light:warning"
-                        width={20}
-                        height={20}
-                        color={theme.palette.warning.main}
-                      />
-                    )}
-                  <Typography variant="body2" color="text.secondary">
-                    {visibleSavedViews.length}/{MAX_SAVED_VIEWS} slots used
-                  </Typography>
                 </Box>
-                {visibleSavedViews.length >= MAX_SAVED_VIEWS && (
-                  <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
-                    Adding a new saved view will delete the oldest one for this tissue set.
-                  </Typography>
+                <Button
+                  onClick={handleBucketUrlSubmit}
+                  disabled={!bucketUrlInput.trim() || manifestStatus === 'loading'}
+                  variant="contained"
+                  size="small"
+                  sx={{ flexShrink: 0 }}
+                >
+                  {manifestStatus === 'loading' ? 'Loading…' : 'Load'}
+                </Button>
+              </Box>
+              {bucketUrlError && (
+                <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
+                  {bucketUrlError}
+                </Typography>
+              )}
+            </Card>
+          ) : !availableTissues ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
+              <CircularProgress />
+            </Box>
+          ) : emptyKind !== 'none' ? (
+            <Stack spacing={1.5} alignItems="center" sx={{ mt: 8, textAlign: 'center', px: 2 }}>
+              <Icon icon="material-symbols-light:search-off" width={48} height={48} />
+              <Typography variant="h6">{emptyCopy.primary}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 460 }}>
+                {emptyCopy.secondary}
+              </Typography>
+              <Stack direction="row" spacing={1}>
+                {hasFilters && (
+                  <Button size="small" variant="outlined" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
                 )}
+                {hasQuery && (
+                  // Distinct from the field's own X, which is on screen at the same
+                  // time — two buttons named "Clear search" read as duplicates to a
+                  // screen reader. The name still contains the visible text (WCAG 2.5.3).
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    aria-label="Clear search term"
+                    onClick={clearSearch}
+                  >
+                    Clear search
+                  </Button>
+                )}
+              </Stack>
+            </Stack>
+          ) : (
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
+              {visible.map((row) => (
+                <TissueCard
+                  key={row.uuid}
+                  uuid={row.uuid}
+                  tissue={row.entry}
+                  rootUrl={rootUrl}
+                  onSelect={onSelectTissue}
+                />
+              ))}
+            </Box>
+          )}
+        </Box>
+
+        {/* Floats over the grid like the viewer's SizeLegend rather than spanning the
+            column: a full-width bar cost ~49px of layout height permanently. Still
+            outside the scroller, so it stays put at every scroll position. The grid's
+            bottom padding gives the last row room to scroll clear of it.
+
+            Holds the pager AND the result count. It survives a single-page result set
+            (the pager drops out, the count stays), so the count never disappears and
+            the aria-live node is never unmounted. resultSummary returns '' only for an
+            empty manifest, which is the one case with nothing to report. */}
+        {listReady && !showBucketPrompt && summary !== '' && (
+          <Paper
+            elevation={6}
+            sx={{
+              position: 'absolute',
+              // Phones only: clears the home indicator / gesture bar, which overlays
+              // the bottom of the viewport. env() needs viewport-fit=cover to be
+              // non-zero, so the literal is the working value and env() is headroom
+              // if that meta is ever added.
+              bottom: { xs: 'calc(32px + env(safe-area-inset-bottom, 0px))', sm: 16 },
+              // Centred with left/right + auto margins rather than left:50% + a
+              // translate: a shrink-to-fit absolute box anchored at 50% can only be
+              // as wide as the remaining half of the column, which made the pager
+              // wrap onto two lines once the page count grew.
+              left: 0,
+              right: 0,
+              mx: 'auto',
+              width: 'fit-content',
+              maxWidth: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 24px)' },
+              zIndex: 1,
+              display: 'flex',
+              flexWrap: 'nowrap',
+              alignItems: 'center',
+              px: { xs: 0.75, sm: 1.5 },
+              py: 0.5,
+              '& .MuiPagination-ul': { flexWrap: 'nowrap' },
+              borderRadius: 6,
+              // Near-opaque plus a blur so page numbers stay legible over whatever
+              // scrolls behind, and an explicit border because elevation shadows
+              // read weakly against dark surfaces.
+              backgroundColor: alpha(theme.palette.background.paper, 0.94),
+              backdropFilter: 'blur(8px)',
+              border: `1px solid ${theme.palette.divider}`,
+            }}
+          >
+            {pages > 1 && (
+              <>
+                <Pagination
+                  aria-label="Tissue pages"
+                  count={pages}
+                  page={safePage}
+                  onChange={handlePageChange}
+                  color="primary"
+                  shape="rounded"
+                  // First/last cost two more items on a 390px screen, where prev/next
+                  // plus the boundary numbers already reach every page.
+                  showFirstButton={!isPhone}
+                  showLastButton={!isPhone}
+                  size={isSmallScreen ? 'small' : 'medium'}
+                  siblingCount={isSmallScreen ? 0 : 1}
+                  boundaryCount={1}
+                />
+                <Divider
+                  orientation="vertical"
+                  flexItem
+                  sx={{ mx: { xs: 0.75, sm: 1.5 }, my: 0.5 }}
+                />
               </>
             )}
 
-            {/* Entries whose share blob no longer decodes (e.g. saved by an older,
-                incompatible build). They belong to no tissue set, so no deployment
-                lists them — this is the only way to get the storage back. */}
-            {corruptIds.length > 0 && (
-              <Button
-                size="small"
-                color="inherit"
-                sx={{ mt: 1, px: 0 }}
-                onClick={() => {
-                  const n = `${corruptIds.length} unreadable saved view${corruptIds.length === 1 ? '' : 's'}`;
-                  if (
-                    window.confirm(
-                      `Remove ${n}? They can no longer be opened by this version of the app.`,
-                    )
-                  ) {
-                    onClearSavedViews(corruptIds);
-                  }
-                }}
-              >
-                Remove {corruptIds.length} unreadable saved view{corruptIds.length === 1 ? '' : 's'}
-              </Button>
-            )}
-          </Box>
+            {/* Always mounted (the text empties, the node stays) — a live region
+                inserted at the same moment as its content is often not announced. */}
+            <Typography
+              variant={isPhone ? 'caption' : 'body2'}
+              color="text.secondary"
+              aria-live="polite"
+              aria-atomic="true"
+              sx={{ whiteSpace: 'nowrap' }}
+            >
+              {summary}
+            </Typography>
+          </Paper>
+        )}
+      </Box>
 
-          <Stack spacing={2}>
-            {visibleSavedViews.map((view) => (
-              <Card key={view.id} sx={{ boxShadow: 3 }}>
-                {view.thumbnail ? (
-                  <Box
-                    component="img"
-                    src={view.thumbnail}
-                    alt="Saved view preview"
-                    onClick={() => onLoadSavedView(view.blob)}
-                    sx={{ width: '100%', display: 'block', cursor: 'pointer' }}
-                  />
-                ) : (
-                  <Box
-                    onClick={() => onLoadSavedView(view.blob)}
-                    sx={{
-                      width: '100%',
-                      height: 140,
-                      cursor: 'pointer',
-                      backgroundColor: mode === 'dark' ? '#000' : '#eceff1',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Typography variant="caption" color="text.secondary">
-                      No preview
-                    </Typography>
-                  </Box>
-                )}
-                {view.name && (
-                  <Typography variant="body2" sx={{ px: 1.5, pt: 1, wordBreak: 'break-word' }}>
-                    {view.name}
-                  </Typography>
-                )}
-                <CardActions sx={{ justifyContent: 'space-between', px: 1 }}>
-                  <Button
-                    variant="contained"
-                    fullWidth
-                    onClick={() => onLoadSavedView(view.blob)}
-                    sx={{ width: '50%' }}
-                  >
-                    Load View
-                  </Button>
-                  <Box>
-                    <Tooltip enterDelay={250} title="Copy a shareable link to this view" arrow>
-                      <IconButton
-                        onClick={() => handleCopyLink(view.blob)}
-                        size="small"
-                        aria-label="Copy a shareable link to this view"
-                      >
-                        <Icon icon="material-symbols:link-2" width={22} height={22} />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip enterDelay={250} title="Delete this saved view" arrow>
-                      <IconButton
-                        onClick={() => onDeleteSavedView(view.id)}
-                        size="small"
-                        aria-label="Delete this saved view"
-                      >
-                        <Icon icon="material-symbols-light:delete-outline" width={22} height={22} />
-                      </IconButton>
-                    </Tooltip>
-                  </Box>
-                </CardActions>
-              </Card>
-            ))}
-          </Stack>
-        </Box>
-      </Collapse>
-
+      {/* SAVED VIEWS PANEL — same treatment. Only reachable when it has content
+          (including unreadable entries, so their reclaim button stays available). */}
+      {savedViewsColumnHasContent &&
+        (isPhone ? (
+          <Drawer
+            anchor="right"
+            open={!savedViewsHidden}
+            onClose={() => setSavedViewsHidden(true)}
+            slotProps={{ paper: { sx: { backgroundImage: 'none' } } }}
+          >
+            {savedViewsPanel}
+          </Drawer>
+        ) : (
+          <Collapse
+            orientation="horizontal"
+            in={!savedViewsHidden}
+            timeout={300}
+            sx={{ flexShrink: 0, height: '100%' }}
+          >
+            {savedViewsPanel}
+          </Collapse>
+        ))}
       <Snackbar
         open={linkSnack.open && linkSnack.copied}
         autoHideDuration={3000}

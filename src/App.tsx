@@ -11,7 +11,7 @@ import CssBaseline from '@mui/material/CssBaseline';
 import type { Deck } from '@deck.gl/core';
 
 // local imports
-import type { ActiveSelectionType } from './config/types';
+import type { ActiveSelectionType, TissueSet } from './config/types';
 import { useDatssetInfo } from './components/dataLoaders';
 import { useTranscriptsLayer } from './components/TranscriptsLayer';
 import { useCellsLayer } from './components/CellsLayer';
@@ -22,7 +22,7 @@ import TissueLoadingScreen from './ui/TissueLoadingScreen';
 import CustomLoadingCircle from './ui/Loading';
 import SideBarMenu from './ui/SideBarMenu';
 import DatasetInfoDisplay from './ui/DataInfoMenu';
-import MultiTissueLandingPage, { type TissueSet } from './components/MultiTissueLandingPage';
+import MultiTissueLandingPage from './components/MultiTissueLandingPage';
 import { handleImageDownload, captureViewThumbnail } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
 import {
@@ -40,6 +40,7 @@ import {
 } from './utils/shareState';
 import { resolveShareBase } from './utils/shareBase';
 import { resolveBucketUrl, loadPersistedRootUrl, persistRootUrl } from './utils/bucketUrl';
+import { removeDeckTooltip } from './utils/tooltips';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
 
@@ -630,6 +631,14 @@ const App: React.FC = () => {
       includeLegend,
       cells.continuousScale,
     );
+
+  // The deck.gl hover tooltip lives on <body>, outside the React tree, so it
+  // survives unmounting the canvas — leaving a stale (hidden) node behind on the
+  // tissue-select page. Drop it whenever no tissue is selected; hovering a layer
+  // recreates it.
+  useEffect(() => {
+    if (!selectedDatasetUUID) removeDeckTooltip();
+  }, [selectedDatasetUUID]);
 
   return (
     <ThemeProvider theme={theme}>

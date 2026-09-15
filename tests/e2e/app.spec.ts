@@ -9,6 +9,26 @@ import { PNG } from 'pngjs';
 const TONSIL = 'Synthetic Tonsil';
 const SPLEEN = 'Synthetic Spleen';
 
+// Page size is a module constant read from the URL at import, so pagination is
+// driven by a deep link rather than by padding the fixture (the python contract
+// tests require one on-disk zarr dir per manifest key).
+const PAGE_SIZE_PARAM = 'tissuePageSize';
+
+const searchBox = (page: Page) => page.getByRole('textbox', { name: 'Search tissues' });
+const pageNav = (page: Page) => page.getByRole('navigation', { name: 'Tissue pages' });
+// The floating bubble at the bottom holds the pager and the result count together.
+const bubble = (page: Page) => page.locator('.MuiPaper-root').filter({ hasText: /tissues?$/ });
+
+// Both side panels start closed; their toggles live in the search bubble. Only the
+// sidebar's chips are clickable, so they are the only ones with role="button" —
+// card chips carry no role, which makes this locator unambiguous.
+const filterChip = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+async function openFilters(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Show filters' }).click();
+  await expect(page.getByRole('button', { name: 'Hide filters' })).toBeVisible();
+}
+
 function pixelStats(buffer: Buffer): { stddev: number; mean: number } {
   const png = PNG.sync.read(buffer);
   const { data } = png; // RGBA
@@ -56,9 +76,155 @@ test.describe('landing page', () => {
 
   test('metadata filter chips narrow the tissue list', async ({ page }) => {
     await page.goto('/');
-    await page.getByText('Mouse', { exact: true }).first().click();
+    await openFilters(page);
+    await filterChip(page, 'Mouse').click();
     await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
     await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
+  });
+
+  test('type-to-search narrows the tissue list', async ({ page }) => {
+    await page.goto('/');
+    await searchBox(page).fill('Spleen');
+    await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
+    await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Load Tissue' })).toHaveCount(1);
+  });
+
+  test('search matches metadata values and sample info, not just the label', async ({ page }) => {
+    await page.goto('/');
+    // 'Mouse' lives only in filterableMetadata, and typing is not clicking the chip
+    await searchBox(page).fill('Mouse');
+    await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
+    await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
+
+    // token-AND spanning a sampleInfo label and its value
+    await searchBox(page).fill('seed 202');
+    await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
+    await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
+  });
+
+  test('search matches the cell count', async ({ page }) => {
+    await page.goto('/');
+    await searchBox(page).fill('250');
+    await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
+    await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
+  });
+
+  test('clearing the search restores the full list', async ({ page }) => {
+    await page.goto('/');
+    await searchBox(page).fill('Spleen');
+    await expect(page.getByRole('button', { name: 'Load Tissue' })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await expect(page.getByText(TONSIL, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Load Tissue' })).toHaveCount(2);
+  });
+
+  test('Escape clears the search', async ({ page }) => {
+    await page.goto('/');
+    await searchBox(page).fill('Spleen');
+    await expect(page.getByRole('button', { name: 'Load Tissue' })).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(searchBox(page)).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'Load Tissue' })).toHaveCount(2);
+  });
+
+  test('search and metadata chips compose into a combined empty state', async ({ page }) => {
+    await page.goto('/');
+    // Mouse keeps only the Spleen, then search for the tissue it excluded
+    await openFilters(page);
+    await filterChip(page, 'Mouse').click();
+    await searchBox(page).fill('Tonsil');
+    await expect(page.getByText('No tissues match your search and filters')).toBeVisible();
+    await expect(page.getByText(/1 tissue matches the search without the filters/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Load Tissue' })).toHaveCount(0);
+
+    // The field's X and the empty state's button are both on screen here; they must
+    // not share an accessible name, or a screen reader announces two identical ones.
+    await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toHaveCount(1);
+    // Recovering from the empty state keeps the filter and drops only the search
+    await page.getByRole('button', { name: 'Clear search term' }).click();
+    await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
+    await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
+  });
+
+  test('the filters panel starts closed and opens from the search bubble', async ({ page }) => {
+    await page.goto('/');
+    // closed by default, and the only way in is the toggle beside the search field
+    await expect(page.getByRole('heading', { name: 'Filters' })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show filters' })).toBeVisible();
+
+    await openFilters(page);
+    await expect(page.getByRole('heading', { name: 'Filters' })).toBeVisible();
+
+    // an active filter is advertised on the toggle, so a closed panel cannot hide it
+    await filterChip(page, 'Mouse').click();
+    await page.getByRole('button', { name: 'Hide filters' }).click();
+    await expect(page.getByRole('heading', { name: 'Filters' })).not.toBeVisible();
+    await expect(page.locator('.MuiBadge-badge').getByText('1')).toBeVisible();
+    await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
+    await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
+  });
+
+  test('the count stays in the bubble when there is only one page', async ({ page }) => {
+    await page.goto('/');
+    await expect(pageNav(page)).toHaveCount(0);
+    // the bubble survives without the pager, carrying just the count and no divider
+    await expect(bubble(page).getByText('2 tissues', { exact: true })).toBeVisible();
+    await expect(bubble(page).locator('.MuiDivider-vertical')).toHaveCount(0);
+  });
+
+  test('paginates the tissue list and keeps every page reachable', async ({ page }) => {
+    await page.goto(`/?${PAGE_SIZE_PARAM}=1`);
+    await expect(page.getByRole('button', { name: 'Load Tissue' })).toHaveCount(1);
+    await expect(pageNav(page)).toBeVisible();
+    // pager, divider and count share one bubble, in that order
+    const bar = bubble(page);
+    await expect(bar.getByRole('navigation', { name: 'Tissue pages' })).toBeVisible();
+    await expect(bar.locator('.MuiDivider-vertical')).toBeVisible();
+    // regex, not the literal en dash — a dash change should fail a unit test, not this
+    await expect(bar.getByText(/of 2 tissues/)).toBeVisible();
+    await expect(page.getByText(TONSIL, { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Go to page 2' }).click();
+    await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
+    await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
+  });
+
+  test('search spans every page', async ({ page }) => {
+    await page.goto(`/?${PAGE_SIZE_PARAM}=1`);
+    await expect(page.getByText(TONSIL, { exact: true })).toBeVisible();
+    // the Spleen is on page 2, so this only passes if search sees the whole set
+    await searchBox(page).fill('Spleen');
+    await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
+    await expect(pageNav(page)).toHaveCount(0);
+  });
+
+  test('metadata chips span every page', async ({ page }) => {
+    await page.goto(`/?${PAGE_SIZE_PARAM}=1`);
+    await expect(page.getByText(TONSIL, { exact: true })).toBeVisible();
+    await openFilters(page);
+    await filterChip(page, 'Mouse').click();
+    await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
+  });
+
+  test('only the current page thumbnails are requested', async ({ page }) => {
+    // The only test that proves off-page images are never fetched — every other
+    // test counts cards, which would still pass if someone prefetched page 2.
+    const thumbs: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().includes('/thumbnail.png')) thumbs.push(r.url());
+    });
+
+    await page.goto(`/?${PAGE_SIZE_PARAM}=1`);
+    await expect(page.getByText(TONSIL, { exact: true })).toBeVisible();
+    await expect.poll(() => thumbs.length, { timeout: 10_000 }).toBe(1);
+    expect(thumbs[0]).toContain('synthetic-tissue-01');
+
+    await page.getByRole('button', { name: 'Go to page 2' }).click();
+    await expect(page.getByText(SPLEEN, { exact: true })).toBeVisible();
+    await expect.poll(() => thumbs.length, { timeout: 10_000 }).toBe(2);
+    expect(thumbs[1]).toContain('synthetic-tissue-02');
+    expect(new Set(thumbs).size).toBe(2);
   });
 });
 

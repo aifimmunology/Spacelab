@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 
 import argparse
-import ast
 import glob
 import json
 import logging
@@ -40,48 +39,6 @@ logger = logging.getLogger(__name__)
 # Fixes compatibility between NumPy 2.0+ and older zarr/anndata versions
 if not hasattr(np, 'product'):
     np.product = np.prod
-
-
-def normalize_filterable_metadata_value(values: list):
-    """
-    Collapse the per-file value list (from a groupby().to_dict(orient='list'))
-    for one descriptor column into a single string, or a list of strings when
-    multiple distinct values exist.
-
-    HISE sometimes stores a column value as a (stringified) Python list, e.g.
-    "['Osteoarthritis']" or "['Osteoarthritis', 'RA']". Those are parsed and
-    each element expanded so the app can render them as separate filter chips.
-    Duplicates are removed while preserving order.
-    """
-    expanded = []
-    for val in values:
-        if isinstance(val, (list, tuple)):
-            expanded.extend(str(x) for x in val)
-            continue
-        if isinstance(val, str):
-            s = val.strip()
-            if s.startswith('[') and s.endswith(']'):
-                try:
-                    parsed = ast.literal_eval(s)
-                    if isinstance(parsed, (list, tuple)):
-                        expanded.extend(str(x) for x in parsed)
-                        continue
-                except (ValueError, SyntaxError):
-                    pass
-            expanded.append(val)
-        else:
-            expanded.append(str(val))
-
-    deduped = []
-    for x in expanded:
-        if x not in deduped:
-            deduped.append(x)
-
-    if not deduped:
-        return ""
-    if len(deduped) == 1:
-        return deduped[0]
-    return deduped
 
 
 def download_interaction_data(target_dir: str):
@@ -1062,31 +1019,7 @@ def add_obs_column(
     )
 
 
-def fetch_hise_descriptors(uuids: list[str]):
-    """
-    Fetch the HISE file descriptors DataFrame for the given file UUIDs
-    (fileType 'xenium-ranger-output'). The zarr folder uuid matches the
-    descriptor 'file.id'. Returns the descriptors DataFrame, or None if HISE
-    is unavailable or the query fails.
-    """
-    if not uuids:
-        return None
-    try:
-        import hisepy as hp
-    except Exception as e:
-        logger.warning(f"hisepy not available; cannot query HISE descriptors: {e}")
-        return None
-    try:
-        descriptors_res = hp.get_file_descriptors(
-            query_dict={'fileType': ['xenium-ranger-output'], 'id': uuids}
-        )
-        return descriptors_res['descriptors']
-    except Exception as e:
-        logger.warning(f"Failed to fetch HISE descriptors: {e}")
-        return None
-
-
-def generate_manifest_only(directory: str, metadata_columns: list[str] | None = None, description: str = ""):
+def generate_manifest_only(directory: str, description: str = ""):
     """
     Regenerate ONLY tissue-set-manifest.json by reading the already-processed
     {uuid}-spatial-viz.zarr folders in `directory`. Performs no data
@@ -1102,13 +1035,8 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
       - description: the `description` argument (empty if not provided), applied
                      to every tissue card
 
-    The majorLabel (primary card heading, generalized from the old tissueID)
-    is resolved from HISE: the zarr uuid matches the descriptor 'file.id',
-    whose 'file.batchID' is used as the label. If HISE is unavailable,
-    majorLabel falls back to the uuid. Customize manually as needed.
-
-    When `metadata_columns` (from -m/--metadata) is provided, those descriptor
-    columns are added to each tissue's filterableMetadata from HISE.
+    majorLabel (the primary card heading) falls back to the uuid; edit the
+    manifest afterwards to set a readable label.
     """
     if not os.path.isdir(directory):
         logger.error(f"--manifest directory does not exist: '{directory}'")
@@ -1123,37 +1051,6 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
         return
 
     logger.info(f"=== Generating manifest only for {len(zarr_dirs)} zarr(s) in {directory} ===")
-
-    uuids = [os.path.basename(zarr_dir)[: -len(suffix)] for zarr_dir in zarr_dirs]
-
-    # Single HISE query feeds both the majorLabel lookup and the optional
-    # additional filterable metadata columns.
-    descriptors_df = fetch_hise_descriptors(uuids)
-    fileid_to_batch = {}
-    descriptors_res_dict = {}
-    if descriptors_df is not None:
-        if 'file.id' in descriptors_df.columns and 'file.batchID' in descriptors_df.columns:
-            fileid_to_batch = dict(zip(
-                descriptors_df['file.id'].astype(str),
-                descriptors_df['file.batchID'].astype(str)
-            ))
-        else:
-            logger.warning(
-                "HISE descriptors missing 'file.id' or 'file.batchID' "
-                f"(available columns: {list(descriptors_df.columns)}); majorLabel falls back to uuid."
-            )
-
-        if metadata_columns:
-            available = [c for c in metadata_columns if c in descriptors_df.columns]
-            missing = [c for c in metadata_columns if c not in descriptors_df.columns]
-            if missing:
-                logger.warning(f"Requested -m metadata columns not in HISE descriptors: {missing}")
-            if available:
-                descriptors_res_dict = (
-                    descriptors_df.groupby("file.id")[available]
-                    .apply(lambda x: x.astype(str).to_dict(orient='list'))
-                    .to_dict()
-                )
 
     tissue_set_metadata = {}
     for zarr_dir in zarr_dirs:
@@ -1183,9 +1080,9 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
         n_cells = count_cells_in_zarr(zarr_dir)
 
         tissue_set_metadata[uuid] = {
-            # Primary card heading (generalized from tissueID); resolved from
-            # HISE (file.batchID), else uuid. Customize manually as needed.
-            "majorLabel": fileid_to_batch.get(uuid, uuid),
+            # Primary card heading. Nothing on disk carries a readable name,
+            # so this is the uuid; edit the manifest to change it.
+            "majorLabel": uuid,
             "description": description,
             "nCells": format_cell_count(n_cells),
             "filterableMetadata": {
@@ -1196,11 +1093,6 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
             "channels": read_channels_from_zarr(zarr_dir),
         }
 
-        # additional filterable metadata from HISE (-m/--metadata)
-        if uuid in descriptors_res_dict:
-            for k, v in descriptors_res_dict[uuid].items():
-                tissue_set_metadata[uuid]["filterableMetadata"][k] = normalize_filterable_metadata_value(v)
-
     tissue_set_path = os.path.join(directory, "tissue-set-manifest.json")
     with open(tissue_set_path, "w") as ts_file:
         json.dump(tissue_set_metadata, ts_file, indent=4)
@@ -1209,17 +1101,10 @@ def generate_manifest_only(directory: str, metadata_columns: list[str] | None = 
     logger.info("=== Manifest Generation Completed ===")
 
 
-def parse_hise_metadata_fields() -> list[str]:
-    """Fetches queryable metadata fields from HISE and formats them for CLI help text."""
-    import hisepy as hp
-    df = hp.lookup_queryable_fields()
-    return '\n'.join([f"{row['field_type']}.{row['field']}" for _, row in df.iterrows()])
-
-
 XENIUM_OUTPUT_MARKERS = ('morphology_focus', 'cells.zarr.zip', 'gene_panel.json',
                          'transcripts.parquet', 'experiment.xenium')
 
-# Prefixes used by HISE batch/tissue IDs, mirroring the move_files() convention.
+# Prefixes seen in Xenium batch/tissue IDs.
 TISSUE_ID_PREFIXES = ('TIS', 'CP', 'TSS', 'TMA')
 
 
@@ -1394,15 +1279,13 @@ def split_anndata_by_sample(
 
 def main():
     parser = argparse.ArgumentParser(description="Spatial Transcriptomics Data Prep CLI", formatter_class=argparse.RawTextHelpFormatter )
-    parser.add_argument("-u", "--uuids", nargs='+', required=False, help="list of uuids to xenium run output directories")
 
     parser.add_argument("-o", "--output", default='spatial-viz-tmp', help="Output directory path.")
     parser.add_argument("-t", "--tissue-ids", nargs='+', required=False, help="list of tissue IDs (batch IDs)")
     parser.add_argument("-d", "--dirs", nargs='+', required=False, help="list of directories (or .tar/.tar.gz/.tgz archives) containing xenium run output")
-    parser.add_argument("-a", "--anndata", required=False, help="path to a single AnnData object (.h5ad) containing all tissues; split into per-tissue objects by the 'sample' obs column and mapped to each --dirs/--uuids input")
+    parser.add_argument("-a", "--anndata", required=False, help="path to a single AnnData object (.h5ad) containing all tissues; split into per-tissue objects by the 'sample' obs column and mapped to each --dirs input")
     parser.add_argument("-l", "--cell-labels", required=False, help="path to celltypist (or custom) CSV file in format /path/=cell_id")
     parser.add_argument("-g", "--gene-panel", nargs='+', required=False, help="list of paths to gene panel json files")
-    parser.add_argument("-m", "--metadata", nargs='+', required=False, help="Column names from get_file_descriptors to filter on in tissue selection page")
     parser.add_argument("--cell-levels", nargs='+', required=False, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
     parser.add_argument("--manifest", required=False, help="path to an already-processed app-ready directory; regenerates ONLY tissue-set-manifest.json (no data conversion or other writes) and exits")
     parser.add_argument("--description", required=False, default="", help="optional description shown on every tissue card; if omitted, no description is shown")
@@ -1418,7 +1301,7 @@ def main():
 
     if args.manifest:
         # only generate a tissue-set-manifest.json for all tissues in the specified dir
-        generate_manifest_only(args.manifest, args.metadata, args.description)
+        generate_manifest_only(args.manifest, args.description)
         return
 
     project_dir = args.output[:-1] if args.output.endswith('/') else args.output # No / at the end!!
@@ -1427,91 +1310,9 @@ def main():
     # (zarrs + manifest) go in base_dir + "_app_ready".
     base_dir = os.path.abspath(project_dir)
     app_ready_dir = f"{base_dir}_app_ready"
-    all_files_accounted_for = False
     uuid_to_dir = {}  # populated by the --dirs branch; maps uuid -> input directory
 
-    # This is for deploying from a HISE IDE to a collab space
-    if args.uuids:
-        if any([args.tissue_ids, args.dirs, args.anndata, args.cell_labels, args.gene_panel]):
-            logger.error("""
-                         When using --uuids, you should not provide --tissue-ids, --dirs, --anndata, --cell-labels, or --gene-panel arguments.
-                         These will be automatically retrieved based on the UUIDs provided.""")
-            return
-
-        # import hisepy here so it is avoided for local/pipeline runs
-        import hisepy as hp
-        
-        uuids = args.uuids
-        
-        # metadata to be added as filterable in home screen
-        descriptors_res = hp.get_file_descriptors(query_dict={'fileType': ['xenium-ranger-output'], 'id': uuids})
-        # don't recache or re-copy files
-        target_dir = base_dir
-        os.makedirs(target_dir, exist_ok=True)
-        files = os.listdir(target_dir)
-
-        # check if we have all files already cached (recaching is expensive for a lot of files)
-        all_files_accounted_for = all([f in files for f in uuids])
-
-        if not all_files_accounted_for:
-            # cache data
-            logger.info('>>>>>>>> caching new files')
-            paths = hp.cache_files(uuids)
-    
-            def move_files(target_dir: str, uuids: list[str], paths: list[str]) -> str:
-                """
-                Untar and prep xenium-ranger-output
-                """
-                os.makedirs(target_dir, exist_ok=True)
-                tissue_ids = []
-                
-                for i, path in enumerate(paths):
-                    splitpath = path.split('__')
-                    tissue_id = [item for item in splitpath if item.startswith('TIS') or item.startswith('CP') or item.startswith('TSS') or item.startswith('TMA')][0]
-                    tissue_ids.append(tissue_id)
-                    os.makedirs(f"{target_dir}/{uuids[i]}", exist_ok=True)
-                    print(f'---------- {tissue_id} ----------')
-                    if path.endswith('.tar.gz'):
-                        subprocess.run(f'tar -xzf {path} -C {target_dir}/{uuids[i]} --strip-components=1', shell=True, check=True, executable='/bin/bash')
-                    elif path.endswith('.tar'):
-                        subprocess.run(f'tar -xf {path} -C {target_dir}/{uuids[i]} --strip-components=1', shell=True, check=True, executable='/bin/bash')
-                    else:
-                        print(f'{path.split("/")[-1]} must be .tar or .tar.gz')
-            
-                return tissue_ids
-            
-            # move the files and create dict to associate tis with uuid
-            tissue_ids = move_files(base_dir, uuids, paths)
-            tis_to_uuid = dict(zip(tissue_ids, uuids))
-        
-            # get additional files for each tissue
-            additional_files = ['xenium-cellcharter-h5ad', 'xenium-gene-panel-json']
-    
-            # if custom labels weren't provided, grab pipeline celltypist labs
-            if not args.cell_labels:
-                additional_files.append('xenium-celltypist-predicted-labels-csv')
-            
-            additional_files_results = hp.get_file_descriptors(query_dict={'fileType': additional_files, 'batchID':tissue_ids})
-            additional_files_tissue_ids = additional_files_results['descriptors']['file.batchID'].tolist()
-            additional_files_uuids = additional_files_results['descriptors']['file.id'].tolist()
-            
-            additional_files_paths = hp.cache_files(additional_files_uuids)
-    
-            if args.cell_labels:
-                additional_files_paths += [args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels]
-    
-        else:
-            logger.info('>>>>>>>> All files already cached and copied. Skipping. ')
-            tis_to_uuid = dict(
-                zip(
-                    descriptors_res['descriptors']['file.batchID'].astype(str),
-                    descriptors_res['descriptors']['file.id'].astype(str)
-                )
-            )
-            tissue_ids = list(tis_to_uuid.keys())
-
-    # this is for local runs or pipeline runs
-    elif args.dirs:
+    if args.dirs:
         # A --dirs entry may be a tar archive of a xenium run output; untar it
         # into the staging dir and use the extracted directory in its place.
         # Done before the arg validation below so archive inputs are resolved to
@@ -1594,145 +1395,141 @@ def main():
         uuid_to_dir = dict(zip(uuids, paths))
 
     else:
-        logger.error("Must provide either --uuids or --dirs argument.")
+        logger.error("Must provide --dirs.")
         return
 
-    # At this point, we have either cached and copied files from HISE based on --uuids, or validated local directories based on --dirs.
-    # so we don't need to reprocess
-
-    # Track which uuids actually had a cellcharter h5ad (from HISE or --cellcharter).
-    # When one is absent, generate_cell_info_zarr builds the cells AnnData from the
-    # run's own cell_feature_matrix instead.
+    # Track which uuids had a cellcharter h5ad. When one is absent,
+    # generate_cell_info_zarr builds the cells AnnData from the run's own
+    # cell_feature_matrix instead.
     uuids_with_cellcharter = set()
 
-    if not all_files_accounted_for:
 
-        adatas = {}
-        # { 'uuid1': [df_from_h5ad, df_from_csv], 'uuid2': [...] }
-        obs_dfs = {}
+    adatas = {}
+    # { 'uuid1': [df_from_h5ad, df_from_csv], 'uuid2': [...] }
+    obs_dfs = {}
 
-        # A single combined AnnData object (--anndata) is loaded once and split
-        # into per-tissue obs by its 'sample' column, then mapped to each input
-        # dir's uuid (sample id == tissue ID). Any --cell-labels CSV is merged in
-        # alongside these splits in the loop/merge below.
-        if args.anndata:
-            split_anndata_by_sample(args.anndata, tis_to_uuid, obs_dfs, uuids_with_cellcharter)
+    # A single combined AnnData object (--anndata) is loaded once and split
+    # into per-tissue obs by its 'sample' column, then mapped to each input
+    # dir's uuid (sample id == tissue ID). Any --cell-labels CSV is merged in
+    # alongside these splits in the loop/merge below.
+    if args.anndata:
+        split_anndata_by_sample(args.anndata, tis_to_uuid, obs_dfs, uuids_with_cellcharter)
 
-        for i, path in enumerate(additional_files_paths):
-            file = path.split('/')[-1]
-            if not args.tissue_ids:
-                tis = additional_files_tissue_ids[i]
-            else:
-                try:
-                    if args.cell_labels:
-                        cell_labels_path = args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels
-                    else:
-                        cell_labels_path = None
-                    tis = get_tissue_id_for_path(
-                        path=path,
-                        tissue_ids=args.tissue_ids,
-                        cellcharter_paths=[],
-                        cell_labels_paths=[cell_labels_path] if cell_labels_path else [],
-                        gene_panel_paths=args.gene_panel or []
-                    )
-                except Exception as e:
-                    logger.error(f"Failed to map file '{path}' to a tissue ID: {e}")
-                    continue
-            uuid = tis_to_uuid[tis]
-        
-            if uuid not in obs_dfs:
-                obs_dfs[uuid] = []
-                
-            if file.endswith('.h5ad'):
-                print(f"----- Reading {file} -----")
-                try:
-                    adata = sc.read_h5ad(path)
-                    adatas[file] = adata
-                    uuids_with_cellcharter.add(uuid)
-
-                    # replace any NaN with "Unassigned"
-                    for col in adata.obs.columns:
-                        if adata.obs[col].dtype.name == 'category':
-                            if 'Unassigned' not in adata.obs[col].cat.categories:
-                                adata.obs[col] = adata.obs[col].cat.add_categories('Unassigned')
-                            adata.obs[col] = adata.obs[col].fillna('Unassigned')
-                        else:
-                            adata.obs[col] = adata.obs[col].fillna('Unassigned')
-
-                    # include ALL obs columns from the cellcharter anndata
-                    # (not just cluster_cellcharter); the celltypist CSV labels
-                    # are merged in alongside these below.
-                    df_h5ad = adata.obs.copy()
-                    df_h5ad.index.name = 'cell_id' # obs index is the cell barcode; standardize for merging
-                    # drop the redundant cell_id column so it doesn't clash with
-                    # the (now cell_id-named) index when written/merged
-                    if 'cell_id' in df_h5ad.columns:
-                        df_h5ad = df_h5ad.drop(columns='cell_id')
-                    # carry per-cell UMAP coordinates from obsm (skip the other
-                    # embeddings); these X_umap_* columns are reassembled into
-                    # obsm['X_umap'] in generate_cell_info_zarr
-                    if 'X_umap' in adata.obsm:
-                        umap = np.asarray(adata.obsm['X_umap'])
-                        for i in range(umap.shape[1]):
-                            df_h5ad[f'X_umap_{i}'] = umap[:, i]
-                    obs_dfs[uuid].append(df_h5ad)
-                except Exception as e:
-                    logger.error(f"Failed to read cellcharter h5ad file '{path}': {e}")
-                    
-            elif file == 'gene_panel.csv':
-                # Skip this specific file
-                pass
-                
-            elif file.endswith('.csv'):
-                print(f"----- Reading {file} -----")
-                try:
-                    df_csv = pd.read_csv(path)
-                    
-                    # We need to align these on cell_id. If cell_id is a column, make it the index.
-                    if 'cell_id' in df_csv.columns:
-                        df_csv = df_csv.set_index('cell_id')
-                        
-                    cols = [c for c in df_csv.columns if c != 'cell_id']
-                    if cols:
-                        df_csv = df_csv[cols].copy()
-                        df_csv.index.name = 'cell_id'
-                        obs_dfs[uuid].append(df_csv)
-                except Exception as e:
-                    logger.error(f"Failed to read custom labels CSV file '{path}': {e}")
-                
-        
-        # merge and save
-        for uuid, dfs_list in obs_dfs.items():
-            if not dfs_list:
-                continue # Skip if no dataframes were found for this UUID
-                
+    for i, path in enumerate(additional_files_paths):
+        file = path.split('/')[-1]
+        if not args.tissue_ids:
+            tis = additional_files_tissue_ids[i]
+        else:
             try:
-                merged_df = dfs_list[0]
-
-                for df in dfs_list[1:]:
-                    # only bring in columns we don't already have, so shared
-                    # names (e.g. predicted_labels/conf_score present in both
-                    # the cellcharter obs and the celltypist CSV) don't collide
-                    new_cols = [c for c in df.columns if c not in merged_df.columns]
-                    if new_cols:
-                        merged_df = merged_df.join(df[new_cols], how='outer')
-
-                # surface the celltypist predictions under a clear label in the app
-                if 'predicted_labels' in merged_df.columns:
-                    merged_df = merged_df.rename(columns={'predicted_labels': 'CellTypist_labels'})
-
-                out_dir = os.path.join(base_dir, uuid)
-
-                os.makedirs(out_dir, exist_ok=True)
-                
-                csv_out = os.path.join(out_dir, 'custom_labels.csv')
-                
-                merged_df.to_csv(csv_out)
-                print(f"Saved merged labels for {uuid} to {csv_out}")
+                if args.cell_labels:
+                    cell_labels_path = args.cell_labels.split('=', 1)[0] if '=' in args.cell_labels else args.cell_labels
+                else:
+                    cell_labels_path = None
+                tis = get_tissue_id_for_path(
+                    path=path,
+                    tissue_ids=args.tissue_ids,
+                    cellcharter_paths=[],
+                    cell_labels_paths=[cell_labels_path] if cell_labels_path else [],
+                    gene_panel_paths=args.gene_panel or []
+                )
             except Exception as e:
-                logger.error(f"Failed to merge observations and save labels for {uuid}: {e}")
-    
-    
+                logger.error(f"Failed to map file '{path}' to a tissue ID: {e}")
+                continue
+        uuid = tis_to_uuid[tis]
+
+        if uuid not in obs_dfs:
+            obs_dfs[uuid] = []
+
+        if file.endswith('.h5ad'):
+            print(f"----- Reading {file} -----")
+            try:
+                adata = sc.read_h5ad(path)
+                adatas[file] = adata
+                uuids_with_cellcharter.add(uuid)
+
+                # replace any NaN with "Unassigned"
+                for col in adata.obs.columns:
+                    if adata.obs[col].dtype.name == 'category':
+                        if 'Unassigned' not in adata.obs[col].cat.categories:
+                            adata.obs[col] = adata.obs[col].cat.add_categories('Unassigned')
+                        adata.obs[col] = adata.obs[col].fillna('Unassigned')
+                    else:
+                        adata.obs[col] = adata.obs[col].fillna('Unassigned')
+
+                # include ALL obs columns from the cellcharter anndata
+                # (not just cluster_cellcharter); the celltypist CSV labels
+                # are merged in alongside these below.
+                df_h5ad = adata.obs.copy()
+                df_h5ad.index.name = 'cell_id' # obs index is the cell barcode; standardize for merging
+                # drop the redundant cell_id column so it doesn't clash with
+                # the (now cell_id-named) index when written/merged
+                if 'cell_id' in df_h5ad.columns:
+                    df_h5ad = df_h5ad.drop(columns='cell_id')
+                # carry per-cell UMAP coordinates from obsm (skip the other
+                # embeddings); these X_umap_* columns are reassembled into
+                # obsm['X_umap'] in generate_cell_info_zarr
+                if 'X_umap' in adata.obsm:
+                    umap = np.asarray(adata.obsm['X_umap'])
+                    for i in range(umap.shape[1]):
+                        df_h5ad[f'X_umap_{i}'] = umap[:, i]
+                obs_dfs[uuid].append(df_h5ad)
+            except Exception as e:
+                logger.error(f"Failed to read cellcharter h5ad file '{path}': {e}")
+
+        elif file == 'gene_panel.csv':
+            # Skip this specific file
+            pass
+
+        elif file.endswith('.csv'):
+            print(f"----- Reading {file} -----")
+            try:
+                df_csv = pd.read_csv(path)
+
+                # We need to align these on cell_id. If cell_id is a column, make it the index.
+                if 'cell_id' in df_csv.columns:
+                    df_csv = df_csv.set_index('cell_id')
+
+                cols = [c for c in df_csv.columns if c != 'cell_id']
+                if cols:
+                    df_csv = df_csv[cols].copy()
+                    df_csv.index.name = 'cell_id'
+                    obs_dfs[uuid].append(df_csv)
+            except Exception as e:
+                logger.error(f"Failed to read custom labels CSV file '{path}': {e}")
+
+
+    # merge and save
+    for uuid, dfs_list in obs_dfs.items():
+        if not dfs_list:
+            continue # Skip if no dataframes were found for this UUID
+
+        try:
+            merged_df = dfs_list[0]
+
+            for df in dfs_list[1:]:
+                # only bring in columns we don't already have, so shared
+                # names (e.g. predicted_labels/conf_score present in both
+                # the cellcharter obs and the celltypist CSV) don't collide
+                new_cols = [c for c in df.columns if c not in merged_df.columns]
+                if new_cols:
+                    merged_df = merged_df.join(df[new_cols], how='outer')
+
+            # surface the celltypist predictions under a clear label in the app
+            if 'predicted_labels' in merged_df.columns:
+                merged_df = merged_df.rename(columns={'predicted_labels': 'CellTypist_labels'})
+
+            out_dir = os.path.join(base_dir, uuid)
+
+            os.makedirs(out_dir, exist_ok=True)
+
+            csv_out = os.path.join(out_dir, 'custom_labels.csv')
+
+            merged_df.to_csv(csv_out)
+            print(f"Saved merged labels for {uuid} to {csv_out}")
+        except Exception as e:
+            logger.error(f"Failed to merge observations and save labels for {uuid}: {e}")
+
+
     base_config = {
         "output_dir": app_ready_dir,
         "threads": 8,
@@ -1748,7 +1545,7 @@ def main():
                 "tissueType": None, # added later
                 "chemistry": "Xenium",
                 "description": args.description,
-                "input_dir": os.path.join(base_dir, uuid) if args.uuids else uuid_to_dir[uuid],
+                "input_dir": uuid_to_dir[uuid],
                 "labels": os.path.join(base_dir, uuid, "custom_labels.csv") + "=cell_id",
                 "cell_levels": args.cell_levels,
             }

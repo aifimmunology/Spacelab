@@ -462,8 +462,6 @@ def convert(job, a, app_ready, log_dir):
             cmd += [flag, val]
     if a.cell_levels:
         cmd += ["--cell-levels", *a.cell_levels]
-    if a.metadata:
-        cmd += ["-m", *a.metadata]
     run(cmd, log_path, "prep_xenium_data.py")
 
     uuid = find_uuid(app_ready, tis)
@@ -544,7 +542,6 @@ def main():
     ap.add_argument("-a", "--anndata", help="passed through to prep")
     ap.add_argument("-l", "--cell-labels", help="passed through to prep")
     ap.add_argument("--cell-levels", nargs="+", help="passed through to prep")
-    ap.add_argument("-m", "--metadata", nargs="+", help="passed through to prep")
     a = ap.parse_args()
 
     jobs = load_jobs(a)

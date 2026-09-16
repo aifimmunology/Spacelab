@@ -68,7 +68,7 @@ deploy the app.
 Rebuild `tissue-set-manifest.json` from an already-processed output directory — no
 data conversion or other writes:
 ```bash
-python ./data/prep_xenium_data.py --manifest /path/to/spatial-viz-tmp_app_ready [-m sample.visitName]
+python ./data/prep_xenium_data.py --manifest /path/to/spatial-viz-tmp_app_ready
 ```
 
 **Next:** download the prepared `*_app_ready` data locally (and untar if needed).
@@ -181,7 +181,6 @@ Useful flags:
 | `-a`, `--anndata` | A single `.h5ad` covering all tissues, split by its `sample` obs column (sample id == tissue id). Settable per tissue as `"anndata"` in a jobs file. |
 | `-l`, `--cell-labels` | A celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
 | `--cell-levels` | Cell hierarchy level names (e.g. `aifi_l1 aifi_l2 aifi_l3`); must exist in `--cell-labels`. |
-| `-m`, `--metadata` | `--anndata` obs columns to expose as filter chips on the tissue selection page. |
 | `--description` | Text shown on the tissue card. Settable per tissue in a jobs file. |
 
 Channel display metadata is handled for you: the first four morphology channels get

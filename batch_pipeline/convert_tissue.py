@@ -12,9 +12,9 @@ Does what used to be four manual steps:
   3. finalize_zarr_metadata_and_thumbnail()       data-driven contrast + thumbnail
   4. fold the tissue into tissue-set-manifest.json
 
-Unlike run_pipeline.py this needs no processing_manifest.json, no batch ledger,
-no GCS and no assembled h5ad -- just a directory of Xenium output. Use
-run_pipeline.py for the LN_Aging-style batch that has all of those.
+This is the only entry point. It needs no manifest, no batch ledger and no GCS
+-- just a directory of Xenium output, plus optionally an assembled h5ad and any
+number of post-Xenium images.
 
 Input states it absorbs, without being told which one it has:
 

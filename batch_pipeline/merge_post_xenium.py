@@ -53,7 +53,8 @@ import tifffile
 import zarr
 from scipy import ndimage
 
-MORPH_PX_UM = 0.2125
+MORPH_PX_UM = 0.2125   # last-resort fallback; see morph_pixel_um()
+MATRIX_SCALE_TOL = 0.05
 TILE = 1024
 BLOCK = 4096   # output block edge, in pixels
 DBLOCK = 2048  # output block edge for pyramid downsampling
@@ -95,11 +96,34 @@ def morph_sources(morph_dir):
                      f"(found: {[os.path.basename(p) for p in single]})")
 
 
-def morph_pixel_um(path):
+def tif_pixel_um(path):
+    """PhysicalSizeX (um/px) from a TIFF's OME-XML header, or None if absent."""
     with tifffile.TiffFile(path, is_ome=False) as t:
         xml = t.pages[0].description or ""
     m = re.search(r'PhysicalSizeX="([\d.eE+-]+)"', xml)
-    return float(m.group(1)) if m else MORPH_PX_UM
+    return float(m.group(1)) if m else None
+
+
+def morph_pixel_um(path, xenium_dir=None, log=print):
+    """Morphology pixel size, preferring what the data says over the constant:
+    the image's own PhysicalSizeX, then `pixel_size` from experiment.xenium,
+    then MORPH_PX_UM with a warning. 0.2125 is right for every run seen so far
+    but it is a field in experiment.xenium, not an instrument invariant."""
+    px = tif_pixel_um(path)
+    if px:
+        return px
+    spec = os.path.join(xenium_dir or "", "experiment.xenium")
+    if xenium_dir and os.path.exists(spec):
+        try:
+            with open(spec) as f:
+                px = float(json.load(f)["pixel_size"])
+            if px > 0:
+                return px
+        except (OSError, ValueError, TypeError, KeyError) as e:
+            log(f"WARNING: could not read pixel_size from {spec}: {e}")
+    log(f"WARNING: no PhysicalSizeX in {os.path.basename(path)} and no usable "
+        f"pixel_size in experiment.xenium; falling back to {MORPH_PX_UM} um/px")
+    return MORPH_PX_UM
 
 
 def channel_names_from_xml(path):
@@ -225,6 +249,51 @@ def load_matrix(path):
     return np.eye(3) if path is None else np.loadtxt(path, delimiter=",")
 
 
+def validate_matrix(path, tif_path, xenium_px_um, scale_tol=MATRIX_SCALE_TOL):
+    """Sanity-check a 3x3 affine CSV against the data. Returns a list of warning
+    strings (empty == OK).
+
+    The affine's linear scale should equal the pixel-size ratio between the
+    post-Xenium round image (read from `tif_path`'s PhysicalSizeX) and the
+    Xenium morphology image. Nothing about the scale is hard-coded; if the
+    round's PhysicalSizeX is missing the check is skipped rather than guessed.
+    abs() on the determinant is deliberate: reflections are legitimate and
+    common in Xenium Explorer matrices.
+    """
+    msgs = []
+    try:
+        M = np.loadtxt(path, delimiter=",")
+    except Exception as e:
+        return [f"could not read matrix {path}: {e}"]
+    if M.shape != (3, 3) or not np.allclose(M[2], [0, 0, 1]):
+        return [f"bad shape/last row in {path}"]
+    scale = np.sqrt(abs(np.linalg.det(M[:2, :2])))
+
+    try:
+        post_px = tif_pixel_um(tif_path)
+    except Exception as e:
+        return msgs + [f"{os.path.basename(path)}: scale check skipped, could not "
+                       f"read PhysicalSizeX from {os.path.basename(tif_path)}: {e} "
+                       f"(matrix scale={scale:.4f})"]
+    if post_px is None:
+        return msgs + [f"{os.path.basename(path)}: scale check skipped, no "
+                       f"PhysicalSizeX in {os.path.basename(tif_path)} "
+                       f"(matrix scale={scale:.4f})"]
+    if post_px <= 0 or xenium_px_um <= 0:
+        return msgs + [f"{os.path.basename(path)}: scale check skipped, "
+                       f"non-positive pixel size (post={post_px}, "
+                       f"xenium={xenium_px_um})"]
+
+    expected = post_px / xenium_px_um
+    rel = abs(scale - expected) / expected
+    if rel > scale_tol:
+        msgs.append(f"{os.path.basename(path)}: matrix scale {scale:.4f} deviates "
+                    f"{rel*100:.1f}% from expected {expected:.4f} "
+                    f"(post {post_px} / xenium {xenium_px_um} um/px, "
+                    f"tol {scale_tol*100:.0f}%)")
+    return msgs
+
+
 def scaled_inverse(M, dst_level, src_level=None):
     """(matrix, offset) in (row, col) order mapping MORPHOLOGY -> ALIGNED coords,
     for scipy.ndimage.affine_transform (which pulls: input_coord =
@@ -324,7 +393,7 @@ def build_plan(xenium_dir, rounds, inverts, level, log):
     """
     morph_dir = os.path.join(xenium_dir, "morphology_focus")
     mode, mfiles = morph_sources(morph_dir)
-    px_um = morph_pixel_um(mfiles[0])
+    px_um = morph_pixel_um(mfiles[0], xenium_dir, log)
     mshapes = level_shapes(mfiles[0], is_ome=False)
 
     plan = []
@@ -345,6 +414,9 @@ def build_plan(xenium_dir, rounds, inverts, level, log):
         f"{n_morph} channels ({px_um * 2 ** level:.4f} um/px)")
 
     for rname, tif, matrices in rounds:
+        for mtx in (m for m in matrices if m):   # None == pre-aligned, nothing to check
+            for msg in validate_matrix(mtx, tif, px_um):
+                log(f"WARNING: round {rname}: {msg}")
         nplanes, pmode = plane_count(tif)
         pnames = plane_names(tif, nplanes, pmode)
         rgb = pmode == "sample" and nplanes == 3

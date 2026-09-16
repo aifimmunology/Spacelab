@@ -184,3 +184,33 @@ class TestMorphSources:
         self.touch(tmp_path, "a.ome.tif", "b.ome.tif")
         with pytest.raises(SystemExit):
             mpx.morph_sources(str(tmp_path))
+
+
+class TestMorphPixelUm:
+    """0.2125 is right for every run seen so far, but it is a field in
+    experiment.xenium rather than an instrument invariant, so the image and
+    the run spec both win over the constant."""
+
+    def test_prefers_the_images_own_physical_size(self, monkeypatch):
+        monkeypatch.setattr(mpx, "tif_pixel_um", lambda _p: 0.5)
+        assert mpx.morph_pixel_um("morph.tif", None) == 0.5
+
+    def test_falls_back_to_pixel_size_in_experiment_xenium(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(mpx, "tif_pixel_um", lambda _p: None)
+        (tmp_path / "experiment.xenium").write_text('{"pixel_size": 0.4250}')
+        assert mpx.morph_pixel_um("morph.tif", str(tmp_path)) == 0.4250
+
+    def test_a_malformed_run_spec_does_not_crash_the_merge(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(mpx, "tif_pixel_um", lambda _p: None)
+        (tmp_path / "experiment.xenium").write_text("{truncated")
+        said = []
+        assert mpx.morph_pixel_um(
+            "morph.tif", str(tmp_path), log=said.append) == mpx.MORPH_PX_UM
+        assert any("could not read pixel_size" in m for m in said)
+
+    def test_falls_back_to_the_constant_and_says_so(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(mpx, "tif_pixel_um", lambda _p: None)
+        said = []
+        assert mpx.morph_pixel_um(
+            "morph.tif", str(tmp_path), log=said.append) == mpx.MORPH_PX_UM
+        assert said and "WARNING" in said[0]

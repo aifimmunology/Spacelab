@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Blocking pre-push code review for the spatial-data-explorer app.
+# Runs the independent reviewer defined in AGENTS.md against
+# the STAGED diff and aborts the commit if it finds Critical/High issues.
+#
+# Bypass options:
+#   SPATIAL_REVIEW=0 git commit ...   # skip this review only
+#   git commit --no-verify ...        # skips this review, but NOT the
+#                                     # lint/typecheck/test gate — that runs
+#                                     # from prepare-commit-msg, which git does
+#                                     # not skip under --no-verify.
+
+set -euo pipefail
+
+# Run the mandatory gate here as well, so a lint/type/test failure aborts in a
+# few seconds rather than after the (slow) review below. prepare-commit-msg
+# runs it again as the --no-verify safety net; at ~3s that is cheaper than
+# coordinating the two hooks through a marker file that could go stale.
+"$(cd "$(dirname "$0")" && pwd)/run-checks.sh"
+
+[ "${SPATIAL_REVIEW:-1}" = "0" ] && exit 0
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+APP_DIR="."
+
+# The whole repo is the app; only review when there are staged changes.
+if [ -z "$(git diff --cached --name-only)" ]; then
+  exit 0
+fi
+
+if ! command -v claude >/dev/null 2>&1; then
+  echo "[spatial-review] claude CLI not found; skipping review (commit allowed)."
+  exit 0
+fi
+
+# Review the staged content only (what will actually be committed).
+DIFF="$(git diff --cached)"
+[ -z "$DIFF" ] && exit 0
+
+echo "[spatial-review] Reviewing staged changes ..."
+
+PROMPT="Follow the reviewer instructions in AGENTS.md. Review ONLY the STAGED diff
+below. Read any files you need for context. Report severity-ranked findings with file:line and
+suggested fixes.
+
+After the findings, output on the VERY LAST line exactly one of:
+  VERDICT: BLOCK   — if there is one or more Critical or High severity finding
+  VERDICT: PASS    — otherwise (no findings, or only Medium/Low)
+Nothing after that line.
+
+=== STAGED DIFF ===
+$DIFF"
+
+OUT=".last-review.md"
+cd "$REPO_ROOT"
+
+if ! echo "$PROMPT" | claude -p \
+      --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git show:*)" \
+      > "$OUT" 2>/dev/null; then
+  echo "[spatial-review] review process failed; commit allowed. See $OUT"
+  exit 0
+fi
+
+cat "$OUT"
+echo
+
+if grep -qE '^VERDICT:[[:space:]]*BLOCK' "$OUT"; then
+  echo "[spatial-review] BLOCKED: Critical/High issues found (full report: $OUT)."
+  echo "  Fix them, or bypass with:  SPATIAL_REVIEW=0 git commit ...   (or  git commit --no-verify)"
+  exit 1
+fi
+
+echo "[spatial-review] PASS (report: $OUT)"
+exit 0

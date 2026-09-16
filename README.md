@@ -10,6 +10,23 @@ A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial da
   <img src="./docs/images/single-tissue-page.png" alt="Single-tissue page" width="49%" />
 </p>
 
+## Contents
+
+- [Quick start](#quick-start)
+- [Repository layout](#repository-layout)
+- [Get data](#get-data)
+  - [Regenerate only the tissue manifest](#regenerate-only-the-tissue-manifest)
+- [Converting a tissue, with aligned post-Xenium imaging](#converting-a-tissue-with-aligned-post-xenium-imaging-convert_tissuepy)
+  - [Customizing the tissue manifest](#customizing-the-tissue-manifest)
+- [Local development (hot reload)](#local-development-hot-reload)
+- [Build Docker image](#build-docker-image)
+- [Iframe testing (mimic public-facing app)](#iframe-testing-mimic-public-facing-app)
+- [Testing](#testing)
+- [Contributing](#contributing)
+- [License and citation](#license-and-citation)
+- [Versions](#versions)
+
+
 ## Quick start
 
 Prerequisites: [Bun](https://bun.sh). (Also [Docker](https://docs.docker.com/get-docker/)
@@ -24,7 +41,7 @@ DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```
 
 That serves the app at `http://localhost:3000/` against the small synthetic
-dataset committed in this repo — no real data needed. To view real data,
+dataset committed in this repo. To view real data,
 prepare it with the pipeline below and point `DATA_DIR` at the resulting
 `*_app_ready` directory.
 
@@ -322,7 +339,7 @@ data handy, use the committed synthetic dataset
 > shipping, still verify with the real Docker build below, since that's what runs
 > in production.
 
-## Build Docker image  
+## Build Docker image
 
 ```bash
 docker build -t spatial-app .

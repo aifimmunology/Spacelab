@@ -48,51 +48,28 @@ Unit tests are colocated with the code (`src/**/*.test.ts`).
 
 ## Get data
 
-There are currently three supported data types: Xenium, Atera, and CellDIVE. 
-Data are prepared with `data/prep_xenium_data.py` for Xenium and Atera data and `data/prep_cell_dive_data.py` for CellDIVE data.
-To process a whole tissue set in one go, see [Converting a tissue](#converting-a-tissue-with-aligned-post-xenium-imaging-convert_tissuepy) below — `convert_tissue.py` handles one tissue or many, and is the only entry point.
-These will convert the data into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to `spatial-viz-tmp_app_ready/` (paths like `/home/workspace/...` in the examples below refer to the working directory of a HISE IDE, not this repository).
+Three data types are supported. **Xenium and Atera data are converted with
+`batch_pipeline/convert_tissue.py`** — that is the one entry point, for a single
+tissue or a whole set; see [Converting a tissue](#converting-a-tissue-with-aligned-post-xenium-imaging-convert_tissuepy)
+below. CellDIVE data uses `data/prep_cell_dive_data.py`.
 
-There are two ways to provide input, plus a manifest-only mode.
+Conversion writes the OME-Zarr + cells/transcripts format the app reads, plus a
+`tissue-set-manifest.json` describing each tissue, into `<output>_app_ready/`.
 
-### Option 1: From a HISE IDE, by UUID (recommended)
-Pass one or more `xenium-ranger-output` file UUIDs. The CellCharter, gene panel, and label files are fetched automatically from HISE based on the UUIDs.
-```bash
-python ./data/prep_xenium_data.py -u <uuid> [<uuid> ...] [-m sample.visitName sample.cohort]
-```
+`data/prep_xenium_data.py` and `batch_pipeline/merge_post_xenium.py` are the two
+halves `convert_tissue.py` drives — cells/transcripts and the image respectively.
+Both can be run directly when debugging one stage, but neither is the supported
+way to convert a tissue, and running prep alone leaves the tissue with no image.
 
-### Option 2: From local directories
-Point at local Xenium run output directories. This mode requires the supporting files to be supplied explicitly.
-```bash
-python ./data/prep_xenium_data.py \
-  -d /path/to/run1 [/path/to/run2 ...] \
-  -t TIS-001 [TIS-002 ...] \
-  -a /path/to/combined.h5ad \
-  -g /path/to/run1_gene_panel.json [...] \
-  -l /path/to/labels.csv=cell_id
-```
-
-You can also follow `data/upload_files_deploy_app.ipynb` for uploading prepared outputs and deploying the app.
+You can follow `data/upload_files_deploy_app.ipynb` to upload prepared outputs and
+deploy the app.
 
 ### Regenerate only the tissue manifest
-Rebuild `tissue-set-manifest.json` from an already-processed output directory — no data conversion or other writes:
+Rebuild `tissue-set-manifest.json` from an already-processed output directory — no
+data conversion or other writes:
 ```bash
-python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app_ready [-m sample.visitName]
+python ./data/prep_xenium_data.py --manifest /path/to/spatial-viz-tmp_app_ready [-m sample.visitName]
 ```
-
-### Arguments
-| Flag | Description |
-| --- | --- |
-| `-u`, `--uuids` | HISE file UUIDs of `xenium-ranger-output` runs. Supporting files are fetched automatically. Mutually exclusive with `-d`/`-t`/`-a`/`-l`/`-g`. |
-| `-d`, `--dirs` | Local directories containing Xenium run output. Requires `-t`, `-a`, `-l`, and `-g`. |
-| `-t`, `--tissue-ids` | Tissue / batch IDs (used as the displayed tissue ID). |
-| `-a`, `--anndata` | Path to a single AnnData object (`.h5ad`) containing all tissues. Split into per-tissue objects by the `sample` obs column (one unique sample id per input dir, equal to its tissue ID) and mapped to each `-d`/`-u` input. |
-| `-g`, `--gene-panel` | Paths to gene panel JSON files. |
-| `-l`, `--cell-labels` | Path to a celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
-| `-m`, `--metadata` | Column names to expose as filter chips on the tissue selection page (e.g. `sample.visitName`). Resolved from HISE descriptors (`-u` runs) and/or from `--anndata` obs columns. |
-| `--cell-levels` | Cell hierarchy level names (e.g. `aifi_l1 aifi_l2 aifi_l3`); must exist in `--cell-labels`. |
-| `--manifest <dir>` | Regenerate only `tissue-set-manifest.json` from a processed directory; no conversion or other writes. |
-| `--test` | Run self-tests and exit. |
 
 **Next:** download the prepared `*_app_ready` data locally (and untar if needed).
 
@@ -201,7 +178,11 @@ Useful flags:
 | `--levels <n>` | How many pyramid levels to write (0 = all). |
 | `--skip-image` | Cells/transcripts only; leave the image untouched. |
 | `--force`, `--dry-run` | Re-run finished tissues / list what would run. |
-| `-a`, `-l`, `--cell-levels`, `-m` | Passed through to `prep_xenium_data.py`. |
+| `-a`, `--anndata` | A single `.h5ad` covering all tissues, split by its `sample` obs column (sample id == tissue id). Settable per tissue as `"anndata"` in a jobs file. |
+| `-l`, `--cell-labels` | A celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
+| `--cell-levels` | Cell hierarchy level names (e.g. `aifi_l1 aifi_l2 aifi_l3`); must exist in `--cell-labels`. |
+| `-m`, `--metadata` | `--anndata` obs columns to expose as filter chips on the tissue selection page. |
+| `--description` | Text shown on the tissue card. Settable per tissue in a jobs file. |
 
 Channel display metadata is handled for you: the first four morphology channels get
 the app's default palette, an RGB round keeps its natural red/green/blue so enabling

@@ -20,7 +20,7 @@ Output format follows --out:
               source pyramid, so nothing is ever held at full size and no
               intermediate TIFF or bioformats2raw pass is needed. Preferred.
   *.ome.tif   pyramidal OME-TIFF, via a (C, H, W) memmap on --tmpdir, for
-              feeding prep_xenium_data.py -i / bioformats2raw.
+              handing the merged image to other tools.
 
 Usage
 -----

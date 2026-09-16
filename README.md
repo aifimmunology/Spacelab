@@ -40,7 +40,7 @@ spatial-data-explorer/
 ├── data/                # Python data-prep scripts (Xenium, Atera, CellDIVE)
 ├── batch_pipeline/      # tissue conversion + post-Xenium alignment, single or batch
 ├── tests/               # server tests, e2e suite, Python tests, synthetic fixture
-├── dev/                 # internal dev utilities (HISE end-to-end test, iframe harness)
+├── dev/                 # internal dev utilities (iframe harness)
 └── docs/                # images and docs assets
 ```
 
@@ -50,7 +50,7 @@ Unit tests are colocated with the code (`src/**/*.test.ts`).
 
 There are currently three supported data types: Xenium, Atera, and CellDIVE. 
 Data are prepared with `data/prep_xenium_data.py` for Xenium and Atera data and `data/prep_cell_dive_data.py` for CellDIVE data.
-To process a whole tissue set in one go, see [Batch processing pipeline](#batch-processing-pipeline-run_pipelinepy) below.
+To process a whole tissue set in one go, see [Converting a tissue](#converting-a-tissue-with-aligned-post-xenium-imaging-convert_tissuepy) below — `convert_tissue.py` handles one tissue or many, and is the only entry point.
 These will convert the data into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to `spatial-viz-tmp_app_ready/` (paths like `/home/workspace/...` in the examples below refer to the working directory of a HISE IDE, not this repository).
 
 There are two ways to provide input, plus a manifest-only mode.
@@ -89,10 +89,8 @@ python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app
 | `-a`, `--anndata` | Path to a single AnnData object (`.h5ad`) containing all tissues. Split into per-tissue objects by the `sample` obs column (one unique sample id per input dir, equal to its tissue ID) and mapped to each `-d`/`-u` input. |
 | `-g`, `--gene-panel` | Paths to gene panel JSON files. |
 | `-l`, `--cell-labels` | Path to a celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
-| `-i`, `--ome-tiff-image` | Paths to custom OME-TIFF images (overrides auto-discovery). |
 | `-m`, `--metadata` | Column names to expose as filter chips on the tissue selection page (e.g. `sample.visitName`). Resolved from HISE descriptors (`-u` runs) and/or from `--anndata` obs columns. |
 | `--cell-levels` | Cell hierarchy level names (e.g. `aifi_l1 aifi_l2 aifi_l3`); must exist in `--cell-labels`. |
-| `--skip-tiff-processing` | Skip OME-TIFF → OME-Zarr conversion (use when images are already processed). |
 | `--manifest <dir>` | Regenerate only `tissue-set-manifest.json` from a processed directory; no conversion or other writes. |
 | `--test` | Run self-tests and exit. |
 
@@ -214,97 +212,12 @@ would move the neutral white point and oversaturate the tissue.
 Note the app shows at most `MAX_ACTIVE_CHANNELS` (6) channels at once, so a
 true-colour H&E round leaves room for three markers alongside it.
 
-`merge_post_xenium.py` can also be run on its own, e.g. to write a merged
-pyramidal OME-TIFF for `prep_xenium_data.py -i` / `bioformats2raw` instead of a
-zarr — pass `--out <name>.ome.tif`. `--out <name>.zarr` selects the direct
-OME-Zarr path, which needs no full-size intermediate.
-
-## Batch processing pipeline (`run_pipeline.py`)
-
-`batch_pipeline/run_pipeline.py` orchestrates prep for a whole tissue set (built for
-the 41-tissue LN_Aging Xenium run). Per tissue it: untars the Xenium bundle into
-`staging/`, merges any post-Xenium imaging rounds onto the morphology OME-TIFF
-(`batch_pipeline/merge_post_xenium.py`), runs `data/prep_xenium_data.py`, folds the
-result into a master `tissue-set-manifest.json` (enriched with subject metadata
-from the batch ledger), then cleans up. It is resumable: per-tissue status lives
-in `pipeline_state.json` and finished tissues are skipped on re-run.
-
-All inputs and outputs live in a **data root** directory — by default the
-current working directory, or pass `--data-root`. Expected layout:
-
-```
-data_root/
-├── adata_06112026.h5ad          # combined AnnData; obs['sample'] holds tissue IDs
-├── batch-ledger.csv             # tissue ID -> Xenium tar on GCS FUSE + subject metadata 
-├── ome_tif/                     # post-Xenium round OME-TIFFs (optional)
-├── alignment_matix/             # Xenium Explorer alignment matrices per round (optional)
-├── processing_manifest.json     # written by batch_pipeline/build_manifest.py (step 1)
-├── pipeline_state.json          # resume state (written by the pipeline)
-├── staging/  merged_tifs/  logs/  # scratch + per-tissue logs (managed by the pipeline)
-└── data_app_ready/              # final per-tissue zarrs + tissue-set-manifest.json
-```
-
-The `batch-ledger.csv` is generated from 
-```
-descriptors_res = hp.get_file_descriptors(
-    query_dict={'fileType': ['xenium-ranger-output'], 'batchID':batchIDs}
-)
-df = descriptors_res['descriptors']
-```
-
-Run it:
-
-```bash
-cd /path/to/data_root
-
-# 1. build the per-tissue manifest (joins h5ad samples <-> ledger tars <-> rounds <-> matrices)
-#    --additional-imaging / --alignment-matrix are optional; omit them for tissues
-#    with no post-Xenium imaging to align.
-#    --tif-regex / --ch-regex override the default OME-TIFF filename patterns; a custom
-#    --tif-regex must capture the tissue ID (group 1) and round number (group 2) and
-#    expose named groups 'variant' and 'copy'.
-#    Alignment matrices are scale-checked against the pixel-size ratio between each
-#    round's OME-TIFF (PhysicalSizeX, read from the file) and the Xenium morphology
-#    image (--xenium-pixel-um, default 0.2125); --matrix-scale-tol sets the allowed
-#    relative deviation (default 0.05). Rounds whose OME-TIFF lacks PhysicalSizeX are
-#    still emitted, with a warning that the scale check was skipped.
-python /path/to/spatial-data-explorer/batch_pipeline/build_manifest.py \
-    --anndata adata_06112026.h5ad \
-    --ledger batch-ledger.csv \
-    --gcs-base /home/workspace/input/2141979726/LN_Aging \
-    --additional-imaging ome_tif/ \
-    --alignment-matrix alignment_matix/ \
-    --output processing_manifest.json
-
-# 2. review what would run, then process everything not yet done
-python /path/to/spatial-data-explorer/batch_pipeline/run_pipeline.py --dry-run
-python /path/to/spatial-data-explorer/batch_pipeline/run_pipeline.py
-```
-
-Useful flags:
-
-| Flag | Description |
-| --- | --- |
-| `--data-root <dir>` | Data root (default: current directory). |
-| `--tissues TIS... ` | Only run the listed tissue IDs. |
-| `--dry-run` | List pending tissues (size, rounds) without processing. |
-| `--force` | Re-run tissues already marked done. |
-| `--keep-staging` | Keep the extracted tar in `staging/` after prep (post-mortems). |
-| `--keep-merged` | Keep `merged_tifs/*.ome.tif` after prep. |
-| `--merge-level <n>` | Pyramid level for the post-Xenium merge (0 = full resolution). |
-| `--invert NAME` | Invert this round in every tissue (brightfield/H&E); per-tissue rounds can also carry `"invert": true`. |
-
-Progress prints to stdout; each tissue also logs to `logs/<TIS>.log`. A failed
-tissue is recorded in `pipeline_state.json` and does not stop the rest of the run.
-
-To spot-check alignment of merged post-Xenium rounds:
-
-```bash
-python /path/to/spatial-data-explorer/batch_pipeline/qc_alignment.py merged_tifs/<TIS>_merged.ome.tif
-```
-
-which prints a DAPI-vs-DAPI Pearson r per round and writes overlay PNGs to
-`qc/` in the current directory (run with `--keep-merged` to retain the inputs).
+`merge_post_xenium.py` can also be run on its own. `--out <name>.zarr` writes
+the OME-Zarr the app reads directly, building each pyramid level from the
+matching source level so nothing is ever held at full size — this is what
+`convert_tissue.py` uses. `--out <name>.ome.tif` writes a pyramidal OME-TIFF
+instead, via a full-size intermediate on `--tmpdir`, for handing the merged
+image to other tools.
 
 ### Customizing the tissue manifest
 `tissue-set-manifest.json` is keyed by dataset UUID, one entry per tissue. After

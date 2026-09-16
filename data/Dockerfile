@@ -54,7 +54,7 @@ RUN conda create -y -p "$CONDA_ENV" --override-channels -c conda-forge -c ome py
   && conda clean -afy
 
 # Python dependencies. Critical pins are flagged in the user spec; the rest are
-# transitive runtime imports used by prep_xenium_data.py / omeconvert.py.
+# transitive runtime imports used by prep_xenium_data.py.
 # numcodecs is pinned because zarr 2.13.6 imports cbuffer_sizes/cbuffer_metainfo
 # from numcodecs.blosc, which numcodecs >=0.16 removed; 0.15.1 is the newest that
 # still exports them and ships a cp313 wheel.
@@ -76,9 +76,8 @@ RUN pip install --no-cache-dir \
 
 WORKDIR /app
 
-# omeconvert.py is invoked as `python omeconvert.py ...` from the working dir,
 # so both scripts must live together in WORKDIR.
-COPY prep_xenium_data.py xenium_utils.py omeconvert.py ./
+COPY prep_xenium_data.py xenium_utils.py make_classic_inputs.py ./
 COPY entrypoint.sh ./
 RUN chmod +x ./entrypoint.sh
 

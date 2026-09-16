@@ -4,7 +4,7 @@ images -- into an app-ready tissue.
 
 Does what used to be four manual steps:
 
-  1. prep_xenium_data.py --skip-tiff-processing   cells + transcripts + manifest
+  1. prep_xenium_data.py                          cells + transcripts + manifest
   2. merge_post_xenium.py --out <uuid>.zarr       morphology + warped rounds,
                                                   straight into the OME-Zarr the
                                                   app reads (no intermediate
@@ -453,8 +453,7 @@ def convert(job, a, app_ready, log_dir):
         os.path.join(app_ready, "tissue-set-manifest.json"), {})
 
     # 1. cells + transcripts (the image is written separately, in step 2)
-    cmd = [sys.executable, PREP, "-d", xdir, "-t", tis, "-o", a.output,
-           "--skip-tiff-processing"]
+    cmd = [sys.executable, PREP, "-d", xdir, "-t", tis, "-o", a.output]
     if job.get("description") or a.description:
         cmd += ["--description", job.get("description") or a.description]
     for flag, val in (("-a", job.get("anndata") or a.anndata),

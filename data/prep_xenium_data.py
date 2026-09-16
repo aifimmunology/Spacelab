@@ -10,21 +10,15 @@ import re
 import shutil
 import subprocess
 import uuid as uuid_lib
-import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-import dask
-import dask.array as da
-import imagecodecs
 import numcodecs
 import numpy as np
 import pandas as pd
 import requests
 import scanpy as sc
 import scipy.sparse
-import tifffile
 import zarr
-from ome_types import from_xml
 from PIL import Image
 
 from xenium_utils import (
@@ -733,488 +727,6 @@ def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcr
 
 
 
-def merge_multiple_ome_tiffs_in_memory(file_paths: list, output_path: str):
-    if not file_paths:
-        print("Error: No files provided to merge.")
-        return
-
-    print(f"Preparing to merge {len(file_paths)} files entirely in RAM...")
-
-    arrays_in_memory = []
-    master_ome = None
-
-    # --- 1. LOAD THE FILES & FILTER METADATA ---
-    for idx, path in enumerate(file_paths):
-        filename = os.path.basename(path)
-        print(f"  [{idx + 1}/{len(file_paths)}] Loading {filename}...")
-        
-        # 1A. Load the physical pixel data
-        img_array = tifffile.imread(path, series=0, level=0)
-        
-        # Ensure consistent shape format: (Channels, Y, X)
-        if img_array.ndim == 2:
-            img_array = img_array[np.newaxis, :, :]
-            
-        c_phys = img_array.shape[0]
-        arrays_in_memory.append(img_array)
-
-        # 1B. Load the OME-XML metadata
-        with tifffile.TiffFile(path) as tif:
-            current_ome = from_xml(tif.ome_metadata)
-
-        c_xml = len(current_ome.images[0].pixels.channels)
-        
-        # 1C. Filter XML channels to match physical channels
-        channels_to_add = []
-        if c_phys == c_xml:
-            # File perfectly matches its XML (e.g., File 5)
-            channels_to_add = current_ome.images[0].pixels.channels
-        else:
-            # Multi-file series (XML has more channels than this physical file)
-            matched_c_indices = []
-            
-            # Search the TiffData tags to find which 'FirstC' belongs to this specific file
-            for tiff_data in current_ome.images[0].pixels.tiff_data_blocks:
-                if tiff_data.uuid and tiff_data.uuid.file_name == filename:
-                    # tiff_data.first_c tells us the exact channel index in the XML
-                    matched_c_indices.append(tiff_data.first_c)
-            
-            # Fallback if filename matching fails
-            if not matched_c_indices:
-                matched_c_indices = list(range(c_phys))
-            
-            # Extract ONLY the matched channels
-            for c_idx in matched_c_indices[:c_phys]:
-                channels_to_add.append(current_ome.images[0].pixels.channels[c_idx])
-
-        # 1D. Splice into Master OME
-        if idx == 0:
-            master_ome = current_ome
-            # Restrict master to ONLY the channels physically present in the first file
-            master_ome.images[0].pixels.channels = channels_to_add
-        else:
-            # Append the exact physical channels
-            master_ome.images[0].pixels.channels.extend(channels_to_add)
-            
-            # Merge structured annotations (MapAnnotations), avoiding duplicates
-            if current_ome.structured_annotations:
-                if not master_ome.structured_annotations:
-                    master_ome.structured_annotations = current_ome.structured_annotations
-                else:
-                    existing_ids = {ann.id for ann in master_ome.structured_annotations}
-                    for ann in current_ome.structured_annotations:
-                        if ann.id not in existing_ids:
-                            master_ome.structured_annotations.append(ann)
-
-    # Update the master channel count to reflect the true combined total
-    master_ome.images[0].pixels.size_c = len(master_ome.images[0].pixels.channels)
-
-
-    # --- 2. PADDING LOGIC (NumPy) ---
-    print("\nAligning spatial dimensions...")
-    max_y = max(arr.shape[1] for arr in arrays_in_memory)
-    max_x = max(arr.shape[2] for arr in arrays_in_memory)
-    
-    print(f"Target Canvas Size: Y={max_y}, X={max_x}")
-    
-    aligned_arrays = []
-    for idx, arr in enumerate(arrays_in_memory):
-        pad_y = max_y - arr.shape[1]
-        pad_x = max_x - arr.shape[2]
-        
-        if pad_y > 0 or pad_x > 0:
-            print(f"  Padding Image {idx+1} with {pad_y} Y-pixels and {pad_x} X-pixels...")
-            padded_arr = np.pad(arr, ((0, 0), (0, pad_y), (0, pad_x)), mode='constant', constant_values=0)
-            aligned_arrays.append(padded_arr)
-        else:
-            aligned_arrays.append(arr)
-
-
-    # --- 3. CONCATENATE & SAVE ---
-    print("\nConcatenating numpy arrays in memory...")
-    merged_array = np.concatenate(aligned_arrays, axis=0)
-    print(f"Final Merged Shape: {merged_array.shape}")
-
-    print(f"Writing merged data to {output_path}...")
-    tifffile.imwrite(
-        output_path,
-        merged_array,
-        description=master_ome.to_xml().encode('utf-8'),
-        bigtiff=True,
-        tile=(512, 512)
-    )
-        
-    print("\nMerge successfully completed!")
-
-
-
-def _count_corrupt_tiles(path):
-    """
-    Decode every JPEG-2000 tile in the full-resolution IFD(s) of a single
-    morphology channel file and count how many fail to decode.
- 
-    Opened with is_ome=False on purpose: that reads THIS file's own tiles
-    instead of triggering tifffile's multi-file OME assembly (which would
-    re-fail on the whole set). Returns (n_bad, n_total).
-    """
-    n_bad = 0
-    n_total = 0
-    with tifffile.TiffFile(path, is_ome=False) as tif:
-        fh = tif.filehandle
-        for page in tif.pages:
-            offsets = page.dataoffsets or ()
-            counts = page.databytecounts or ()
-            for off, cnt in zip(offsets, counts):
-                n_total += 1
-                fh.seek(off)
-                buf = fh.read(cnt)
-                try:
-                    imagecodecs.jpeg2k_decode(buf)
-                except Exception:
-                    n_bad += 1
-    return n_bad, n_total
- 
- 
-def _read_channel_names(channel_paths):
-    """
-    Pull per-channel display names from the master OME-XML (embedded in each
-    morphology file). Falls back to 'Channel N'. Returned list is aligned to
-    channel_paths order.
-    """
-    names = []
-    try:
-        with tifffile.TiffFile(channel_paths[0]) as tif:
-            xml = tif.ome_metadata
-        if xml:
-            root = ET.fromstring(xml)
-            ns = {'ome': 'http://www.openmicroscopy.org/Schemas/OME/2016-06'}
-            for ch in root.findall('.//ome:Channel', ns):
-                names.append(ch.attrib.get('Name') or ch.attrib.get('ID'))
-    except Exception:
-        names = []
-    while len(names) < len(channel_paths):
-        names.append(f"Channel {len(names)}")
-    return names[:len(channel_paths)]
- 
- 
-def process_image_and_metadata_xoa_3(uuid: str, morphology_dir: str, target_dir: str):
-    """
-    Validate morphology_focus_0000..000N, drop any channel with corrupt tiles,
-    merge the survivors into a single OME-TIFF, and convert to OME-Zarr.
- 
-    `morphology_dir` is the directory containing the
-    morphology_focus_*.ome.tif channel files.
-    """
-    if not morphology_dir or not os.path.isdir(morphology_dir):
-        logger.error(f"[{uuid}] morphology dir missing: {morphology_dir}")
-        return
- 
-    channel_paths = sorted(glob.glob(
-        os.path.join(morphology_dir, "morphology_focus_*.ome.tif")
-    ))
-    if not channel_paths:
-        logger.error(f"[{uuid}] no morphology_focus_*.ome.tif in {morphology_dir}")
-        return
- 
-    all_names = _read_channel_names(channel_paths)
- 
-    # 0. VALIDATE EACH CHANNEL — exclude any that has even one corrupt tile
-    good_paths = []
-    good_names = []
-    for idx, p in enumerate(channel_paths):
-        try:
-            n_bad, n_total = _count_corrupt_tiles(p)
-        except Exception as e:
-            logger.error(f"[{uuid}] could not validate {os.path.basename(p)}: {e}")
-            continue
-        if n_bad == 0:
-            good_paths.append(p)
-            good_names.append(all_names[idx] if idx < len(all_names) else f"Channel {idx}")
-            logger.info(f"[{uuid}] channel {idx} OK ({n_total} tiles): {os.path.basename(p)}")
-        else:
-            logger.warning(
-                f"[{uuid}] EXCLUDING channel {idx} — {n_bad}/{n_total} corrupt tiles: "
-                f"{os.path.basename(p)}"
-            )
- 
-    if not good_paths:
-        logger.error(f"[{uuid}] no intact channels — aborting")
-        return
-    logger.info(f"[{uuid}] keeping {len(good_paths)}/{len(channel_paths)} channels: {good_names}")
- 
-    # 1. THUMBNAILS (intact channels only)
-    thumbs = []
-    vmaxes = []
-    step = 50
- 
-    def get_vmax(thumb_array):
-        if thumb_array.size == 0:
-            return 1.0
-        try:
-            vmax = np.percentile(thumb_array, 99.5)
-        except Exception:
-            vmax = 0.0
-        # Hard failsafe to prevent Viv WebGL from crashing via division by zero
-        if pd.isna(vmax) or vmax <= 0:
-            try:
-                vmax = np.max(thumb_array)
-            except Exception:
-                vmax = 1.0
-        return vmax if (not pd.isna(vmax) and vmax > 0) else 1.0
- 
-    try:
-        for i, p in enumerate(good_paths):
-            logger.info(f"[{uuid}]   Thumbnailing channel {i} ({good_names[i]})...")
-            with tifffile.TiffFile(p, is_ome=False) as tif:
-                series = tif.series[0]
-                img = da.from_delayed(
-                    dask.delayed(series.asarray)(),
-                    shape=series.shape,
-                    dtype=series.dtype,
-                )
-                img2d = img if img.ndim == 2 else img.reshape(series.shape[-2], series.shape[-1])
-                thumb = img2d[::step, ::step].compute()
-            thumbs.append(thumb)
-            vmaxes.append(get_vmax(thumb))
-    except Exception as e:
-        logger.error(f"[{uuid}] Failed to build thumbnails: {e}")
-        return
- 
-    # 2. GENERATE THUMBNAIL PNG
-    thumb_img = None
-    if thumbs:
-        try:
-            height, width = thumbs[0].shape
-            base_rgb = np.zeros((height, width, 3), dtype=np.float32)
- 
-            if len(thumbs) > 0:
-                base_rgb[:, :, 2] = np.clip(thumbs[0] / vmaxes[0], 0, 1)  # Blue
-            if len(thumbs) > 1:
-                base_rgb[:, :, 1] = np.clip(thumbs[1] / vmaxes[1], 0, 1)  # Green
-            if len(thumbs) > 2:
-                red_sum = np.zeros((height, width), dtype=np.float32)
-                red_vmax_sum = 0
-                for i in range(2, len(thumbs)):
-                    red_sum += thumbs[i]
-                    red_vmax_sum += vmaxes[i]
-                red_vmax = red_vmax_sum / (len(thumbs) - 2) if (len(thumbs) - 2) > 0 else 1
-                base_rgb[:, :, 0] = np.clip(red_sum / red_vmax, 0, 1)  # Red
- 
-            final_uint8 = (base_rgb * 255).astype(np.uint8)
-            thumb_img = Image.fromarray(final_uint8)
-        except Exception as e:
-            logger.warning(f"[{uuid}] Failed to generate colorful thumbnail: {e}")
- 
-    # 3. CHANNEL NAMES come from the validated set
-    channel_names = good_names
- 
-    # 4. MERGE INTACT CHANNELS INTO ONE OME-TIFF (one channel at a time = low memory)
-    merged_path = os.path.join(target_dir, f"{uuid}-merged.ome.tif")
-    if os.path.exists(merged_path):
-        try:
-            os.remove(merged_path)
-        except Exception as e:
-            logger.warning(f"[{uuid}] could not remove stale merged file: {e}")
- 
-    with tifffile.TiffFile(good_paths[0], is_ome=False) as tif:
-        s0 = tif.series[0]
-        H, W = s0.shape[-2], s0.shape[-1]
-        merged_dtype = s0.dtype
- 
-    # Create an empty, memory-mapped, uncompressed OME-TIFF and fill it one
-    # channel at a time. This avoids tifffile's iterator-based write (which
-    # raised "generator raised StopIteration" from inside tifffile's own write
-    # machinery, not from our read) and keeps peak RAM at about one channel.
-    try:
-        merged = tifffile.memmap(
-            merged_path,
-            shape=(len(good_paths), H, W),
-            dtype=merged_dtype,
-            bigtiff=True,
-            ome=True,
-            photometric='minisblack',
-            metadata={'axes': 'CYX', 'Channel': {'Name': good_names}},
-        )
-        for n, p in enumerate(good_paths):
-            logger.info(f"[{uuid}]   Merging channel {n} ({good_names[n]})...")
-            with tifffile.TiffFile(p, is_ome=False) as tif:
-                arr = tif.series[0].asarray()
-            if arr.ndim != 2:
-                arr = np.squeeze(arr)
-            merged[n] = arr
-            del arr
-            merged.flush()
-        del merged
-    except Exception as e:
-        logger.error(f"[{uuid}] Failed to merge intact channels: {e}")
-        return
- 
-    source_file_path = merged_path
- 
-    # 5. RUN BIOFORMATS2RAW TO GENERATE ZARR PYRAMIDS
-    zarr_out = f"{uuid}-spatial-viz.zarr"
-    zarr_out_path = os.path.join(target_dir, zarr_out)
- 
-    if os.path.exists(zarr_out_path):
-        try:
-            shutil.rmtree(zarr_out_path)
-        except Exception as e:
-            logger.warning(f"Failed to clear existing OME-Zarr directory {zarr_out_path}: {e}")
- 
-    logger.info(f"[{uuid}] Starting bioformats2raw conversion...")
-    bash_script = f"""
-    cd "{target_dir}"
-    # point JNA at the conda env's lib (sibling of bioformats2raw's bin) so the
-    # native blosc library is found on any platform
-    export JAVA_OPTS="$JAVA_OPTS -Djna.library.path=$(dirname "$(dirname "$(command -v bioformats2raw)")")/lib"
-    bioformats2raw "{source_file_path}" {zarr_out} --max-workers 8 -p
-    """
-    try:
-        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
-    except subprocess.CalledProcessError as e:
-        logger.error(f"[{uuid}] bioformats2raw failed: {e}")
-        return
- 
-    if not os.path.exists(zarr_out_path):
-        logger.error(f"[{uuid}] bioformats2raw completed but output {zarr_out_path} not created!")
-        return
- 
-    # merged intermediate is no longer needed once the zarr exists
-    try:
-        os.remove(merged_path)
-    except Exception:
-        pass
- 
-    # 6. INJECT ZATTRS & THUMBNAIL
-    zattrs_path = os.path.join(zarr_out_path, "0", ".zattrs")
-    DEFAULT_HEX_COLORS = ["001AFF", "00FF00", "FF0000", "FFFF00", "00FFFF", "FF00FF"]
- 
-    if not os.path.exists(zattrs_path):
-        matches = glob.glob(os.path.join(zarr_out_path, "**", ".zattrs"), recursive=True)
-        if matches:
-            zattrs_path = matches[0]
-        else:
-            logger.error(f"[{uuid}] Could not find .zattrs in {zarr_out_path}")
-            return
- 
-    if os.path.exists(zattrs_path):
-        try:
-            with open(zattrs_path, "r") as f:
-                zattrs = json.load(f)
- 
-            omero_channels = []
-            for i in range(len(thumbs)):
-                hex_color = DEFAULT_HEX_COLORS[i % len(DEFAULT_HEX_COLORS)]
-                ch_name = channel_names[i] if i < len(channel_names) else f"Channel {i}"
-                win_end = float(vmaxes[i])
- 
-                omero_channels.append({
-                    "active": True,
-                    "coefficient": 1.0,
-                    "color": hex_color,
-                    "family": "linear",
-                    "inverted": False,
-                    "label": ch_name,
-                    "window": {"min": 0, "max": 20000, "start": 1, "end": win_end},
-                })
- 
-            zattrs["omero"] = {
-                "version": "0.4",
-                "name": "Tissue Image",
-                "channels": omero_channels,
-            }
- 
-            with open(zattrs_path, "w") as f:
-                json.dump(zattrs, f, indent=4)
- 
-            logger.info(f"[{uuid}] Successfully injected precision .zattrs metadata.")
- 
-            if thumb_img is not None:
-                thumb_path = os.path.join(zarr_out_path, "thumbnail.png")
-                max_dim = 512
-                if max(thumb_img.width, thumb_img.height) > max_dim:
-                    scale = max_dim / max(thumb_img.width, thumb_img.height)
-                    thumb_img = thumb_img.resize(
-                        (max(1, int(thumb_img.width * scale)), max(1, int(thumb_img.height * scale))),
-                        Image.LANCZOS,
-                    )
-                thumb_img.save(thumb_path)
- 
-            ome_dir = os.path.join(zarr_out_path, "OME")
-            if os.path.exists(ome_dir):
-                shutil.rmtree(ome_dir)
- 
-        except Exception as e:
-            logger.error(f"[{uuid}] Failed to inject metadata: {e}")
- 
- 
-
-
-
-def process_image_and_metadata_xoa_4_plus(uuid: str, source_file_path: str, target_dir: str, skip_omeconvert: bool = False):
-    """
-    For ome-tiff files from Xenium Onboard Analysis (XOA) >= v4.
-
-    Rewrites the OME-TIFF natively using OpenCV and tifffile,
-    then processes the rewritten file with bioformats2raw.
-
-    When skip_omeconvert is True (custom images passed via --ome-tiff-image),
-    the omeconvert.py rewrite is bypassed and bioformats2raw runs directly on
-    the source file. Custom images are not guaranteed to satisfy omeconvert.py's
-    assumptions (e.g. its pyramid downsampler only handles <=4 channels), so we
-    feed them to bioformats2raw as-is.
-    """
-    if not source_file_path or not os.path.exists(source_file_path):
-        logger.error(f"[{uuid}] Source path missing: {source_file_path}")
-        return
-
-    if skip_omeconvert:
-        logger.info(f"[{uuid}] Custom --ome-tiff-image: skipping omeconvert.py, using source file directly.")
-        merged_tiff = source_file_path
-    else:
-        logger.info(f"[{uuid}] Running omeconvert.py...")
-        omeconvert = os.path.join(os.path.dirname(os.path.abspath(__file__)), "omeconvert.py")
-        bash_script = f"python {omeconvert} {source_file_path}"
-        merged_tiff = source_file_path.replace('.ome.tif', '.ome.ome.tif') # this is what 10x names it. Not sure why
-
-        try:
-            subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
-            logger.info(f"[{uuid}] omeconvert.py channel merging complete!")
-        except subprocess.CalledProcessError as e:
-            logger.error(f"[{uuid}] omeconvert.py failed: {e}")
-
-    zarr_out = f"{uuid}-spatial-viz.zarr"
-
-    if not os.path.exists(merged_tiff):
-        logger.error(
-            f"[{uuid}] Converted image {merged_tiff} was not produced (see omeconvert.py "
-            f"error above); skipping bioformats2raw for this tissue."
-        )
-        return zarr_out
-
-    zarr_out_path = os.path.join(target_dir, zarr_out)
-    
-    if os.path.exists(zarr_out_path):
-        shutil.rmtree(zarr_out_path)
-
-    logger.info(f"[{uuid}] Running simple bioformats2raw conversion...")
-    bash_script = f"""
-    cd "{target_dir}"
-    # point JNA at the conda env's lib (sibling of bioformats2raw's bin) so the
-    # native blosc library is found on any platform
-    export JAVA_OPTS="$JAVA_OPTS -Djna.library.path=$(dirname "$(dirname "$(command -v bioformats2raw)")")/lib"
-    bioformats2raw "{merged_tiff}" {zarr_out} -p
-    """
-    
-    try:
-        subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
-        logger.info(f"[{uuid}] bioformats2raw conversion complete!")
-    except subprocess.CalledProcessError as e:
-        logger.error(f"[{uuid}] bioformats2raw failed: {e}")
-
-    return zarr_out
-
-
 def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
     """
     Updates the OME-Zarr .zattrs with new colors and data-driven contrast limits.
@@ -1890,9 +1402,7 @@ def main():
     parser.add_argument("-a", "--anndata", required=False, help="path to a single AnnData object (.h5ad) containing all tissues; split into per-tissue objects by the 'sample' obs column and mapped to each --dirs/--uuids input")
     parser.add_argument("-l", "--cell-labels", required=False, help="path to celltypist (or custom) CSV file in format /path/=cell_id")
     parser.add_argument("-g", "--gene-panel", nargs='+', required=False, help="list of paths to gene panel json files")
-    parser.add_argument("-i", "--ome-tiff-image", nargs='+', required=False, help="list of paths to custom ome-tiff images")
     parser.add_argument("-m", "--metadata", nargs='+', required=False, help="Column names from get_file_descriptors to filter on in tissue selection page")
-    parser.add_argument("--skip-tiff-processing", action='store_true', required=False, help="skips the processing of the ome-tiff images.  use if the images have already been processed")
     parser.add_argument("--cell-levels", nargs='+', required=False, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
     parser.add_argument("--manifest", required=False, help="path to an already-processed app-ready directory; regenerates ONLY tissue-set-manifest.json (no data conversion or other writes) and exits")
     parser.add_argument("--description", required=False, default="", help="optional description shown on every tissue card; if omitted, no description is shown")
@@ -2070,12 +1580,6 @@ def main():
             if args.gene_panel:
                 logger.info(f"Using gene_panel.json found in --dirs: {args.gene_panel}")
 
-        if args.ome_tiff_image:
-            for tiff_file in args.ome_tiff_image:
-                if not os.path.isfile(tiff_file):
-                    logger.error(f"OME-TIFF image file does not exist: '{tiff_file}'")
-                    return
-
         uuids = [str(uuid_lib.uuid4()) for _ in paths]
         additional_files_tissue_ids = args.tissue_ids
         # The combined AnnData object (--anndata) is handled separately (loaded
@@ -2237,12 +1741,6 @@ def main():
     
     
     for tis_idx, (tis, uuid) in enumerate(tis_to_uuid.items()):
-        # --ome-tiff-image is a list aligned by position with the tissues; pick
-        # this tissue's image (a single path), not the whole list, so it can be
-        # consumed directly downstream.
-        tissue_ome_tiff = None
-        if args.ome_tiff_image and tis_idx < len(args.ome_tiff_image):
-            tissue_ome_tiff = args.ome_tiff_image[tis_idx]
         base_config['tissues'].append(
             {
                 "uuid": uuid,
@@ -2253,37 +1751,12 @@ def main():
                 "input_dir": os.path.join(base_dir, uuid) if args.uuids else uuid_to_dir[uuid],
                 "labels": os.path.join(base_dir, uuid, "custom_labels.csv") + "=cell_id",
                 "cell_levels": args.cell_levels,
-                "ome_tiff_image": tissue_ome_tiff
             }
         )
     
     
     
     os.makedirs(base_config['output_dir'], exist_ok=True)
-
-    # Check if we will need bioformats2raw
-    needs_bioformats = False
-    if not args.skip_tiff_processing:
-        if args.ome_tiff_image:
-            needs_bioformats = True
-        else:
-            for tissue in base_config.get('tissues', []):
-                input_dir = tissue.get("input_dir")
-                if input_dir and os.path.exists(input_dir):
-                    matches = glob.glob(os.path.join(input_dir, "**", "morphology.ome.tif"), recursive=True)
-                    if matches:
-                        needs_bioformats = True
-                        break
-
-    if needs_bioformats:
-        bash_script = """
-        bioformats2raw --help >/dev/null
-        """
-        try:
-            subprocess.run(bash_script, shell=True, check=True, executable='/bin/bash')
-        except subprocess.CalledProcessError:
-            logger.error("Need to install bioformats2raw. Run `$ conda install -c ome bioformats2raw`")
-            return
 
     output_dir = base_config["output_dir"]
     os.makedirs(output_dir, exist_ok=True)
@@ -2328,16 +1801,6 @@ def main():
         cells_zarr = tissue.get("cells_zarr") or find_file(input_dir, "cells.zarr.zip")
         transcripts_pq = tissue.get("transcripts_parquet") or find_file(input_dir, "transcripts.parquet")
         transcripts_zarr = tissue.get("transcripts_zarr_zip") or find_file(input_dir, "transcripts.zarr.zip")
-        # Prefer an explicit --ome-tiff-image (stored per tissue as "ome_tiff_image";
-        # "ome_tiff" kept as a legacy alias). Otherwise auto-discover under
-        # morphology_focus/: try the pre-v4 multi-file "*0000*" name first, then
-        # fall back to the XOA v4+ single-file "morphology_focus.ome.tif".
-        ome_tiff = (
-            tissue.get("ome_tiff_image")
-            or tissue.get("ome_tiff")
-            or find_file(os.path.join(input_dir, 'morphology_focus/'), "*0000*.ome.tif*")
-            or find_file(os.path.join(input_dir, 'morphology_focus/'), "*.ome.tif*")
-        )
         gene_panel = tissue.get("gene_panel") or find_file(input_dir, "gene_panel.json")
 
         # Prefer the merged custom_labels.csv (cellcharter obs + celltypist
@@ -2372,35 +1835,12 @@ def main():
                     e,
                 )
 
-        # process image first to create the master directory
+        # The image is written separately by batch_pipeline/merge_post_xenium.py,
+        # which builds each pyramid level from the matching source level instead
+        # of loading a whole level into RAM. Just make the directory so the
+        # cells/transcripts writers below have somewhere to go.
         master_zarr_dir = os.path.join(output_dir, f"{uuid}-spatial-viz.zarr")
-        
-        if ome_tiff and not args.skip_tiff_processing:
-            logger.info(f'>>> Converting {ome_tiff} <<< ')
-            if ome_tiff.endswith('morphology_focus_0000.ome.tif'):
-                logger.info('>>>>>>>>>> RUNNING XOA LEGACY CODE (BEFORE v4)')
-                morphology_dir = os.path.dirname(ome_tiff)
-                zarr_out = process_image_and_metadata_xoa_3(uuid, morphology_dir, output_dir)
-
-            else:
-                logger.info('>>>>>>>>>> RUNNING CODE FOR XOA v4+')
-                # Custom images supplied via --ome-tiff-image (stored per tissue
-                # under "ome_tiff_image") bypass omeconvert.py and go straight to
-                # bioformats2raw; auto-discovered morphology images still convert.
-                skip_omeconvert = bool(tissue.get("ome_tiff_image"))
-                zarr_out = process_image_and_metadata_xoa_4_plus(uuid, ome_tiff, output_dir, skip_omeconvert=skip_omeconvert)
-                finalize_zarr_metadata_and_thumbnail(os.path.join(output_dir, zarr_out))
-        else:
-            # Failsafe: if there is no image, create the directory so cells/transcripts don't crash
-            if args.skip_tiff_processing:
-                logger.info(f"[{uuid}] Skipping TIFF processing (--skip-tiff-processing).")
-            else:
-                logger.warning(
-                    f"[{uuid}] No OME-TIFF image found (no --ome-tiff-image and nothing "
-                    f"matching under {os.path.join(input_dir, 'morphology_focus/')}); "
-                    f"skipping image conversion."
-                )
-            os.makedirs(master_zarr_dir, exist_ok=True)
+        os.makedirs(master_zarr_dir, exist_ok=True)
 
         n_cells = 0
 

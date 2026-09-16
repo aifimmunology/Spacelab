@@ -11,7 +11,7 @@ import convert_tissue as ct
 
 def single_tissue_args(**kw):
     base = dict(jobs=None, xenium_dir=None, tissue_id=None, rounds=[], invert=[],
-                description="")
+                description="", discover=None, matrix_pattern=[])
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -31,9 +31,12 @@ class TestRoundArgs:
         assert spec == "HE=/t/he.ome.tif=/m/he.csv"
         assert invert is True
 
-    def test_requires_at_least_one_matrix(self):
-        with pytest.raises(SystemExit):
-            ct.round_args({"name": "T1", "tif": "/t/T1.ome.tif"})
+    def test_a_round_with_no_matrix_is_already_aligned(self):
+        """No matrix means the round is already on the morphology pixel grid;
+        the merge resamples it through the identity rather than refusing it."""
+        spec, invert = ct.round_args({"name": "T1", "tif": "/t/T1.ome.tif"})
+        assert spec == "T1=/t/T1.ome.tif"
+        assert invert is False
 
 
 class TestLoadJobs:

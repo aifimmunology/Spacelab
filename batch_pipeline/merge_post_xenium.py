@@ -68,32 +68,50 @@ N_ACTIVE = 4
 
 # --------------------------------------------------------------------------- IO
 
-def morph_sources(morph_dir):
-    """Morphology layout differs by Xenium Onboard Analysis version:
-      pre-v4: one file per channel, morphology_focus_0000..000N.ome.tif
-              (multi-file OME; open with is_ome=False)  -> ('multi', [paths])
-      v4+:    a single multi-channel pyramidal morphology_focus.ome.tif
-                                                         -> ('single', [path])
+def morph_sources(xenium_dir):
+    """Locate the morphology image(s) in a Xenium run. Two layouts exist, and
+    the run directory is the only reliable starting point for either:
+
+      <run>/morphology_focus/     a directory, holding one file per channel
+                                  (morphology_focus_0000.ome.tif, XOA v1-3, or
+                                  ch0000_dapi.ome.tif, XOA v4) -> ('multi', [paths])
+                                  or a single combined multi-channel pyramidal
+                                  file                         -> ('single', [path])
+      <run>/morphology_focus.ome.tif   the combined file sitting at the run root
+                                  with no directory at all     -> ('single', [path])
+
+    Returns (mode, paths); open these with is_ome=False, since a multi-file OME
+    otherwise pulls in its siblings.
     """
-    # one-file-per-channel names seen in the wild:
-    #   morphology_focus_0000.ome.tif   (XOA v1-3)
-    #   ch0000_dapi.ome.tif             (XOA v4, LN_Aging 2025+ runs)
-    multi = sorted(
-        os.path.join(morph_dir, f)
-        for f in os.listdir(morph_dir)
-        if re.fullmatch(r"(morphology_focus_\d+|ch\d{4}_.+)\.ome\.tif", f)
-    )
-    if multi:
-        return "multi", multi
-    single = sorted(
-        os.path.join(morph_dir, f)
-        for f in os.listdir(morph_dir)
-        if f.endswith(".ome.tif")
-    )
-    if len(single) == 1:
-        return "single", single
-    raise SystemExit(f"no recognizable morphology image in {morph_dir}/ "
-                     f"(found: {[os.path.basename(p) for p in single]})")
+    morph_dir = os.path.join(xenium_dir, "morphology_focus")
+    if os.path.isdir(morph_dir):
+        # one-file-per-channel names seen in the wild:
+        #   morphology_focus_0000.ome.tif   (XOA v1-3)
+        #   ch0000_dapi.ome.tif             (XOA v4, LN_Aging 2025+ runs)
+        multi = sorted(
+            os.path.join(morph_dir, f)
+            for f in os.listdir(morph_dir)
+            if re.fullmatch(r"(morphology_focus_\d+|ch\d{4}_.+)\.ome\.tif", f)
+        )
+        if multi:
+            return "multi", multi
+        single = sorted(
+            os.path.join(morph_dir, f)
+            for f in os.listdir(morph_dir)
+            if f.endswith(".ome.tif")
+        )
+        if len(single) == 1:
+            return "single", single
+        raise SystemExit(f"no recognizable morphology image in {morph_dir}/ "
+                         f"(found: {[os.path.basename(p) for p in single]})")
+
+    flat = os.path.join(xenium_dir, "morphology_focus.ome.tif")
+    if os.path.isfile(flat):
+        return "single", [flat]
+
+    raise SystemExit(
+        f"no morphology image in {xenium_dir}: expected either a "
+        f"morphology_focus/ directory or a morphology_focus.ome.tif file")
 
 
 def tif_pixel_um(path):
@@ -391,8 +409,7 @@ def build_plan(xenium_dir, rounds, inverts, level, log):
     first, then each round's planes. Entries say where the pixels come from and
     how to get them onto the morphology grid.
     """
-    morph_dir = os.path.join(xenium_dir, "morphology_focus")
-    mode, mfiles = morph_sources(morph_dir)
+    mode, mfiles = morph_sources(xenium_dir)
     px_um = morph_pixel_um(mfiles[0], xenium_dir, log)
     mshapes = level_shapes(mfiles[0], is_ome=False)
 
@@ -720,7 +737,9 @@ def build_parser():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--xenium-dir", required=True,
-                    help="extracted xenium run dir (contains morphology_focus/)")
+                    help="extracted xenium run dir (holding either a "
+                         "morphology_focus/ directory or a single "
+                         "morphology_focus.ome.tif)")
     ap.add_argument("--round", dest="rounds", action="append", default=[],
                     type=parse_round, metavar="NAME=TIF[=MATRIX[,MATRIX2]]",
                     help="a post-Xenium round; no matrix = already aligned to "

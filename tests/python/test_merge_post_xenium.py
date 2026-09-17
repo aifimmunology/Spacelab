@@ -156,34 +156,62 @@ class TestChannelMetadata:
 
 
 class TestMorphSources:
-    def touch(self, d, *names):
+    """morph_sources takes the RUN directory, because the morphology image may
+    live in a morphology_focus/ subdirectory or as a single
+    morphology_focus.ome.tif at the run root."""
+
+    def run_dir(self, tmp_path, *names, flat=False):
+        d = tmp_path if flat else tmp_path / "morphology_focus"
+        d.mkdir(exist_ok=True)
         for n in names:
             (d / n).write_bytes(b"")
+        return str(tmp_path)
 
     def test_recognizes_the_pre_v4_multi_file_layout(self, tmp_path):
-        self.touch(tmp_path, "morphology_focus_0000.ome.tif",
-                   "morphology_focus_0001.ome.tif")
-        mode, files = mpx.morph_sources(str(tmp_path))
+        root = self.run_dir(tmp_path, "morphology_focus_0000.ome.tif",
+                            "morphology_focus_0001.ome.tif")
+        mode, files = mpx.morph_sources(root)
         assert mode == "multi"
         assert [f.rsplit("/", 1)[-1] for f in files] == [
             "morphology_focus_0000.ome.tif", "morphology_focus_0001.ome.tif"]
 
     def test_recognizes_the_xoa_v4_per_marker_layout(self, tmp_path):
-        self.touch(tmp_path, "ch0000_dapi.ome.tif", "ch0001_atp1a1.ome.tif")
-        mode, files = mpx.morph_sources(str(tmp_path))
+        root = self.run_dir(tmp_path, "ch0000_dapi.ome.tif",
+                            "ch0001_atp1a1.ome.tif")
+        mode, files = mpx.morph_sources(root)
         assert mode == "multi"
         assert len(files) == 2
 
-    def test_recognizes_a_single_multichannel_file(self, tmp_path):
-        self.touch(tmp_path, "morphology_focus.ome.tif")
-        mode, files = mpx.morph_sources(str(tmp_path))
+    def test_recognizes_a_single_combined_file_in_the_directory(self, tmp_path):
+        root = self.run_dir(tmp_path, "morphology_focus.ome.tif")
+        mode, files = mpx.morph_sources(root)
         assert mode == "single"
-        assert len(files) == 1
+        assert files[0].endswith("morphology_focus/morphology_focus.ome.tif")
+
+    def test_recognizes_a_single_combined_file_at_the_run_root(self, tmp_path):
+        """Some runs ship morphology_focus.ome.tif with no directory at all."""
+        root = self.run_dir(tmp_path, "morphology_focus.ome.tif", flat=True)
+        mode, files = mpx.morph_sources(root)
+        assert mode == "single"
+        assert files[0].endswith("morphology_focus.ome.tif")
+        assert "morphology_focus/" not in files[0]
+
+    def test_a_directory_wins_over_a_file_at_the_root(self, tmp_path):
+        (tmp_path / "morphology_focus.ome.tif").write_bytes(b"")
+        root = self.run_dir(tmp_path, "ch0000_dapi.ome.tif")
+        mode, files = mpx.morph_sources(root)
+        assert mode == "multi"
+        assert files[0].endswith("morphology_focus/ch0000_dapi.ome.tif")
 
     def test_refuses_an_unrecognizable_directory(self, tmp_path):
-        self.touch(tmp_path, "a.ome.tif", "b.ome.tif")
+        root = self.run_dir(tmp_path, "a.ome.tif", "b.ome.tif")
         with pytest.raises(SystemExit):
+            mpx.morph_sources(root)
+
+    def test_refuses_a_run_with_no_morphology_at_all(self, tmp_path):
+        with pytest.raises(SystemExit) as e:
             mpx.morph_sources(str(tmp_path))
+        assert "morphology_focus" in str(e.value)
 
 
 class TestMorphPixelUm:

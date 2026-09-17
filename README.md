@@ -12,6 +12,7 @@ A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial da
 
 ## Contents
 
+- [Prerequisites](#prerequisites)
 - [Quick start](#quick-start)
 - [Repository layout](#repository-layout)
 - [Prepare data](#prepare-data)
@@ -29,6 +30,12 @@ A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial da
 - [License and citation](#license-and-citation)
 - [Versions](#versions)
 
+
+## Prerequisites
+
+[Bun](https://bun.sh). (Also [Docker](https://docs.docker.com/get-docker/)
+for the production build, and Python + [uv](https://docs.astral.sh/uv/) for the
+data-prep pipeline and Python tests.)
 
 ## Quick start
 Run the app locally with synthetic data or connect to a data source with a URL. 

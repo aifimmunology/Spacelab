@@ -99,27 +99,83 @@ everything and `--jobs` is the only way in** — every input is named explicitly
 so a conversion is reproducible from that file alone and nothing is inferred
 from filenames.
 
+This example exercises every key the config accepts. Only `tissues`, and each
+tissue's `tissue_id` and `xenium_dir`, are **required** — everything else is
+optional. The `description` fields double as annotations here; they are real config
+values, so this block is valid JSON you can copy and cut down.
+
 ```json
 {
   "anndata": "combined_tissues.h5ad",
+  "cell_labels": "labels/cohort_labels.csv=cell_id",
   "cell_levels": ["label_L1", "label_L2", "label_L3"],
   "description": "LN aging cohort",
   "tissues": [
-    {"tissue_id": "TIS10736-002-001",
-     "xenium_dir": "staging/TIS10736-002-001",
-     "rounds": [
-       {"name": "T1", "tif": "ome_tif/T1.ome.tif",
-        "matrices": ["alignment_matix/T1_matrix.csv"]},
-       {"name": "T2", "tif": "ome_tif/T2.ome.tif",
-        "matrices": ["alignment_matix/T2_upper.csv", "alignment_matix/T2_lower.csv"]},
-       {"name": "HE", "tif": "ome_tif/he_prealigned.ome.tif"}
-     ]},
-    {"tissue_id": "TIS02790-001",
-     "xenium_dir": "staging/TIS02790-001",
-     "description": "no post-Xenium imaging",
-     "anndata": "just_this_one.h5ad"}
+    {
+      "tissue_id": "TIS02790-001",
+      "xenium_dir": "staging/TIS02790-001"
+    },
+    {
+      "tissue_id": "TIS10736-002-001",
+      "xenium_dir": "staging/TIS10736-002-001",
+      "description": "overrides the shared description for this card only",
+      "rounds": [
+        {
+          "name": "T1",
+          "tif": "ome_tif/TIS10736_T1.ome.tif",
+          "matrices": ["alignment/TIS10736_T1_imagealignment.csv"]
+        },
+        {
+          "name": "T2",
+          "tif": "ome_tif/TIS10736_T2.ome.tif",
+          "matrices": [
+            "alignment/TIS10736_T2_upper.csv",
+            "alignment/TIS10736_T2_lower.csv"
+          ]
+        },
+        {
+          "name": "BF",
+          "tif": "ome_tif/TIS10736_brightfield.ome.tif",
+          "matrix": "alignment/TIS10736_BF_imagealignment.csv",
+          "invert": true
+        },
+        {
+          "name": "HE",
+          "tif": "ome_tif/TIS10736_he_prealigned.ome.tif"
+        }
+      ]
+    },
+    {
+      "tissue_id": "Xenium_V1_Human_Kidney_FFPE_Protein",
+      "xenium_dir": "kidney/Xenium_V1_Human_Kidney_FFPE_Protein_outs",
+      "description": "not part of the cohort h5ad, so it opts out with null",
+      "anndata": null,
+      "cell_labels": "labels/kidney_only.csv=cell_id",
+      "cell_levels": ["celltype_coarse", "celltype_fine"]
+    }
   ]
 }
+```
+
+Reading that example key by key:
+
+- **`TIS02790-001`** is the minimum viable tissue — two keys, and it inherits the
+  cohort `anndata`, `cell_labels`, `cell_levels` and `description`.
+- **`TIS10736-002-001`** overrides just `description`, and shows all four round
+  shapes: `T1` warped by one matrix, `T2` aligned in two pieces, `BF` a brightfield
+  round using the singular `matrix` alias with `invert`, and `HE` already on the
+  morphology grid so it carries no matrix at all.
+- **`Xenium_V1_Human_Kidney_FFPE_Protein`** overrides every shared key, including
+  `"anndata": null` to opt out of the cohort object entirely — the only way to
+  exclude one tissue from a top-level default.
+
+A bare JSON array of tissues is also accepted when there are no shared defaults:
+
+```json
+[
+  {"tissue_id": "TIS02790-001", "xenium_dir": "staging/TIS02790-001"},
+  {"tissue_id": "TIS09321-003", "xenium_dir": "staging/TIS09321-003"}
+]
 ```
 
 ```bash
@@ -134,30 +190,36 @@ pyramid, cells, transcripts, thumbnail) and a shared `tissue-set-manifest.json`.
 ### Config keys
 
 `anndata`, `cell_labels`, `cell_levels` and `description` at the **top level** are
-defaults every tissue inherits; the same key **on a tissue** overrides it. Only
-`tissue_id` and `xenium_dir` are required. A bare JSON list of tissues also works
-when there are no shared defaults. A misspelled top-level key or a duplicate
-`tissue_id` is rejected rather than silently ignored.
+defaults every tissue inherits; the same key **on a tissue** overrides it, and
+setting it to `null` on a tissue opts that tissue out. The only legal top-level
+keys are those four plus `tissues` — anything else is **rejected**, so a typo in a
+shared default fails loudly instead of quietly applying to nothing. A duplicate
+`tissue_id` is rejected too. JSON has no comments, so don't add any.
 
-| Key | Where | Description |
+| Key | Where | Required | Description |
+| --- | --- | --- | --- |
+| `tissues` | top level | **yes** | The list of tissues to convert. Must be non-empty. |
+| `tissue_id` | tissue | **yes** | Card label, and the `sample` value matched in `anndata`. Must be unique across the config. |
+| `xenium_dir` | tissue | **yes** | The Xenium run output directory. |
+| `rounds` | tissue | no | Post-Xenium imaging rounds (see below). Omit for a tissue with no extra imaging. |
+| `description` | both | no | Text shown on the tissue card. Omitted means no description. |
+| `anndata` | both | no | A single `.h5ad` covering many tissues, split by its `sample` obs column (sample id == `tissue_id`). Without one, labels fall back to the run's own clusterings. |
+| `cell_labels` | both | no | A celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). Name the ID column `cell_id`. |
+| `cell_levels` | both | no | Cell hierarchy level names (e.g. `["aifi_l1", "aifi_l2"]`); must exist as columns in `cell_labels` or in the `anndata` obs. Without it the annotations are still selectable, just flat. |
+
+Each entry in `rounds`:
+
+| Key | Required | Description |
 | --- | --- | --- |
-| `tissue_id` | tissue | **Required.** Card label, and the `sample` value matched in `anndata`. |
-| `xenium_dir` | tissue | **Required.** The Xenium run output directory. |
-| `rounds` | tissue | Post-Xenium imaging rounds (see below). |
-| `description` | both | Text shown on the tissue card. |
-| `anndata` | both | A single `.h5ad` covering many tissues, split by its `sample` obs column (sample id == `tissue_id`). |
-| `cell_labels` | both | A celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
-| `cell_levels` | both | Cell hierarchy level names (e.g. `["aifi_l1", "aifi_l2"]`); must exist in `cell_labels`. |
+| `name` | **yes** | Channel-name prefix for the round's planes. |
+| `tif` | **yes** | The round's OME-TIFF. |
+| `matrices` | no | Xenium Explorer alignment matrices, as a list. **Omit when the image is already on the morphology grid** — it is then resampled through the identity. Several matrices means the tissue was aligned in pieces: the image is warped once per matrix and composited with a per-pixel maximum. |
+| `matrix` | no | Singular alias for a `matrices` list of one. Use either, not both. |
+| `invert` | no | `true` inverts the round so dark brightfield tissue reads bright and composites over the fluorescence channels. Defaults to `false`. For an RGB round this yields a colour **negative** (H&E nuclei turn green), so leave it off for true-colour H&E. |
 
-Each entry in `rounds` takes `name`, `tif`, and optionally `matrices` and
-`invert`:
-
-| Key | Description |
-| --- | --- |
-| `name` | Channel-name prefix for the round's planes. |
-| `tif` | The round's OME-TIFF. |
-| `matrices` | Xenium Explorer alignment matrices. **Omit when the image is already on the morphology grid** — it is then resampled through the identity. Several matrices means the tissue was aligned in pieces: the image is warped once per matrix and composited with a per-pixel maximum. |
-| `invert` | `true` inverts the round so dark brightfield tissue reads bright and composites over the fluorescence channels. For an RGB round this yields a colour **negative** (H&E nuclei turn green), so leave it off for true-colour H&E. |
+Because a missing `matrices` and a *genuinely* pre-aligned image look identical in
+the config, be deliberate about which you mean — an image that should have been
+warped but lost its matrix converts silently, just misregistered.
 
 Rounds may be planar multi-channel (e.g. 2-channel BFMono/DAPI) or interleaved RGB
 (e.g. H&E) — one output channel per plane, appended after the morphology channels.

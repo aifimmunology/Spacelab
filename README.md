@@ -14,9 +14,12 @@ A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial da
 
 - [Quick start](#quick-start)
 - [Repository layout](#repository-layout)
-- [Get data](#get-data)
+- [Prepare data](#prepare-data)
   - [Regenerate only the tissue manifest](#regenerate-only-the-tissue-manifest)
-- [Converting a tissue, with aligned post-Xenium imaging](#converting-a-tissue-with-aligned-post-xenium-imaging-convert_tissuepy)
+- [Converting data](#converting-data-convert_tissuepy---jobs)
+  - [Config keys](#config-keys)
+  - [Input states it absorbs](#input-states-it-absorbs)
+  - [Command-line flags](#command-line-flags)
   - [Customizing the tissue manifest](#customizing-the-tissue-manifest)
 - [Local development (hot reload)](#local-development-hot-reload)
 - [Build Docker image](#build-docker-image)
@@ -28,10 +31,7 @@ A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial da
 
 
 ## Quick start
-
-Prerequisites: [Bun](https://bun.sh). (Also [Docker](https://docs.docker.com/get-docker/)
-for the production build, and Python + [uv](https://docs.astral.sh/uv/) for the
-data-prep pipeline and Python tests.)
+Run the app locally with synthetic data or connect to a data source with a URL. 
 
 ```bash
 git clone https://github.com/aifimmunology/spatial-data-explorer.git
@@ -40,10 +40,11 @@ bun install
 DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```
 
-That serves the app at `http://localhost:3000/` against the small synthetic
+That serves the app at `http://localhost:3000/` with the small synthetic
 dataset committed in this repo. To view real data,
 prepare it with the pipeline below and point `DATA_DIR` at the resulting
-`*_app_ready` directory.
+`*_app_ready` directory, or serve it with `npx serve --cors -l 8080` and paste 
+`http://localhost:8080` to the app via the cloud icon in the header. 
 
 ## Repository layout
 
@@ -63,23 +64,16 @@ spatial-data-explorer/
 
 Unit tests are colocated with the code (`src/**/*.test.ts`).
 
-## Get data
+## Prepare data
 
-Three data types are supported. **Xenium and Atera data are converted with
-`batch_pipeline/convert_tissue.py`** — that is the one entry point, for a single
-tissue or a whole set; see [Converting a tissue](#converting-a-tissue-with-aligned-post-xenium-imaging-convert_tissuepy)
-below. CellDIVE data uses `data/prep_cell_dive_data.py`.
+**Xenium and Atera data are converted with `batch_pipeline/convert_tissue.py`**. 
+For a single tissue or a whole set; see [Converting data](#converting-data-convert_tissuepy---jobs)
+below. 
+
+**CellDIVE data** uses `data/prep_cell_dive_data.py`.
 
 Conversion writes the OME-Zarr + cells/transcripts format the app reads, plus a
 `tissue-set-manifest.json` describing each tissue, into `<output>_app_ready/`.
-
-`data/prep_xenium_data.py` and `batch_pipeline/merge_post_xenium.py` are the two
-halves `convert_tissue.py` drives — cells/transcripts and the image respectively.
-Both can be run directly when debugging one stage, but neither is the supported
-way to convert a tissue, and running prep alone leaves the tissue with no image.
-
-You can follow `data/upload_files_deploy_app.ipynb` to upload prepared outputs and
-deploy the app.
 
 ### Regenerate only the tissue manifest
 Rebuild `tissue-set-manifest.json` from an already-processed output directory — no
@@ -90,115 +84,111 @@ python ./data/prep_xenium_data.py --manifest /path/to/spatial-viz-tmp_app_ready
 
 **Next:** download the prepared `*_app_ready` data locally (and untar if needed).
 
-## Converting a tissue, with aligned post-Xenium imaging (`convert_tissue.py`)
+## Converting data (`convert_tissue.py --jobs`)
 
-`batch_pipeline/convert_tissue.py` turns a Xenium run plus any number of
-post-Xenium images into an app-ready tissue in one command. It needs nothing but a
-directory of Xenium output — no `processing_manifest.json`, no batch ledger, no GCS,
-no assembled h5ad — and writes the OME-Zarr the app reads directly, with no
-intermediate OME-TIFF and no `bioformats2raw` pass.
+`batch_pipeline/convert_tissue.py` turns Xenium runs, plus any number of
+post-Xenium images, into app-ready tissues. **One config JSON describes
+everything and `--jobs` is the only way in** — every input is named explicitly,
+so a conversion is reproducible from that file alone and nothing is inferred
+from filenames.
 
-It absorbs the common input states without being told which one it has:
+```json
+{
+  "anndata": "combined_tissues.h5ad",
+  "cell_levels": ["label_L1", "label_L2", "label_L3"],
+  "description": "LN aging cohort",
+  "tissues": [
+    {"tissue_id": "TIS10736-002-001",
+     "xenium_dir": "staging/TIS10736-002-001",
+     "rounds": [
+       {"name": "T1", "tif": "ome_tif/T1.ome.tif",
+        "matrices": ["alignment_matix/T1_matrix.csv"]},
+       {"name": "T2", "tif": "ome_tif/T2.ome.tif",
+        "matrices": ["alignment_matix/T2_upper.csv", "alignment_matix/T2_lower.csv"]},
+       {"name": "HE", "tif": "ome_tif/he_prealigned.ome.tif"}
+     ]},
+    {"tissue_id": "TIS02790-001",
+     "xenium_dir": "staging/TIS02790-001",
+     "description": "no post-Xenium imaging",
+     "anndata": "just_this_one.h5ad"}
+  ]
+}
+```
+
+```bash
+python .../batch_pipeline/convert_tissue.py --jobs config.json -o ~/data/cohort --dry-run
+python .../batch_pipeline/convert_tissue.py --jobs config.json -o ~/data/cohort
+```
+
+That writes `~/data/cohort_app_ready/` — the directory the app mounts at
+`/spatial_data_dir` — containing one `<uuid>-spatial-viz.zarr` per tissue (image
+pyramid, cells, transcripts, thumbnail) and a shared `tissue-set-manifest.json`.
+
+### Config keys
+
+`anndata`, `cell_labels`, `cell_levels` and `description` at the **top level** are
+defaults every tissue inherits; the same key **on a tissue** overrides it. Only
+`tissue_id` and `xenium_dir` are required. A bare JSON list of tissues also works
+when there are no shared defaults. A misspelled top-level key or a duplicate
+`tissue_id` is rejected rather than silently ignored.
+
+| Key | Where | Description |
+| --- | --- | --- |
+| `tissue_id` | tissue | **Required.** Card label, and the `sample` value matched in `anndata`. |
+| `xenium_dir` | tissue | **Required.** The Xenium run output directory. |
+| `rounds` | tissue | Post-Xenium imaging rounds (see below). |
+| `description` | both | Text shown on the tissue card. |
+| `anndata` | both | A single `.h5ad` covering many tissues, split by its `sample` obs column (sample id == `tissue_id`). |
+| `cell_labels` | both | A celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
+| `cell_levels` | both | Cell hierarchy level names (e.g. `["aifi_l1", "aifi_l2"]`); must exist in `cell_labels`. |
+
+Each entry in `rounds` takes `name`, `tif`, and optionally `matrices` and
+`invert`:
+
+| Key | Description |
+| --- | --- |
+| `name` | Channel-name prefix for the round's planes. |
+| `tif` | The round's OME-TIFF. |
+| `matrices` | Xenium Explorer alignment matrices. **Omit when the image is already on the morphology grid** — it is then resampled through the identity. Several matrices means the tissue was aligned in pieces: the image is warped once per matrix and composited with a per-pixel maximum. |
+| `invert` | `true` inverts the round so dark brightfield tissue reads bright and composites over the fluorescence channels. For an RGB round this yields a colour **negative** (H&E nuclei turn green), so leave it off for true-colour H&E. |
+
+Rounds may be planar multi-channel (e.g. 2-channel BFMono/DAPI) or interleaved RGB
+(e.g. H&E) — one output channel per plane, appended after the morphology channels.
+
+### Input states it absorbs
+
+Without being told which one it has:
 
 - **classic Xenium output, or a new-style all-`.zarr.zip` bundle** — the latter
   gets a classic-layout shim (symlinks + a few rebuilt files, under
   `<output>_shims/`) built automatically via `data/make_classic_inputs.py`
-- **post-Xenium rounds with or without an alignment matrix** — with a Xenium
-  Explorer matrix the round is warped onto the morphology grid; without one it is
-  taken to be pre-aligned and resampled as-is
-- **one master `.h5ad` for many tissues, a per-tissue `.h5ad`, or none** — a
-  combined AnnData is split by its `sample` obs column (sample id == tissue id);
-  with no AnnData, labels fall back to the run's own clusterings
-
-The lowest-effort path is discovery — point it at a directory, state your matrix
-naming convention, and check what it resolved before letting it run:
-
-```bash
-python .../batch_pipeline/convert_tissue.py --discover ~/data/HE_test_data \
-    --matrix-pattern '{stem}alignment.csv' -o ~/data/kidney --dry-run
-python .../batch_pipeline/convert_tissue.py --discover ~/data/HE_test_data \
-    --matrix-pattern '{stem}alignment.csv' -o ~/data/kidney
-```
-
-Discovery finds every Xenium run under the directory (deduping shims of the same
-run), pairs each `*.ome.tif` outside a run to the run sharing its filename prefix,
-and maps `.h5ad` files onto tissues. Alignment matrices are matched only by the
-`--matrix-pattern` templates you pass (`{stem}` = the image filename without
-`.ome.tif`, `{dir}` = its directory, globs allowed, relative paths resolve next to
-the image) — no filename convention is assumed, and an image with no matched matrix
-is treated as pre-aligned. The resolved jobs are written to `<output>_jobs.json`;
-if it guessed wrong, edit that file and re-run with `--jobs`.
-
-Each post-Xenium round is an OME-TIFF, warped onto the morphology pixel grid and
-appended as extra channels. Rounds may be planar multi-channel (e.g. 2-channel
-BFMono/DAPI) or interleaved RGB (e.g. H&E) — one output channel per plane. A round
-aligned in pieces can carry several matrices, comma-separated; the image is warped
-once per matrix and the results composited with a per-pixel maximum.
-
-```bash
-# one tissue, with a post-Xenium H&E round
-python /path/to/spatial-data-explorer/batch_pipeline/convert_tissue.py \
-    --xenium-dir ~/data/Xenium_V1_Human_Kidney_FFPE_Protein_xe_outs \
-    --tissue-id Xenium_V1_Human_Kidney_FFPE_Protein \
-    --round HE=~/data/he_image.ome.tif=~/data/he_imagealignment.csv \
-    --description "Human kidney FFPE protein panel with aligned H&E" \
-    -o ~/data/kidney
-```
-
-That writes `~/data/kidney_app_ready/` — the directory the app mounts at
-`/spatial_data_dir` — containing `<uuid>-spatial-viz.zarr` (image pyramid, cells,
-transcripts, thumbnail) and `tissue-set-manifest.json`.
-
-For several tissues, describe them in a JSON file and pass `--jobs`:
-
-```json
-[
-  {"tissue_id": "TIS10736-002-001",
-   "xenium_dir": "staging/TIS10736-002-001",
-   "description": "...",
-   "anndata": "combined_tissues.h5ad",
-   "rounds": [
-     {"name": "T1", "tif": "ome_tif/T1.ome.tif",
-      "matrices": ["alignment_matix/T1_matrix.csv"]},
-     {"name": "T2", "tif": "ome_tif/T2.ome.tif",
-      "matrices": ["alignment_matix/T2_upper.csv", "alignment_matix/T2_lower.csv"]},
-     {"name": "HE", "tif": "ome_tif/he_prealigned.ome.tif"}
-   ]},
-  {"tissue_id": "TIS02790-001", "xenium_dir": "staging/TIS02790-001"}
-]
-```
-
-```bash
-python .../convert_tissue.py --jobs jobs.json -o ~/data/cohort --dry-run
-python .../convert_tissue.py --jobs jobs.json -o ~/data/cohort
-```
+- **rounds with or without an alignment matrix** — warped, or taken as pre-aligned
+- **one master `.h5ad` for many tissues, a per-tissue `.h5ad`, or none** — with no
+  AnnData, labels fall back to the run's own clusterings
+- **runs with no `transcripts.parquet`** — the transcripts layer is simply hidden
+  in the app; cells and the image still load
 
 Runs are resumable: per-tissue status lives in `<output>_state.json`, finished
 tissues are skipped on re-run (`--force` to redo), and each tissue logs to
 `<output>_logs/<tissue>.log`. Tissues accumulate in one
 `tissue-set-manifest.json` rather than overwriting each other.
 
-Useful flags:
+### Command-line flags
+
+The config carries the data; the command line carries only how to run.
 
 | Flag | Description |
 | --- | --- |
+| `--jobs <config.json>` | **Required.** The config described above. |
 | `-o`, `--output` | Output base; tissues land in `<output>_app_ready` (same convention as `prep -o`). |
-| `--xenium-dir <dir>` | Single tissue: the Xenium run output directory. |
-| `--tissue-id <id>` | Card label (default: the `--xenium-dir` name). |
-| `--round NAME=TIF[=MATRIX[,MATRIX2]]` | A post-Xenium round. No matrix means it is already on the morphology grid. Repeatable. |
-| `--discover <dir>` | Scan a directory tree for runs, images and a master `.h5ad`, and convert what it finds. |
-| `--matrix-pattern <template>` | With `--discover`: where a round's alignment matrix lives (`{stem}`, `{dir}`, globs). Repeatable; no convention is assumed without it. |
-| `--invert NAME` | Invert a round so dark brightfield tissue reads bright, which composites over the fluorescence channels. For an RGB round this yields a colour **negative** (H&E nuclei turn green), so leave it off when you want true-colour H&E. Repeatable; also settable per round as `"invert": true`. |
-| `--jobs <file>` | JSON list of tissues to convert. |
-| `--tissues ID...` | With `--jobs`: only these tissue IDs. |
+| `--tissues ID...` | Convert only these `tissue_id`s from the config. |
+| `--dry-run` | List what the config resolved to, and convert nothing. |
+| `--force` | Re-run tissues already marked done. |
+| `--skip-image` | Cells/transcripts only; leave the image untouched. |
 | `--level <n>` | Morphology pyramid level to build from (0 = full resolution). |
 | `--levels <n>` | How many pyramid levels to write (0 = all). |
-| `--skip-image` | Cells/transcripts only; leave the image untouched. |
-| `--force`, `--dry-run` | Re-run finished tissues / list what would run. |
-| `-a`, `--anndata` | A single `.h5ad` covering all tissues, split by its `sample` obs column (sample id == tissue id). Settable per tissue as `"anndata"` in a jobs file. |
-| `-l`, `--cell-labels` | A celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
-| `--cell-levels` | Cell hierarchy level names (e.g. `aifi_l1 aifi_l2 aifi_l3`); must exist in `--cell-labels`. |
-| `--description` | Text shown on the tissue card. Settable per tissue in a jobs file. |
+| `--order <n>` | Warp interpolation: 1 = bilinear (default), 3 = cubic. |
+| `--workers <n>`, `--min-free-gb <n>` | Warp thread count / disk headroom check. |
 
 Channel display metadata is handled for you: the first four morphology channels get
 the app's default palette, an RGB round keeps its natural red/green/blue so enabling

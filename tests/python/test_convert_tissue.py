@@ -1,7 +1,6 @@
-"""Tests for batch_pipeline/convert_tissue.py: job parsing and the display
+"""Tests for batch_pipeline/convert_tissue.py: config parsing and the display
 windows that have to survive prep's contrast recompute."""
 
-import argparse
 import json
 
 import pytest
@@ -9,11 +8,10 @@ import pytest
 import convert_tissue as ct
 
 
-def single_tissue_args(**kw):
-    base = dict(jobs=None, xenium_dir=None, tissue_id=None, rounds=[], invert=[],
-                description="", discover=None, matrix_pattern=[])
-    base.update(kw)
-    return argparse.Namespace(**base)
+def write_config(tmp_path, payload):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(payload))
+    return str(path)
 
 
 class TestRoundArgs:
@@ -39,48 +37,69 @@ class TestRoundArgs:
         assert invert is False
 
 
-class TestLoadJobs:
-    def test_single_tissue_defaults_the_id_to_the_directory_name(self):
-        jobs = ct.load_jobs(single_tissue_args(xenium_dir="/data/TIS123/"))
-        assert len(jobs) == 1
-        assert jobs[0]["tissue_id"] == "TIS123"
-
-    def test_single_tissue_parses_round_specs_and_invert_names(self):
-        jobs = ct.load_jobs(single_tissue_args(
-            xenium_dir="/data/TIS123", tissue_id="kidney",
-            rounds=["HE=/t/he.tif=/m/he.csv",
-                    "T2=/t/t2.tif=/m/a.csv,/m/b.csv"],
-            invert=["HE"]))
-        rounds = jobs[0]["rounds"]
-        assert [r["name"] for r in rounds] == ["HE", "T2"]
-        assert rounds[0]["invert"] is True
-        assert rounds[1]["invert"] is False
-        assert rounds[1]["matrices"] == ["/m/a.csv", "/m/b.csv"]
-
-    def test_needs_a_xenium_dir_or_a_jobs_file(self):
-        with pytest.raises(SystemExit):
-            ct.load_jobs(single_tissue_args())
-
-    def test_reads_a_jobs_file(self, tmp_path):
-        path = tmp_path / "jobs.json"
-        path.write_text(json.dumps([
+class TestLoadConfig:
+    def test_reads_the_tissue_list(self, tmp_path):
+        jobs = ct.load_config(write_config(tmp_path, {"tissues": [
             {"tissue_id": "a", "xenium_dir": "/data/a"},
             {"tissue_id": "b", "xenium_dir": "/data/b"},
-        ]))
-        jobs = ct.load_jobs(single_tissue_args(jobs=str(path)))
+        ]}))
         assert [j["tissue_id"] for j in jobs] == ["a", "b"]
 
-    def test_accepts_a_tissues_wrapper_object(self, tmp_path):
-        path = tmp_path / "jobs.json"
-        path.write_text(json.dumps(
-            {"tissues": [{"tissue_id": "a", "xenium_dir": "/data/a"}]}))
-        assert len(ct.load_jobs(single_tissue_args(jobs=str(path)))) == 1
+    def test_accepts_a_bare_list_of_tissues(self, tmp_path):
+        jobs = ct.load_config(write_config(
+            tmp_path, [{"tissue_id": "a", "xenium_dir": "/data/a"}]))
+        assert len(jobs) == 1
 
-    def test_rejects_a_job_missing_required_keys(self, tmp_path):
-        path = tmp_path / "jobs.json"
-        path.write_text(json.dumps([{"tissue_id": "a"}]))
+    def test_shared_defaults_are_inherited_by_every_tissue(self, tmp_path):
+        jobs = ct.load_config(write_config(tmp_path, {
+            "anndata": "cohort.h5ad",
+            "cell_levels": ["l1", "l2"],
+            "description": "shared",
+            "tissues": [{"tissue_id": "a", "xenium_dir": "/data/a"},
+                        {"tissue_id": "b", "xenium_dir": "/data/b"}],
+        }))
+        for job in jobs:
+            assert job["anndata"] == "cohort.h5ad"
+            assert job["cell_levels"] == ["l1", "l2"]
+            assert job["description"] == "shared"
+
+    def test_a_tissue_overrides_a_shared_default(self, tmp_path):
+        jobs = ct.load_config(write_config(tmp_path, {
+            "anndata": "cohort.h5ad",
+            "tissues": [{"tissue_id": "a", "xenium_dir": "/data/a"},
+                        {"tissue_id": "b", "xenium_dir": "/data/b",
+                         "anndata": "just_b.h5ad"}],
+        }))
+        assert jobs[0]["anndata"] == "cohort.h5ad"
+        assert jobs[1]["anndata"] == "just_b.h5ad"
+
+    def test_rejects_a_tissue_missing_required_keys(self, tmp_path):
         with pytest.raises(SystemExit):
-            ct.load_jobs(single_tissue_args(jobs=str(path)))
+            ct.load_config(write_config(tmp_path, [{"tissue_id": "a"}]))
+
+    def test_rejects_an_empty_config(self, tmp_path):
+        with pytest.raises(SystemExit):
+            ct.load_config(write_config(tmp_path, {"tissues": []}))
+
+    def test_rejects_a_misspelled_top_level_key(self, tmp_path):
+        """A typo in a shared default would otherwise be silently ignored and
+        every tissue would convert without it."""
+        with pytest.raises(SystemExit) as e:
+            ct.load_config(write_config(tmp_path, {
+                "anndatas": "cohort.h5ad",
+                "tissues": [{"tissue_id": "a", "xenium_dir": "/data/a"}],
+            }))
+        assert "anndatas" in str(e.value)
+
+    def test_rejects_duplicate_tissue_ids(self, tmp_path):
+        """Two tissues with one id would race on the same state entry and the
+        second would supersede the first's zarr."""
+        with pytest.raises(SystemExit) as e:
+            ct.load_config(write_config(tmp_path, [
+                {"tissue_id": "a", "xenium_dir": "/data/a"},
+                {"tissue_id": "a", "xenium_dir": "/data/other"},
+            ]))
+        assert "duplicate" in str(e.value)
 
 
 class TestPinnedWindows:

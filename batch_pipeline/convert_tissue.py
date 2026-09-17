@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""One command to turn a Xenium run -- plus any number of aligned post-Xenium
-images -- into an app-ready tissue.
+"""Turn Xenium runs -- plus any number of post-Xenium images -- into app-ready
+tissues, described by one config JSON.
 
-Does what used to be four manual steps:
+Per tissue it does what used to be four manual steps:
 
   1. prep_xenium_data.py                          cells + transcripts + manifest
   2. merge_post_xenium.py --out <uuid>.zarr       morphology + warped rounds,
@@ -12,84 +12,62 @@ Does what used to be four manual steps:
   3. finalize_zarr_metadata_and_thumbnail()       data-driven contrast + thumbnail
   4. fold the tissue into tissue-set-manifest.json
 
-This is the only entry point. It needs no manifest, no batch ledger and no GCS
--- just a directory of Xenium output, plus optionally an assembled h5ad and any
-number of post-Xenium images.
+This is the only entry point, and --jobs is the only way in: every input is
+named explicitly in the config, so a conversion is reproducible from that file
+alone and nothing is inferred from filenames.
+
+  python convert_tissue.py --jobs config.json -o ~/data/cohort
+
+Config
+------
+  {
+    "anndata": "combined_tissues.h5ad",
+    "cell_levels": ["label_L1", "label_L2", "label_L3"],
+    "description": "LN aging cohort",
+    "tissues": [
+      {"tissue_id": "TIS10736-002-001",
+       "xenium_dir": "staging/TIS10736-002-001",
+       "rounds": [
+         {"name": "T1", "tif": "T1.ome.tif", "matrices": ["T1_matrix.csv"]},
+         {"name": "T2", "tif": "T2.ome.tif",
+          "matrices": ["T2_upper.csv", "T2_lower.csv"]},
+         {"name": "HE", "tif": "he_aligned.ome.tif"}
+       ]},
+      {"tissue_id": "TIS02790-001",
+       "xenium_dir": "staging/TIS02790-001",
+       "description": "no post-Xenium imaging",
+       "anndata": "just_this_one.h5ad"}
+    ]
+  }
+
+anndata, cell_labels, cell_levels and description at the top level are defaults
+every tissue inherits; the same key on a tissue overrides it. Only tissue_id and
+xenium_dir are required. A bare JSON list of tissues works too, when there are
+no shared defaults.
+
+Writes <output>_app_ready/<uuid>-spatial-viz.zarr per tissue, plus the
+tissue-set-manifest.json the app mounts at /spatial_data_dir. Runs are
+resumable: tissues already marked done in <output>_state.json are skipped
+unless --force. Use --dry-run first to see what the config resolved to.
 
 Input states it absorbs, without being told which one it has:
 
   * classic Xenium output, or a new-style all-.zarr.zip bundle (a classic
     shim is built automatically via data/make_classic_inputs.py)
-  * post-Xenium rounds with a Xenium Explorer alignment matrix (they get
-    warped), or already aligned (no matrix -> resampled as-is)
+  * a round with a Xenium Explorer alignment matrix gets warped onto the
+    morphology grid; a round with no "matrices" is taken to be already
+    aligned and resampled as-is
   * one master .h5ad covering many tissues (split by its 'sample' obs
     column; sample id == tissue_id), a per-tissue .h5ad, or none at all
     (labels fall back to the run's own clusterings)
 
-Discovery
----------
-Point it at a directory, tell it your matrix naming convention, and let it
-work out the rest:
-
-  python convert_tissue.py --discover ~/data/HE_test_data \
-      --matrix-pattern '{stem}alignment.csv' -o ~/data/kidney --dry-run
-  python convert_tissue.py --discover ~/data/HE_test_data \
-      --matrix-pattern '{stem}alignment.csv' -o ~/data/kidney
-
-Discovery finds every Xenium run under the directory (dedupes shims of the
-same run), pairs each *.ome.tif to the run sharing its filename prefix, and
-maps a master .h5ad onto the tissues. Alignment matrices are matched ONLY by
-the --matrix-pattern templates you pass ({stem} = the image filename without
-.ome.tif, {dir} = its directory, globs allowed); no filename convention is
-assumed, and an image with no matched matrix is treated as pre-aligned. What
-it decided is printed and written to <output>_jobs.json -- tweak that and
-re-run with --jobs if it guessed wrong.
-
-Single tissue
--------------
-  python convert_tissue.py \
-      --xenium-dir ~/data/Xenium_V1_Human_Kidney_FFPE_Protein_xe_outs \
-      --tissue-id Xenium_V1_Human_Kidney_FFPE_Protein \
-      --round HE=~/data/he_image.ome.tif=~/data/he_imagealignment.csv \
-      --invert HE \
-      --description "Human kidney FFPE protein panel with aligned H&E" \
-      -o ~/data/kidney
-
-Writes ~/data/kidney_app_ready/<uuid>-spatial-viz.zarr (+ manifest), the layout
-the app mounts at /spatial_data_dir.
-
-Many tissues
-------------
-  python convert_tissue.py --jobs jobs.json -o ~/data/cohort
-
-where jobs.json is a list of tissues:
-
-  [
-    {"tissue_id": "TIS10736-002-001",
-     "xenium_dir": "staging/TIS10736-002-001",
-     "description": "...",
-     "anndata": "combined_tissues.h5ad",
-     "rounds": [
-       {"name": "T1", "tif": "T1.ome.tif", "matrices": ["T1_matrix.csv"]},
-       {"name": "T2", "tif": "T2.ome.tif",
-        "matrices": ["T2_upper.csv", "T2_lower.csv"]},
-       {"name": "HE", "tif": "he_aligned.ome.tif"}
-     ]},
-    {"tissue_id": "TIS02790-001", "xenium_dir": "staging/TIS02790-001"}
-  ]
-
-Every key except tissue_id and xenium_dir is optional; a round without
-"matrices" is already on the morphology grid; "invert": true flips a
-brightfield round (leave it off for true-colour H&E); "anndata" overrides the
-global -a for one tissue. Runs are resumable: tissues already marked done in
-<out>_state.json are skipped unless --force.
+"invert": true on a round flips a brightfield round so dark tissue reads bright
+over the fluorescence channels; leave it off for true-colour H&E.
 """
 
 import argparse
-import glob
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -116,38 +94,39 @@ def round_args(rnd):
     return spec, bool(rnd.get("invert"))
 
 
-def load_jobs(a):
-    if a.discover:
-        return discover_jobs(a.discover, a.matrix_pattern)
-    if a.jobs:
-        with open(a.jobs) as f:
-            jobs = json.load(f)
-        if isinstance(jobs, dict):          # allow {"tissues": [...]}
-            jobs = jobs.get("tissues", [])
-        for j in jobs:
-            for key in ("tissue_id", "xenium_dir"):
-                if key not in j:
-                    raise SystemExit(f"job missing {key!r}: {j}")
-        return jobs
-    if not a.xenium_dir:
-        raise SystemExit("need --xenium-dir (single tissue) or --jobs (several)")
-    rounds = []
-    for spec in a.rounds:
-        parts = spec.split("=", 2)
-        if len(parts) < 2:
-            raise SystemExit(f"--round must be NAME=TIF[=MATRIX[,MATRIX2]]: "
-                             f"{spec!r}")
-        name, tif = parts[0], parts[1]
-        mtx = parts[2].split(",") if len(parts) == 3 and parts[2] else []
-        rounds.append({"name": name, "tif": tif, "matrices": mtx,
-                       "invert": name in a.invert})
-    return [{
-        "tissue_id": a.tissue_id or os.path.basename(
-            os.path.abspath(a.xenium_dir)),
-        "xenium_dir": a.xenium_dir,
-        "description": a.description,
-        "rounds": rounds,
-    }]
+SHARED_KEYS = ("anndata", "cell_labels", "cell_levels", "description")
+
+
+def load_config(path):
+    """Read the config JSON and return one fully-resolved job per tissue.
+
+    Top-level anndata/cell_labels/cell_levels/description are defaults every
+    tissue inherits; the same key on a tissue overrides it. Resolving them here
+    means convert() only ever reads the job, never the command line."""
+    with open(path) as f:
+        cfg = json.load(f)
+    if isinstance(cfg, list):        # a bare list of tissues, no shared defaults
+        cfg = {"tissues": cfg}
+    tissues = cfg.get("tissues")
+    if not tissues:
+        raise SystemExit(f"{path}: no 'tissues' to convert")
+    unknown = set(cfg) - set(SHARED_KEYS) - {"tissues"}
+    if unknown:
+        raise SystemExit(f"{path}: unknown top-level key(s): {sorted(unknown)}")
+
+    jobs = []
+    for t in tissues:
+        for key in ("tissue_id", "xenium_dir"):
+            if key not in t:
+                raise SystemExit(f"{path}: tissue missing {key!r}: {t}")
+        job = {k: cfg[k] for k in SHARED_KEYS if k in cfg}
+        job.update(t)
+        jobs.append(job)
+    ids = [j["tissue_id"] for j in jobs]
+    dupes = sorted({i for i in ids if ids.count(i) > 1})
+    if dupes:
+        raise SystemExit(f"{path}: duplicate tissue_id(s): {dupes}")
+    return jobs
 
 
 # ---------------------------------------------------------------- input states
@@ -181,161 +160,6 @@ def ensure_classic_inputs(xdir, out_base, tis, log_path):
          "--xenium-dir", xdir, "--out", shim],
         log_path, "make_classic_inputs.py")
     return shim
-
-
-# ------------------------------------------------------------------ discovery
-
-def _common_prefix_len(a, b):
-    n = 0
-    for x, y in zip(a.lower(), b.lower()):
-        if x != y:
-            break
-        n += 1
-    return n
-
-
-def tissue_id_of(run_dir):
-    """Default card label: the run dir's name without the export suffix. A shim
-    dir symlinks experiment.xenium from the real bundle, so name the tissue
-    after the bundle, not the shim."""
-    exp = os.path.join(run_dir, "experiment.xenium")
-    if os.path.islink(exp):
-        run_dir = os.path.dirname(os.path.realpath(exp))
-    base = os.path.basename(os.path.abspath(run_dir))
-    for suf in ("_xe_outs", "_xenium_outs", "_outs", "_xe"):
-        if base.lower().endswith(suf):
-            return base[: -len(suf)]
-    return base
-
-
-def _find_matrix(img, patterns):
-    """The alignment matrix for a post-Xenium image, located ONLY by the
-    user-supplied --matrix-pattern templates -- no naming convention is
-    assumed. {stem} is the image filename without .ome.tif(f), {dir} its
-    directory; globs are allowed. Relative patterns resolve next to the
-    image. First pattern with a match wins; several matches under one
-    pattern all apply (a tissue aligned in pieces)."""
-    d = os.path.dirname(img)
-    stem = re.sub(r"\.ome\.tiff?$", "", os.path.basename(img), flags=re.I)
-    for pat in patterns:
-        p = pat.format(stem=stem, dir=d)
-        if not os.path.isabs(p):
-            p = os.path.join(d, p)
-        hits = sorted(glob.glob(p))
-        if hits:
-            return hits
-    return []
-
-
-def discover_jobs(root, matrix_patterns=()):
-    """Scan a directory tree and assemble the jobs list: every Xenium run under
-    it (classic or all-zarr.zip), each post-Xenium OME-TIFF paired to the run
-    sharing its name prefix, and any master .h5ad mapped to the tissues.
-    Alignment matrices are paired only through the user-supplied
-    --matrix-pattern templates -- no filename convention is assumed; an image
-    with no matched matrix is treated as pre-aligned. Prints every decision;
-    --dry-run shows the result without converting."""
-    root = os.path.abspath(os.path.expanduser(root))
-    if not os.path.isdir(root):
-        raise SystemExit(f"--discover dir does not exist: {root}")
-
-    # Xenium runs: every dir holding an experiment.xenium; nothing inside a
-    # run is another run. A shim dir symlinks experiment.xenium from its
-    # source bundle, so runs are deduped on its realpath, keeping a
-    # classic-ready copy when there is one (no shim rebuild needed).
-    by_exp = {}
-    all_run_dirs = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames.sort()
-        if "experiment.xenium" in filenames:
-            all_run_dirs.append(dirpath)
-            key = os.path.realpath(os.path.join(dirpath, "experiment.xenium"))
-            kept = by_exp.get(key)
-            if kept is None or (classic_ready(dirpath)
-                                and not classic_ready(kept)):
-                by_exp[key] = dirpath
-            dirnames[:] = []
-    runs = sorted(by_exp.values())
-    if not runs:
-        raise SystemExit(f"no Xenium runs (experiment.xenium) under {root}")
-
-    def inside_run(path):
-        # every run copy counts, deduped or not: a bundle's own imagery
-        # (morphology_focus etc.) is never a post-Xenium round
-        return any(path == r or path.startswith(r + os.sep)
-                   for r in all_run_dirs)
-
-    # everything outside the runs: post-Xenium images and master anndata
-    images, h5ads = [], []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames.sort()
-        if inside_run(dirpath):
-            dirnames[:] = []
-            continue
-        for f in sorted(filenames):
-            if f.lower().endswith((".ome.tif", ".ome.tiff")):
-                images.append(os.path.join(dirpath, f))
-            elif f.lower().endswith(".h5ad"):
-                h5ads.append(os.path.join(dirpath, f))
-
-    jobs = [{"tissue_id": tissue_id_of(r), "xenium_dir": r, "rounds": []}
-            for r in runs]
-
-    if images and not matrix_patterns:
-        print("no --matrix-pattern given: every discovered image is treated "
-              "as pre-aligned (already on the morphology grid)")
-
-    for img in images:
-        base = os.path.basename(img)
-        stem = re.sub(r"\.ome\.tiff?$", "", base, flags=re.I)
-        # match on the tissue id too: the kept run dir may be a shim whose
-        # name (e.g. prep_input) shares nothing with the image
-        scores = [max(_common_prefix_len(base,
-                                         os.path.basename(j["xenium_dir"])),
-                      _common_prefix_len(base, j["tissue_id"]))
-                  for j in jobs]
-        best = max(range(len(jobs)), key=lambda i: scores[i])
-        if len(jobs) > 1 and scores[best] < 4:
-            print(f"  ? {base}: shares no name prefix with any run; skipped "
-                  f"(add it to the jobs file by hand)")
-            continue
-        job = jobs[best]
-        leftover = stem[_common_prefix_len(stem, job["tissue_id"]):].strip("_-. ")
-        name = (re.sub(r"_?image$", "", leftover).strip("_-. ")
-                or f"R{len(job['rounds']) + 1}")
-        matrices = _find_matrix(img, matrix_patterns)
-        if matrix_patterns and not matrices:
-            print(f"  ? {base}: no --matrix-pattern matched; treating as "
-                  f"pre-aligned")
-        job["rounds"].append({"name": name.upper(), "tif": img,
-                              "matrices": matrices})
-
-    if len(h5ads) == 1:
-        for j in jobs:
-            j["anndata"] = h5ads[0]
-    elif h5ads:
-        taken = set()
-        for j in jobs:
-            hits = [h for h in h5ads
-                    if j["tissue_id"].lower() in os.path.basename(h).lower()]
-            if len(hits) == 1:
-                j["anndata"] = hits[0]
-                taken.add(hits[0])
-        for h in h5ads:
-            if h not in taken:
-                print(f"  ? {os.path.basename(h)}: names no tissue_id; "
-                      f"ignored (pass -a to use it)")
-
-    print(f"discovered {len(jobs)} run(s) under {root}:")
-    for j in jobs:
-        rounds = ", ".join(
-            r["name"] + ("" if r["matrices"] else " (pre-aligned)")
-            for r in j["rounds"]) or "-"
-        extra = " shim needed" if needs_classic_shim(j["xenium_dir"]) else ""
-        ann = os.path.basename(j["anndata"]) if j.get("anndata") else "-"
-        print(f"  {j['tissue_id']:40s} rounds: {rounds:24s} "
-              f"anndata: {ann}{extra}")
-    return jobs
 
 
 # ------------------------------------------------------------------- plumbing
@@ -439,7 +263,7 @@ def convert(job, a, app_ready, log_dir):
     tis = job["tissue_id"]
     xdir = os.path.expanduser(job["xenium_dir"])
     if not os.path.isdir(xdir):
-        raise RuntimeError(f"--xenium-dir does not exist: {xdir}")
+        raise RuntimeError(f"xenium_dir does not exist: {xdir}")
     log_path = os.path.join(log_dir, f"{tis}.log")
     rounds = job.get("rounds") or []
     t0 = time.time()
@@ -454,14 +278,13 @@ def convert(job, a, app_ready, log_dir):
 
     # 1. cells + transcripts (the image is written separately, in step 2)
     cmd = [sys.executable, PREP, "-d", xdir, "-t", tis, "-o", a.output]
-    if job.get("description") or a.description:
-        cmd += ["--description", job.get("description") or a.description]
-    for flag, val in (("-a", job.get("anndata") or a.anndata),
-                      ("-l", job.get("cell_labels") or a.cell_labels)):
-        if val:
-            cmd += [flag, val]
-    if a.cell_levels:
-        cmd += ["--cell-levels", *a.cell_levels]
+    if job.get("description"):
+        cmd += ["--description", job["description"]]
+    for flag, key in (("-a", "anndata"), ("-l", "cell_labels")):
+        if job.get(key):
+            cmd += [flag, os.path.expanduser(job[key])]
+    if job.get("cell_levels"):
+        cmd += ["--cell-levels", *job["cell_levels"]]
     run(cmd, log_path, "prep_xenium_data.py")
 
     uuid = find_uuid(app_ready, tis)
@@ -499,33 +322,11 @@ def main():
     ap.add_argument("-o", "--output", required=True,
                     help="output base; app-ready tissues land in "
                          "<output>_app_ready (same convention as prep -o)")
-    ap.add_argument("--xenium-dir", help="single tissue: the Xenium run output")
-    ap.add_argument("--tissue-id", help="card label (default: --xenium-dir name)")
-    ap.add_argument("--round", dest="rounds", action="append", default=[],
-                    metavar="NAME=TIF=MATRIX[,MATRIX2]",
-                    help="a post-Xenium round to align; repeatable")
-    ap.add_argument("--invert", action="append", default=[], metavar="NAME",
-                    help="invert this round (brightfield/H&E); repeatable")
-    ap.add_argument("--description", default="",
-                    help="text shown on the tissue card")
-    ap.add_argument("--jobs", help="JSON list of tissues to convert (see above)")
-    ap.add_argument("--discover", metavar="DIR",
-                    help="scan DIR for Xenium runs, post-Xenium images and a "
-                         "master .h5ad, and convert what it finds; writes the "
-                         "resolved jobs to <output>_jobs.json (check with "
-                         "--dry-run first)")
-    ap.add_argument("--matrix-pattern", action="append", default=[],
-                    metavar="TEMPLATE",
-                    help="with --discover: where a round's alignment matrix "
-                         "lives -- {stem} is the image filename without "
-                         ".ome.tif, {dir} its directory, globs allowed, "
-                         "relative paths resolve next to the image (e.g. "
-                         "'{stem}*alignment*.csv'). Repeatable; first pattern "
-                         "with a match wins; an image with no match is treated "
-                         "as pre-aligned. No filename convention is assumed "
-                         "when this is omitted.")
+    ap.add_argument("--jobs", required=True, metavar="CONFIG.json",
+                    help="the config JSON describing what to convert "
+                         "(see above); the only way in")
     ap.add_argument("--tissues", nargs="+",
-                    help="with --jobs: only these tissue_ids")
+                    help="convert only these tissue_ids from the config")
     ap.add_argument("--force", action="store_true",
                     help="redo tissues already marked done")
     ap.add_argument("--dry-run", action="store_true")
@@ -539,12 +340,9 @@ def main():
                     help="warp interpolation: 1=bilinear (default), 3=cubic")
     ap.add_argument("--workers", type=int, default=min(16, os.cpu_count() or 8))
     ap.add_argument("--min-free-gb", type=float, default=4.0)
-    ap.add_argument("-a", "--anndata", help="passed through to prep")
-    ap.add_argument("-l", "--cell-labels", help="passed through to prep")
-    ap.add_argument("--cell-levels", nargs="+", help="passed through to prep")
     a = ap.parse_args()
 
-    jobs = load_jobs(a)
+    jobs = load_config(a.jobs)
     if a.tissues:
         unknown = set(a.tissues) - {j["tissue_id"] for j in jobs}
         if unknown:
@@ -558,10 +356,6 @@ def main():
     state_path = f"{out_base}_state.json"
     for d in (app_ready, log_dir):
         os.makedirs(d, exist_ok=True)
-    if a.discover:
-        # keep what discovery decided, so it can be tweaked and re-run --jobs
-        save_json(f"{out_base}_jobs.json", jobs)
-        print(f"resolved jobs written to {out_base}_jobs.json")
     state = load_json(state_path, {"tissues": {}})
 
     todo = [j for j in jobs

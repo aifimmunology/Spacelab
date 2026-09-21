@@ -378,12 +378,10 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
         pv = z_cells['polygon_vertices']
         cell_seg_index = _pick_cell_set_index(pv.shape[0])
         try:
-            flat = pv[cell_seg_index]  # (n_cells, 2 * max_vertices), x/y interleaved
+            cell_boundaries_data = pv[cell_seg_index]  # already x/y interleaved
         except Exception as e:
             logger.error(f"[{uuid}] Failed to read polygon_vertices[{cell_seg_index}]: {e}")
             return 0
-        # de-interleave [x0, y0, x1, y1, ...] -> (n_cells, max_vertices, 2)
-        cell_boundaries_data = flat.reshape(flat.shape[0], flat.shape[1] // 2, 2)
     else:
         logger.error(
             f"[{uuid}] No cell-boundary polygons found in cells zarr {cells_zarr_path} "
@@ -506,7 +504,6 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
     adata.obs['None'] = adata.obs['None'].astype('category')
         
     polygon_offset = int(cell_boundaries_data[0].shape[0])
-    adata.uns['polygon_offset'] = polygon_offset
 
     trimmed_cell_boundaries_data = np.delete(cell_boundaries_data, indices_to_drop, axis=0)
     adata.uns['polygon_vertices'] = trimmed_cell_boundaries_data.flatten()

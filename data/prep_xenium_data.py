@@ -681,113 +681,214 @@ def reformat_and_update_transcripts(uuid: str, transcripts_parquet: str, transcr
 
 
 
+# Thumbnail rendering constants. See _render_thumbnail() for the rationale.
+THUMB_OUT_DIM = 512
+THUMB_MIN_DIM = 512
+THUMB_MAX_DIM = 2048
+THUMB_MAX_CHANNELS = 4
+THUMB_LO_PCT = 25.0
+THUMB_HI_PCT = 99.9
+THUMB_TARGET_LUM = 0.22
+THUMB_GAMMA_RANGE = (0.7, 2.2)
+THUMB_MIN_REL_SIGNAL = 0.02
+TRUE_COLOR_RGB = ["FF0000", "00FF00", "0000FF"]
+
+
+def _hex_to_rgb(hex_color: str) -> np.ndarray:
+    """'FF00FF' -> array([1, 0, 1]). Unparseable colors fall back to white."""
+    h = (hex_color or "").lstrip("#")
+    if len(h) != 6:
+        return np.ones(3, dtype=np.float32)
+    try:
+        return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)],
+                        dtype=np.float32) / 255.0
+    except ValueError:
+        return np.ones(3, dtype=np.float32)
+
+
+def _pick_thumb_level(root, paths: list) -> str:
+    """The pyramid level to render the thumbnail from: the smallest one that is
+    still at least THUMB_MIN_DIM across, so the downscale to THUMB_OUT_DIM
+    averages real pixels instead of blowing the 100-px top of the pyramid up
+    into mush (the old code always took paths[-1]). Levels
+    coarser than THUMB_MAX_DIM are skipped so a shallow pyramid can't make us
+    decompress a whole-slide level.
+    """
+    levels = [(p, max(root[p].shape[-2:])) for p in paths]
+    usable = [lv for lv in levels if lv[1] <= THUMB_MAX_DIM] or \
+             [min(levels, key=lambda lv: lv[1])]
+    big_enough = [lv for lv in usable if lv[1] >= THUMB_MIN_DIM]
+    if big_enough:
+        return min(big_enough, key=lambda lv: lv[1])[0]
+    return max(usable, key=lambda lv: lv[1])[0]
+
+
+def _render_thumbnail(root, paths: list, channels: list) -> Image.Image:
+    """Composite RGB thumbnail of the tissue image.
+
+    Two failure modes this guards against, both of which read as a blown-out
+    white/yellow blob:
+
+    1. Additively summing tinted channels. The default palette (blue, green,
+       magenta, yellow) covers every RGB component, so any pixel with signal in
+       two or three channels sums past 1.0 and clips to white -- exactly the
+       dense-tissue regions we most want to see structure in. Compositing with
+       max() keeps each component in range, so co-localized signal shows as a
+       blend instead of saturating.
+    2. Stretching a brightfield round as if it were fluorescence. A post-Xenium
+       H&E round is three bands of one true-colour image whose background is
+       white; per-band percentile contrast destroys the neutral white point.
+       When the merge pinned such a round (preserveWindow), render it alone, at
+       its own shared window, in real R/G/B -- an H&E thumbnail beats an H&E
+       plus DAPI mixture anyway.
+
+    Fluorescence channels then get an auto-exposure: a single gamma chosen so
+    median tissue brightness lands on THUMB_TARGET_LUM. Datasets vary by orders
+    of magnitude in absolute intensity, and a fixed gamma leaves the dim ones
+    black and the bright ones washed out.
+    """
+    level = _pick_thumb_level(root, paths)
+    arr = root[level]
+    n_chan = min(arr.shape[1], len(channels))
+
+    true_color = [i for i in range(n_chan) if channels[i].get("preserveWindow")]
+    if len(true_color) == 3:
+        indices = true_color
+        tints = [_hex_to_rgb(c) for c in TRUE_COLOR_RGB]
+    else:
+        true_color = []
+        indices = [i for i in range(n_chan)
+                   if channels[i].get("active", True)][:THUMB_MAX_CHANNELS]
+        if not indices:
+            indices = list(range(min(THUMB_MAX_CHANNELS, n_chan)))
+        tints = [_hex_to_rgb(channels[i].get("color")) for i in indices]
+
+    layers = []
+    for tint, i in zip(tints, indices):
+        plane = arr[0, i, 0, :, :].astype(np.float32)
+        if true_color:
+            window = channels[i].get("window") or {}
+            lo = float(window.get("start", 0.0))
+            hi = float(window.get("end", 255.0))
+        else:
+            lo = float(np.percentile(plane, THUMB_LO_PCT))
+            hi = float(np.percentile(plane, THUMB_HI_PCT))
+        if hi <= lo:
+            hi = lo + 1.0
+        layers.append((plane, lo, hi, tint))
+
+    # An empty or failed channel still has a noise floor, and stretching that
+    # floor across the full output range paints a flat wash of its tint over
+    # the whole frame (padding outside the aligned image included). Drop the
+    # channels whose dynamic range is a rounding error next to their siblings'
+    # rather than amplifying their noise 50x.
+    if not true_color and len(layers) > 1:
+        widest = max(hi - lo for _, lo, hi, _ in layers)
+        kept = [lay for lay in layers
+                if lay[2] - lay[1] >= THUMB_MIN_REL_SIGNAL * widest]
+        layers = kept or layers
+
+    h, w = arr.shape[-2:]
+    rgb = np.zeros((h, w, 3), dtype=np.float32)
+    for plane, lo, hi, tint in layers:
+        norm = np.clip((plane - lo) / (hi - lo), 0.0, 1.0)
+        np.maximum(rgb, norm[:, :, None] * tint[None, None, :], out=rgb)
+
+    if not true_color:
+        signal = rgb.max(axis=2)
+        signal = signal[signal > 0.02]
+        if signal.size:
+            median = float(np.median(signal))
+            if 0.01 < median < 0.99:
+                gamma = np.clip(np.log(THUMB_TARGET_LUM) / np.log(median),
+                                *THUMB_GAMMA_RANGE)
+                rgb **= float(gamma)
+
+    img = Image.fromarray(np.clip(rgb * 255.0, 0, 255).astype(np.uint8))
+    if max(img.width, img.height) > THUMB_OUT_DIM:
+        scale = THUMB_OUT_DIM / max(img.width, img.height)
+        img = img.resize(
+            (max(1, int(img.width * scale)), max(1, int(img.height * scale))),
+            Image.LANCZOS,
+        )
+    return img
+
+
 def finalize_zarr_metadata_and_thumbnail(zarr_dir: str):
     """
     Updates the OME-Zarr .zattrs with new colors and data-driven contrast limits.
-    Extracts the highest pyramid level to generate and save a composite RGB thumbnail.
+    Renders a composite RGB thumbnail and saves it next to the zarr.
     """
     zattrs_path = os.path.join(zarr_dir, "0", ".zattrs")
-    
+
     if not os.path.exists(zattrs_path):
         print(f"Could not find .zattrs at {zattrs_path}")
         return
 
     with open(zattrs_path, 'r') as f:
         zattrs = json.load(f)
-        
+
     # Target Hex Colors: Blue, Green, Pink, Yellow
     target_colors = ["0000FF", "00FF00", "FF00FF", "FFFF00"]
-    
-    # Corresponding RGB multipliers for building the thumbnail
-    rgb_multipliers = [
-        (0, 0, 1), # Blue
-        (0, 1, 0), # Green
-        (1, 0, 1), # Pink
-        (1, 1, 0)  # Yellow
-    ]
-    
+
     # Identify available scale levels from the multiscales metadata
     datasets = zattrs["multiscales"][0]["datasets"]
     paths = [d["path"] for d in datasets]
-    
-    # To calculate contrast limits quickly without maxing out RAM, 
-    # we use a middle pyramid resolution. For the thumbnail, we use the smallest level.
-    contrast_level = paths[len(paths) // 2] 
-    thumb_level = paths[-1]
-    
+
+    # To calculate contrast limits quickly without maxing out RAM,
+    # we use a middle pyramid resolution.
+    contrast_level = paths[len(paths) // 2]
+
     # Open the Zarr array
     store = zarr.DirectoryStore(os.path.join(zarr_dir, "0"))
     root = zarr.group(store=store)
-    
+
     contrast_data = root[contrast_level]
-    thumb_data = root[thumb_level]
-    
-    # Create an empty RGB array based on the thumbnail's spatial dimensions.
-    # OME-Zarr shape standard is usually (t, c, z, y, x)
-    _, _, _, h, w = thumb_data.shape
-    thumbnail_rgb = np.zeros((h, w, 3), dtype=np.float32)
-    
+
     channels = zattrs['omero']['channels']
-    
+
     for i, channel in enumerate(channels):
+        # A channel the merge pinned (a true-colour RGB round) already carries
+        # the color and shared window it needs; recomputing either one pulls the
+        # three bands apart and wrecks the neutral white point.
+        if channel.get("preserveWindow"):
+            continue
+
         # 1. Apply new colors
         if i < len(target_colors):
             channel['color'] = target_colors[i]
-            
+
         # 2. Calculate data-driven contrast limits
         # Extract the 2D slice for this specific channel (t=0, c=i, z=0)
         data_slice = contrast_data[0, i, 0, :, :]
-        
+
         c_min = float(np.min(data_slice))
         c_max = float(np.max(data_slice))
-        
+
         # Use 1st and 99th percentiles to avoid extreme bright/dark outliers
         c_start = float(np.percentile(data_slice, 1))
         c_end = float(np.percentile(data_slice, 99))
-        
+
         # Safety fallback if the channel is completely uniform/blank
         if c_start == c_end:
             c_end = c_start + 1.0
-            
+
         channel['window']['min'] = int(c_min * 0.66)
         channel['window']['max'] = int(c_max * 0.66)
         channel['window']['start'] = c_start
         channel['window']['end'] = c_end
-        
-        # 3. Build the composite Thumbnail
-        if i < len(rgb_multipliers):
-            t_slice = thumb_data[0, i, 0, :, :].astype(np.float32)
-            
-            # Normalize the thumbnail slice using our new contrast limits
-            norm_slice = np.clip((t_slice - c_start) / (c_end - c_start), 0, 1)
-            
-            # Blend into the RGB array
-            r_mult, g_mult, b_mult = rgb_multipliers[i]
-            thumbnail_rgb[:, :, 0] += norm_slice * r_mult
-            thumbnail_rgb[:, :, 1] += norm_slice * g_mult
-            thumbnail_rgb[:, :, 2] += norm_slice * b_mult
 
     # Overwrite the updated metadata back to the .zattrs file
     with open(zattrs_path, 'w') as f:
         json.dump(zattrs, f, indent=2)
 
-    # Scale the RGB image back to 8-bit, clip bounds, and save as PNG
-    thumbnail_rgb = np.clip(thumbnail_rgb * 255, 0, 255).astype(np.uint8)
-    img = Image.fromarray(thumbnail_rgb)
-    max_dim = 512
-    if max(img.width, img.height) > max_dim:
-        scale = max_dim / max(img.width, img.height)
-        img = img.resize(
-            (max(1, int(img.width * scale)), max(1, int(img.height * scale))),
-            Image.LANCZOS,
-        )
-    img.save(os.path.join(zarr_dir, "thumbnail.png"))
+    _render_thumbnail(root, paths, channels).save(
+        os.path.join(zarr_dir, "thumbnail.png"))
 
     return [{"label": ch.get("label", f"Channel {i}"), "color": ch.get("color", "FFFFFF"),
              "active": ch.get("active", True), "window": ch["window"]}
             for i, ch in enumerate(channels) if "window" in ch]
-        
-        
+
 
 def read_channels_from_zarr(zarr_dir: str) -> list:
     """

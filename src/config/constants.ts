@@ -1,5 +1,5 @@
 import type { OrthographicViewState } from '@deck.gl/core';
-import type { polygonResolutionOptionsType, CellAnnotationOptionType } from './types';
+import type { CellAnnotationOptionType } from './types';
 
 export const APP_VERSION = '0.24.0';
 
@@ -38,10 +38,10 @@ export const HIDDEN_CELL_ANNOTATION_FIELDS: string[] = [
 export const ROOT_URL =
   typeof window !== 'undefined'
     ? window.location.protocol +
-      '//' +
-      window.location.hostname +
-      (window.location.port ? `:${window.location.port}` : '') +
-      window.location.pathname.replace(/\/+$/, '')
+    '//' +
+    window.location.hostname +
+    (window.location.port ? `:${window.location.port}` : '') +
+    window.location.pathname.replace(/\/+$/, '')
     : '';
 export const IMAGE_URL = 'http://localhost:8000/LuCa-7color_Scan.ome.tif';
 export const H5AD_PATH = 'xenium_TIS02790-001_adata_scvi_cellcharter.h5ad';
@@ -90,11 +90,24 @@ export const INITIAL_VIEW_STATE: OrthographicViewState = {
   maxZoom: 5,
 };
 
-export const polygonResolutionOptions = {
-  low: [14, 8],
-  medium: [24, 4],
-  high: [50, 1],
-} as polygonResolutionOptionsType;
+// --- Cell-polygon resolution levels ---
+// How many source vertices each level keeps, as a stride: 1 = every vertex,
+// 2 = every other, 4 = every fourth. The actual [floats, step] pairs are
+// derived per dataset from its `polygon_offset` (cells/.zattrs) by
+// polygonResolutionLevels() in utils/functions, because that value varies —
+// 50 floats (25 points) on most runs, 26 (13 points) on others. Hard-coding
+// the pairs breaks both ways: too many vertices reads past the end of each
+// polygon into zero-filled slots (a spike to the origin), too few with an odd
+// step reads x and y out of phase.
+export const POLYGON_RESOLUTION_STRIDES = {
+  low: 4,
+  medium: 2,
+  high: 1,
+} as const;
+
+// A ring needs three distinct corners to have any area, so a coarse stride is
+// relaxed rather than allowed to collapse a small polygon into a sliver.
+export const MIN_POLYGON_DISTINCT_VERTICES = 3;
 
 // --- Zoom-driven cell-polygon resolution ("Auto" in the cells settings) ---
 // A cell is ~8-9 µm across, which the app scales to ~40 world units

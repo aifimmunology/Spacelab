@@ -18,6 +18,7 @@ import {
   padBounds,
   boundsContain,
   autoPolygonResolution,
+  polygonResolutionLevels,
 } from './functions';
 import cellIdVectors from '../../tests/fixtures/cell_id_vectors.json';
 
@@ -305,5 +306,103 @@ describe('autoPolygonResolution', () => {
 
   it('skips straight past the band on a large zoom-out', () => {
     expect(autoPolygonResolution(40, -6, thresholds, 'high', 0.75)).toBe('low');
+  });
+});
+
+describe('polygonResolutionLevels', () => {
+  const S = { low: 4, medium: 2, high: 1 };
+
+  // Mirror of writePolygon, so a [floats, step] pair can be checked against the
+  // consumer that has to live with it rather than only against arithmetic.
+  const writePolygon = (polygonOffset: number, [nVerts, step]: [number, number]) => {
+    const src = Array.from({ length: polygonOffset }, (_, i) => i);
+    const dst: (number | null)[] = new Array(nVerts).fill(null);
+    if (nVerts === polygonOffset) {
+      for (let i = 0; i < nVerts; i++) dst[i] = src[i];
+    } else {
+      dst[0] = src[0];
+      dst[1] = src[1];
+      let j = 2;
+      for (let k = step; j < nVerts - 2 && k < polygonOffset - 2; k += step, j += 2) {
+        dst[j] = src[k];
+        dst[j + 1] = src[k + 1];
+      }
+    }
+    dst[nVerts - 2] = dst[0];
+    dst[nVerts - 1] = dst[1];
+    return dst;
+  };
+
+  it('reproduces the hand-tuned low level for the common 50-float layout', () => {
+    expect(polygonResolutionLevels(50, S).low).toEqual([14, 8]);
+  });
+
+  it('keeps every vertex at high, hitting the verbatim copy path', () => {
+    expect(polygonResolutionLevels(50, S).high).toEqual([50, 2]);
+    expect(polygonResolutionLevels(26, S).high).toEqual([26, 2]);
+  });
+
+  it('scales to a dataset with a different polygon_offset', () => {
+    const l = polygonResolutionLevels(26, S);
+    expect(l.low).toEqual([8, 8]);
+    expect(l.medium).toEqual([14, 4]);
+  });
+
+  it('always yields an even step, so x and y are never read out of phase', () => {
+    for (const offset of [26, 50, 34, 18, 12]) {
+      const l = polygonResolutionLevels(offset, S);
+      for (const lvl of [l.low, l.medium, l.high]) {
+        expect(lvl[1] % 2).toBe(0);
+        expect(lvl[0] % 2).toBe(0);
+      }
+    }
+  });
+
+  it('never asks for more vertices than the source can fill', () => {
+    // A pair that overruns leaves the tail of each polygon at (0,0), which
+    // draws a spike to the origin.
+    for (const offset of [26, 50, 34, 18, 12]) {
+      const l = polygonResolutionLevels(offset, S);
+      for (const lvl of [l.low, l.medium, l.high]) {
+        expect(writePolygon(offset, lvl)).not.toContain(null);
+      }
+    }
+  });
+
+  it('closes every ring at every level', () => {
+    for (const offset of [26, 50, 34, 18, 12, 8]) {
+      const l = polygonResolutionLevels(offset, S);
+      for (const [nVerts] of [l.low, l.medium, l.high]) {
+        const dst = writePolygon(offset, [nVerts, polygonResolutionLevels(offset, S).low[1]]);
+        expect(dst[nVerts - 2]).toBe(dst[0]);
+        expect(dst[nVerts - 1]).toBe(dst[1]);
+      }
+    }
+  });
+
+  it('refuses to coarsen a small polygon below a triangle', () => {
+    // 8 floats = 4 points = 3 distinct; a stride of 4 would leave a sliver.
+    const l = polygonResolutionLevels(10, S);
+    for (const lvl of [l.low, l.medium, l.high]) {
+      expect(lvl[0] / 2 - 1).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('hands back the source unchanged when it is too small to decimate', () => {
+    expect(polygonResolutionLevels(8, S)).toEqual({
+      low: [8, 2],
+      medium: [8, 2],
+      high: [8, 2],
+    });
+  });
+
+  it('degrades a missing polygon_offset to zero rather than NaN', () => {
+    // NaN would reach the worker and size its buffers.
+    for (const bad of [0, -8, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const l = polygonResolutionLevels(bad, S);
+      for (const lvl of [l.low, l.medium, l.high]) {
+        expect(lvl).toEqual([0, 2]);
+      }
+    }
   });
 });

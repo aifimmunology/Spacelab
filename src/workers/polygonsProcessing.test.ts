@@ -32,28 +32,43 @@ function setup(coords: Float32Array, stride: number, groups: Record<string, numb
 }
 
 describe('buildBinary', () => {
-  it('copies polygons exactly in high-resolution mode (nVerts === stride)', () => {
-    const stride = 8; // 4 vertices per polygon
-    const coords = makeCoords(3, stride);
-    const { geom, groups } = setup(coords, stride, { 0: [0, 2] });
-    const { result } = buildBinary(geom, groups, [stride, 1], null);
+  it('copies a closed polygon byte-for-byte in high-resolution mode', () => {
+    // Stored rings repeat vertex 0 at the end, which is the real-data shape.
+    const stride = 8; // 4 stored points, 3 distinct
+    const coords = new Float32Array([
+      ...[0, 1, 2, 3, 4, 5, 0, 1],
+      ...[10, 11, 12, 13, 14, 15, 10, 11],
+    ]);
+    const { geom, groups } = setup(coords, stride, { 0: [0, 1] });
+    const { result } = buildBinary(geom, groups, [stride, 2], null);
 
     const group = result[0];
     expect(group.length).toBe(2);
-    // polygon 0 then polygon 2, verbatim
-    expect(Array.from(group.positions.slice(0, stride))).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(Array.from(group.positions.slice(0, stride))).toEqual([0, 1, 2, 3, 4, 5, 0, 1]);
     expect(Array.from(group.positions.slice(stride))).toEqual([
-      2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007,
+      10, 11, 12, 13, 14, 15, 10, 11,
     ]);
-    // each polygon maps back to its original cell index
-    expect(Array.from(group.cellIndices)).toEqual([0, 2]);
+    expect(Array.from(group.cellIndices)).toEqual([0, 1]);
+  });
+
+  it('closes the ring even when the source polygon is not closed', () => {
+    // An unclosed source would otherwise draw with a visible gap. The final
+    // point is overwritten rather than appended, so the buffer stays uniform.
+    const stride = 8;
+    const coords = makeCoords(1, stride); // 0..7, last point (6,7) != first (0,1)
+    const { geom, groups } = setup(coords, stride, { 0: [0] });
+    const { result } = buildBinary(geom, groups, [stride, 2], null);
+
+    const pos = Array.from(result[0].positions);
+    expect(pos.slice(0, 6)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(pos.slice(6, 8)).toEqual([0, 1]);
   });
 
   it('builds vertex startIndices with a sentinel total', () => {
     const stride = 8;
     const coords = makeCoords(4, stride);
     const { geom, groups } = setup(coords, stride, { a: [0, 1, 2] });
-    const { result } = buildBinary(geom, groups, [stride, 1], null);
+    const { result } = buildBinary(geom, groups, [stride, 2], null);
 
     // 8 floats → 4 vertices per polygon
     expect(Array.from(result.a.startIndices)).toEqual([0, 4, 8, 12]);

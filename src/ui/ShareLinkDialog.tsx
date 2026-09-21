@@ -51,7 +51,7 @@ export default function ShareLinkDialog({ open, url, onClose }: ShareLinkDialogP
       onClose={onClose}
       maxWidth="sm"
       fullWidth
-      TransitionProps={{ onEntered: handleOpen }}
+      slotProps={{ transition: { onEntered: handleOpen } }}
     >
       <DialogTitle sx={{ pb: 1 }}>Share this view</DialogTitle>
       <DialogContent sx={{ pt: '8px !important' }}>

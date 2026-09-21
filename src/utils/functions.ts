@@ -270,3 +270,46 @@ export const autoPolygonResolution = (
   }
   return plain;
 };
+
+/**
+ * Per-level [floats, step] pairs for a dataset, derived from its
+ * `polygon_offset` (the stored floats per polygon, from cells/.zattrs).
+ *
+ * That value is per-dataset — 50 floats (25 points) on most Xenium runs, 26
+ * (13 points) on others — so the pairs cannot be constants. Both halves have
+ * to agree with it: `step` must be even or x and y are read out of phase, and
+ * the float count must be exactly what the source can supply or the tail of
+ * each polygon is left at (0, 0), drawing a spike to the origin.
+ *
+ * Stored polygons are closed rings (last point repeats the first), so the
+ * distinct vertex count is `points - 1`. Each level keeps every `stride`-th of
+ * those, then re-closes: hence `2 * (kept + 1)` floats.
+ */
+export const polygonResolutionLevels = (
+  polygonOffset: number,
+  strides: { low: number; medium: number; high: number },
+  minDistinct = 3,
+): { low: [number, number]; medium: [number, number]; high: [number, number] } => {
+  // A missing offset degrades to zero-length rather than NaN, which would
+  // otherwise reach the worker and size its buffers.
+  const points = Number.isFinite(polygonOffset) ? Math.max(0, Math.floor(polygonOffset / 2)) : 0;
+  // too small to decimate: hand back the source unchanged at every level
+  if (points < minDistinct + 1) {
+    const verbatim: [number, number] = [points * 2, 2];
+    return { low: verbatim, medium: verbatim, high: verbatim };
+  }
+  const distinct = points - 1; // the closing point repeats vertex 0
+
+  const level = (stride: number): [number, number] => {
+    // never coarsen past a triangle, however aggressive the stride
+    const s = Math.max(1, Math.min(Math.round(stride), Math.floor(distinct / minDistinct)));
+    const kept = Math.ceil(distinct / s); // vertices at 0, s, 2s, ... < distinct
+    return [2 * (kept + 1), 2 * s];
+  };
+
+  return {
+    low: level(strides.low),
+    medium: level(strides.medium),
+    high: level(strides.high),
+  };
+};

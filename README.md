@@ -10,11 +10,35 @@ A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial da
   <img src="./docs/images/single-tissue-page.png" alt="Single-tissue page" width="49%" />
 </p>
 
-## Quick start
+## Contents
 
-Prerequisites: [Bun](https://bun.sh). (Also [Docker](https://docs.docker.com/get-docker/)
+- [Prerequisites](#prerequisites)
+- [Quick start](#quick-start)
+- [Repository layout](#repository-layout)
+- [Prepare data](#prepare-data)
+  - [Regenerate only the tissue manifest](#regenerate-only-the-tissue-manifest)
+- [Converting data](#converting-data-convert_tissuepy---jobs)
+  - [Config keys](#config-keys)
+  - [Input states it absorbs](#input-states-it-absorbs)
+  - [Command-line flags](#command-line-flags)
+  - [Customizing the tissue manifest](#customizing-the-tissue-manifest)
+- [Local development (hot reload)](#local-development-hot-reload)
+- [Build Docker image](#build-docker-image)
+- [Iframe testing (mimic public-facing app)](#iframe-testing-mimic-public-facing-app)
+- [Testing](#testing)
+- [Contributing](#contributing)
+- [License and citation](#license-and-citation)
+- [Versions](#versions)
+
+
+## Prerequisites
+
+[Bun](https://bun.sh). (Also [Docker](https://docs.docker.com/get-docker/)
 for the production build, and Python + [uv](https://docs.astral.sh/uv/) for the
 data-prep pipeline and Python tests.)
+
+## Quick start
+Run the app locally with synthetic data or connect to a data source with a URL. 
 
 ```bash
 git clone https://github.com/aifimmunology/spatial-data-explorer.git
@@ -23,10 +47,11 @@ bun install
 DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```
 
-That serves the app at `http://localhost:3000/` against the small synthetic
-dataset committed in this repo — no real data needed. To view real data,
+That serves the app at `http://localhost:3000/` with the small synthetic
+dataset committed in this repo. To view real data,
 prepare it with the pipeline below and point `DATA_DIR` at the resulting
-`*_app_ready` directory.
+`*_app_ready` directory, or serve it with `npx serve --cors -l 8080` and paste 
+`http://localhost:8080` to the app via the cloud icon in the header. 
 
 ## Repository layout
 
@@ -38,151 +63,217 @@ spatial-data-explorer/
 ├── server.js            # production Express server (serves dist/ + DATA_DIR)
 ├── Dockerfile           # production image (typecheck + vite build + server)
 ├── data/                # Python data-prep scripts (Xenium, Atera, CellDIVE)
-├── batch_pipeline/      # whole-tissue-set batch processing
+├── batch_pipeline/      # tissue conversion + post-Xenium alignment, single or batch
 ├── tests/               # server tests, e2e suite, Python tests, synthetic fixture
-├── dev/                 # internal dev utilities (HISE end-to-end test, iframe harness)
+├── dev/                 # internal dev utilities (iframe harness)
 └── docs/                # images and docs assets
 ```
 
 Unit tests are colocated with the code (`src/**/*.test.ts`).
 
-## Get data
+## Prepare data
 
-There are currently three supported data types: Xenium, Atera, and CellDIVE. 
-Data are prepared with `data/prep_xenium_data.py` for Xenium and Atera data and `data/prep_cell_dive_data.py` for CellDIVE data.
-To process a whole tissue set in one go, see [Batch processing pipeline](#batch-processing-pipeline-run_pipelinepy) below.
-These will convert the data into the OME-Zarr + cells/transcripts format the app reads and writes a `tissue-set-manifest.json` describing each tissue. Output is written to `spatial-viz-tmp_app_ready/` (paths like `/home/workspace/...` in the examples below refer to the working directory of a HISE IDE, not this repository).
+**Xenium and Atera data are converted with `batch_pipeline/convert_tissue.py`**. 
+For a single tissue or a whole set; see [Converting data](#converting-data-convert_tissuepy---jobs)
+below. 
 
-There are two ways to provide input, plus a manifest-only mode.
+**CellDIVE data** uses `data/prep_cell_dive_data.py`.
 
-### Option 1: From a HISE IDE, by UUID (recommended)
-Pass one or more `xenium-ranger-output` file UUIDs. The CellCharter, gene panel, and label files are fetched automatically from HISE based on the UUIDs.
-```bash
-python ./data/prep_xenium_data.py -u <uuid> [<uuid> ...] [-m sample.visitName sample.cohort]
-```
-
-### Option 2: From local directories
-Point at local Xenium run output directories. This mode requires the supporting files to be supplied explicitly.
-```bash
-python ./data/prep_xenium_data.py \
-  -d /path/to/run1 [/path/to/run2 ...] \
-  -t TIS-001 [TIS-002 ...] \
-  -a /path/to/combined.h5ad \
-  -g /path/to/run1_gene_panel.json [...] \
-  -l /path/to/labels.csv=cell_id
-```
-
-You can also follow `data/upload_files_deploy_app.ipynb` for uploading prepared outputs and deploying the app.
+Conversion writes the OME-Zarr + cells/transcripts format the app reads, plus a
+`tissue-set-manifest.json` describing each tissue, into `<output>_app_ready/`.
 
 ### Regenerate only the tissue manifest
-Rebuild `tissue-set-manifest.json` from an already-processed output directory — no data conversion or other writes:
+Rebuild `tissue-set-manifest.json` from an already-processed output directory — no
+data conversion or other writes:
 ```bash
-python ./data/prep_xenium_data.py --manifest /home/workspace/spatial-viz-tmp_app_ready [-m sample.visitName]
+python ./data/prep_xenium_data.py --manifest /path/to/spatial-viz-tmp_app_ready
 ```
-
-### Arguments
-| Flag | Description |
-| --- | --- |
-| `-u`, `--uuids` | HISE file UUIDs of `xenium-ranger-output` runs. Supporting files are fetched automatically. Mutually exclusive with `-d`/`-t`/`-a`/`-l`/`-g`. |
-| `-d`, `--dirs` | Local directories containing Xenium run output. Requires `-t`, `-a`, `-l`, and `-g`. |
-| `-t`, `--tissue-ids` | Tissue / batch IDs (used as the displayed tissue ID). |
-| `-a`, `--anndata` | Path to a single AnnData object (`.h5ad`) containing all tissues. Split into per-tissue objects by the `sample` obs column (one unique sample id per input dir, equal to its tissue ID) and mapped to each `-d`/`-u` input. |
-| `-g`, `--gene-panel` | Paths to gene panel JSON files. |
-| `-l`, `--cell-labels` | Path to a celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). |
-| `-i`, `--ome-tiff-image` | Paths to custom OME-TIFF images (overrides auto-discovery). |
-| `-m`, `--metadata` | Column names to expose as filter chips on the tissue selection page (e.g. `sample.visitName`). Resolved from HISE descriptors (`-u` runs) and/or from `--anndata` obs columns. |
-| `--cell-levels` | Cell hierarchy level names (e.g. `aifi_l1 aifi_l2 aifi_l3`); must exist in `--cell-labels`. |
-| `--skip-tiff-processing` | Skip OME-TIFF → OME-Zarr conversion (use when images are already processed). |
-| `--manifest <dir>` | Regenerate only `tissue-set-manifest.json` from a processed directory; no conversion or other writes. |
-| `--test` | Run self-tests and exit. |
 
 **Next:** download the prepared `*_app_ready` data locally (and untar if needed).
 
-## Batch processing pipeline (`run_pipeline.py`)
+## Converting data (`convert_tissue.py --jobs`)
 
-`batch_pipeline/run_pipeline.py` orchestrates prep for a whole tissue set (built for
-the 41-tissue LN_Aging Xenium run). Per tissue it: untars the Xenium bundle into
-`staging/`, merges any post-Xenium imaging rounds onto the morphology OME-TIFF
-(`batch_pipeline/merge_post_xenium.py`), runs `data/prep_xenium_data.py`, folds the
-result into a master `tissue-set-manifest.json` (enriched with subject metadata
-from the batch ledger), then cleans up. It is resumable: per-tissue status lives
-in `pipeline_state.json` and finished tissues are skipped on re-run.
+`batch_pipeline/convert_tissue.py` turns Xenium runs, plus any number of
+post-Xenium images, into app-ready tissues. **One config JSON describes
+everything and `--jobs` is the only way in** — every input is named explicitly,
+so a conversion is reproducible from that file alone and nothing is inferred
+from filenames.
 
-All inputs and outputs live in a **data root** directory — by default the
-current working directory, or pass `--data-root`. Expected layout:
+This example exercises every key the config accepts. Only `tissues`, and each
+tissue's `tissue_id` and `xenium_dir`, are **required** — everything else is
+optional. The `description` fields double as annotations here; they are real config
+values, so this block is valid JSON you can copy and cut down.
 
+```json
+{
+  "anndata": "combined_tissues.h5ad",
+  "cell_labels": "labels/cohort_labels.csv=cell_id",
+  "cell_levels": ["label_L1", "label_L2", "label_L3"],
+  "description": "LN aging cohort",
+  "tissues": [
+    {
+      "tissue_id": "TIS02790-001",
+      "xenium_dir": "staging/TIS02790-001"
+    },
+    {
+      "tissue_id": "TIS10736-002-001",
+      "xenium_dir": "staging/TIS10736-002-001",
+      "description": "overrides the shared description for this card only",
+      "rounds": [
+        {
+          "name": "T1",
+          "tif": "ome_tif/TIS10736_T1.ome.tif",
+          "matrices": ["alignment/TIS10736_T1_imagealignment.csv"]
+        },
+        {
+          "name": "T2",
+          "tif": "ome_tif/TIS10736_T2.ome.tif",
+          "matrices": [
+            "alignment/TIS10736_T2_upper.csv",
+            "alignment/TIS10736_T2_lower.csv"
+          ]
+        },
+        {
+          "name": "BF",
+          "tif": "ome_tif/TIS10736_brightfield.ome.tif",
+          "matrix": "alignment/TIS10736_BF_imagealignment.csv",
+          "invert": true
+        },
+        {
+          "name": "HE",
+          "tif": "ome_tif/TIS10736_he_prealigned.ome.tif"
+        }
+      ]
+    },
+    {
+      "tissue_id": "Xenium_V1_Human_Kidney_FFPE_Protein",
+      "xenium_dir": "kidney/Xenium_V1_Human_Kidney_FFPE_Protein_outs",
+      "description": "not part of the cohort h5ad, so it opts out with null",
+      "anndata": null,
+      "cell_labels": "labels/kidney_only.csv=cell_id",
+      "cell_levels": ["celltype_coarse", "celltype_fine"]
+    }
+  ]
+}
 ```
-data_root/
-├── adata_06112026.h5ad          # combined AnnData; obs['sample'] holds tissue IDs
-├── batch-ledger.csv             # tissue ID -> Xenium tar on GCS FUSE + subject metadata 
-├── ome_tif/                     # post-Xenium round OME-TIFFs (optional)
-├── alignment_matix/             # Xenium Explorer alignment matrices per round (optional)
-├── processing_manifest.json     # written by batch_pipeline/build_manifest.py (step 1)
-├── pipeline_state.json          # resume state (written by the pipeline)
-├── staging/  merged_tifs/  logs/  # scratch + per-tissue logs (managed by the pipeline)
-└── data_app_ready/              # final per-tissue zarrs + tissue-set-manifest.json
-```
 
-The `batch-ledger.csv` is generated from 
-```
-descriptors_res = hp.get_file_descriptors(
-    query_dict={'fileType': ['xenium-ranger-output'], 'batchID':batchIDs}
-)
-df = descriptors_res['descriptors']
-```
+Reading that example key by key:
 
-Run it:
+- **`TIS02790-001`** is the minimum viable tissue — two keys, and it inherits the
+  cohort `anndata`, `cell_labels`, `cell_levels` and `description`.
+- **`TIS10736-002-001`** overrides just `description`, and shows all four round
+  shapes: `T1` warped by one matrix, `T2` aligned in two pieces, `BF` a brightfield
+  round using the singular `matrix` alias with `invert`, and `HE` already on the
+  morphology grid so it carries no matrix at all.
+- **`Xenium_V1_Human_Kidney_FFPE_Protein`** overrides every shared key, including
+  `"anndata": null` to opt out of the cohort object entirely — the only way to
+  exclude one tissue from a top-level default.
+
+A bare JSON array of tissues is also accepted when there are no shared defaults:
+
+```json
+[
+  {"tissue_id": "TIS02790-001", "xenium_dir": "staging/TIS02790-001"},
+  {"tissue_id": "TIS09321-003", "xenium_dir": "staging/TIS09321-003"}
+]
+```
 
 ```bash
-cd /path/to/data_root
-
-# 1. build the per-tissue manifest (joins h5ad samples <-> ledger tars <-> rounds <-> matrices)
-#    --additional-imaging / --alignment-matrix are optional; omit them for tissues
-#    with no post-Xenium imaging to align.
-#    --tif-regex / --ch-regex override the default OME-TIFF filename patterns; a custom
-#    --tif-regex must capture the tissue ID (group 1) and round number (group 2) and
-#    expose named groups 'variant' and 'copy'.
-#    Alignment matrices are scale-checked against the pixel-size ratio between each
-#    round's OME-TIFF (PhysicalSizeX, read from the file) and the Xenium morphology
-#    image (--xenium-pixel-um, default 0.2125); --matrix-scale-tol sets the allowed
-#    relative deviation (default 0.05). Rounds whose OME-TIFF lacks PhysicalSizeX are
-#    still emitted, with a warning that the scale check was skipped.
-python /path/to/spatial-data-explorer/batch_pipeline/build_manifest.py \
-    --anndata adata_06112026.h5ad \
-    --ledger batch-ledger.csv \
-    --gcs-base /home/workspace/input/2141979726/LN_Aging \
-    --additional-imaging ome_tif/ \
-    --alignment-matrix alignment_matix/ \
-    --output processing_manifest.json
-
-# 2. review what would run, then process everything not yet done
-python /path/to/spatial-data-explorer/batch_pipeline/run_pipeline.py --dry-run
-python /path/to/spatial-data-explorer/batch_pipeline/run_pipeline.py
+python .../batch_pipeline/convert_tissue.py --jobs config.json -o ~/data/cohort --dry-run
+python .../batch_pipeline/convert_tissue.py --jobs config.json -o ~/data/cohort
 ```
 
-Useful flags:
+That writes `~/data/cohort_app_ready/` — the directory the app mounts at
+`/spatial_data_dir` — containing one `<uuid>-spatial-viz.zarr` per tissue (image
+pyramid, cells, transcripts, thumbnail) and a shared `tissue-set-manifest.json`.
+
+### Config keys
+
+`anndata`, `cell_labels`, `cell_levels` and `description` at the **top level** are
+defaults every tissue inherits; the same key **on a tissue** overrides it, and
+setting it to `null` on a tissue opts that tissue out. The only legal top-level
+keys are those four plus `tissues` — anything else is **rejected**, so a typo in a
+shared default fails loudly instead of quietly applying to nothing. A duplicate
+`tissue_id` is rejected too. JSON has no comments, so don't add any.
+
+| Key | Where | Required | Description |
+| --- | --- | --- | --- |
+| `tissues` | top level | **yes** | The list of tissues to convert. Must be non-empty. |
+| `tissue_id` | tissue | **yes** | Card label, and the `sample` value matched in `anndata`. Must be unique across the config. |
+| `xenium_dir` | tissue | **yes** | The Xenium run output directory. |
+| `rounds` | tissue | no | Post-Xenium imaging rounds (see below). Omit for a tissue with no extra imaging. |
+| `description` | both | no | Text shown on the tissue card. Omitted means no description. |
+| `anndata` | both | no | A single `.h5ad` covering many tissues, split by its `sample` obs column (sample id == `tissue_id`). Without one, labels fall back to the run's own clusterings. |
+| `cell_labels` | both | no | A celltypist/custom labels CSV as `PATH=BARCODE_COL` (e.g. `labels.csv=cell_id`). Name the ID column `cell_id`. |
+| `cell_levels` | both | no | Cell hierarchy level names (e.g. `["aifi_l1", "aifi_l2"]`); must exist as columns in `cell_labels` or in the `anndata` obs. Without it the annotations are still selectable, just flat. |
+
+Each entry in `rounds`:
+
+| Key | Required | Description |
+| --- | --- | --- |
+| `name` | **yes** | Channel-name prefix for the round's planes. |
+| `tif` | **yes** | The round's OME-TIFF. |
+| `matrices` | no | Xenium Explorer alignment matrices, as a list. **Omit when the image is already on the morphology grid** — it is then resampled through the identity. Several matrices means the tissue was aligned in pieces: the image is warped once per matrix and composited with a per-pixel maximum. |
+| `matrix` | no | Singular alias for a `matrices` list of one. Use either, not both. |
+| `invert` | no | `true` inverts the round so dark brightfield tissue reads bright and composites over the fluorescence channels. Defaults to `false`. For an RGB round this yields a colour **negative** (H&E nuclei turn green), so leave it off for true-colour H&E. |
+
+Because a missing `matrices` and a *genuinely* pre-aligned image look identical in
+the config, be deliberate about which you mean — an image that should have been
+warped but lost its matrix converts silently, just misregistered.
+
+Rounds may be planar multi-channel (e.g. 2-channel BFMono/DAPI) or interleaved RGB
+(e.g. H&E) — one output channel per plane, appended after the morphology channels.
+
+### Input states it absorbs
+
+Without being told which one it has:
+
+- **classic Xenium output, or a new-style all-`.zarr.zip` bundle** — the latter
+  gets a classic-layout shim (symlinks + a few rebuilt files, under
+  `<output>_shims/`) built automatically via `data/make_classic_inputs.py`
+- **rounds with or without an alignment matrix** — warped, or taken as pre-aligned
+- **one master `.h5ad` for many tissues, a per-tissue `.h5ad`, or none** — with no
+  AnnData, labels fall back to the run's own clusterings
+- **runs with no `transcripts.parquet`** — the transcripts layer is simply hidden
+  in the app; cells and the image still load
+
+Runs are resumable: per-tissue status lives in `<output>_state.json`, finished
+tissues are skipped on re-run (`--force` to redo), and each tissue logs to
+`<output>_logs/<tissue>.log`. Tissues accumulate in one
+`tissue-set-manifest.json` rather than overwriting each other.
+
+### Command-line flags
+
+The config carries the data; the command line carries only how to run.
 
 | Flag | Description |
 | --- | --- |
-| `--data-root <dir>` | Data root (default: current directory). |
-| `--tissues TIS... ` | Only run the listed tissue IDs. |
-| `--dry-run` | List pending tissues (size, rounds) without processing. |
+| `--jobs <config.json>` | **Required.** The config described above. |
+| `-o`, `--output` | Output base; tissues land in `<output>_app_ready` (same convention as `prep -o`). |
+| `--tissues ID...` | Convert only these `tissue_id`s from the config. |
+| `--dry-run` | List what the config resolved to, and convert nothing. |
 | `--force` | Re-run tissues already marked done. |
-| `--keep-staging` | Keep the extracted tar in `staging/` after prep (post-mortems). |
-| `--keep-merged` | Keep `merged_tifs/*.ome.tif` after prep. |
-| `--merge-level <n>` | Pyramid level for the post-Xenium merge (0 = full resolution). |
+| `--skip-image` | Cells/transcripts only; leave the image untouched. |
+| `--level <n>` | Morphology pyramid level to build from (0 = full resolution). |
+| `--levels <n>` | How many pyramid levels to write (0 = all). |
+| `--order <n>` | Warp interpolation: 1 = bilinear (default), 3 = cubic. |
+| `--workers <n>`, `--min-free-gb <n>` | Warp thread count / disk headroom check. |
 
-Progress prints to stdout; each tissue also logs to `logs/<TIS>.log`. A failed
-tissue is recorded in `pipeline_state.json` and does not stop the rest of the run.
+Channel display metadata is handled for you: the first four morphology channels get
+the app's default palette, an RGB round keeps its natural red/green/blue so enabling
+all three reads as true colour, and contrast windows are recomputed from the data.
+An RGB round's three bands are pinned to one shared window — per-band auto-contrast
+would move the neutral white point and oversaturate the tissue.
 
-To spot-check alignment of merged post-Xenium rounds:
+Note the app shows at most `MAX_ACTIVE_CHANNELS` (6) channels at once, so a
+true-colour H&E round leaves room for three markers alongside it.
 
-```bash
-python /path/to/spatial-data-explorer/batch_pipeline/qc_alignment.py merged_tifs/<TIS>_merged.ome.tif
-```
-
-which prints a DAPI-vs-DAPI Pearson r per round and writes overlay PNGs to
-`qc/` in the current directory (run with `--keep-merged` to retain the inputs).
+`merge_post_xenium.py` can also be run on its own. `--out <name>.zarr` writes
+the OME-Zarr the app reads directly, building each pyramid level from the
+matching source level so nothing is ever held at full size — this is what
+`convert_tissue.py` uses. `--out <name>.ome.tif` writes a pyramidal OME-TIFF
+instead, via a full-size intermediate on `--tmpdir`, for handing the merged
+image to other tools.
 
 ### Customizing the tissue manifest
 `tissue-set-manifest.json` is keyed by dataset UUID, one entry per tissue. After
@@ -347,7 +438,7 @@ data handy, use the committed synthetic dataset
 > shipping, still verify with the real Docker build below, since that's what runs
 > in production.
 
-## Build Docker image  
+## Build Docker image
 
 ```bash
 docker build -t spatial-app .

@@ -241,6 +241,11 @@ export const writePolygon = (
   if (nVerts === polygonOffset) {
     // "High": target size equals source size, so copy verbatim (faster, exact).
     positions.set(coords.subarray(srcStart, srcStart + polygonOffset), dstStart);
+    // Stored rings already repeat vertex 0 at the end, but the renderer needs
+    // that guaranteed, not assumed — an unclosed ring draws an open gap. Writing
+    // it unconditionally is a no-op on well-formed input and costs one store.
+    positions[dstStart + nVerts - 2] = positions[dstStart];
+    positions[dstStart + nVerts - 1] = positions[dstStart + 1];
     return;
   }
 

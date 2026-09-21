@@ -16,7 +16,8 @@ import type {
 import { usePolygonData } from './dataLoaders';
 import {
   ANNOTATION_COLORS,
-  polygonResolutionOptions,
+  POLYGON_RESOLUTION_STRIDES,
+  MIN_POLYGON_DISTINCT_VERTICES,
   HIDDEN_CELL_ANNOTATION_FIELDS,
   POLYGON_AUTO_RESOLUTION_PX,
   POLYGON_AUTO_RESOLUTION_HYSTERESIS,
@@ -35,6 +36,7 @@ import {
   padBounds,
   boundsContain,
   autoPolygonResolution,
+  polygonResolutionLevels,
 } from '../utils/functions';
 import { getPolygonTooltip } from '../utils/tooltips';
 import { CellsLayerMenu, CellsLayerSettings } from '../ui/CellsLayerMenu';
@@ -160,6 +162,19 @@ export const useCellsLayer = (
     loading: polygonFetching,
     error: polygonError,
   } = usePolygonData(rootUrl, selectedDatasetUUID, imageReady);
+
+  // [floats, step] per level, sized to THIS dataset's polygon_offset — it is 50
+  // on most runs and 26 on others, and a pair that disagrees with it either
+  // reads past the end of each polygon or reads x and y out of phase.
+  const resolutionLevels = useMemo(
+    () =>
+      polygonResolutionLevels(
+        polygonOffset,
+        POLYGON_RESOLUTION_STRIDES,
+        MIN_POLYGON_DISTINCT_VERTICES,
+      ),
+    [polygonOffset],
+  );
 
   const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<
     CellAnnotationOptionType[]
@@ -948,10 +963,10 @@ export const useCellsLayer = (
       uuid: selectedDatasetUUID,
       slot: 'groups',
       requestId,
-      resolutionLevel: polygonResolutionOptions[cullState.level],
+      resolutionLevel: resolutionLevels[cullState.level],
       viewBounds: cullState.bounds,
     });
-  }, [groupsPayload, cullState, selectedDatasetUUID, geomReady]);
+  }, [groupsPayload, cullState, selectedDatasetUUID, geomReady, resolutionLevels]);
 
   // --- Build the base (annotation-agnostic) geometry ---
   // Only while the counts/gene-score overlay is actually drawing from it. It is
@@ -985,10 +1000,10 @@ export const useCellsLayer = (
       uuid: selectedDatasetUUID,
       slot: 'base',
       requestId,
-      resolutionLevel: polygonResolutionOptions[cullState.level],
+      resolutionLevel: resolutionLevels[cullState.level],
       viewBounds: cullState.bounds,
     });
-  }, [expressionActive, cullState, selectedDatasetUUID, geomReady]);
+  }, [expressionActive, cullState, selectedDatasetUUID, geomReady, resolutionLevels]);
 
   // Continuous color gradient for the CURRENTLY selected continuous annotation:
   // the manifest's per-column gradient if one is provided and valid, else viridis.

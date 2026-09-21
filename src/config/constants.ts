@@ -38,10 +38,10 @@ export const HIDDEN_CELL_ANNOTATION_FIELDS: string[] = [
 export const ROOT_URL =
   typeof window !== 'undefined'
     ? window.location.protocol +
-    '//' +
-    window.location.hostname +
-    (window.location.port ? `:${window.location.port}` : '') +
-    window.location.pathname.replace(/\/+$/, '')
+      '//' +
+      window.location.hostname +
+      (window.location.port ? `:${window.location.port}` : '') +
+      window.location.pathname.replace(/\/+$/, '')
     : '';
 export const IMAGE_URL = 'http://localhost:8000/LuCa-7color_Scan.ome.tif';
 export const H5AD_PATH = 'xenium_TIS02790-001_adata_scvi_cellcharter.h5ad';

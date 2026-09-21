@@ -95,7 +95,7 @@ export default function ImageLayerMenu({
             disabled
             label="Markers"
             value={atMax ? 'Maximum markers reached' : 'All available markers are displayed'}
-            InputLabelProps={{ shrink: true }}
+            slotProps={{ inputLabel: { shrink: true } }}
           />
         ) : (
           <Autocomplete

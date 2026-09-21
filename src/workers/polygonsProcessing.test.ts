@@ -45,9 +45,7 @@ describe('buildBinary', () => {
     const group = result[0];
     expect(group.length).toBe(2);
     expect(Array.from(group.positions.slice(0, stride))).toEqual([0, 1, 2, 3, 4, 5, 0, 1]);
-    expect(Array.from(group.positions.slice(stride))).toEqual([
-      10, 11, 12, 13, 14, 15, 10, 11,
-    ]);
+    expect(Array.from(group.positions.slice(stride))).toEqual([10, 11, 12, 13, 14, 15, 10, 11]);
     expect(Array.from(group.cellIndices)).toEqual([0, 1]);
   });
 

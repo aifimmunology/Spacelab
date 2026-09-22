@@ -144,6 +144,13 @@ const caretBlink = keyframes`
   50% { opacity: 0; }
 `;
 
+// Slow ambient drift for the bucket-prompt card's blurred background image.
+const slowPan = keyframes`
+  0% { transform: translate(-4%, -4%) scale(1.15); }
+  50% { transform: translate(4%, 4%) scale(1.15); }
+  100% { transform: translate(-4%, -4%) scale(1.15); }
+`;
+
 // Types out, holds, then deletes each example in BUCKET_URL_EXAMPLES in turn,
 // looping forever. Self-contained (no deps): runs once on mount and cleans up
 // its own timeout on unmount. Respects prefers-reduced-motion by freezing on
@@ -760,7 +767,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         // pager sat behind the address bar. App.tsx:481 already does this for the
         // viewer. Identical to vh on desktop.
         height: `calc(100dvh - ${HEADER_HEIGHT}px)`,
-        backgroundColor: theme.palette.background.default,
+        backgroundColor: mode === 'dark' ? theme.palette.background.default : '#f2f2f2',
         color: theme.palette.text.primary,
         overflow: 'hidden',
       }}
@@ -792,6 +799,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
       <Box
         sx={{
           position: 'relative',
+          zIndex: 0,
           flexGrow: 1,
           minWidth: 0,
           height: '100%',
@@ -801,6 +809,28 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         <Box component="h1" sx={visuallyHidden}>
           Spatial data explorer — select a tissue
         </Box>
+
+        {/* Ambient blurred background behind the "connect to a data source"
+            card, drifting very slowly so it never distracts from the form. */}
+        {(showBucketPrompt || manifestStatus === 'failed') && (
+          <Box
+            aria-hidden
+            sx={{
+              position: 'absolute',
+              zIndex: -1,
+              inset: '-90%',
+              backgroundImage: 'url(blurred-bg.png)',
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              filter: 'blur(6px)',
+              opacity: mode === 'dark' ? 0.8 : 0.8,
+              animation: `${slowPan} 60s ease-in-out infinite`,
+              '@media (prefers-reduced-motion: reduce)': {
+                animation: 'none',
+              },
+            }}
+          />
+        )}
 
         {/* Same floating-bubble treatment as the pager below. The bubble IS the
             field's chrome, so the input's own outline is removed — which means the
@@ -936,6 +966,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             <Card
               variant="outlined"
               sx={{
+                opacity: '100%',
                 position: 'relative',
                 maxWidth: 640,
                 mx: 'auto',
@@ -1089,7 +1120,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               <CircularProgress />
             </Box>
           ) : emptyKind !== 'none' ? (
-            <Stack spacing={1.5} alignItems="center" sx={{ mt: 8, textAlign: 'center', px: 2 }}>
+            <Stack spacing={1.5} sx={{ alignItems: 'center', mt: 8, textAlign: 'center', px: 2 }}>
               <Icon icon="material-symbols-light:search-off" width={48} height={48} />
               <Typography variant="h6">{emptyCopy.primary}</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 460 }}>

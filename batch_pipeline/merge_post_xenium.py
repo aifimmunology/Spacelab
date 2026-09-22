@@ -66,8 +66,6 @@ RGB_COLORS = ["FF0000", "00FF00", "0000FF"]
 N_ACTIVE = 4
 
 
-# --------------------------------------------------------------------------- IO
-
 def morph_sources(xenium_dir):
     """Locate the morphology image(s) in a Xenium run. Two layouts exist, and
     the run directory is the only reliable starting point for either:
@@ -257,7 +255,6 @@ def value_range(path, is_ome=True):
         return int(np.asarray(t.series[0].levels[-1].asarray()).max())
 
 
-# -------------------------------------------------------------------- transform
 
 def load_matrix(path):
     """A Xenium Explorer alignment matrix, or the identity when path is None
@@ -402,8 +399,6 @@ def copy_into(dst, src, plane=0, workers=8):
         list(ex.map(do_block, _blocks(H, W)))
 
 
-# ----------------------------------------------------------------- channel plan
-
 def build_plan(xenium_dir, rounds, inverts, level, log):
     """One entry per output channel, in output order: the morphology channels
     first, then each round's planes. Entries say where the pixels come from and
@@ -480,12 +475,10 @@ def channel_colors(plan):
     return colors
 
 
-# ---------------------------------------------------------------- zarr output
-
 def write_zarr(out, plan, mshapes, px_um, base_level, nlevels, order, workers,
                min_free_gb, log):
     """OME-Zarr pyramid in the bioformats2raw layout, built level by level from
-    the matching level of every source pyramid -- so peak memory is a few
+    the matching level of every source pyramid. peak memory is a few
     blocks and there is no full-size intermediate anywhere.
     """
     img_root = os.path.join(out, "0")
@@ -602,7 +595,6 @@ def write_ngff_metadata(out, plan, px_um, base_level, levels, log):
     log(f"wrote NGFF metadata for {len(plan)} channels")
 
 
-# ---------------------------------------------------------------- tiff output
 
 def downsample_into(dst, src, workers=8):
     """2x2 mean from src (C, H, W) into dst (C, H//2, W//2), block-wise.
@@ -707,7 +699,6 @@ def write_tiff(out, plan, mshapes, px_um, level, order, workers, tmpdir,
             os.remove(tmp)
 
 
-# ------------------------------------------------------------------------- main
 
 def free_gb(path):
     while path and not os.path.exists(path):

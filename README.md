@@ -40,6 +40,13 @@ data-prep pipeline and Python tests.)
 ## Quick start
 Run the app locally with synthetic data or connect to a data source with a URL. 
 
+Install Bun
+```bash
+curl -fsSL https://bun.sh/install | bash
+
+```
+
+Clone the repo and run the app with a small synthetic data set 
 ```bash
 git clone https://github.com/aifimmunology/spatial-data-explorer.git
 cd spatial-data-explorer

@@ -226,14 +226,36 @@ def restore_windows(zattrs_path, pinned):
     save_json(zattrs_path, zattrs)
 
 
+def fold_manifest(app_ready, saved_manifest, drop_label=None):
+    """Put back the manifest entries prep overwrote, and return the result.
+
+    prep_xenium_data.py rewrites tissue-set-manifest.json with only the tissues
+    of its own run, so unless every earlier tissue is folded back in here it
+    silently loses its card. This has to run on the failure path too: a tissue
+    that dies after prep leaves the manifest holding nothing but itself.
+
+    drop_label removes the tissue with that majorLabel (see find_uuid, which
+    resolves a tissue the same way) — used when a conversion did not finish, so
+    a zarr with no image or thumbnail never becomes a card.
+    """
+    path = os.path.join(app_ready, "tissue-set-manifest.json")
+    merged = dict(saved_manifest)
+    merged.update(load_json(path, {}))
+    if drop_label:
+        for uuid in [u for u, e in merged.items()
+                     if e.get("majorLabel") == drop_label]:
+            merged.pop(uuid)
+    save_json(path, merged)
+    return merged
+
+
 def finalize_and_fold(app_ready, uuid, saved_manifest):
     """Recompute contrast windows + thumbnail from the image that now exists,
     then fold this tissue into the manifest without losing the others.
 
-    prep_xenium_data.py rewrites tissue-set-manifest.json with only the tissues
-    of its own run, and it reads channel metadata before the image is written,
-    so both have to be restored here. The contrast/thumbnail logic itself is
-    prep's, not a second copy of it.
+    prep_xenium_data.py reads channel metadata before the image is written, so
+    the channels have to be re-read here as well. The contrast/thumbnail logic
+    itself is prep's, not a second copy of it.
     """
     sys.path.insert(0, os.path.join(REPO, "data"))
     import prep_xenium_data as prep     # noqa: E402  (needs sys.path above)
@@ -247,13 +269,10 @@ def finalize_and_fold(app_ready, uuid, saved_manifest):
         print(f"  kept the shared display window on {len(pinned)} "
               f"true-colour channel(s)", flush=True)
 
-    path = os.path.join(app_ready, "tissue-set-manifest.json")
-    fresh = load_json(path, {})
-    merged = dict(saved_manifest)
-    merged.update(fresh)
+    merged = fold_manifest(app_ready, saved_manifest)
     if uuid in merged:
         merged[uuid]["channels"] = prep.read_channels_from_zarr(zarr_dir)
-    save_json(path, merged)
+        save_json(os.path.join(app_ready, "tissue-set-manifest.json"), merged)
     return len(merged[uuid].get("channels", []))
 
 
@@ -276,41 +295,46 @@ def convert(job, a, app_ready, log_dir):
     saved_manifest = load_json(
         os.path.join(app_ready, "tissue-set-manifest.json"), {})
 
-    # 1. cells + transcripts (the image is written separately, in step 2)
-    cmd = [sys.executable, PREP, "-d", xdir, "-t", tis, "-o", a.output]
-    if job.get("description"):
-        cmd += ["--description", job["description"]]
-    for flag, key in (("-a", "anndata"), ("-l", "cell_labels")):
-        if job.get(key):
-            cmd += [flag, os.path.expanduser(job[key])]
-    if job.get("cell_levels"):
-        cmd += ["--cell-levels", *job["cell_levels"]]
-    run(cmd, log_path, "prep_xenium_data.py")
+    try:
+        # 1. cells + transcripts (the image is written separately, in step 2)
+        cmd = [sys.executable, PREP, "-d", xdir, "-t", tis, "-o", a.output]
+        if job.get("description"):
+            cmd += ["--description", job["description"]]
+        for flag, key in (("-a", "anndata"), ("-l", "cell_labels")):
+            if job.get(key):
+                cmd += [flag, os.path.expanduser(job[key])]
+        if job.get("cell_levels"):
+            cmd += ["--cell-levels", *job["cell_levels"]]
+        run(cmd, log_path, "prep_xenium_data.py")
 
-    uuid = find_uuid(app_ready, tis)
-    zarr_dir = os.path.join(app_ready, f"{uuid}{ZARR_SUFFIX}")
-    print(f"  [{tis}] uuid {uuid}", flush=True)
+        uuid = find_uuid(app_ready, tis)
+        zarr_dir = os.path.join(app_ready, f"{uuid}{ZARR_SUFFIX}")
+        print(f"  [{tis}] uuid {uuid}", flush=True)
 
-    # 2. morphology + warped rounds, straight into the app-ready zarr
-    if a.skip_image:
-        print(f"  [{tis}] --skip-image: leaving the image alone", flush=True)
-    else:
-        cmd = [sys.executable, MERGE, "--xenium-dir", xdir,
-               "--out", zarr_dir, "--level", str(a.level),
-               "--workers", str(a.workers), "--order", str(a.order),
-               "--min-free-gb", str(a.min_free_gb)]
-        if a.levels:
-            cmd += ["--levels", str(a.levels)]
-        for rnd in rounds:
-            spec, invert = round_args(rnd)
-            cmd += ["--round", spec]
-            if invert:
-                cmd += ["--invert", rnd["name"]]
-        run(cmd, log_path, "merge_post_xenium.py")
+        # 2. morphology + warped rounds, straight into the app-ready zarr
+        if a.skip_image:
+            print(f"  [{tis}] --skip-image: leaving the image alone", flush=True)
+            fold_manifest(app_ready, saved_manifest)
+        else:
+            cmd = [sys.executable, MERGE, "--xenium-dir", xdir,
+                   "--out", zarr_dir, "--level", str(a.level),
+                   "--workers", str(a.workers), "--order", str(a.order),
+                   "--min-free-gb", str(a.min_free_gb)]
+            if a.levels:
+                cmd += ["--levels", str(a.levels)]
+            for rnd in rounds:
+                spec, invert = round_args(rnd)
+                cmd += ["--round", spec]
+                if invert:
+                    cmd += ["--invert", rnd["name"]]
+            run(cmd, log_path, "merge_post_xenium.py")
 
-        # 3 + 4. contrast, thumbnail, manifest
-        n_ch = finalize_and_fold(app_ready, uuid, saved_manifest)
-        print(f"  [{tis}] finalized {n_ch} channels", flush=True)
+            # 3 + 4. contrast, thumbnail, manifest
+            n_ch = finalize_and_fold(app_ready, uuid, saved_manifest)
+            print(f"  [{tis}] finalized {n_ch} channels", flush=True)
+    except Exception:
+        fold_manifest(app_ready, saved_manifest, drop_label=tis)
+        raise
 
     return {"uuid": uuid, "rounds": [r["name"] for r in rounds],
             "minutes": round((time.time() - t0) / 60, 1)}

@@ -90,11 +90,8 @@ function TissueViewerHelp({
 function ConnectDataSourceHelp() {
   return (
     <LayerSection icon="material-symbols-light:cloud-outline" title="Connect a Data Source">
-      Click the cloud icon in the header — or, when no tissue data is configured, use the prompt
-      shown directly on the tissue selection screen — to paste a link to a cloud storage folder
-      containing a tissue-set-manifest.json. Google Cloud Storage (<code>gs://…</code> or a full{' '}
-      <code>https://storage.googleapis.com/…</code> URL) and Amazon S3 (<code>s3://…</code> or a
-      full <code>https://…s3.amazonaws.com/…</code> URL) are both supported. Read the{' '}
+      Click the cloud icon in the header and paste a link to a cloud storage folder containing a
+      tissue-set-manifest.json. Google Cloud Storage and Amazon S3 are both supported. Read the{' '}
       <Link
         href="https://github.com/aifimmunology/spatial-data-explorer/tree/development#get-data"
         target="_blank"

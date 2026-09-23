@@ -1,11 +1,13 @@
 import type { Channel } from '../config/types';
 
 // Data prep splits an RGB image (post-Xenium H&E, say) into three single-band
-// channels labelled "<name> R", "<name> G" and "<name> B". The bands only mean
+// channels labelled "<name>_R", "<name>_G" and "<name>_B". The bands only mean
 // anything viewed together, so the "add marker" picker offers a complete triple
 // as ONE "<name>" option that pulls in all three at once.
 const RGB_BANDS = ['R', 'G', 'B'] as const;
-const RGB_BAND_LABEL = /^(.+?)\s+([RGB])$/;
+// Underscore is what merge_post_xenium.py actually writes (f"{rname}_{band}");
+// whitespace is accepted too so hand-edited labels like "H&E R" still group.
+const RGB_BAND_LABEL = /^(.+?)[\s_]+([RGB])$/;
 
 export interface ChannelOption {
   label: string; // what the picker shows

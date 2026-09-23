@@ -75,7 +75,7 @@ Mount the directory containing your config (and the data it references) to
 docker run --rm \
   -v /path/to/input/data:/data \
   convert-tissue \
-  --jobs /data/convert_config.json -o /path/to/output
+  --jobs /data/convert_config.json -o /data/output
 ```
 
 Run the app with the converted data

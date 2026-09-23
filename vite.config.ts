@@ -36,6 +36,20 @@ function serveDataDir(dir?: string): PluginOption {
       // path not present in DATA_DIR, express.static calls next() and the
       // request falls through to Vite (app assets, HMR, /@vite, etc.).
       server.middlewares.use(serve);
+      // ...except inside a zarr store, where a miss has to be a real 404.
+      // zarrita probes for the v3 zarr.json before falling back to the v2
+      // .zarray the pipeline writes; if Vite answers that probe with
+      // index.html at status 200, zarrita JSON.parses HTML and the load dies
+      // with "Unexpected token '<'" instead of falling back. Nothing but data
+      // lives under a *.zarr/ path, so scoping to that leaves app assets alone.
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.includes('.zarr/')) {
+          res.statusCode = 404;
+          res.end();
+          return;
+        }
+        next();
+      });
     },
   };
 }

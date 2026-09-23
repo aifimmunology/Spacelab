@@ -21,6 +21,7 @@ A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial da
   - [Config keys](#config-keys)
   - [Input states it absorbs](#input-states-it-absorbs)
   - [Command-line flags](#command-line-flags)
+  - [Running the conversion in Docker](#running-the-conversion-in-docker)
   - [Customizing the tissue manifest](#customizing-the-tissue-manifest)
 - [Local development (hot reload)](#local-development-hot-reload)
 - [Build Docker image](#build-docker-image)
@@ -38,8 +39,7 @@ for the production build, and Python + [uv](https://docs.astral.sh/uv/) for the
 data-prep pipeline and Python tests.)
 
 ## Quick start
-Run the app locally with synthetic data or connect to a data source with a URL. 
-
+Run the app locally with synthetic data or connect to a data source with a URL. All commands are run from `spatial-data-explorer/`.
 Install Bun
 ```bash
 curl -fsSL https://bun.sh/install | bash
@@ -55,10 +55,34 @@ DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```
 
 That serves the app at `http://localhost:3000/` with the small synthetic
-dataset committed in this repo. To view real data,
-prepare it with the pipeline below and point `DATA_DIR` at the resulting
-`*_app_ready` directory, or serve it with `npx serve --cors -l 8080` and paste 
-`http://localhost:8080` to the app via the cloud icon in the header. 
+dataset committed in this repo.
+
+To convert your own data, use the Claude skill to generate the run config
+```
+/convert-data read /path/to/input/data and generate run config for batch_pipeline/. Save config to /path/to/output
+
+```
+
+Quick data conversion with Docker (see [Prepare data](#prepare-data) for detailed instructions)
+```bash
+docker build -t convert-tissue -f batch_pipeline/Dockerfile .
+```
+
+Mount the directory containing your config (and the data it references) to
+`/data`, then pass `--jobs` and `-o` with paths relative to that mount:
+
+```bash
+docker run --rm \
+  -v /path/to/input/data:/data \
+  convert-tissue \
+  --jobs /data/convert_config.json -o /path/to/output
+```
+
+Run the app with the converted data
+```bash
+DATA_DIR=/path/to/output bun run dev
+```
+
 
 ## Repository layout
 
@@ -281,6 +305,32 @@ matching source level so nothing is ever held at full size — this is what
 `convert_tissue.py` uses. `--out <name>.ome.tif` writes a pyramidal OME-TIFF
 instead, via a full-size intermediate on `--tmpdir`, for handing the merged
 image to other tools.
+
+### Running the conversion in Docker
+
+`batch_pipeline/Dockerfile` packages `convert_tissue.py` and its dependencies
+(including the zarr v2 / numcodecs pins the app's readers require) so you can
+run a conversion without setting up Python locally. Build from the repo root
+so the image can pick up `data/` alongside `batch_pipeline/`:
+
+```bash
+docker build -t convert-tissue -f batch_pipeline/Dockerfile .
+```
+
+Mount the directory containing your config (and the data it references) to
+`/data`, then pass `--jobs` and `-o` with paths relative to that mount:
+
+```bash
+docker run --rm \
+  -v /path/to/your/data:/data \
+  convert-tissue \
+  --jobs /data/convert_config.json -o /data/out --dry-run
+```
+
+Drop `--dry-run` to run the real conversion once the resolved tissues/rounds
+look right — each tissue can take tens of minutes. Any other `convert_tissue.py`
+flag (`--tissues`, `--force`, `--skip-image`, etc.) works the same way, appended
+after `--jobs`/`-o`.
 
 ### Customizing the tissue manifest
 `tissue-set-manifest.json` is keyed by dataset UUID, one entry per tissue. After

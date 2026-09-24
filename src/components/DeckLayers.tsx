@@ -98,6 +98,7 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
       </div>
       {showMinimap && image.minimapBox && (
         <div
+          id="minimap-outline"
           style={{
             position: 'absolute',
             top: 10,

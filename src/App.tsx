@@ -631,6 +631,9 @@ const App: React.FC = () => {
       dataVisibility.transcripts !== false,
       includeLegend,
       cells.continuousScale,
+      cells.cellsDataState.cellAnnotationsCats.map(
+        (_, i) => cells.cellsDataState.cellAnnotationsCodes[i]?.length || 0,
+      ),
     );
 
   // The deck.gl hover tooltip lives on <body>, outside the React tree, so it

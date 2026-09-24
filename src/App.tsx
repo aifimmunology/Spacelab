@@ -16,7 +16,7 @@ import { useDatssetInfo } from './components/dataLoaders';
 import { useTranscriptsLayer } from './components/TranscriptsLayer';
 import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';
-import { ROOT_URL, HEADER_HEIGHT, TRANSCRIPT_COLORS, ICON_HEIGHT } from './config/constants';
+import { ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT } from './config/constants';
 import HeaderBar from './ui/Header';
 import TissueLoadingScreen from './ui/TissueLoadingScreen';
 import CustomLoadingCircle from './ui/Loading';
@@ -441,6 +441,7 @@ const App: React.FC = () => {
     viewType: transcriptsViewType,
     countRange: transcriptHeatmapCountRange,
     pairedTranscripts,
+    transcriptColors,
     shareSlice: transcriptsShareSlice,
     expressionActive,
     expressionGene,
@@ -615,7 +616,7 @@ const App: React.FC = () => {
       transcriptsViewType,
       transcriptHeatmapCountRange,
       transcriptSelection,
-      TRANSCRIPT_COLORS,
+      transcriptColors,
       cells.layerVisibility,
       pairedTranscripts,
       cells.cellColorOverrides,

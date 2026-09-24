@@ -53,7 +53,7 @@ export const handleImageDownload = async (
   transcriptsViewType: string,
   transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
-  TRANSCRIPT_COLORS: number[][],
+  transcriptColors: Record<string, number[]>,
   layerVisibility: Record<string, boolean>,
   pairedTranscripts: string[],
   cellColorOverrides: Record<string, [number, number, number]>,
@@ -148,7 +148,7 @@ export const handleImageDownload = async (
       transcriptsViewType,
       transcriptHeatmapCountRange,
       transcriptSelection,
-      TRANSCRIPT_COLORS,
+      transcriptColors,
       layerVisibility,
       pairedTranscripts,
       cellColorOverrides,
@@ -252,7 +252,7 @@ const drawLegendsPanel = async (
   transcriptsViewType: string,
   transcriptHeatmapCountRange: [number, number],
   transcriptSelectionArg: TranscriptsDropdownSelectionType,
-  TRANSCRIPT_COLORS: number[][],
+  transcriptColors: Record<string, number[]>,
   layerVisibility: Record<string, boolean>,
   pairedTranscripts: string[],
   cellColorOverrides: Record<string, [number, number, number]>,
@@ -573,7 +573,7 @@ const drawLegendsPanel = async (
       transcriptsViewType,
       transcriptHeatmapCountRange,
       transcriptSelection,
-      TRANSCRIPT_COLORS,
+      transcriptColors,
       20,
       transcriptsStartY + 26,
       pairedTranscripts,
@@ -628,7 +628,7 @@ const drawTranscriptItems = (
   transcriptsViewType: string,
   _transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
-  TRANSCRIPT_COLORS: number[][],
+  transcriptColors: Record<string, number[]>,
   startX: number,
   startY: number,
   pairedTranscripts: string[], // <-- ADDED THIS
@@ -869,7 +869,7 @@ const drawTranscriptItems = (
     const itemSpacing = 17;
 
     transcriptSelection.forEach((selected, idx) => {
-      const color = TRANSCRIPT_COLORS[idx % TRANSCRIPT_COLORS.length];
+      const color = transcriptColors[selected.label] || [128, 128, 128];
       const y = startY + idx * itemSpacing;
 
       // Rounded color box

@@ -376,21 +376,30 @@ export const useImageLayer = (
   // Build the viv props from ONLY the active (displayed) channels, mapping each
   // channel_number back to its Channel. This keeps the arrays within viv's
   // MAX_CHANNELS limit regardless of how many markers the dataset carries.
-  const imageChannelProps = useMemo(() => {
-    if (!omeTiffConfig?.channels) {
-      return { selections: [], colors: [], contrastLimits: [], channelsVisible: [], gammas: [] };
-    }
-
+  const activeChannelObjs = useMemo(() => {
+    if (!omeTiffConfig?.channels) return [];
     const byNumber = new Map<number, Channel>(
       omeTiffConfig.channels.map((ch: Channel) => [ch.channel_number, ch]),
     );
-    const active = activeChannels
+    return activeChannels
       .map((n) => byNumber.get(n))
       .filter((ch): ch is Channel => ch !== undefined)
       .slice(0, MAX_ACTIVE_CHANNELS);
+  }, [omeTiffConfig, activeChannels]);
 
+  // Kept in its own memo on purpose: viv's MultiscaleImageLayer uses
+  // `updateTriggers: { getTileData: [loader, selections] }`, so a new selections
+  // array identity drops the tile cache and refetches every tile. Contrast, color,
+  // gamma and visibility are shader uniforms and must not touch this reference.
+  const selections = useMemo(
+    () => activeChannelObjs.map((ch) => ({ z: 0, t: 0, c: ch.channel_number })),
+    [activeChannelObjs],
+  );
+
+  const imageChannelProps = useMemo(() => {
+    const active = activeChannelObjs;
     return {
-      selections: active.map((ch) => ({ z: 0, t: 0, c: ch.channel_number })),
+      selections,
       colors: active.map((ch) => channelColorOverrides[ch.channel_number] || ch.color),
       contrastLimits: active.map(
         (ch) =>
@@ -403,8 +412,8 @@ export const useImageLayer = (
       gammas: active.map((ch) => channelGamma[ch.channel_number] ?? 1),
     };
   }, [
-    omeTiffConfig,
-    activeChannels,
+    activeChannelObjs,
+    selections,
     channelContrast,
     channelVisibility,
     channelColorOverrides,

@@ -5,6 +5,18 @@ All notable changes to the Spatial Data Explorer are documented in this file.
 The version numbers track the **spatial-data-explorer** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
+### 0.25.0
+- Cells can now be rendered as a rasterized, view-based layer built from the interleaved polygon coordinate array: full vertex geometry is only drawn when zoomed in far enough, and cell loading starts after the tissue image loads for a faster first view.
+- Added H&E support: post-Xenium H&E images can be shown alongside the Xenium channels and grouped in the UI, with fixes for polygon subsetting when cells don't have 25 vertices and for newer Xenium output polygon formats.
+- New cloud bucket data source: point the app at a bucket link to load tissues, switch data sources from the UI, and share or restore saved views that use bucket data.
+- Landing page UI/UX improvements for mobile on top of the tissue search and pagination.
+- Testing and CI: unit tests (Vitest), Playwright end-to-end tests against the production image with a synthetic fixture, server and Python (pytest) test suites, Biome + ruff lint/format gates, and a CI workflow on pull requests; lint and typecheck also run on commit.
+- Restructured the repo to a standard root layout (the app no longer lives under `home/workspace`), split `components/` so menus are separate from data handling, and added open-source community and contributor docs plus a Sphinx docs site.
+- Fixed a severe render-loop performance regression caused by rewritten hook dependency arrays.
+- Removed the unused `dataset_config.json` and `data-convert-config.json` files and all references to them.
+- Data prep: the config JSON consumed by `convert_tissue.py` is now the only conversion path (the HISE-by-UUID route, the GCS/ledger batch route and the `hisepy` dependency were removed), `morphology_focus.ome.tif` is accepted at the run root, and a new `spatial-config` skill builds the conversion config.
+- Data prep: `dev/end-to-end-test.py` gained a `--stress-test` flag for a fast deploy.
+
 ### 0.24.0
 - Landing page: replaced the welcome message with a type-to-search box that matches any manifest field (label, description, metadata keys and values, cell count, sample info) and paginated the tissue cards at 25 per page, so a set with hundreds of tissues no longer requests every thumbnail at once. Search and the metadata filter chips both apply to the whole tissue set, not the visible page. Page size can be deep-linked with `?tissuePageSize=` (max 200), and thumbnails now load lazily.
 - Contrast limit defaults (min, max, default low, default high) can now be read from `tissue-set-manifest.json` so they can be hand-edited per channel; the OME-Zarr attributes remain the fallback when no custom values are present. OME-Zarr channel indexing is also more robust.

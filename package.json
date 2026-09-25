@@ -1,6 +1,6 @@
 {
   "name": "spatial-data-explorer",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "Browser-based viewer for spatial transcriptomics data (Xenium, Atera, CellDIVE) built on deck.gl and Viv",
   "private": true,
   "type": "module",

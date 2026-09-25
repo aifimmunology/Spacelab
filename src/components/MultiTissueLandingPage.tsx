@@ -51,31 +51,45 @@ interface TissueThumbnailProps {
   rootUrl: string;
 }
 
-export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid, rootUrl }) => (
-  <Box
-    sx={{
-      width: '100%',
-      height: 180,
-      backgroundColor: '#000',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      overflow: 'hidden',
-    }}
-  >
-    {/* No display:none placeholder (and so no loading spinner overlay): an element
-        with no layout box can never intersect the viewport, so it would deadlock
-        loading="lazy" (never shown → never loads → never shown). The black box
-        above is the placeholder. */}
-    <img
-      src={`${rootUrl}/${uuid}-spatial-viz.zarr/thumbnail.png`}
-      alt="Tissue preview"
-      loading="lazy"
-      decoding="async"
-      style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }}
-    />
-  </Box>
-);
+export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid, rootUrl }) => {
+  // thumbnail.png is optional (a SpatialData store has none until one is
+  // generated), so a failed load gets a labeled tile, not a broken-image icon.
+  const [failed, setFailed] = useState(false);
+  const src = `${rootUrl}/${uuid}-spatial-viz.zarr/thumbnail.png`;
+  useEffect(() => setFailed(false), [src]);
+  return (
+    <Box
+      sx={{
+        width: '100%',
+        height: 180,
+        backgroundColor: '#000',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+      }}
+    >
+      {/* No display:none placeholder (and so no loading spinner overlay): an element
+          with no layout box can never intersect the viewport, so it would deadlock
+          loading="lazy" (never shown → never loads → never shown). The black box
+          above is the placeholder. */}
+      {failed ? (
+        <Typography variant="body2" sx={{ color: 'grey.500' }}>
+          No preview
+        </Typography>
+      ) : (
+        <img
+          src={src}
+          alt="Tissue preview"
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }}
+        />
+      )}
+    </Box>
+  );
+};
 
 interface MultiTissueLandingPageProps {
   mode: 'light' | 'dark';

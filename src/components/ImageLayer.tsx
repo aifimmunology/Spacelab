@@ -9,8 +9,9 @@ import {
   loadOmeZarr,
 } from '@hms-dbmi/viv';
 
-import type { Channel, OmeTiffDataType } from '../config/types';
+import type { Channel, DataSource, OmeTiffDataType } from '../config/types';
 import { useOMEZarrConfig } from './dataLoaders';
+import { loadSpatialDataImage, useSpatialDataOMEZarrConfig } from './spatialDataLoaders';
 import { MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../config/constants';
 import ImageLayerMenu from '../ui/ImageLayerMenu';
 import { GammaExtension } from './GammaExtension';
@@ -53,9 +54,29 @@ export const useImageLayer = (
   sharedValue: unknown,
   manifestChannels: any[] | undefined,
   rootUrl: string,
+  dataSource: DataSource,
 ) => {
-  const [loader, setLoader] = useState<OmeTiffDataType | null>(null);
-  const { omeTiffConfig } = useOMEZarrConfig(loader, manifestChannels);
+  // The loader is kept with the uuid it was loaded for, so for the render(s)
+  // between a tissue switch and the new image resolving, the previous tissue's
+  // loader is never handed to the new tissue's channel-config hook (which would
+  // seed the new tissue's markers and contrast from the wrong image).
+  const [loaded, setLoaded] = useState<{ uuid: string; loader: OmeTiffDataType } | null>(null);
+  const loader = loaded && loaded.uuid === selectedDatasetUUID ? loaded.loader : null;
+  const isSpatialData = dataSource.type === 'spatialData';
+  // Both are always called (hook order); only the one matching the tissue's
+  // format is handed the loader.
+  const { omeTiffConfig: allenConfig } = useOMEZarrConfig(
+    isSpatialData ? null : loader,
+    manifestChannels,
+  );
+  const { omeTiffConfig: spatialDataConfig } = useSpatialDataOMEZarrConfig(
+    isSpatialData ? loader : null,
+    manifestChannels,
+    rootUrl,
+    isSpatialData ? selectedDatasetUUID : null,
+    dataSource.elements,
+  );
+  const omeTiffConfig = isSpatialData ? spatialDataConfig : allenConfig;
   const [viewState, setViewState] = useState<any>(null);
   // Set when the OME-Zarr tissue image fails to load (bad/incomplete zarr data
   // at the connected location) — surfaced by App as a dismissible alert. This is
@@ -128,25 +149,24 @@ export const useImageLayer = (
     if (!selectedDatasetUUID) {
       // Returning to the landing page: clear the image so the next selection
       // re-loads from scratch (previously done in deckLayers' return handler).
-      setLoader(null);
+      setLoaded(null);
       setViewState(null);
       return;
     }
     let mounted = true;
 
-    const zarrUrl = `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/0/`;
+    // viv's zarrita store fetches metadata with GET only, so buckets whose
+    // CORS policy allows nothing else (e.g. public GCS) work as-is.
+    const load = isSpatialData
+      ? loadSpatialDataImage(rootUrl, selectedDatasetUUID, dataSource.elements)
+      : loadOmeZarr(`${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/0/`, {
+          type: 'multiscales',
+        });
 
-    loadOmeZarr(zarrUrl, {
-      type: 'multiscales',
-      // Some buckets (e.g. public GCS buckets) only allow GET in their CORS
-      // policy; HTTPStore's existence checks (.zgroup/.zarray) default to HEAD,
-      // which then fails as a CORS error before the GET is ever attempted.
-      // Restricting to GET makes it use GET for those checks too.
-      supportedMethods: ['GET'],
-    } as Parameters<typeof loadOmeZarr>[1])
+    load
       .then((loader: any) => {
         if (!mounted) return;
-        setLoader(loader);
+        setLoaded({ uuid: selectedDatasetUUID, loader });
 
         if (loader?.data) {
           const defaultViewState = getDefaultInitialViewState(
@@ -181,7 +201,7 @@ export const useImageLayer = (
     return () => {
       mounted = false;
     };
-  }, [selectedDatasetUUID, parsedImageShare, rootUrl]);
+  }, [selectedDatasetUUID, parsedImageShare, rootUrl, isSpatialData, dataSource.elements]);
 
   const boundingBoxLayer = useMemo(() => {
     if (!viewState?.detail) return null;
@@ -376,6 +396,12 @@ export const useImageLayer = (
   // Build the viv props from ONLY the active (displayed) channels, mapping each
   // channel_number back to its Channel. This keeps the arrays within viv's
   // MAX_CHANNELS limit regardless of how many markers the dataset carries.
+  // viv rejects selection keys the image has no axis for, and a SpatialData
+  // image is [c, y, x] where the allen one is [t, c, z, y, x].
+  const imageAxes: string[] = loader?.data?.[0]?.labels ?? [];
+  const hasZ = imageAxes.includes('z');
+  const hasT = imageAxes.includes('t');
+
   const imageChannelProps = useMemo(() => {
     if (!omeTiffConfig?.channels) {
       return { selections: [], colors: [], contrastLimits: [], channelsVisible: [], gammas: [] };
@@ -390,7 +416,11 @@ export const useImageLayer = (
       .slice(0, MAX_ACTIVE_CHANNELS);
 
     return {
-      selections: active.map((ch) => ({ z: 0, t: 0, c: ch.channel_number })),
+      selections: active.map((ch) => ({
+        ...(hasZ ? { z: 0 } : {}),
+        ...(hasT ? { t: 0 } : {}),
+        c: ch.channel_number,
+      })),
       colors: active.map((ch) => channelColorOverrides[ch.channel_number] || ch.color),
       contrastLimits: active.map(
         (ch) =>
@@ -409,6 +439,8 @@ export const useImageLayer = (
     channelVisibility,
     channelColorOverrides,
     channelGamma,
+    hasZ,
+    hasT,
   ]);
 
   // Marker legend for the exported image: the active channels that are actually

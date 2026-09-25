@@ -12,13 +12,18 @@ DATA_DIR/
 └── <uuid>-spatial-viz.zarr/       # one per tissue; <uuid> is the manifest key
     ├── thumbnail.png              # optional (landing-page card)
     ├── gene_panel.json            # effectively required (Data info tab)
-    ├── 0/                         # OME-Zarr image pyramid — zarr v2 ONLY (viv/zarr.js)
+    ├── 0/                         # OME-Zarr image pyramid (viv 0.20 / zarrita)
     ├── cells/                     # anndata-style zarr (zarrita)
     └── transcripts/               # zarrita + raw .zattrs fetches (v2 required)
 ```
 
-Write **everything as zarr v2** (`.zgroup`/`.zattrs`/`.zarray`): the viv image
-reader only supports v2, and two `.zattrs` files are fetched as literal URLs.
+Write **everything as zarr v2** (`.zgroup`/`.zattrs`/`.zarray`): two `.zattrs`
+files are fetched as literal URLs, and the prep scripts pin zarr<3. (The image
+reader, viv 0.20 on zarrita, accepts v2 or v3.)
+
+This is the contract for the default (`allenSpatialData`) format. A manifest
+entry with `"dataSourceType": "spatialData"` is read by a separate loader with
+its own contract — see [SpatialData tissues](#spatialdata-tissues) at the end.
 Compressors safe for both in-browser readers: `zlib`, `gzip`, `blosc`, or none.
 
 ## tissue-set-manifest.json (App.tsx, MultiTissueLandingPage.tsx, CellsLayer.tsx)
@@ -85,3 +90,36 @@ Image is in pixels; polygons, transcript positions, and the density grid are in
 
 `{"payload": {"panel": {"species", "tissue", "num_gene_targets"}, "chemistry": {"version"}}}` —
 fetched with no catch; generate it well-formed.
+
+## SpatialData tissues
+
+(`src/components/spatialDataLoaders.ts`, `src/spatialdata/*`, `src/workers/spatialdata*.worker.ts`)
+
+Manifest entry `"dataSourceType": "spatialData"`; `<uuid>-spatial-viz.zarr` is a
+SpatialData store (zarr v3 + consolidated `zarr.json`, or zarr v2 + `.zmetadata`),
+read as-is. Consolidated metadata is **required** unless the manifest's
+`spatialDataElements` names every element: HTTP can't list directories. Element
+kinds used (first in sorted order unless `spatialDataElements` picks one):
+
+- `images/<name>`: **required** OME-NGFF multiscale (0.4 or 0.5), any axis order
+  containing `c`, `y`, `x`. `omero.channels` needs only `label`; missing
+  `window`s are computed from the smallest level (p1/p99, prep's rule). World
+  space is this image's level-0 pixel grid.
+- `shapes/<name>/shapes.parquet` (one file, or a directory of `part.<i>.parquet`):
+  GeoParquet with a WKB geometry column (Polygon/MultiPolygon; the first exterior
+  ring is drawn, padded or resampled to ≤64 vertices) and a pandas index column.
+- `tables/<name>`: AnnData (`obs`, `var`, `X`). Cells are in **table order**
+  everywhere: shapes are joined to it by the obs column named like the shapes'
+  index (e.g. `cell_id`), else by row order when the counts match, else cells go
+  unannotated. `obs` columns: `categorical` (categories as a child array),
+  `string-array`, numeric (int64 ok), `nullable-*`; ≤256 categories. The obs
+  index, the join column and the table's `region_key`/`instance_key` are hidden
+  from the annotation dropdown. `X`: `csr_matrix`, `csc_matrix` or dense;
+  `var` index = gene names (also the transcript gene list).
+- `points/<name>/points.parquet` (one file or `part.<i>.parquet`): columns `x`,
+  `y`, the `spatialdata_attrs.feature_key` column, and optionally `qv` (quality
+  filter; absent = no filtering). No per-gene index is needed or used.
+- Every element's `coordinateTransformations` (identity/scale/translation/affine/
+  sequence) must reach a coordinate system the image also has (`global` preferred).
+- The server must support HTTP `Range` requests (parquet footers and columns).
+- `thumbnail.png` in the store root is optional (`batch_pipeline/spatialdata_thumbnail.py`).

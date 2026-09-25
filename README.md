@@ -17,6 +17,7 @@ A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial da
 - [Repository layout](#repository-layout)
 - [Prepare data](#prepare-data)
   - [Regenerate only the tissue manifest](#regenerate-only-the-tissue-manifest)
+  - [SpatialData stores (no conversion)](#spatialdata-stores-no-conversion)
 - [Converting data](#converting-data-convert_tissuepy---jobs)
   - [Config keys](#config-keys)
   - [Input states it absorbs](#input-states-it-absorbs)
@@ -119,6 +120,39 @@ data conversion or other writes:
 ```bash
 python ./data/prep_xenium_data.py --manifest /path/to/spatial-viz-tmp_app_ready
 ```
+
+### SpatialData stores (no conversion)
+A [SpatialData](https://spatialdata.scverse.org) store (e.g. written by
+`spatialdata_io.xenium`) can be served as-is: name it `<uuid>-spatial-viz.zarr`,
+put it in the data directory, and mark its manifest entry:
+
+```jsonc
+"<uuid>": {
+  "dataSourceType": "spatialData",       // absent = the converted format above
+  "majorLabel": "TIS08729-001",
+  // OPTIONAL — which element of each kind to read, when a store has several
+  // (default: the first in sorted order, e.g. cell_boundaries).
+  "spatialDataElements": { "image": "morphology_focus", "shapes": "cell_boundaries",
+                           "points": "transcripts", "table": "table" }
+}
+```
+
+The app reads the image, cell outlines (GeoParquet), the AnnData table (`obs`
+annotations, `X` expression), and the transcript points (Parquet) directly; see
+`tests/fixtures/FIXTURE_CONTRACT.md` for exactly what it expects. Differences from
+a converted tissue:
+- **Transcripts** are one unsorted table, so the first load of a gene scans every
+  point (~3 s for 24M transcripts locally); later threshold/point-cap changes
+  re-sample from memory. The "Paired" density grid is computed from the points.
+- **Image contrast** defaults are computed from the smallest pyramid level (the
+  same p1/p99 rule prep uses) unless the manifest's `channels` set them.
+- **Landing-page thumbnail**: generate one into the store root (zarr readers
+  ignore it), otherwise the card shows "No preview":
+  ```bash
+  uv run batch_pipeline/spatialdata_thumbnail.py /data/<uuid>-spatial-viz.zarr
+  ```
+- The server must honour HTTP `Range` requests (the app's `server.js` does;
+  `python -m http.server` does not).
 
 **Next:** download the prepared `*_app_ready` data locally (and untar if needed).
 

@@ -1,8 +1,13 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import * as zarr from 'zarrita';
 import { describeDataLoadError } from '../utils/dataLoadError';
+import { createCellScoreAccumulator, resolveScoreGenes } from '../utils/cellScores';
+
+import { toNumberArray } from '../utils/functions';
 
 import type {
+  CellAnnotationColumn,
+  CellAnnotationOptions,
   DataSetInfo,
   DataSetTranscriptsInfo,
   TilelayerDimensions,
@@ -281,6 +286,61 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = 
   };
 };
 
+// --- Cell annotations (obs) ---
+// The three reads the cells layer's annotation dropdown makes. Which columns
+// are plottable, and how, is decided by the prep script and recorded in the
+// cells/ group attrs; categorical columns carry their categories as an attr.
+
+export const loadCellAnnotationOptions = async (
+  rootUrl: string,
+  uuid: string,
+): Promise<CellAnnotationOptions> => {
+  const store = new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`);
+  const group = await zarr.open(store, { kind: 'group' });
+  const attrs = group.attrs as Record<string, any>;
+  return {
+    options: attrs.annotation_dropdown_options || [],
+    hierarchy: attrs.celltype_hierarchy || {},
+  };
+};
+
+// A categorical column is a group whose attrs hold `categories` (+ a `codes`
+// array); anything else is read as a plain numeric array.
+export const loadCellAnnotationColumn = async (
+  rootUrl: string,
+  uuid: string,
+  key: string,
+): Promise<CellAnnotationColumn> => {
+  const colUrl = `${rootUrl}/${uuid}-spatial-viz.zarr/cells/obs/${key}/`;
+  let categories: unknown;
+  try {
+    const group = await zarr.open(new zarr.FetchStore(colUrl), { kind: 'group' });
+    categories = (group.attrs as Record<string, any>).categories;
+  } catch {
+    categories = undefined;
+  }
+
+  if (Array.isArray(categories)) {
+    const codeStore = new zarr.FetchStore(`${colUrl}codes/`);
+    const codes = await zarr.get(await zarr.open(codeStore, { kind: 'array' }));
+    return { kind: 'categorical', categories, codes: codes.data as ArrayLike<number> };
+  }
+
+  const valArr = await zarr.open(new zarr.FetchStore(colUrl), { kind: 'array' });
+  const valChunk = await zarr.get(valArr);
+  return {
+    kind: 'numeric',
+    values: toNumberArray(valChunk.data as ArrayLike<number | bigint>),
+  };
+};
+
+// Cell count for the "None" (all cells) annotation.
+export const loadCellCount = async (rootUrl: string, uuid: string): Promise<number> => {
+  const store = new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`);
+  const group = await zarr.open(store, { kind: 'group' });
+  return (group.attrs as Record<string, any>).number_cells;
+};
+
 export const useTranscriptsData = (
   ROOT_URL: string,
   transcriptSelection: TranscriptsDropdownSelectionType,
@@ -298,10 +358,11 @@ export const useTranscriptsData = (
 
   // worker Lifecycle & Cache Reset
   useEffect(() => {
-    if (!uuid) return;
-
+    // Cleared before the guard so leaving a tissue (landing page, or a
+    // SpatialData tissue, which this hook sits out) drops its point arrays.
     setTranscriptsData({});
     pendingFetchesRef.current.clear();
+    if (!uuid) return;
 
     const worker = new Worker(new URL('./../workers/transcripts.worker.ts', import.meta.url), {
       type: 'module',
@@ -500,20 +561,9 @@ export const useCellExpressionData = (
   return { expressionValues, expressionRange, loading };
 };
 
-// Computes a per-cell gene score = weighted mean of the selected genes'
-// per-cell expression from cells/X: score(cell) = Σ(wᵢ·exprᵢ) / Σ(wᵢ), over the
-// genes that resolve to a column in X. Used by the transcripts "Scores" view to
-// color cell polygons (same viridis overlay as "Counts"). Unlike the live counts
-// hook, this is a plain async fn invoked on a "Calculate" click.
-// - Genes absent from cells/X are dropped entirely (returned in `missingGenes`)
-//   and never contribute to numerator or denominator.
-// - Per cell, non-finite expression entries are skipped (their weight excluded
-//   from that cell's denominator) so NaNs don't poison a cell.
-// - A cell with no finite contributions is left as NaN (rendered grey by viridis).
-// - When `useZScore` is true, each gene's expression is standardized across cells
-//   (subtract the gene's mean, divide by its population std) BEFORE the weighted
-//   average, so genes on different expression scales contribute comparably. Genes
-//   with zero variance contribute 0 (their std is treated as 1 to avoid /0).
+// Per-cell weighted gene score from cells/X for the transcripts "Scores" view
+// (see utils/cellScores for the exact semantics). Unlike the live counts hook,
+// this is a plain async fn invoked on a "Calculate" click.
 export const loadCellScores = async (
   ROOT_URL: string,
   uuid: string,
@@ -522,18 +572,7 @@ export const loadCellScores = async (
   useZScore = false,
 ): Promise<{ scoreValues: Float32Array; scoreRange: [number, number]; missingGenes: string[] }> => {
   const names = await loadCellExpressionGeneNames(ROOT_URL, uuid);
-
-  const missingGenes: string[] = [];
-  const resolved: { col: number; weight: number }[] = [];
-  for (const gene of genes) {
-    const colIdx = names.indexOf(gene);
-    if (colIdx === -1) {
-      missingGenes.push(gene);
-      continue;
-    }
-    const w = weights[gene];
-    resolved.push({ col: colIdx, weight: Number.isFinite(w) ? w : 1.0 });
-  }
+  const { resolved, missingGenes } = resolveScoreGenes(names, genes, weights);
 
   if (resolved.length === 0) {
     return { scoreValues: new Float32Array(0), scoreRange: [0, 1], missingGenes };
@@ -542,74 +581,24 @@ export const loadCellScores = async (
   const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/X/`);
   const xArr = await zarr.open(xStore, { kind: 'array' });
 
-  let nCells = 0;
-  let weightedSum: Float64Array | null = null;
-  let weightTotal: Float64Array | null = null;
-
+  const scores = createCellScoreAccumulator(useZScore);
   for (const { col, weight } of resolved) {
     const colData = await zarr.get(xArr, [null, col]);
-    const values = colData.data as ArrayLike<number>;
-    if (!weightedSum) {
-      nCells = values.length;
-      weightedSum = new Float64Array(nCells);
-      weightTotal = new Float64Array(nCells);
-    }
-
-    // When standardizing, first pass computes this gene's mean/std over finite
-    // cells; zero variance falls back to std=1 so a flat gene contributes 0.
-    let mean = 0;
-    let std = 1;
-    if (useZScore) {
-      let sum = 0;
-      let sumSq = 0;
-      let count = 0;
-      for (let i = 0; i < nCells; i++) {
-        const v = values[i];
-        if (Number.isFinite(v)) {
-          sum += v;
-          sumSq += v * v;
-          count += 1;
-        }
-      }
-      if (count > 0) {
-        mean = sum / count;
-        const variance = sumSq / count - mean * mean;
-        std = variance > 0 ? Math.sqrt(variance) : 1;
-      }
-    }
-
-    for (let i = 0; i < nCells; i++) {
-      const v = values[i];
-      if (Number.isFinite(v)) {
-        const contribution = useZScore ? (v - mean) / std : v;
-        weightedSum![i] += weight * contribution;
-        weightTotal![i] += weight;
-      }
-    }
+    scores.add(colData.data as ArrayLike<number>, weight);
   }
-
-  const scoreValues = new Float32Array(nCells);
-  let min = Infinity;
-  let max = -Infinity;
-  for (let i = 0; i < nCells; i++) {
-    const denom = weightTotal![i];
-    const score = denom > 0 ? weightedSum![i] / denom : NaN;
-    scoreValues[i] = score;
-    if (Number.isFinite(score)) {
-      if (score < min) min = score;
-      if (score > max) max = score;
-    }
-  }
-
-  return { scoreValues, scoreRange: min <= max ? [min, max] : [0, 1], missingGenes };
+  return { ...scores.result(), missingGenes };
 };
 
 export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
   const [config, setConfig] = useState<TiffConfig | undefined>();
 
   useEffect(() => {
-    // Wait until Viv loads the .zattrs metadata
-    if (!loader?.metadata?.omero) return;
+    // Wait until Viv loads the .zattrs metadata; no loader (landing page, or a
+    // SpatialData tissue) means no config rather than the last tissue's.
+    if (!loader?.metadata?.omero) {
+      setConfig(undefined);
+      return;
+    }
 
     try {
       const omero = loader.metadata.omero;

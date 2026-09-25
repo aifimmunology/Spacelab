@@ -11,8 +11,9 @@ import CssBaseline from '@mui/material/CssBaseline';
 import type { Deck } from '@deck.gl/core';
 
 // local imports
-import type { ActiveSelectionType, TissueSet } from './config/types';
+import type { ActiveSelectionType, DataSource, TissueSet } from './config/types';
 import { useDatssetInfo } from './components/dataLoaders';
+import { resolveDataSourceType, useSpatialDataDatasetInfo } from './components/spatialDataLoaders';
 import { useTranscriptsLayer } from './components/TranscriptsLayer';
 import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';
@@ -51,6 +52,9 @@ const INITIAL_DATA_VISIBILITY: Record<string, boolean> = {
   cells: true,
   transcripts: true,
 };
+
+// Stands in while the format is unknown; nothing loads then (no uuid is passed).
+const ALLEN_DATA_SOURCE: DataSource = { type: 'allenSpatialData' };
 
 const getSystemTheme = (): 'light' | 'dark' =>
   window.matchMedia?.(DARK_MODE_QUERY).matches ? 'dark' : 'light';
@@ -197,14 +201,6 @@ const App: React.FC = () => {
     persistRootUrl(rootUrl, ROOT_URL);
   }, [rootUrl]);
 
-  const {
-    datasetInfo,
-    datasetTranscriptsInfo,
-    datasetGenePanelInfo,
-    cellsAvailable,
-    transcriptsAvailable,
-  } = useDatssetInfo(selectedDatasetUUID, rootUrl);
-
   // The whole tissue-set manifest, fetched ONCE here and passed down. Two things
   // derive from it — the landing page's tissue cards and the saved-view scope — and
   // they have to agree, so they read the same object rather than fetching their own
@@ -346,6 +342,36 @@ const App: React.FC = () => {
     [tissueManifest, selectedDatasetUUID],
   );
 
+  // Which loader module reads the selected tissue, from its manifest entry.
+  // Unknown (null) while the manifest is still loading — a ?share link selects
+  // a tissue before then — so no layer starts reading in the wrong format; a
+  // manifest that failed to load falls back to the allen format, as before.
+  const dataSource = useMemo<DataSource | null>(() => {
+    if (manifestStatus === 'loading') return null;
+    return {
+      type: resolveDataSourceType(tissueManifestEntry),
+      elements: tissueManifestEntry?.spatialDataElements,
+    };
+  }, [manifestStatus, tissueManifestEntry]);
+  const isSpatialData = dataSource?.type === 'spatialData';
+  // The uuid the layer hooks load: held back until the format is known.
+  const loadingUUID = dataSource ? selectedDatasetUUID : null;
+  const layerDataSource = dataSource ?? ALLEN_DATA_SOURCE;
+
+  const allenDatasetInfo = useDatssetInfo(isSpatialData ? null : loadingUUID, rootUrl);
+  const spatialDataDatasetInfo = useSpatialDataDatasetInfo(
+    isSpatialData ? loadingUUID : null,
+    rootUrl,
+    dataSource?.elements,
+  );
+  const {
+    datasetInfo,
+    datasetTranscriptsInfo,
+    datasetGenePanelInfo,
+    cellsAvailable,
+    transcriptsAvailable,
+  } = isSpatialData ? spatialDataDatasetInfo : allenDatasetInfo;
+
   // Every dataset UUID this deployment serves — the scope that bounds what saving is
   // allowed to evict (see the SCOPING note in utils/shareState.ts). null means "not
   // known yet / unreadable", which disables saving rather than guessing a scope.
@@ -402,11 +428,12 @@ const App: React.FC = () => {
   // minimap) lives in its own hook; tissueLayerVisible (the eye toggle) stays
   // here and is passed in.
   const image = useImageLayer(
-    selectedDatasetUUID,
+    loadingUUID,
     tissueLayerVisible,
     sliceValue('image'),
     tissueManifestEntry?.channels,
     rootUrl,
+    layerDataSource,
   );
 
   // Message for the alert below, named after the tissue that failed. Captured
@@ -449,9 +476,10 @@ const App: React.FC = () => {
     exitCountsMode,
   } = useTranscriptsLayer(
     dataVisibility.transcripts,
-    selectedDatasetUUID,
+    loadingUUID,
     sliceValue('transcripts'),
     rootUrl,
+    layerDataSource,
   );
 
   // Cells layer (state, polygon worker, layer construction, sidebar UI) lives in
@@ -461,7 +489,7 @@ const App: React.FC = () => {
   // image.viewState.detail is passed in so the cell polygons can pick their vertex
   // resolution from the zoom level and skip cells outside the view window.
   const cells = useCellsLayer(
-    selectedDatasetUUID,
+    loadingUUID,
     cellsLayerVisible,
     sliceValue('cells'),
     {
@@ -473,6 +501,7 @@ const App: React.FC = () => {
     exitCountsMode,
     image.viewState?.detail,
     rootUrl,
+    layerDataSource,
   );
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a

@@ -2,11 +2,16 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 
-import type { TranscriptsDropdownSelectionType } from '../config/types';
+import type { DataSource, TranscriptsDropdownSelectionType } from '../config/types';
 
 import { TRANSCRIPT_COLORS, omeTiffScaleFactor } from '../config/constants';
 
 import { useTranscriptsData, useCellExpressionData, loadCellScores } from './dataLoaders';
+import {
+  useSpatialDataCellExpression,
+  useSpatialDataTranscriptNames,
+  useSpatialDataTranscriptsData,
+} from './spatialDataLoaders';
 import {
   makeBlendedHeatmapPolygons,
   generateBlendedHeatmapColors,
@@ -127,12 +132,25 @@ export const useTranscriptsLayer = (
   selectedDatasetUUID: string | null,
   sharedValue: unknown,
   rootUrl: string,
+  dataSource: DataSource,
 ) => {
+  // Each data hook below exists in both loader modules; both are always called
+  // (hook order) and the one not matching this tissue's format gets no uuid.
+  const isSpatialData = dataSource.type === 'spatialData';
+  const allenUUID = isSpatialData ? null : selectedDatasetUUID;
+  const spatialDataUUID = isSpatialData ? selectedDatasetUUID : null;
+
+  const allenAvailability = useTranscriptAvailability(allenUUID, rootUrl);
+  const spatialDataAvailability = useSpatialDataTranscriptNames(
+    spatialDataUUID,
+    rootUrl,
+    dataSource.elements,
+  );
   const {
     names: transcriptNames,
     isAvailable,
     loading: namesLoading,
-  } = useTranscriptAvailability(selectedDatasetUUID, rootUrl);
+  } = isSpatialData ? spatialDataAvailability : allenAvailability;
 
   // --- CHANGED: Apply the per-dataset state hook ---
   const [selection, setSelection] = usePerDatasetState<TranscriptsDropdownSelectionType>(
@@ -213,6 +231,26 @@ export const useTranscriptsLayer = (
     setShowModeHelp(false);
   }, [viewType]);
 
+  const allenTranscripts = useTranscriptsData(
+    rootUrl,
+    selection,
+    qScoreThreshold,
+    maxPoints,
+    omeTiffScaleFactor,
+    allenUUID,
+  );
+  const spatialDataTranscripts = useSpatialDataTranscriptsData(
+    rootUrl,
+    selection,
+    qScoreThreshold,
+    maxPoints,
+    spatialDataUUID,
+    dataSource.elements,
+  );
+  const { transcriptsData, loading: dataLoading } = isSpatialData
+    ? spatialDataTranscripts
+    : allenTranscripts;
+
   // Paired Mode State
   const [pairedTranscripts, setPairedTranscripts] = usePerDatasetState<string[]>(
     selectedDatasetUUID,
@@ -289,19 +327,28 @@ export const useTranscriptsLayer = (
       if (!pairedData[geneName] && !fetchingData[geneName]) {
         setFetchingData((prev) => ({ ...prev, [geneName]: true }));
 
-        // Fire both the polygon math AND the counts fetching at the same time
-        Promise.all([
-          makeBlendedHeatmapPolygons(rootUrl, geneName, heatmapGridSize, selectedDatasetUUID),
-          getTranscriptCounts(
-            rootUrl,
-            geneName,
-            blendedHeatmapUpperBound,
-            24,
-            heatmapGridSize,
-            selectedDatasetUUID,
-          ),
-        ])
-          .then(([polygons, counts]) => {
+        // Allen tissues read a precomputed density CSR (polygon math and counts
+        // fetched at the same time); SpatialData ones bin the gene's points.
+        const load = isSpatialData
+          ? spatialDataTranscripts.loadPairedDensity(
+              geneName,
+              heatmapGridSize,
+              blendedHeatmapUpperBound,
+              24,
+            )
+          : Promise.all([
+              makeBlendedHeatmapPolygons(rootUrl, geneName, heatmapGridSize, selectedDatasetUUID),
+              getTranscriptCounts(
+                rootUrl,
+                geneName,
+                blendedHeatmapUpperBound,
+                24,
+                heatmapGridSize,
+                selectedDatasetUUID,
+              ),
+            ]).then(([polygons, counts]) => ({ polygons, counts }));
+        load
+          .then(({ polygons, counts }) => {
             setPairedData((prev) => ({ ...prev, [geneName]: { polygons, counts } }));
           })
           .catch((err) => {
@@ -323,6 +370,8 @@ export const useTranscriptsLayer = (
     setFetchingData,
     setPairedData,
     rootUrl,
+    isSpatialData,
+    spatialDataTranscripts.loadPairedDensity,
   ]);
 
   // --- Shared-view restore (see utils/shareState.ts contract) ---
@@ -478,15 +527,6 @@ export const useTranscriptsLayer = (
     [serializeTranscriptsShare, shareDropped],
   );
 
-  const { transcriptsData, loading: dataLoading } = useTranscriptsData(
-    rootUrl,
-    selection,
-    qScoreThreshold,
-    maxPoints,
-    omeTiffScaleFactor,
-    selectedDatasetUUID,
-  );
-
   const colorMap = usePersistentTranscriptColors(selection, TRANSCRIPT_COLORS);
 
   // --- "VIEW AS COUNTS": per-cell expression overlay ---
@@ -494,11 +534,19 @@ export const useTranscriptsLayer = (
   // (cells.X). App passes these into useCellsLayer, which colors the cell polygons
   // by viridis, overriding the annotation. Cleared when not in counts mode.
   const isCountsMode = viewType === 'counts';
+  const countsGene = isCountsMode ? focusedTranscript : null;
+  const allenExpression = useCellExpressionData(rootUrl, allenUUID, countsGene);
+  const spatialDataExpression = useSpatialDataCellExpression(
+    rootUrl,
+    spatialDataUUID,
+    countsGene,
+    dataSource.elements,
+  );
   const {
     expressionValues,
     expressionRange,
     loading: expressionLoading,
-  } = useCellExpressionData(rootUrl, selectedDatasetUUID, isCountsMode ? focusedTranscript : null);
+  } = isSpatialData ? spatialDataExpression : allenExpression;
 
   // --- "VIEW AS SCORES": per-cell weighted-average expression overlay ---
   // Computed on demand (Calculate click), then fed into the same expression
@@ -534,7 +582,10 @@ export const useTranscriptsLayer = (
     if (!selectedDatasetUUID || selection.length < 2) return;
     const genes = selection.map((s) => s.label);
     setScoreCalculating(true);
-    loadCellScores(rootUrl, selectedDatasetUUID, genes, geneWeights, useZScore)
+    const scores = isSpatialData
+      ? spatialDataExpression.loadScores(genes, geneWeights, useZScore)
+      : loadCellScores(rootUrl, selectedDatasetUUID, genes, geneWeights, useZScore);
+    scores
       .then(({ scoreValues: vals, scoreRange: range, missingGenes }) => {
         setScoreValues(vals.length > 0 ? vals : null);
         setScoreRange(vals.length > 0 ? range : null);
@@ -546,7 +597,15 @@ export const useTranscriptsLayer = (
         setScoreRange(null);
       })
       .finally(() => setScoreCalculating(false));
-  }, [selectedDatasetUUID, selection, geneWeights, useZScore, rootUrl]);
+  }, [
+    selectedDatasetUUID,
+    selection,
+    geneWeights,
+    useZScore,
+    rootUrl,
+    isSpatialData,
+    spatialDataExpression.loadScores,
+  ]);
 
   // Reset every weight back to the default (1.0 = equal weighting).
   const handleResetWeights = useCallback(() => {

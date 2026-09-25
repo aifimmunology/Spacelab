@@ -1,13 +1,13 @@
 name: Release
 
-# Release pin: when package.json's version changes on development, tag that commit
+# Release pin: when package.json's version changes on main, tag that commit
 # v<version> (an immutable, checkout-able pin) and publish a GitHub Release with
 # notes taken from the matching CHANGELOG.md section. Only fires on a real
 # version bump — if the tag already exists, it no-ops.
 
 on:
   push:
-    branches: [development]
+    branches: [main]
     paths:
       - package.json
 

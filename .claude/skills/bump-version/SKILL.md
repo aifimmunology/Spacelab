@@ -68,10 +68,10 @@ convention — then push the branch and open a pull request.
    ```
 
 7. **Push and open a pull request.** Push the current branch to the remote, then
-   open a PR against the default branch (`development`):
+   open a PR against the default branch (`main`):
    ```bash
    git push -u origin HEAD
-   gh pr create --base development --title "v<NEXT>" --body "$(cat <<'EOF'
+   gh pr create --base main --title "v<NEXT>" --body "$(cat <<'EOF'
    <the changelog bullets added in step 5>
 
    🤖 Generated with [Claude Code](https://claude.com/claude-code)
@@ -82,11 +82,11 @@ convention — then push the branch and open a pull request.
    - **Body:** the changelog bullets just added, ending with the trailer above.
    - The release commit may be the only thing on the branch, or it may sit on top
      of feature work — either way the PR represents the whole branch's diff vs.
-     `development`.
+     `main`.
    - **If a PR for this branch already exists,** `gh pr create` will say so; in
      that case capture the existing PR URL (the new commit was already pushed to
      it) instead of creating a duplicate, and consider updating its body.
-   - Target only the default branch (`development`) unless the user says otherwise;
+   - Target only the default branch (`main`) unless the user says otherwise;
      never force-push.
 
 8. **Report** the new version, the changelog bullets added, the commit hash, and
@@ -95,15 +95,15 @@ convention — then push the branch and open a pull request.
 ## Notes
 
 - **Release pin (git tag + GitHub Release).** These are created automatically —
-  do NOT tag by hand. When the version bump merges to `development`, the `release.yml`
+  do NOT tag by hand. When the version bump merges to `main`, the `release.yml`
   workflow tags that commit `v<NEXT>` and publishes a GitHub Release with notes
   taken from the `CHANGELOG.md` section for `<NEXT>`. So make sure the CHANGELOG
   entry (step 5) is accurate — it becomes the public release notes. (Bump PRs
-  target `development`; the tag is cut on merge to `development`.)
+  target `main`; the tag is cut on merge to `main`.)
 - Keep the commit message exactly `version, readme` (plus the co-author trailer)
   to match the project's history.
 - Only bump these three files; leave any other working-tree changes untouched.
 - Pushing and opening the PR are part of this skill's flow — invoking the skill is
-  the authorization. If the branch is the default branch (`development`) itself,
+  the authorization. If the branch is the default branch (`main`) itself,
   stop and ask the user to provide/confirm a feature branch first rather than
   committing the bump directly to it.

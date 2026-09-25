@@ -93,7 +93,7 @@ function ConnectDataSourceHelp() {
       Click the cloud icon in the header and paste a link to a cloud storage folder containing a
       tissue-set-manifest.json. Google Cloud Storage and Amazon S3 are both supported. Read the{' '}
       <Link
-        href="https://github.com/aifimmunology/spatial-data-explorer/tree/development#get-data"
+        href="https://github.com/aifimmunology/spatial-data-explorer#quick-start"
         target="_blank"
         rel="noopener noreferrer"
       >

@@ -1038,7 +1038,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               >
                 Read the{' '}
                 <Link
-                  href="https://github.com/aifimmunology/spatial-data-explorer/tree/development#get-data"
+                  href="https://github.com/aifimmunology/spatial-data-explorer#quick-start"
                   target="_blank"
                   rel="noopener noreferrer"
                 >

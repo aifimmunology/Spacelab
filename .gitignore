@@ -26,3 +26,6 @@ __pycache__/
 
 # Personal Claude Code settings (per-clone)
 .claude/settings.local.json
+
+# Sphinx docs build
+docs/_build/

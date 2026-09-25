@@ -3,7 +3,7 @@
 # paper's final title, full author list, journal, year, and DOI.
 cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata below."
-title: "Spatial Data Explorer"
+title: "SpaceLab"
 type: software
 authors:
   - name: "Allen Institute for Immunology"

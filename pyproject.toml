@@ -18,6 +18,12 @@ dev = [
   "scipy",
   "numcodecs",
 ]
+docs = [
+  "sphinx>=7",
+  "myst-parser>=3",
+  "furo",
+  "sphinx-autobuild",
+]
 
 # Lint the Python pipeline code. Formatting is enforced for the test/fixture
 # code we own going forward; the large legacy prep scripts are linted but kept

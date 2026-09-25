@@ -173,7 +173,7 @@ export default function InfoDrawer({
         >
           {/* Header */}
           <Typography variant="h5" sx={{ fontWeight: 'bold' }}>
-            spatial data explorer/help
+            spacelab/help
           </Typography>
 
           <Divider sx={{ my: 2 }} />

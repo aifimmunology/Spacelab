@@ -616,7 +616,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
             const prompt = !scopeKnown
               ? // Nothing was classifiable, so this really is everything in the browser.
-                `Clear all ${n} in this browser, including any saved for other tissue sets?`
+              `Clear all ${n} in this browser, including any saved for other tissue sets?`
               : foreignCount > 0
                 ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
                 : `Clear all ${n}?`;
@@ -1038,7 +1038,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               >
                 Read the{' '}
                 <Link
-                  href="https://github.com/aifimmunology/spatial-data-explorer/tree/development#get-data"
+                  href="https://github.com/aifimmunology/spatial-data-explorer#quick-start"
                   target="_blank"
                   rel="noopener noreferrer"
                 >

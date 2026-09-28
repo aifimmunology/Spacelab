@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) to run the app locally. 
+- <a href="https://bun.sh" target="_blank">Bun</a> 
 
 ## Run the app locally
 

@@ -12,11 +12,11 @@ Supported input data:
 Flexible support:
 Any multiplexed immunofluorescence imaging in a multiscaled OME-Zarr format should also work,
 as long as it also gets a `tissue-set-manifest.json` to describe the data. You can validate your
-OME-Zarr with the [OME-NGFF Validator tool](https://ome.github.io/ome-ngff-validator/). 
+OME-Zarr with the <a href="https://ome.github.io/ome-ngff-validator/" target="_blank">OME-NGFF Validator tool</a>. 
 
 ## Prerequisites
-- [Docker](https://docs.docker.com/get-started/get-docker/) (required)
-- [Claude Code](https://code.claude.com/docs/en/quickstart) (optional)
+- <a href="https://docs.docker.com/get-started/get-docker/" target="_blank">Docker</a> (required) 
+- <a href="https://code.claude.com/docs/en/quickstart" target="_blank">Claude Code</a> (optional)
 
 ## Convert the data
 

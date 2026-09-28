@@ -15,22 +15,21 @@ as long as it also gets a `tissue-set-manifest.json` to describe the data. You c
 OME-Zarr with the <a href="https://ome.github.io/ome-ngff-validator/" target="_blank">OME-NGFF Validator tool</a>. 
 
 ## Prerequisites
-- <a href="https://docs.docker.com/get-started/get-docker/" target="_blank">Docker</a> (required) 
-- <a href="https://code.claude.com/docs/en/quickstart" target="_blank">Claude Code</a> (optional)
+- <a href="https://docs.docker.com/get-started/get-docker/" target="_blank">Docker</a> 
+- <a href="https://bun.sh" target="_blank">Bun</a> 
 
 ## Convert the data
 
-1. Speficy inputs with a conversion config ([example config](#example-config)). With Claude Code, the `/convert-data` skill
-   provided in this repository reads your input directory and writes the config for you:
+1. For Xenium or Atera data, speficy inputs with a conversion config ([example config](#example-config)). 
+For Cell DIVE data, use `data/prep_cell_dive_data.py`. 
 
-   ```text
-   /convert-data read /path/to/input/data and generate run config for batch_pipeline/. Save config to /path/to/output
-   ```
+> To have an agent generate the config for you, run `ls -R` from your data directory and use the output with the `/convert-data` skill in this repo. 
 
 
 2. Build the Docker image and run it, mounting the directory that holds the
    config and the input data it references at `/data`:
 
+   Xenium or Atera: 
    Build the image
    ```bash
    docker build -t convert-tissue -f batch_pipeline/Dockerfile .
@@ -44,6 +43,21 @@ OME-Zarr with the <a href="https://ome.github.io/ome-ngff-validator/" target="_b
      --jobs /data/convert_config.json -o /data/<edit me with output name>
 
    ```
+
+   Cell DIVE:
+   ```bash
+   docker build -t convert-tissue -f data/Dockerfile .
+   ```
+
+   Convert the data. Only make changes to `<edit me ...>`
+   ```bash
+   docker run --rm \
+     -v <edit me with your data path>:/data \
+     convert-tissue \
+     --afi /data/<edit me with .afi path> \
+     --output-dir /data/<edit me with output name>
+   ```
+
 
 3. Point the app at the converted output with the DATA_DIR env variable:
 
@@ -169,11 +183,6 @@ Each entry in `rounds`:
 | `matrix` | no | Singular alias for a `matrices` list of one. Use either, not both. |
 | `invert` | no | `true` inverts the round so dark brightfield tissue reads bright and composites over the fluorescence channels. Defaults to `false`. For an RGB round this yields a colour **negative** (H&E nuclei turn green), so leave it off for true-colour H&E. |
 
-:::{warning}
-A missing `matrices` and a *genuinely* pre-aligned image look identical in the
-config, so be deliberate about which you mean — an image that should have been
-warped but lost its matrix converts silently, just misregistered.
-:::
 
 Rounds may be planar multi-channel or interleaved RGB(e.g. H&E). One output channel per plane, 
 appended after the morphology channels.
@@ -181,8 +190,6 @@ appended after the morphology channels.
 Channel display metadata is handled for you: the first four morphology channels get
 the app's default palette, an RGB round keeps its natural red/green/blue so enabling
 all three reads as true colour, and contrast windows are recomputed from the data.
-An RGB round's three bands are pinned to one shared window — per-band auto-contrast
-would move the neutral white point and oversaturate the tissue.
 
 :::{note}
 The app shows at most 6 channels at once (`MAX_ACTIVE_CHANNELS`), so a

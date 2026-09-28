@@ -1,10 +1,25 @@
-# Customizing the tissue manifest
+# Customizations
+Many aspects of the app can be customized on a per-tissue basis. The tissue-set-manifest.json serves 
+a dual purpose of letting the app know what data are present and how they should be customized. All colors
+can be customized per-tissue, as can metadata, mIF contrast limits, etc. 
 
 `tissue-set-manifest.json` is keyed by dataset UUID, one entry per tissue. After
 it is generated you can hand-edit any entry to customize how the tissue appears.
 All of the fields below are optional — anything missing or malformed falls back
 to the default behavior, so a bad edit only affects the one thing it touches.
 
+Customizing keys like `majorLabel`, `description`, `filterableMetadata`, and `sampleInfo` will make 
+the following changes in the app:
+
+```{image} images/tissue-manifest-example-card.png
+:alt: tissue-manifest-example-card
+```
+
+```{image} images/tissue-manifest-example-sidebar.png
+:alt: tissue-manifest-example-sidebar
+```
+
+Example manifest file with various customizations:
 ```javascript
 {
   "<dataset-uuid>": {
@@ -45,9 +60,9 @@ to the default behavior, so a bad edit only affects the one thing it touches.
         }
       },
       // Forces categorical coloring on a numeric column, with the default palette.
-      "tls_index": { "continuous": false },
-      // Continuous: >= 2 ordered [R, G, B] stops, low → high.
-      "distance_to_tls": {
+      "group_index": { "continuous": false },
+      // Continuous: provide colors to generate a custom gradient.
+      "distance_to_structure_of_interest": {
         "continuous": true,
         "colors": [[13, 8, 135], [156, 23, 158], [237, 121, 83], [240, 249, 33]]
       }
@@ -56,10 +71,6 @@ to the default behavior, so a bad edit only affects the one thing it touches.
 }
 ```
 
-:::{note}
-The block above is annotated with comments for explanation. The real manifest is
-plain JSON — don't put comments in it.
-:::
 
 ## Fields
 

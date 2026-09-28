@@ -54,7 +54,8 @@ the OME-Zarr directly and does not need it.
 ### 3a. Build the config
 
 `--jobs <config.json>` is the only way in, and nothing is inferred from filenames. Use
-the **`spatial-config` skill** to produce that file — it scans the tree, proposes each
+the **`spatial-config` skill** to produce that file — it asks the user for an `ls -R` of their data
+(never read their data unless they grant access), asks follow-ups for what the listing cannot show, proposes each
 pairing (which image belongs to which run, which matrix to which image), and has the
 user confirm before writing. Do not hand-write a config without showing the user every
 pairing you chose and why.

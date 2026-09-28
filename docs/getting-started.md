@@ -12,6 +12,8 @@ Install Bun:
 curl -fsSL https://bun.sh/install | bash
 ```
 
+Note: You may need to restart your terminal after install with `exec /bin/zsh` or `exec /bin/bash`.
+
 Clone the repo and install dependencies
 ```bash
 git clone https://github.com/aifimmunology/spatial-data-explorer.git

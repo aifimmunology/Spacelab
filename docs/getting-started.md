@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) to run the app locally. 
+- <a href="https://bun.sh" target="_blank">Bun</a> 
 
 ## Run the app locally
 
@@ -11,6 +11,8 @@ Install Bun:
 ```bash
 curl -fsSL https://bun.sh/install | bash
 ```
+
+Note: You may need to restart your terminal after install with `exec /bin/zsh` or `exec /bin/bash`.
 
 Clone the repo and install dependencies
 ```bash

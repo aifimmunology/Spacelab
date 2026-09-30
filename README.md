@@ -1,13 +1,12 @@
-# Spatial Data Explorer
+# SpaceLab
 
 [![CI](https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial data. 
-
+A high-performance web application for visualizing large-scale, multi-tissue, and multi-modal spatial data, built with React, [deck.gl](https://github.com/visgl/deck.gl), and [Viv](https://github.com/hms-dbmi/viv?tab=readme-ov-file).
 <p align="center">
-  <img src="./docs/images/multi-tissue-page.png" alt="Multi-tissue page" width="49%" />
-  <img src="./docs/images/single-tissue-page.png" alt="Single-tissue page" width="49%" />
+  <img src="./docs/images/multi-tissue-page.jpg" alt="Multi-tissue page" width="49%" />
+  <img src="./docs/images/single-tissue-page.jpg" alt="Single-tissue page" width="49%" />
 </p>
 
 ## Contents
@@ -39,7 +38,7 @@ for the production build, and Python + [uv](https://docs.astral.sh/uv/) for the
 data-prep pipeline and Python tests.)
 
 ## Quick start
-Run the app locally with synthetic data or connect to a data source with a URL. All commands are run from `spatial-data-explorer/`.
+Run the app locally with synthetic data or connect to a data source with a URL. All commands are run from the repo root.
 Install Bun
 ```bash
 curl -fsSL https://bun.sh/install | bash

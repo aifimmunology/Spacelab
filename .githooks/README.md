@@ -20,7 +20,7 @@ the commit — so the gate lives here.
 
 Skipped for `merge` and `squash` commits, which don't author new code.
 
-## pre-commit — spatial-data-explorer code review
+## pre-commit — SpaceLab code review
 
 Blocking review of staged changes under `./`. Runs the independent reviewer
 in `./AGENTS.md` via the headless `claude` CLI and **aborts the commit** if it

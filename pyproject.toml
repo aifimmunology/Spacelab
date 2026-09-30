@@ -1,7 +1,7 @@
 [project]
-name = "spatial-data-explorer-pipeline"
-version = "0.24.0"
-description = "Data-prep and batch pipeline tooling for the spatial-data-explorer app"
+name = "spacelab-pipeline"
+version = "0.25.0"
+description = "Data-prep and batch pipeline tooling for the SpaceLab app"
 requires-python = ">=3.10"
 
 [dependency-groups]

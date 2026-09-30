@@ -4,11 +4,11 @@ A React + deck.gl web app for visualizing multi-tissue and multi-modal spatial
 data — tissue imagery, cell segmentations, annotations and transcripts from
 Xenium, Atera and CellDIVE runs.
 
-```{image} images/multi-tissue-page.png
+```{image} images/multi-tissue-page.jpg
 :alt: Multi-tissue page
 :width: 49%
 ```
-```{image} images/single-tissue-page.png
+```{image} images/single-tissue-page.jpg
 :alt: Single-tissue page
 :width: 49%
 ```

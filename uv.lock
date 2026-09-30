@@ -1593,8 +1593,8 @@ wheels = [
 ]
 
 [[package]]
-name = "spatial-data-explorer-pipeline"
-version = "0.24.0"
+name = "spacelab-pipeline"
+version = "0.25.0"
 source = { virtual = "." }
 
 [package.dev-dependencies]

@@ -1,5 +1,5 @@
 {
-  "name": "spatial-data-explorer",
+  "name": "spacelab",
   "version": "0.25.0",
   "description": "Browser-based viewer for spatial transcriptomics data (Xenium, Atera, CellDIVE) built on deck.gl and Viv",
   "private": true,
@@ -42,6 +42,8 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.10",
+    "@iconify-json/material-symbols-light": "^1.2.94",
+    "@iconify/utils": "^3.1.7",
     "@playwright/test": "^1.62.1",
     "@types/file-saver": "^2.0.7",
     "@types/node": "^16.18.126",
@@ -65,6 +67,7 @@
     "test:e2e": "playwright test",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "icons": "bun scripts/gen-icons.ts && biome format --write src/config/icons.json"
   }
 }

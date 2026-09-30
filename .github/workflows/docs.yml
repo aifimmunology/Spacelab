@@ -1,5 +1,7 @@
 name: Docs
 
+# Build the docs. 
+
 on:
   push:
     branches: [main]

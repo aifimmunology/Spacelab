@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Blocking pre-push code review for the spatial-data-explorer app.
+# Blocking pre-push code review for the SpaceLab app.
 # Runs the independent reviewer defined in AGENTS.md against
 # the STAGED diff and aborts the commit if it finds Critical/High issues.
 #

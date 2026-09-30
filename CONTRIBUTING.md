@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in improving the Spatial Data Explorer! This guide
+Thanks for your interest in improving SpaceLab! This guide
 covers the development setup, the test layers, and what is expected in a PR.
 
 ## Development setup

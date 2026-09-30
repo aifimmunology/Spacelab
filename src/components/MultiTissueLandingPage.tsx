@@ -915,7 +915,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                     the count is advertised here. */}
                 <Badge badgeContent={activeFilterCount} color="primary">
                   <Icon
-                    icon="material-symbols-light:filter-alt-outline"
+                    icon="material-symbols-light:filter-list-rounded"
                     width={isPhone ? 20 : 24}
                     height={isPhone ? 20 : 24}
                   />

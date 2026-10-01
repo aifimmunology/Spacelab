@@ -91,11 +91,11 @@ The hooks in `.githooks/` are strictly opt-in. Enable them once per clone:
 git config core.hooksPath .githooks
 ```
 
-- **On commit:** lint, typecheck and unit tests (~3s). Skip with `SPATIAL_CHECKS=0 git commit ...`.
-- **On push:** the same checks, then an AI review of the commits being pushed, if you
-  have the `claude` CLI installed. Critical/High findings block the push; the report is
-  written to `.last-review.md`. Skip the review with `SPATIAL_REVIEW=0 git push ...`, or
-  all push checks with `git push --no-verify`.
+Nothing runs on commit. On push, they run lint, typecheck and unit tests (~3s), then an
+AI review of the commits being pushed if you have the `claude` CLI installed. A failing
+check or a Critical/High finding blocks the push; the review report is written to
+`.last-review.md`. Skip the checks with `SPATIAL_CHECKS=0 git push ...`, the review with
+`SPATIAL_REVIEW=0 git push ...`, or both with `git push --no-verify`.
 
 See `.githooks/README.md` for details.
 

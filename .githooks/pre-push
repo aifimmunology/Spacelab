@@ -9,8 +9,7 @@
 
 set -euo pipefail
 
-# Same lint/typecheck/test gate as commits, so a push never ships commits that
-# were made with SPATIAL_CHECKS=0 and still fail. ~3s.
+# lint/typecheck/test first: fails in ~3s, before the slow review.
 "$(cd "$(dirname "$0")" && pwd)/run-checks.sh"
 
 [ "${SPATIAL_REVIEW:-1}" = "0" ] && exit 0

@@ -83,16 +83,21 @@ The fixture is capped at 10 MB (enforced by a test) — keep it small.
   rule is disabled in `biome.json` because its unsafe autofix once rewrote them
   wholesale and caused a severe render-loop performance regression.
 
-### Optional: local review hook
+### Optional: local hooks
 
-`.githooks/pre-commit` runs an AI review of staged diffs if you have the
-`claude` CLI installed. It is strictly opt-in:
+The hooks in `.githooks/` are strictly opt-in. Enable them once per clone:
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-Skip it any time with `SPATIAL_REVIEW=0 git commit ...` or `--no-verify`.
+- **On commit:** lint, typecheck and unit tests (~3s). Skip with `SPATIAL_CHECKS=0 git commit ...`.
+- **On push:** the same checks, then an AI review of the commits being pushed, if you
+  have the `claude` CLI installed. Critical/High findings block the push; the report is
+  written to `.last-review.md`. Skip the review with `SPATIAL_REVIEW=0 git push ...`, or
+  all push checks with `git push --no-verify`.
+
+See `.githooks/README.md` for details.
 
 ## Reporting issues
 

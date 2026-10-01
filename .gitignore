@@ -34,3 +34,4 @@ docs/_build/
 # PyPI package build output (frontend copied in by py/build.sh)
 py/src/spacelab/static/
 py/dist/
+py/LICENSE

@@ -823,7 +823,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               backgroundSize: 'cover',
               backgroundPosition: 'center',
               filter: 'blur(6px)',
-              opacity: mode === 'dark' ? 0.8 : 0.8,
+              opacity: mode === 'dark' ? 1 : 1,
               animation: `${slowPan} 60s ease-in-out infinite`,
               '@media (prefers-reduced-motion: reduce)': {
                 animation: 'none',

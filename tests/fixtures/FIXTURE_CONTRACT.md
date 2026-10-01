@@ -104,7 +104,9 @@ kinds used (first in sorted order unless `spatialDataElements` picks one):
 - `images/<name>`: **required** OME-NGFF multiscale (0.4 or 0.5), any axis order
   containing `c`, `y`, `x`. `omero.channels` needs only `label`; missing
   `window`s are computed from the smallest level (p1/p99, prep's rule). World
-  space is this image's level-0 pixel grid.
+  space is this image's level-0 pixel grid. Recommended y/x chunks ≤ 1024 px:
+  viv's tile edge is the level-0 chunk edge, and above `LARGE_IMAGE_TILE_PX`
+  (1024) the viewer warns that tiles are large and performance may suffer.
 - `shapes/<name>/shapes.parquet` (one file, or a directory of `part.<i>.parquet`):
   GeoParquet with a WKB geometry column (Polygon/MultiPolygon; the first exterior
   ring is drawn, padded or resampled to ≤64 vertices) and a pandas index column.
@@ -114,12 +116,22 @@ kinds used (first in sorted order unless `spatialDataElements` picks one):
   unannotated. `obs` columns: `categorical` (categories as a child array),
   `string-array`, numeric (int64 ok), `nullable-*`; ≤256 categories. The obs
   index, the join column and the table's `region_key`/`instance_key` are hidden
-  from the annotation dropdown. `X`: `csr_matrix`, `csc_matrix` or dense;
-  `var` index = gene names (also the transcript gene list).
+  from the annotation dropdown. `X`: dense or `csc_matrix` (a `csr_matrix` X
+  leaves Counts/Scores unavailable); `var` index = gene names (the transcript
+  gene list when there is no `points.zarr`).
 - `points/<name>/points.parquet` (one file or `part.<i>.parquet`): columns `x`,
   `y`, the `spatialdata_attrs.feature_key` column, and optionally `qv` (quality
   filter; absent = no filtering). No per-gene index is needed or used.
 - Every element's `coordinateTransformations` (identity/scale/translation/affine/
   sequence) must reach a coordinate system the image also has (`global` preferred).
 - The server must support HTTP `Range` requests (parquet footers and columns).
-- `thumbnail.png` in the store root is optional (`batch_pipeline/spatialdata_thumbnail.py`).
+- Optional sidecars from `data/prep_spatialdata.py` (zarr v2, in the allen
+  layouts above, coordinates in the element's own units, mapped by its
+  transform). Each is used when present, else the parquet above is read:
+  - `shapes/<name>/shapes.zarr`: like `cells/` — attrs `polygon_offset`,
+    `number_cells` (must equal the app's cell count, else ignored),
+    `uns/polygon_vertices` in table order, NaN for a cell without an outline.
+  - `points/<name>/points.zarr`: like `transcripts/` — `positions/<i>`,
+    `q_scores/<i>` (gene list in `positions` attrs `gene_names`),
+    `density/gene` CSR, root attr `number_rnas`.
+  - `images/thumbnail.png`: the landing-page card (optional; "No preview" without it).

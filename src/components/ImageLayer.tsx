@@ -642,5 +642,7 @@ export const useImageLayer = (
     imageLegend,
     tilesLoading,
     imageLoadError,
+    // Tile edge viv derived from the level-0 chunks; null until the image loads.
+    imageTileSize: (loader?.data?.[0]?.tileSize as number | undefined) ?? null,
   };
 };

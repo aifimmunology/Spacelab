@@ -1,4 +1,5 @@
 import type { COLOR_OPTIONS } from './constants';
+import type { Affine2D } from '../utils/affine';
 
 // general app
 export interface AppProps {
@@ -32,6 +33,14 @@ export interface SpatialDataElementNames {
 export interface DataSource {
   type: DataSourceType;
   elements?: SpatialDataElementNames;
+}
+
+// A zarr group in the allen format's cells/ or transcripts/ layout — which the
+// SpatialData sidecars (shapes.zarr, points.zarr) share — and how its
+// coordinates map to world space. One reader serves both formats.
+export interface ZarrGroupSource {
+  url: string;
+  toWorld: Affine2D;
 }
 
 // Shape of the tissue-set manifest, keyed by dataset UUID.

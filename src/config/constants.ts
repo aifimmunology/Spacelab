@@ -168,6 +168,12 @@ export const CHANNEL_DEFAULT_COLORS: [number, number, number][] = [
 // Bump this only alongside a viv upgrade whose MAX_CHANNELS is higher.
 export const MAX_ACTIVE_CHANNELS = 6;
 
+// viv's image tile edge is the level-0 chunk edge. Above this, every tile fetch
+// moves and decodes a whole oversized chunk (4096² uint16 = 32 MB per channel)
+// and each cached tile holds that much in RAM and GPU memory, so the viewer
+// warns. The converted format writes 1024² chunks.
+export const LARGE_IMAGE_TILE_PX = 1024;
+
 // How many markers to display by default when seeding a fresh dataset. Fewer than
 // the hard cap so the initial view isn't overloaded; falls back to whatever markers
 // exist when the dataset carries fewer than this.

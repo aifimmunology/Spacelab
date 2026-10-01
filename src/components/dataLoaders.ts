@@ -4,6 +4,7 @@ import { describeDataLoadError } from '../utils/dataLoadError';
 import { createCellScoreAccumulator, resolveScoreGenes } from '../utils/cellScores';
 
 import { toNumberArray } from '../utils/functions';
+import { scaleAffine, transformFlatInPlace } from '../utils/affine';
 
 import type {
   CellAnnotationColumn,
@@ -14,6 +15,7 @@ import type {
   TranscriptsDropdownSelectionType,
   TiffConfig,
   TranscriptsData,
+  ZarrGroupSource,
 } from '../config/types';
 import { omeTiffScaleFactor, nObsCutoff, CHANNEL_DEFAULT_COLORS } from '../config/constants';
 import {
@@ -188,12 +190,30 @@ export const useDZIMetadata = (uuid: string | null, rootUrl: string) => {
   return { dimensions, loading, error };
 };
 
+// The allen format stores cells and transcripts in µm; the image is in pixels.
+const ALLEN_TO_WORLD = scaleAffine(omeTiffScaleFactor);
+
+export const allenCellsSource = (rootUrl: string, uuid: string): ZarrGroupSource => ({
+  url: `${rootUrl}/${uuid}-spatial-viz.zarr/cells`,
+  toWorld: ALLEN_TO_WORLD,
+});
+
+export const allenTranscriptsSource = (rootUrl: string, uuid: string): ZarrGroupSource => ({
+  url: `${rootUrl}/${uuid}-spatial-viz.zarr/transcripts`,
+  toWorld: ALLEN_TO_WORLD,
+});
+
 // Cell polygon vertices for a dataset. `enabled` defers the fetch: the vertex
 // array is the largest single download in the app (~70 MB at 240k cells, ~200 MB
 // at 1M), so it is held back until the tissue image is up and the app is
 // interactive, then streamed in behind it. Callers must treat "not loaded yet"
-// as a normal state, not a loading gate.
-export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = true) => {
+// as a normal state, not a loading gate. `source` is the allen cells/ group or a
+// SpatialData shapes.zarr: uns/polygon_vertices plus a polygon_offset attr.
+export const usePolygonData = (
+  source: ZarrGroupSource | null,
+  uuid: string | null,
+  enabled = true,
+) => {
   const [obsKeysForPlottingAnnotations, setObsKeysForPlottingAnnotations] = useState<string[]>([]);
   const [polygonOffset, setPolygonOffset] = useState<number>(0);
   const [polygonCoords, setPolygonCoords] = useState<Float32Array>(new Float32Array());
@@ -212,26 +232,24 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = 
     setError(undefined);
   }, [uuid]);
 
+  const sourceUrl = source?.url;
+  const toWorld = source?.toWorld;
   useEffect(() => {
-    if (!uuid || !enabled) return;
+    if (!uuid || !enabled || !sourceUrl || !toWorld) return;
 
     let isMounted = true;
     setLoading(true);
 
     const loadZarr = async () => {
       try {
-        const arrStore = new zarr.FetchStore(
-          `${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/uns/polygon_vertices/`,
-        );
+        const arrStore = new zarr.FetchStore(`${sourceUrl}/uns/polygon_vertices/`);
         const z = await zarr.open(arrStore, { kind: 'array' });
         const arr = await zarr.get(z);
 
         const rawData = arr.data as Float32Array;
-        for (let i = 0; i < rawData.length; i++) {
-          rawData[i] = rawData[i] * omeTiffScaleFactor;
-        }
+        transformFlatInPlace(rawData, toWorld);
 
-        const groupStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
+        const groupStore = new zarr.FetchStore(`${sourceUrl}/`);
         const attrsGroup = await zarr.open(groupStore, { kind: 'group' });
         const attrs = attrsGroup.attrs as Record<string, any>;
         const polygonOffset = attrs.polygon_offset;
@@ -264,7 +282,7 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = 
     return () => {
       isMounted = false;
     };
-  }, [ROOT_URL, uuid, enabled]);
+  }, [sourceUrl, toWorld, uuid, enabled]);
 
   // Drop this hook's reference to the vertex array once the consumer has handed
   // it to the polygon worker, which caches it for the dataset's lifetime. At 1M
@@ -341,12 +359,13 @@ export const loadCellCount = async (rootUrl: string, uuid: string): Promise<numb
   return (group.attrs as Record<string, any>).number_cells;
 };
 
+// `source` is the allen transcripts/ group or a SpatialData points.zarr:
+// positions/<i> + q_scores/<i> per gene.
 export const useTranscriptsData = (
-  ROOT_URL: string,
+  source: ZarrGroupSource | null,
   transcriptSelection: TranscriptsDropdownSelectionType,
   transcriptQualityScoreThreshold: number,
   maxPointsPerTranscript: number,
-  omeTiffScaleFactor: number,
   uuid: string | null,
 ) => {
   const [transcriptsData, setTranscriptsData] = useState<TranscriptsData>({});
@@ -355,14 +374,17 @@ export const useTranscriptsData = (
 
   const workerRef = useRef<Worker | null>(null);
   const pendingFetchesRef = useRef<Set<string>>(new Set());
+  const transcriptsUrl = source?.url;
+  const toWorld = source?.toWorld;
 
   // worker Lifecycle & Cache Reset
   useEffect(() => {
     // Cleared before the guard so leaving a tissue (landing page, or a
-    // SpatialData tissue, which this hook sits out) drops its point arrays.
+    // SpatialData tissue without points.zarr, which this hook sits out) drops
+    // its point arrays.
     setTranscriptsData({});
     pendingFetchesRef.current.clear();
-    if (!uuid) return;
+    if (!uuid || !transcriptsUrl) return;
 
     const worker = new Worker(new URL('./../workers/transcripts.worker.ts', import.meta.url), {
       type: 'module',
@@ -395,7 +417,7 @@ export const useTranscriptsData = (
       workerRef.current = null;
       pendingFetchesRef.current.clear();
     };
-  }, [ROOT_URL, transcriptQualityScoreThreshold, maxPointsPerTranscript, omeTiffScaleFactor, uuid]);
+  }, [transcriptsUrl, toWorld, transcriptQualityScoreThreshold, maxPointsPerTranscript, uuid]);
 
   // fetching logic (diffing)
   useEffect(() => {
@@ -428,21 +450,20 @@ export const useTranscriptsData = (
       });
 
       workerRef.current.postMessage({
-        ROOT_URL,
-        uuid, // Pass uuid down to the worker so it knows what to fetch
+        transcriptsUrl,
+        toWorld,
         transcriptSelection: itemsToFetch,
         transcriptQualityScoreThreshold,
         maxPointsPerTranscript,
-        omeTiffScaleFactor,
       });
     }
   }, [
     transcriptSelection,
     transcriptsData,
-    ROOT_URL,
+    transcriptsUrl,
+    toWorld,
     transcriptQualityScoreThreshold,
     maxPointsPerTranscript,
-    omeTiffScaleFactor,
     uuid,
   ]);
 

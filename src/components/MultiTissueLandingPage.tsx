@@ -31,7 +31,8 @@ import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
 import { HEADER_HEIGHT } from '../config/constants';
-import type { TissueEntry, TissueSet } from '../config/types';
+import type { DataSourceType, TissueEntry, TissueSet } from '../config/types';
+import { SPATIALDATA_THUMBNAIL_PATH } from '../spatialdata/sidecars';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
 import {
   buildTissueIndex,
@@ -49,13 +50,20 @@ import {
 interface TissueThumbnailProps {
   uuid: string;
   rootUrl: string;
+  dataSourceType?: DataSourceType;
 }
 
-export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid, rootUrl }) => {
-  // thumbnail.png is optional (a SpatialData store has none until one is
-  // generated), so a failed load gets a labeled tile, not a broken-image icon.
+export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({
+  uuid,
+  rootUrl,
+  dataSourceType,
+}) => {
+  // thumbnail.png is optional (a SpatialData store has none until
+  // data/prep_spatialdata.py writes images/thumbnail.png), so a failed load gets
+  // a labeled tile, not a broken-image icon.
   const [failed, setFailed] = useState(false);
-  const src = `${rootUrl}/${uuid}-spatial-viz.zarr/thumbnail.png`;
+  const path = dataSourceType === 'spatialData' ? SPATIALDATA_THUMBNAIL_PATH : 'thumbnail.png';
+  const src = `${rootUrl}/${uuid}-spatial-viz.zarr/${path}`;
   useEffect(() => setFailed(false), [src]);
   return (
     <Box
@@ -254,7 +262,7 @@ const TissueCard = memo<TissueCardProps>(({ uuid, tissue, rootUrl, onSelect }) =
       boxShadow: 3,
     }}
   >
-    <TissueThumbnail uuid={uuid} rootUrl={rootUrl} />
+    <TissueThumbnail uuid={uuid} rootUrl={rootUrl} dataSourceType={tissue.dataSourceType} />
 
     <CardContent sx={{ flexGrow: 1 }}>
       <Typography variant="h5" component="div" gutterBottom>

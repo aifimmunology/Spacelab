@@ -1,9 +1,9 @@
 // Per-cell gene expression out of a SpatialData table's X, for the transcripts
-// "Counts" and "Scores" views. X is usually CSR (row-major), where a gene
-// column touches every row, so the matrix is read whole on first use and kept
-// here — not on the main thread — for the dataset's lifetime. Dense and CSC
-// matrices are sliced per column instead. Rows are table order, the same order
-// the polygon worker's cells are in (see spatialdata/cells).
+// "Counts" and "Scores" views. X must be dense or CSC, where a gene column is
+// one contiguous read; CSR (row-major) is refused, since a column would touch
+// every row and mean holding the whole matrix. data/prep_spatialdata.py flags
+// a CSR X. Rows are table order, the same order the polygon worker's cells are
+// in (see spatialdata/cells).
 //
 // Protocol
 //   INIT   { rootUrl, uuid, elements }
@@ -13,7 +13,6 @@
 
 import * as zarr from 'zarrita';
 import { readDataFrameIndex } from '../spatialdata/annData';
-import { type CsrMatrix, csrColumns } from '../spatialdata/csrColumns';
 import { resolveCellsLayout } from '../spatialdata/cells';
 import { openSpatialDataStore } from '../spatialdata/store';
 import { createCellScoreAccumulator, resolveScoreGenes } from '../utils/cellScores';
@@ -31,10 +30,10 @@ interface Matrix {
 let matrix: Promise<Matrix> | null = null;
 let initArgs: { rootUrl: string; uuid: string; elements?: any } | null = null;
 
-const readWhole = async (loc: zarr.Location<zarr.Readable>, name: string) => {
-  const arr = await zarr.open(loc.resolve(name), { kind: 'array' });
-  return toNumberArray((await zarr.get(arr)).data as ArrayLike<number | bigint>);
-};
+const readRange = async (arr: zarr.Array<zarr.DataType>, start: number, stop: number) =>
+  toNumberArray(
+    (await zarr.get(arr, [zarr.slice(start, stop)])).data as ArrayLike<number | bigint>,
+  );
 
 const openMatrix = async (): Promise<Matrix> => {
   const { rootUrl, uuid, elements } = initArgs!;
@@ -60,27 +59,38 @@ const openMatrix = async (): Promise<Matrix> => {
     };
   }
 
-  const shape = (x.attrs as Record<string, unknown>).shape as [number, number];
+  if (encoding !== 'csc_matrix') {
+    throw new Error(
+      `Table '${table}' X is ${String(encoding)}; expression needs a dense or CSC X ` +
+        '(see data/prep_spatialdata.py)',
+    );
+  }
+  // indptr is one entry per gene, so it is read once; each column then reads
+  // only its own run of indices/data.
+  const [nRows] = (x.attrs as Record<string, unknown>).shape as [number, number];
   const xLoc = root.resolve('X');
-  const [indptr, indices, data] = await Promise.all(
-    ['indptr', 'indices', 'data'].map((n) => readWhole(xLoc, n)),
+  const [indptrArr, indicesArr, dataArr] = await Promise.all(
+    ['indptr', 'indices', 'data'].map((n) => zarr.open(xLoc.resolve(n), { kind: 'array' })),
   );
-
-  if (encoding === 'csc_matrix') {
-    const [nRows] = shape;
-    return {
-      genes,
-      columns: async (cols) =>
-        cols.map((c) => {
+  const indptr = toNumberArray((await zarr.get(indptrArr)).data as ArrayLike<number | bigint>);
+  return {
+    genes,
+    columns: (cols) =>
+      Promise.all(
+        cols.map(async (c) => {
           const out = new Float32Array(nRows);
-          for (let k = indptr[c]; k < indptr[c + 1]; k++) out[indices[k]] += data[k];
+          const [start, stop] = [indptr[c], indptr[c + 1]];
+          if (stop === start) return out;
+          const [indices, data] = await Promise.all([
+            readRange(indicesArr, start, stop),
+            readRange(dataArr, start, stop),
+          ]);
+          // += sums duplicate entries, matching scipy.
+          for (let k = 0; k < indices.length; k++) out[indices[k]] += data[k];
           return out;
         }),
-    };
-  }
-  if (encoding !== 'csr_matrix') throw new Error(`Unsupported X encoding '${String(encoding)}'`);
-  const m: CsrMatrix = { indptr, indices, data, nRows: shape[0], nCols: shape[1] };
-  return { genes, columns: async (cols) => csrColumns(m, cols) };
+      ),
+  };
 };
 
 const getMatrix = () => {

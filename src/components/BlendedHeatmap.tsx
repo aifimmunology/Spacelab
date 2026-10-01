@@ -1,5 +1,5 @@
 import * as zarr from 'zarrita';
-import { omeTiffScaleFactor } from '../config/constants';
+import type { Affine2D } from '../utils/affine';
 
 interface Origin {
   x: number;
@@ -14,15 +14,17 @@ interface DensityGeneAttrs {
 }
 
 /**
- * Fetches CSR data from a Zarr store and generates flat polygon coordinates for Deck.gl
+ * Fetches CSR data from a Zarr store and generates flat polygon coordinates for Deck.gl.
+ * `transcriptsUrl` is the allen transcripts/ group or a SpatialData points.zarr;
+ * `toWorld` maps the CSR grid's units (µm) to image pixels.
  */
 export async function makeBlendedHeatmapPolygons(
-  ROOT_URL: string,
+  transcriptsUrl: string,
   feature: string,
   heatmapGridSize: number = 30,
-  selectedDatasetUUID: string | null,
+  toWorld: Affine2D,
 ): Promise<Uint32Array> {
-  const basePath = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transcripts/density/gene`;
+  const basePath = `${transcriptsUrl}/density/gene`;
 
   // 1. Fetch Attributes
   const attrsResponse = await fetch(`${basePath}/.zattrs`);
@@ -96,17 +98,33 @@ export async function makeBlendedHeatmapPolygons(
   // 6. Build the Flat Typed Array in strict grid order
   // ---------------------------------------------------------
   const polygon_dims = [];
+  // A tile is its world-space corner plus the two transformed edges; for the
+  // allen scale-only transform this is exactly floor(µm) * scale (+ edge * scale).
+  const { a, b, c: tc, d, tx, ty } = toWorld;
+  const [exX, exY] = [a * heatmapGridSize, tc * heatmapGridSize];
+  const [eyX, eyY] = [b * heatmapGridSize, d * heatmapGridSize];
 
   for (let r = 0; r < new_rows; r++) {
-    const y1 = Math.floor(r * heatmapGridSize + origin_y) * omeTiffScaleFactor;
-    const y2 = y1 + heatmapGridSize * omeTiffScaleFactor;
+    const uy = Math.floor(r * heatmapGridSize + origin_y);
 
     for (let c = 0; c < new_cols; c++) {
       if (activeCells[r * new_cols + c] === 1) {
-        const x1 = Math.floor(c * heatmapGridSize + origin_x) * omeTiffScaleFactor;
-        const x2 = x1 + heatmapGridSize * omeTiffScaleFactor;
+        const ux = Math.floor(c * heatmapGridSize + origin_x);
+        const x0 = a * ux + b * uy + tx;
+        const y0 = tc * ux + d * uy + ty;
 
-        polygon_dims.push(x1, y1, x2, y1, x2, y2, x1, y2, x1, y1);
+        polygon_dims.push(
+          x0,
+          y0,
+          x0 + exX,
+          y0 + exY,
+          x0 + exX + eyX,
+          y0 + exY + eyY,
+          x0 + eyX,
+          y0 + eyY,
+          x0,
+          y0,
+        );
       }
     }
   }
@@ -115,14 +133,13 @@ export async function makeBlendedHeatmapPolygons(
 }
 
 export async function getTranscriptCounts(
-  ROOT_URL: string,
+  transcriptsUrl: string,
   feature: string,
   capMax: number,
   targetMax: number = 10,
   heatmapGridSize: number = 30,
-  selectedDatasetUUID: string | null,
 ): Promise<Uint8Array> {
-  const basePath = `${ROOT_URL}/${selectedDatasetUUID}-spatial-viz.zarr/transcripts/density/gene`;
+  const basePath = `${transcriptsUrl}/density/gene`;
 
   // 1. Fetch Attributes
   const attrsResponse = await fetch(`${basePath}/.zattrs`);

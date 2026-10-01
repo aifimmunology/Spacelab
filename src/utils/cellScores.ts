@@ -1,6 +1,6 @@
 // Per-cell gene score = weighted mean of the selected genes' per-cell
 // expression: score(cell) = Σ(wᵢ·exprᵢ) / Σ(wᵢ). Shared by both loader modules
-// (allen cells/X dense columns, SpatialData CSR columns) so the "Scores" view
+// (allen cells/X dense columns, SpatialData dense or CSC columns) so the "Scores" view
 // means the same thing whichever format a tissue is stored in.
 // - Per cell, non-finite expression entries are skipped (their weight excluded
 //   from that cell's denominator) so NaNs don't poison a cell.

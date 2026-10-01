@@ -14,6 +14,7 @@ import type {
   PolygonPickingInfo,
 } from '../config/types';
 import {
+  allenCellsSource,
   usePolygonData,
   loadCellAnnotationOptions,
   loadCellAnnotationColumn,
@@ -21,6 +22,7 @@ import {
 } from './dataLoaders';
 import {
   useSpatialDataPolygonData,
+  useSpatialDataSidecars,
   loadSpatialDataCellAnnotationOptions,
   loadSpatialDataCellAnnotationColumn,
   loadSpatialDataCellCount,
@@ -183,16 +185,29 @@ export const useCellsLayer = (
   // largest download) start only after that and stream in behind the image.
   const imageReady = !!viewStateDetail;
 
-  // Both are always called (hook order); the one not matching this tissue's
-  // format gets no uuid and stays idle.
-  const allenPolygons = usePolygonData(
-    rootUrl,
-    isSpatialData ? null : selectedDatasetUUID,
-    imageReady,
-  );
-  const spatialDataPolygons = useSpatialDataPolygonData(
+  // Outlines come from a zarr vertex array — the allen cells/ group, or a
+  // SpatialData store's prepped shapes.zarr — or, for an unprepped SpatialData
+  // store, from its shapes parquet. Both hooks are always called (hook order);
+  // the one not in use gets no uuid and stays idle.
+  const sidecars = useSpatialDataSidecars(
     rootUrl,
     isSpatialData ? selectedDatasetUUID : null,
+    spatialDataElements,
+  );
+  const allenCells = useMemo(
+    () => (selectedDatasetUUID ? allenCellsSource(rootUrl, selectedDatasetUUID) : null),
+    [rootUrl, selectedDatasetUUID],
+  );
+  const cellsZarr = isSpatialData ? sidecars.cells : allenCells;
+  const usesShapesParquet = isSpatialData && !sidecars.cells;
+  const zarrPolygons = usePolygonData(
+    cellsZarr,
+    cellsZarr ? selectedDatasetUUID : null,
+    imageReady,
+  );
+  const parquetPolygons = useSpatialDataPolygonData(
+    rootUrl,
+    usesShapesParquet && sidecars.resolved ? selectedDatasetUUID : null,
     imageReady,
     spatialDataElements,
   );
@@ -202,7 +217,7 @@ export const useCellsLayer = (
     releasePolygonCoords,
     loading: polygonFetching,
     error: polygonError,
-  } = isSpatialData ? spatialDataPolygons : allenPolygons;
+  } = usesShapesParquet ? parquetPolygons : zarrPolygons;
 
   // [floats, step] per level, sized to THIS dataset's polygon_offset — it is 50
   // on most runs and 26 on others, and a pair that disagrees with it either

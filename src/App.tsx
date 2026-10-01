@@ -17,7 +17,13 @@ import { resolveDataSourceType, useSpatialDataDatasetInfo } from './components/s
 import { useTranscriptsLayer } from './components/TranscriptsLayer';
 import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';
-import { ROOT_URL, HEADER_HEIGHT, TRANSCRIPT_COLORS, ICON_HEIGHT } from './config/constants';
+import {
+  ROOT_URL,
+  HEADER_HEIGHT,
+  TRANSCRIPT_COLORS,
+  ICON_HEIGHT,
+  LARGE_IMAGE_TILE_PX,
+} from './config/constants';
 import HeaderBar from './ui/Header';
 import TissueLoadingScreen from './ui/TissueLoadingScreen';
 import CustomLoadingCircle from './ui/Loading';
@@ -595,6 +601,21 @@ const App: React.FC = () => {
     setDataLoadErrorDismissed(false);
   }, [selectedDatasetUUID]);
 
+  // Tissues whose large-tile warning was dismissed, so it shows once per tissue
+  // per session rather than on every revisit.
+  const [largeTilesDismissed, setLargeTilesDismissed] = useState<Set<string>>(new Set());
+  const largeTileSize =
+    selectedDatasetUUID &&
+      image.imageTileSize &&
+      image.imageTileSize > LARGE_IMAGE_TILE_PX &&
+      !largeTilesDismissed.has(selectedDatasetUUID)
+      ? image.imageTileSize
+      : null;
+  const dismissLargeTiles = () => {
+    if (!selectedDatasetUUID) return;
+    setLargeTilesDismissed((prev) => new Set(prev).add(selectedDatasetUUID));
+  };
+
   const onSaveView = (name?: string) => {
     const blob = getShareBlob();
     if (!blob) return;
@@ -765,6 +786,21 @@ const App: React.FC = () => {
         >
           <Alert severity="error" variant="filled" onClose={() => setDataLoadErrorDismissed(true)}>
             {tissueLoadError}
+          </Alert>
+        </Snackbar>
+
+        {/* An image chunked in oversized tiles still renders, but slowly and
+            memory-hungrily; say so rather than let it look like an app bug.
+            Clickaway is ignored, as above. */}
+        <Snackbar
+          open={largeTileSize !== null}
+          onClose={(_event, reason) => {
+            if (reason !== 'clickaway') dismissLargeTiles();
+          }}
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        >
+          <Alert severity="warning" variant="filled" onClose={dismissLargeTiles}>
+            {`This image contains large tiles (${largeTileSize} px). The recommended tile size is ${LARGE_IMAGE_TILE_PX} px or smaller. You can use this image, but zooming and panning may be slow and memory usage may be higher.`}
           </Alert>
         </Snackbar>
 

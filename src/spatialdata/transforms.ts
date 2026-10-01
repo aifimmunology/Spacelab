@@ -7,15 +7,9 @@
 // 4.70588 px/µm — the app's omeTiffScaleFactor — but it is read from the store
 // rather than assumed.
 
-// x' = a*x + b*y + tx,  y' = c*x + d*y + ty
-export interface Affine2D {
-  a: number;
-  b: number;
-  c: number;
-  d: number;
-  tx: number;
-  ty: number;
-}
+import type { Affine2D } from '../utils/affine';
+
+export type { Affine2D };
 
 export const IDENTITY: Affine2D = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
 

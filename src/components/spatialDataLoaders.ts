@@ -1,17 +1,20 @@
 // Loaders for tissues stored as scverse SpatialData (manifest
-// `dataSourceType: "spatialData"`), read as-is — no conversion step. Mirrors
-// dataLoaders.ts hook-for-hook with the same return shapes, so each layer picks
-// its source with one branch. The layout differences they absorb:
+// `dataSourceType: "spatialData"`). Mirrors dataLoaders.ts hook-for-hook with
+// the same return shapes, so each layer picks its source with one branch. The
+// layout differences they absorb:
 //   image       images/<name>, OME-NGFF 0.5 in zarr v3 (viv reads it directly)
 //   cells       shapes/<name>/shapes.parquet — GeoParquet WKB outlines
 //   annotations tables/<table>/obs — anndata 0.2.0 encodings
-//   expression  tables/<table>/X — CSR, not dense
+//   expression  tables/<table>/X — dense or CSC (CSR is refused)
 //   transcripts points/<name>/points.parquet — one unsorted table of all genes
+// A store run through data/prep_spatialdata.py also has shapes.zarr and
+// points.zarr sidecars in the allen layouts (useSpatialDataSidecars); layers
+// then read those with the allen hooks, and the parquet hooks here sit idle.
 // Heavy reads (polygons, transcript scans, the expression matrix) run in
 // workers; see the spatialdata*.worker.ts files. Cells are in TABLE order
 // everywhere (see spatialdata/cells).
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as zarr from 'zarrita';
 import { loadOmeZarr } from '@hms-dbmi/viv';
 
@@ -33,6 +36,7 @@ import { readDataFrameColumn, readDataFrameIndex } from '../spatialdata/annData'
 import { annotationColumns, resolveCellsLayout } from '../spatialdata/cells';
 import { channelWindow } from '../spatialdata/channelWindow';
 import { openParquet, rowCount } from '../spatialdata/parquet';
+import { resolveSidecars, type SpatialDataSidecars } from '../spatialdata/sidecars';
 import {
   elementToWorld,
   openSpatialDataStore,
@@ -57,6 +61,46 @@ const parseVersion = (v: unknown): [number, number] => {
     .split('.')
     .map((n) => Number.parseInt(n, 10));
   return [Number.isFinite(major) ? major : 0, Number.isFinite(minor) ? minor : 0];
+};
+
+type SidecarsState = SpatialDataSidecars & { resolved: boolean };
+const UNRESOLVED_SIDECARS: SidecarsState = { resolved: false, cells: null, transcripts: null };
+const NO_SIDECARS: SpatialDataSidecars = { cells: null, transcripts: null };
+
+// Which prep sidecars this store has. Until `resolved`, a layer should start
+// neither reader — the parquet fallback is the expensive one to start by mistake.
+// The result is keyed by its inputs, so a tissue switch can't briefly hand the
+// previous tissue's sources to the new uuid.
+export const useSpatialDataSidecars = (
+  rootUrl: string,
+  uuid: string | null,
+  elements?: SpatialDataElementNames,
+): SidecarsState => {
+  const [result, setResult] = useState<{ key: string; value: SpatialDataSidecars } | null>(null);
+  const key = uuid ? `${rootUrl}|${uuid}|${JSON.stringify(elements ?? {})}` : null;
+
+  useEffect(() => {
+    if (!uuid || !key) return;
+    let cancelled = false;
+    openSpatialDataStore(rootUrl, uuid, elements)
+      .then((store) => resolveSidecars(store, elements))
+      .catch((err) => {
+        console.warn(`Could not check SpatialData sidecars for ${uuid}:`, err);
+        return NO_SIDECARS;
+      })
+      .then((value) => {
+        if (!cancelled) setResult({ key, value });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rootUrl, uuid, elements, key]);
+
+  return useMemo(
+    () =>
+      result && result.key === key ? { resolved: true, ...result.value } : UNRESOLVED_SIDECARS,
+    [result, key],
+  );
 };
 
 const EMPTY_INFO: DataSetInfo = {
@@ -129,18 +173,25 @@ export const useSpatialDataDatasetInfo = (
       const pointsName = pickElement(store, 'points', elements?.points);
       const transcripts = (async () => {
         if (!pointsName) return;
-        const files = await resolveParquetFiles(`${store.url}/points/${pointsName}/points.parquet`);
-        if (files.length === 0) return;
-        const rows = await Promise.all(
-          files.map(async (f) => rowCount((await openParquet(f)).metadata)),
-        );
+        // points.zarr records the count; otherwise sum every part's footer.
+        let numberRnas = (await resolveSidecars(store, elements)).transcripts?.numberRnas;
+        if (!numberRnas) {
+          const files = await resolveParquetFiles(
+            `${store.url}/points/${pointsName}/points.parquet`,
+          );
+          if (files.length === 0) return;
+          const rows = await Promise.all(
+            files.map(async (f) => rowCount((await openParquet(f)).metadata)),
+          );
+          numberRnas = rows.reduce((a, b) => a + b, 0);
+        }
         if (cancelled) return;
         setDatasetTranscriptsInfo({
           major_version: major,
           minor_version: minor,
           name: pointsName,
           number_genes: nGenes,
-          number_rnas: rows.reduce((a, b) => a + b, 0),
+          number_rnas: numberRnas,
           spatial_units: 'microns',
         });
         setTranscriptsAvailable(true);

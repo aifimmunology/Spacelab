@@ -2,37 +2,10 @@
 
 ## Installation
 
-SpaceLab is a Python package (`spacelab`) with the web app bundled in. It needs
-Python 3.10+ and nothing else. Install it with whichever tool you use.
-
-**uv** (recommended: runs in an isolated environment, nothing to manage)
-
-```bash
-uvx spacelab                 # run without installing
-uv tool install spacelab     # or install the `spacelab` command permanently
-```
-
-**pip**
+SpaceLab needs Python 3.10+.
 
 ```bash
 pip install spacelab
-```
-
-**conda / mamba** (spacelab is on PyPI, so install it with pip inside the env)
-
-```bash
-conda create -n spacelab python=3.12 pip
-conda activate spacelab
-pip install spacelab
-```
-
-**pixi** (as a PyPI dependency of a pixi project)
-
-```bash
-pixi init spacelab && cd spacelab
-pixi add python
-pixi add --pypi spacelab
-pixi run spacelab /path/to/data_app_ready
 ```
 
 ## Run the app

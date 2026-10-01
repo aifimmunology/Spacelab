@@ -35,55 +35,27 @@ A high-performance web application for visualizing large-scale, multi-tissue, an
 
 ## Installation
 
-SpaceLab is a Python package (`spacelab`) with the web app bundled in; it needs
-Python 3.10+ and nothing else. Install it with whichever tool you use:
+SpaceLab needs Python 3.10+.
 
-**uv** (recommended — runs in an isolated environment, nothing to manage)
-```bash
-uvx spacelab                 # run without installing
-uv tool install spacelab     # or install the `spacelab` command permanently
-```
-
-**pip**
 ```bash
 pip install spacelab
-```
-
-**conda / mamba** (spacelab is on PyPI, so install it with pip inside the env)
-```bash
-conda create -n spacelab python=3.12 pip
-conda activate spacelab
-pip install spacelab
-```
-
-**pixi** (as a PyPI dependency of a pixi project)
-```bash
-pixi init spacelab && cd spacelab
-pixi add python
-pixi add --pypi spacelab
-pixi run spacelab /path/to/data_app_ready
 ```
 
 ## Quick start
 
-Point `spacelab` at a converted `*_app_ready` directory (one containing
-`tissue-set-manifest.json`), or run it from inside one:
+Simply run `spacelab` in your terminal and connect to cloud storage in the app. 
+
+You can also run `spacelab` in a directory containing local data and `tissue-set-manifest.json`.
+
+Or, provide the path to the directory containing the data and manifest file:
 
 ```bash
 spacelab /path/to/data_app_ready
-cd /path/to/data_app_ready && spacelab
 ```
 
-This serves the app at `http://localhost:3000/` and opens it in your browser.
-Run `spacelab` in a directory without a manifest to connect to data in cloud
-storage (GCS or S3) from the app instead. Options: `--port`, `--host`,
-`--no-browser`; see `spacelab --help`.
+Any of these options will run the app at `http://localhost:3000/` (default) or the provided `--port` and opens it in your browser. 
+Options: `--port`, `--host`, `--no-browser`; see `spacelab --help`.
 
-To convert your own data, use the Claude skill to generate the run config
-```
-/convert-data read /path/to/input/data and generate run config for batch_pipeline/. Save config to /path/to/output
-
-```
 
 Quick data conversion with Docker (see [Prepare data](#prepare-data) for detailed instructions)
 ```bash

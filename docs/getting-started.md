@@ -1,38 +1,31 @@
 # Getting started
 
-## Prerequisites
+## Installation
 
-- <a href="https://bun.sh" target="_blank">Bun</a> 
-
-## Run the app locally
-
-Install Bun:
+SpaceLab needs Python 3.10+.
 
 ```bash
-curl -fsSL https://bun.sh/install | bash
+pip install spacelab
 ```
 
-Note: You may need to restart your terminal after install with `exec /bin/zsh` or `exec /bin/bash`.
+## Run the app
 
-Clone the repo and install dependencies
+Point `spacelab` at a converted `*_app_ready` directory (one containing
+`tissue-set-manifest.json`), or run it from inside one:
+
 ```bash
-git clone https://github.com/aifimmunology/spatial-data-explorer.git
-cd spatial-data-explorer
-bun install
+spacelab /path/to/data_app_ready
+cd /path/to/data_app_ready && spacelab
 ```
 
-Run the app
-```bash
-bun run dev
-```
-The app is served at <http://localhost:3000/> where you can link to data in cloud storage 
-or data served locally. 
+The app is served at <http://localhost:3000/> and opens in your browser. Run
+`spacelab` in a directory without a manifest to connect to data in cloud storage
+(Google Cloud Storage or Amazon S3) from the app instead.
 
-To run the app with synthetic data provided in this repository:
-```bash
-DATA_DIR=tests/fixtures/synthetic-data bun run dev
-```
+| Option | Default | |
+| --- | --- | --- |
+| `--port` | `3000` | Port to serve on |
+| `--host` | `127.0.0.1` | Interface to bind; `0.0.0.0` exposes it on your network |
+| `--no-browser` | off | Don't open a browser tab |
 
-To view other data locally, simply update `DATA_DIR` to point to the directory containing 
-the data and `tissue-set-manifest.json`. See the next section ([Converting data](#converting-data)) to 
-prepare your data to view in the app. 
+See {doc}`converting-data` to prepare your data to view in the app.

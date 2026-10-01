@@ -4,11 +4,11 @@ A React + deck.gl web app for visualizing multi-tissue and multi-modal spatial
 data — tissue imagery, cell segmentations, annotations and transcripts from
 Xenium, Atera and CellDIVE runs.
 
-```{image} images/multi-tissue-page.png
+```{image} images/multi-tissue-page.jpg
 :alt: Multi-tissue page
 :width: 49%
 ```
-```{image} images/single-tissue-page.png
+```{image} images/single-tissue-page.jpg
 :alt: Single-tissue page
 :width: 49%
 ```
@@ -16,7 +16,7 @@ Xenium, Atera and CellDIVE runs.
 The workflow is three steps:
 
 1. **Convert** your raw data into the app-ready format ({doc}`converting-data`).
-2. **Serve** the `*_app_ready` directory with the app ({doc}`getting-started`, {doc}`deployment`).
+2. **View** the `*_app_ready` directory with `spacelab` ({doc}`getting-started`).
 3. **Customize** how each tissue appears by editing its manifest entry ({doc}`manifest`).
 
 ```{toctree}
@@ -27,13 +27,13 @@ getting-started
 converting-data
 manifest
 using-the-app
-deployment
 ```
 
 ```{toctree}
 :maxdepth: 2
-:caption: Developer guide
+:caption: Developers
 
 development
+deployment
 project-info
 ```

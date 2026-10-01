@@ -5,7 +5,7 @@ description: Build the spatial-app Docker image and run it locally with mounted 
 
 # Build + run the spatial-app Docker image
 
-Verifies the **spatial-data-explorer** app by building its Docker image and running the
+Verifies the **SpaceLab** app by building its Docker image and running the
 container against local test data, exactly as it runs in production. This is the
 project's standard way to test changes end-to-end.
 
@@ -22,13 +22,13 @@ still the source of truth before shipping.
 ## Inputs
 
 - Optional argument: a **host path to the `*_app_ready` data directory** to mount.
-  If provided, use it as `<DATA_PATH>` below. **Default** (no argument):
-  `/Users/christian.lafrance/testing-grounds/spatial-data/pipeline_data_app_ready`.
+  If provided, use it as `<DATA_PATH>` below. **Default** (no argument): the
+  repo's synthetic dataset, `<repo root>/tests/fixtures/synthetic-data`.
   Expand `~` / make the path absolute before passing it to `-v`.
 
 ## Commands
 
-Run both from the app root (`apps/spatial-data-explorer/`, where the `Dockerfile` is).
+Run both from the repo root (where the `Dockerfile` is).
 
 1. **Build the image:**
    ```bash
@@ -70,10 +70,9 @@ Run both from the app root (`apps/spatial-data-explorer/`, where the `Dockerfile
 
 ## Notes
 
-- The default host data path
-  `/Users/christian.lafrance/testing-grounds/spatial-data/pipeline_data_app_ready`
-  is the user's local `*_app_ready` dataset; a different one can be passed as the
-  skill argument. The mounted path must exist for the app to show data — if it's
+- The default host data path `tests/fixtures/synthetic-data` is a small synthetic
+  `*_app_ready` dataset checked into the repo; pass a real dataset as the skill
+  argument to test against real data. The mounted path must exist for the app to show data — if it's
   missing, the build still validates but the app will have no tissues to load, so
   mention this (and double-check a user-supplied path before mounting).
 - **Port 3000 in use / container name conflicts:** if `docker run` fails because

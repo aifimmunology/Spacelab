@@ -30,7 +30,7 @@ import { keyframes } from '@mui/system';
 import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
-import { HEADER_HEIGHT } from '../config/constants';
+import { DOCS_URL, HEADER_HEIGHT } from '../config/constants';
 import type { TissueEntry, TissueSet } from '../config/types';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
 import {
@@ -807,7 +807,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         }}
       >
         <Box component="h1" sx={visuallyHidden}>
-          Spatial data explorer — select a tissue
+          SpaceLab — select a tissue
         </Box>
 
         {/* Ambient blurred background behind the "connect to a data source"
@@ -819,11 +819,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               position: 'absolute',
               zIndex: -1,
               inset: '-90%',
-              backgroundImage: 'url(blurred-bg.png)',
+              backgroundImage: 'url(blurred-bg.jpg)',
               backgroundSize: 'cover',
               backgroundPosition: 'center',
               filter: 'blur(6px)',
-              opacity: mode === 'dark' ? 0.8 : 0.8,
+              opacity: mode === 'dark' ? 1 : 1,
               animation: `${slowPan} 60s ease-in-out infinite`,
               '@media (prefers-reduced-motion: reduce)': {
                 animation: 'none',
@@ -915,7 +915,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                     the count is advertised here. */}
                 <Badge badgeContent={activeFilterCount} color="primary">
                   <Icon
-                    icon="material-symbols-light:filter-alt-outline"
+                    icon="material-symbols-light:filter-list-rounded"
                     width={isPhone ? 20 : 24}
                     height={isPhone ? 20 : 24}
                   />
@@ -1038,7 +1038,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               >
                 Read the{' '}
                 <Link
-                  href="https://github.com/aifimmunology/spatial-data-explorer#quick-start"
+                  href={`${DOCS_URL}getting-started.html`}
                   target="_blank"
                   rel="noopener noreferrer"
                 >

@@ -1,9 +1,9 @@
 ---
 name: convert-data
-description: Take a user from raw spatial data to a working tissue in the spatial-data-explorer app — pick the right conversion route for what they have (Xenium run, Xenium + post-Xenium imaging, CellDIVE, already-converted output, or an unsupported platform), run the conversion, validate the result against the app's on-disk contract with check_app_ready.py, and serve it. Use when someone asks how to get their data into the app, wants their Xenium/H&E/CellDIVE data converted, has a converted directory that will not load or shows no cells/transcripts/image, or asks what format the app needs.
+description: Take a user from raw spatial data to a working tissue in the SpaceLab app — pick the right conversion route for what they have (Xenium run, Xenium + post-Xenium imaging, CellDIVE, already-converted output, or an unsupported platform), run the conversion, validate the result against the app's on-disk contract with check_app_ready.py, and serve it. Use when someone asks how to get their data into the app, wants their Xenium/H&E/CellDIVE data converted, has a converted directory that will not load or shows no cells/transcripts/image, or asks what format the app needs.
 ---
 
-# Get data into the spatial-data-explorer app
+# Get data into the SpaceLab app
 
 The app reads exactly one thing: a `*_app_ready` directory of OME-Zarr tissues plus a
 `tissue-set-manifest.json`. Everything here is about producing that directory and

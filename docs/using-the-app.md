@@ -1,0 +1,50 @@
+# Using the app
+
+## Finding a tissue on the landing page
+
+The landing page shows **15 tissue cards per page** and only requests the
+thumbnails for the page you are on, so a set with hundreds of tissues stays fast.
+Two floating bubbles sit over the grid: the search box at the top and, at the
+bottom, the pager and result count — `|< < 1 2 3 4 > >| | 1–15 of 214 tissues`.
+On a single-page result set the pager drops out and the bubble keeps just the
+count (`3 of 100 tissues`).
+
+The filter chips and saved views live in side panels that start **closed**; both
+open from icons beside the search field. The filter icon carries a badge with the
+number of active filters, so a closed panel can never hide one. On phones the
+panels open as drawers over the cards.
+
+### Search and filters
+
+The search box and the filter chips both apply to the **whole tissue set**, not
+just the visible page, and they compose (chips AND search). The field's ✕, or
+`Escape`, clears the term.
+
+Search is case-insensitive and token-AND: every whitespace-separated word must
+match somewhere, in any order, so `node lymph` finds a Lymph Node.
+
+Search covers, per manifest entry:
+
+| Searchable | Not searchable |
+| --- | --- |
+| `majorLabel` (and legacy `tissueID`) | `channels` — present on only some entries, so a stain name would give misleading hit counts |
+| `description` | `obsColumnsToKeep` |
+| every `filterableMetadata` **key** and **value** (so `tissue type` matches `tissueType`) | `customColors` (obs column names and RGB values) |
+| `nCells`, as the rendered chip text (`300`, `1.2M` and `300 cells` all match) | metadata values of exactly `Unknown`, which the cards hide too |
+| `sampleInfo` labels and values | |
+| the dataset key, when a human named it (`TIS05392-001-008_R1`); a random UUID key needs at least 8 characters typed | |
+
+So editing a tissue's `description`, `sampleInfo` or `filterableMetadata` (see
+{doc}`manifest`) is what makes it findable — the other manifest fields are
+deliberately excluded to keep results clean.
+
+## URL query parameters
+
+| Param | Effect |
+| --- | --- |
+| `?tissuePageSize=<n>` | Cards per page. Default `15`, clamped to `200`; anything that is not a positive integer is ignored. Read once on the initial navigation. |
+| `?share=<blob>` | Opens a shared view directly (written by the share dialog; stripped from the URL on load). |
+
+## App version
+
+The app version is shown in the bottom-left of the viewer.

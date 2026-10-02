@@ -2,10 +2,10 @@
 # docker build -t prep-xenium /path/to/spatial-data-explorer/data
 
 # docker run --rm \
-#   -v /Users/christian.lafrance/testing-grounds:/data \
+#   -v /path/to/your/data:/data \
 #   prep-xenium \
-#   -d /data/spatial-data/output-XETG00517__0076430__TIS10744-002-005__20251204__221218.tar \
-#   -o /data/spatial-data
+#   -d /data/xenium_output.tar \
+#   -o /data/out
 
 # -u/--uuids, -o/--output, -t/--tissue-ids, -d/--dirs,
 # -c/--cellcharter, -l/--cell-labels, -g/--gene-panel, -i/--ome-tiff-image,

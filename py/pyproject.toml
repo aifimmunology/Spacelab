@@ -1,0 +1,29 @@
+[project]
+name = "spacelab"
+version = "0.25.0"
+description = "Browser-based viewer for spatial transcriptomics data (Xenium, Atera, CellDIVE)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+# The viewer is standard-library only; the frontend ships prebuilt in spacelab/static.
+dependencies = []
+keywords = ["spatial-transcriptomics", "xenium", "visualization", "zarr"]
+
+[project.urls]
+Repository = "https://github.com/aifimmunology/spatial-data-explorer"
+
+[project.scripts]
+spacelab = "spacelab.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/spacelab"]
+# static/ is gitignored build output (copied from the Vite dist/), so it must be
+# listed as an artifact or hatch will skip it.
+artifacts = ["src/spacelab/static/**"]
+
+[tool.hatch.build.targets.sdist]
+artifacts = ["src/spacelab/static/**"]

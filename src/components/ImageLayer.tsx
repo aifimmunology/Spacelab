@@ -402,25 +402,36 @@ export const useImageLayer = (
   const hasZ = imageAxes.includes('z');
   const hasT = imageAxes.includes('t');
 
-  const imageChannelProps = useMemo(() => {
-    if (!omeTiffConfig?.channels) {
-      return { selections: [], colors: [], contrastLimits: [], channelsVisible: [], gammas: [] };
-    }
-
+  const activeChannelObjs = useMemo(() => {
+    if (!omeTiffConfig?.channels) return [];
     const byNumber = new Map<number, Channel>(
       omeTiffConfig.channels.map((ch: Channel) => [ch.channel_number, ch]),
     );
-    const active = activeChannels
+    return activeChannels
       .map((n) => byNumber.get(n))
       .filter((ch): ch is Channel => ch !== undefined)
       .slice(0, MAX_ACTIVE_CHANNELS);
+  }, [omeTiffConfig, activeChannels]);
 
-    return {
-      selections: active.map((ch) => ({
+  // Kept in its own memo on purpose: viv's MultiscaleImageLayer uses
+  // `updateTriggers: { getTileData: [loader, selections] }`, so a new selections
+  // array identity drops the tile cache and refetches every tile. Contrast, color,
+  // gamma and visibility are shader uniforms and must not touch this reference.
+  // hasZ/hasT only change with the image itself, so they don't break that.
+  const selections = useMemo(
+    () =>
+      activeChannelObjs.map((ch) => ({
         ...(hasZ ? { z: 0 } : {}),
         ...(hasT ? { t: 0 } : {}),
         c: ch.channel_number,
       })),
+    [activeChannelObjs, hasZ, hasT],
+  );
+
+  const imageChannelProps = useMemo(() => {
+    const active = activeChannelObjs;
+    return {
+      selections,
       colors: active.map((ch) => channelColorOverrides[ch.channel_number] || ch.color),
       contrastLimits: active.map(
         (ch) =>
@@ -433,14 +444,12 @@ export const useImageLayer = (
       gammas: active.map((ch) => channelGamma[ch.channel_number] ?? 1),
     };
   }, [
-    omeTiffConfig,
-    activeChannels,
+    activeChannelObjs,
+    selections,
     channelContrast,
     channelVisibility,
     channelColorOverrides,
     channelGamma,
-    hasZ,
-    hasT,
   ]);
 
   // Marker legend for the exported image: the active channels that are actually

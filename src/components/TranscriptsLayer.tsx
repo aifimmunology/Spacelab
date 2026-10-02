@@ -1050,6 +1050,12 @@ export const useTranscriptsLayer = (
     countRange: heatmapCountRange,
     viewType,
     colorMap,
+    // What each gene is actually drawn with (user override, else persistent palette
+    // color) — the image-saver legend must use this, not the palette by index.
+    transcriptColors: useMemo(
+      () => ({ ...colorMap, ...transcriptColorOverrides }),
+      [colorMap, transcriptColorOverrides],
+    ),
     isLoading: namesLoading || dataLoading,
     pairedTranscripts,
     shareSlice,

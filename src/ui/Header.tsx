@@ -213,7 +213,7 @@ export default function HeaderBar({
           >
             allen institute/
             <PulsingText />
-            spatial data explorer
+            spacelab
           </Typography>
         </Box>
 
@@ -291,7 +291,13 @@ export default function HeaderBar({
                     style={{ display: 'block' }}
                   />
                 }
-                endIcon={<Icon icon="ph:caret-down" height={16} style={{ display: 'block' }} />}
+                endIcon={
+                  <Icon
+                    icon="material-symbols-light:keyboard-arrow-down"
+                    height={16}
+                    style={{ display: 'block' }}
+                  />
+                }
                 sx={{
                   color: 'white',
                   minWidth: { xs: 'auto', sm: 64 },
@@ -319,7 +325,7 @@ export default function HeaderBar({
                   Download view as image
                 </MenuItem>
                 <MenuItem onClick={openBookmark} sx={{ gap: 1, alignItems: 'center' }}>
-                  <Icon icon="ph:bookmark-simple" height={ICON_HEIGHT} />
+                  <Icon icon="material-symbols-light:bookmark-outline" height={ICON_HEIGHT} />
                   Bookmark view to homepage
                 </MenuItem>
               </Menu>

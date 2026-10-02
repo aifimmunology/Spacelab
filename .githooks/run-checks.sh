@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared gate: lint -> typecheck -> unit tests. Sourced by the commit hooks.
+# Shared gate: lint -> typecheck -> unit tests. Run by pre-push.
 # Lives in its own file so the check list has exactly one definition.
 set -euo pipefail
 
@@ -16,8 +16,8 @@ cd "$(git rev-parse --show-toplevel)"
 
 if ! command -v bun >/dev/null 2>&1; then
   echo "[spatial-checks] BLOCKED: bun not found on PATH."
-  echo "  These checks are mandatory, so the commit is refused rather than skipped."
-  echo "  Bypass for this commit with:  SPATIAL_CHECKS=0 git commit ..."
+  echo "  These checks are mandatory, so the push is refused rather than skipped."
+  echo "  Bypass once with:  SPATIAL_CHECKS=0 git push ..."
   exit 1
 fi
 
@@ -25,7 +25,7 @@ echo "[spatial-checks] lint / typecheck / test ..."
 if ! bun run lint || ! bun run typecheck || ! bun run test; then
   echo
   echo "[spatial-checks] BLOCKED: lint, typecheck, or tests failed."
-  echo "  Fix them, or bypass with:  SPATIAL_CHECKS=0 git commit ..."
+  echo "  Fix them, or bypass with:  SPATIAL_CHECKS=0 git push ..."
   exit 1
 fi
 

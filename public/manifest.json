@@ -1,6 +1,6 @@
 {
-  "short_name": "Spatial Viewer",
-  "name": "Allen Institute for Immunology Spatial Data Explorer",
+  "short_name": "SpaceLab",
+  "name": "Allen Institute for Immunology SpaceLab",
   "icons": [
     {
       "src": "aifi_logo.png",

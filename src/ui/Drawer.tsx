@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { Drawer, IconButton, Box, Typography, Link, Divider, Stack } from '@mui/material';
 import { Icon } from '@iconify/react';
-import { ICON_HEIGHT } from '../config/constants';
+import { DOCS_URL, ICON_HEIGHT } from '../config/constants';
 
 type LayerSectionProps = {
   icon: string;
@@ -92,11 +92,7 @@ function ConnectDataSourceHelp() {
     <LayerSection icon="material-symbols-light:cloud-outline" title="Connect a Data Source">
       Click the cloud icon in the header and paste a link to a cloud storage folder containing a
       tissue-set-manifest.json. Google Cloud Storage and Amazon S3 are both supported. Read the{' '}
-      <Link
-        href="https://github.com/aifimmunology/spatial-data-explorer/tree/development#get-data"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
+      <Link href={`${DOCS_URL}getting-started.html`} target="_blank" rel="noopener noreferrer">
         docs
       </Link>{' '}
       to prepare your data.
@@ -173,7 +169,7 @@ export default function InfoDrawer({
         >
           {/* Header */}
           <Typography variant="h5" sx={{ fontWeight: 'bold' }}>
-            spatial data explorer/help
+            spacelab/help
           </Typography>
 
           <Divider sx={{ my: 2 }} />

@@ -759,7 +759,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                     size="small"
                     aria-label="Copy a shareable link to this view"
                   >
-                    <Icon icon="material-symbols:link-2" width={22} height={22} />
+                    <Icon icon="material-symbols-light:link-2" width={22} height={22} />
                   </IconButton>
                 </Tooltip>
                 <Tooltip enterDelay={250} title="Delete this saved view" arrow>

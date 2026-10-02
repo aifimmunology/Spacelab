@@ -22,4 +22,4 @@ If you use this software in your research, please cite it — see
 See [CHANGELOG.md](https://github.com/aifimmunology/spatial-data-explorer/blob/main/CHANGELOG.md)
 for the full version history. Versions are tagged automatically by
 `.github/workflows/release.yml` when `package.json` version bumps land on
-`development`.
+`main`.

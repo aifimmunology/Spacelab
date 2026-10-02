@@ -6,7 +6,7 @@ description: Bump the SpaceLab app version (patch by default; accepts "major"/"m
 # Bump version + update CHANGELOG + commit
 
 Performs the project's standard version-bump action for the **SpaceLab** app:
-bump the version in two files, add a CHANGELOG entry summarizing the work
+bump the version in four files (plus `uv.lock`), add a CHANGELOG entry summarizing the work
 since the last bump, commit — matching the existing `version, readme` commit
 convention — then push the branch and open a pull request.
 
@@ -62,7 +62,7 @@ convention — then push the branch and open a pull request.
    Keep the existing entries unchanged. The README's `## Versions` section just
    links to `CHANGELOG.md`, so it does not need editing.
 
-6. **Commit** the three files (do not stage unrelated changes) on the current
+6. **Commit** the six files (do not stage unrelated changes) on the current
    branch:
    ```bash
    git add package.json src/config/constants.ts py/pyproject.toml pyproject.toml uv.lock CHANGELOG.md
@@ -106,7 +106,8 @@ convention — then push the branch and open a pull request.
   target `main`; the tag is cut on merge to `main`.)
 - Keep the commit message exactly `version, readme` (plus the co-author trailer)
   to match the project's history.
-- Only bump these three files; leave any other working-tree changes untouched.
+- Only touch these six files (the four version files, `uv.lock`, `CHANGELOG.md`);
+  leave any other working-tree changes untouched.
 - Pushing and opening the PR are part of this skill's flow — invoking the skill is
   the authorization. If the branch is the default branch (`main`) itself,
   stop and ask the user to provide/confirm a feature branch first rather than

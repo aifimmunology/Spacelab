@@ -11,6 +11,7 @@ import { keyValue, openParquet, pandasIndexColumn, rowCount } from './parquet';
 import {
   type ParquetFile,
   type SpatialDataStore,
+  fetchJson,
   nodeAttrs,
   pickElement,
   resolveParquetFiles,
@@ -27,7 +28,7 @@ export type CellJoin =
 export interface CellsLayout {
   imageName: string;
   shapesName: string;
-  shapesFiles: ParquetFile[];
+  shapesFiles: ParquetFile[]; // empty when the layout came from shapes.zarr
   geometryColumn: string;
   shapesIndexColumn: string | null;
   nShapes: number;
@@ -61,6 +62,42 @@ export const chooseJoin = (
   return nObs === nShapes ? { mode: 'order' } : { mode: 'none' };
 };
 
+// The layout data/prep_spatialdata.py recorded in shapes.zarr's attrs, used as
+// is when it still describes this store: then shapes.parquet is never read,
+// which matters on hosts whose CORS policy blocks the footer probe. Anything
+// missing or stale (table renamed, row count changed) falls back to the parquet.
+const layoutFromSidecar = async (
+  store: SpatialDataStore,
+  imageName: string,
+  shapesName: string,
+  requestedTable: string | null,
+): Promise<CellsLayout | null> => {
+  const attrs = await fetchJson(`${store.url}/shapes/${shapesName}/shapes.zarr/.zattrs`);
+  const join = attrs?.join as CellJoin | undefined;
+  if (!join || typeof attrs.number_cells !== 'number' || typeof attrs.n_shapes !== 'number') {
+    return null; // absent, or written before prep recorded the layout
+  }
+  const tableName: string | null = join.mode === 'none' ? null : (attrs.table ?? null);
+  if (tableName !== null && tableName !== requestedTable) return null;
+  if (tableName) {
+    const obs = await nodeAttrs(store, `tables/${tableName}/obs`);
+    await nodeAttrs(store, `tables/${tableName}/obs/${obs._index ?? '_index'}`);
+    if (tableRowCount(store, tableName) !== attrs.number_cells) return null;
+  }
+  return {
+    imageName,
+    shapesName,
+    shapesFiles: [],
+    geometryColumn: 'geometry',
+    shapesIndexColumn: attrs.shapes_index_column ?? null,
+    nShapes: attrs.n_shapes,
+    tableName,
+    nObs: tableName ? attrs.number_cells : 0,
+    join,
+    nCells: attrs.number_cells,
+  };
+};
+
 const layoutCache = new WeakMap<SpatialDataStore, Map<string, Promise<CellsLayout | null>>>();
 
 const resolve = async (
@@ -70,6 +107,13 @@ const resolve = async (
   const imageName = pickElement(store, 'images', elements?.image);
   const shapesName = pickElement(store, 'shapes', elements?.shapes);
   if (!imageName || !shapesName) return null;
+  const fromSidecar = await layoutFromSidecar(
+    store,
+    imageName,
+    shapesName,
+    pickElement(store, 'tables', elements?.table),
+  );
+  if (fromSidecar) return fromSidecar;
 
   const shapesFiles = await resolveParquetFiles(`${store.url}/shapes/${shapesName}/shapes.parquet`);
   if (shapesFiles.length === 0) return null;
@@ -146,20 +190,8 @@ export const resolveCellsLayout = (
   return p;
 };
 
-// Obs columns worth offering as annotations: everything except the row
-// identifiers — the obs index, the shapes join key, and the table's own
-// region/instance linkage columns, none of which color anything meaningfully.
-export const annotationColumns = (store: SpatialDataStore, layout: CellsLayout): string[] => {
-  if (!layout.tableName) return [];
-  const tableAttrs = store.nodes.get(`tables/${layout.tableName}`)?.attributes ?? {};
-  const obsAttrs = store.nodes.get(`tables/${layout.tableName}/obs`)?.attributes ?? {};
-  const exclude = new Set<string>(
-    [
-      obsAttrs._index ?? '_index',
-      layout.join.mode === 'column' ? layout.join.column : null,
-      tableAttrs.region_key,
-      tableAttrs.instance_key,
-    ].filter((c): c is string => typeof c === 'string'),
-  );
-  return obsColumns(store, layout.tableName).filter((c) => !exclude.has(c));
-};
+// Every obs column of the joined table (its column-order, which leaves out the
+// index). The manifest's obsColumnsToKeep is the only filter, applied by the
+// cells layer.
+export const annotationColumns = (store: SpatialDataStore, layout: CellsLayout): string[] =>
+  layout.tableName ? obsColumns(store, layout.tableName) : [];

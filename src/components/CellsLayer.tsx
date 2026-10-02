@@ -31,12 +31,12 @@ import {
   ANNOTATION_COLORS,
   POLYGON_RESOLUTION_STRIDES,
   MIN_POLYGON_DISTINCT_VERTICES,
-  HIDDEN_CELL_ANNOTATION_FIELDS,
   POLYGON_AUTO_RESOLUTION_PX,
   POLYGON_AUTO_RESOLUTION_HYSTERESIS,
   POLYGON_NOMINAL_CELL_EXTENT,
   POLYGON_CULL_PADDING,
   POLYGON_CULL_DEBOUNCE_MS,
+  MAX_PLOTTABLE_CATEGORIES,
 } from '../config/constants';
 import {
   separateGroups,
@@ -144,6 +144,12 @@ export const useCellsLayer = (
   const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
   const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
+  // Set when the picked column has too many categories to plot; shown under
+  // the annotation dropdown until dismissed or another column is picked.
+  const [categoryLimitAlert, setCategoryLimitAlert] = useState<string | null>(null);
+  useEffect(() => {
+    setCategoryLimitAlert(null);
+  }, [selectedDatasetUUID]);
 
   const [cellAnnotationsColorMap, setCellAnnotationsColorMap] =
     usePerDatasetState<CellAnnotationsColorMapType>(selectedDatasetUUID, {});
@@ -334,9 +340,9 @@ export const useCellsLayer = (
         const { options, hierarchy } = await annotationLoaders.options(selectedDatasetUUID);
 
         if (isMounted) {
-          let visibleOptions = options.filter(
-            (cat: string) => !HIDDEN_CELL_ANNOTATION_FIELDS.includes(cat),
-          );
+          // Every obs column the data has; the manifest's obsColumnsToKeep (below)
+          // is the only filter.
+          let visibleOptions = options;
 
           // If the dataset declares a celltype hierarchy, surface those levels
           // first (in their declared order), then the remaining options as-is.
@@ -424,6 +430,7 @@ export const useCellsLayer = (
 
   const handleCellAnnotationsChange = async (_event: React.SyntheticEvent, selectedKey: string) => {
     setIsLoadingPolygonAnnotations(true);
+    setCategoryLimitAlert(null);
     try {
       let cats: string[] = [];
       let codeData: Uint8Array = new Uint8Array();
@@ -433,6 +440,18 @@ export const useCellsLayer = (
         // encoding; how to color it is decided here.
         const column = await annotationLoaders.column(selectedDatasetUUID!, selectedKey);
         const isCategorical = column.kind === 'categorical';
+
+        // String columns past the limit (per-cell ids, free text) aren't
+        // plotted: the current coloring and selection stay as they were. The
+        // SpatialData reader stops counting one past the limit, so the exact
+        // number isn't always known.
+        if (isCategorical && column.categories.length > MAX_PLOTTABLE_CATEGORIES) {
+          setCategoryLimitAlert(
+            `"${selectedKey}" has too many categories to plot (current limit is ${MAX_PLOTTABLE_CATEGORIES} unique categories).`,
+          );
+          setIsLoadingPolygonAnnotations(false);
+          return;
+        }
 
         // Cluster annotations are cluster IDs, not measurements: even when the
         // data are stored as a plain numeric array (no `categories`), any option
@@ -551,6 +570,7 @@ export const useCellsLayer = (
       setCellAnnotationsColorMap(cellColorMap);
     } catch (error) {
       console.error('Failed to fetch cell annotation data:', error);
+      setIsLoadingPolygonAnnotations(false);
     }
   };
 
@@ -1453,6 +1473,8 @@ export const useCellsLayer = (
       cellAnnotationsColorMap={cellAnnotationsColorMap}
       cellColorOverrides={cellColorOverrides}
       setCellColorOverrides={setCellColorOverrides}
+      categoryLimitAlert={categoryLimitAlert}
+      onDismissCategoryLimitAlert={() => setCategoryLimitAlert(null)}
     />
   );
 

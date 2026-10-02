@@ -35,7 +35,8 @@ data URL (`${ROOT_URL}/${uuid}-spatial-viz.zarr/…`). Entry fields, all optiona
 skipped; `platform` also feeds the header), `sampleInfo` ([{label, value}]),
 `channels` ([{label, window:{min,max,start,end}}] — contrast overrides matched to
 omero channels **by label**), `obsColumnsToKeep` (string[] allowlist for the
-annotation dropdown), `customColors` ({col: {continuous, colors}} — RGB triples
+annotation dropdown — the only filter on it, for both formats; absent = every obs
+column), `customColors` ({col: {continuous, colors}} — RGB triples
 0–255; gradients need ≥2 stops).
 
 ## Image: `<uuid>-spatial-viz.zarr/0/` (ImageLayer.tsx, dataLoaders.ts useOMEZarrConfig)
@@ -51,8 +52,8 @@ chunks `(1,1,1,256,256)`. Pixel size is hardcoded app-side: 0.2125 µm/px.
 Group attrs: `major_version` **6** (warn-gated vs supportedXeniumVersions.ts),
 `minor_version` (0/1/2), `number_cells` (**required** — Info tab throws without
 it), `spatial_units`, `polygon_offset` (**floats per polygon** = 2 × vertices),
-`annotation_dropdown_options` (["None", ...obs cols]; names in
-HIDDEN_CELL_ANNOTATION_FIELDS are filtered), `celltype_hierarchy` ({} ok),
+`annotation_dropdown_options` (["None", ...obs cols]; sets the dropdown's order —
+obs columns it omits, from `obs/.zattrs` `column-order`, are appended), `celltype_hierarchy` ({} ok),
 `X_gene_names` (column order of `X`).
 
 - `uns/polygon_vertices`: **required**, 1-D float32, length
@@ -114,9 +115,11 @@ kinds used (first in sorted order unless `spatialDataElements` picks one):
   everywhere: shapes are joined to it by the obs column named like the shapes'
   index (e.g. `cell_id`), else by row order when the counts match, else cells go
   unannotated. `obs` columns: `categorical` (categories as a child array),
-  `string-array`, numeric (int64 ok), `nullable-*`; ≤256 categories. The obs
-  index, the join column and the table's `region_key`/`instance_key` are hidden
-  from the annotation dropdown. `X`: dense or `csc_matrix` (a `csr_matrix` X
+  `string-array`, numeric (int64 ok), `nullable-*`. Every obs column is offered
+  in the annotation dropdown; a categorical/string column with more than
+  `MAX_PLOTTABLE_CATEGORIES` (100) categories, e.g. `cell_id`, is listed but
+  selecting it shows a "too many categories" alert instead of plotting (both
+  formats). `X`: dense or `csc_matrix` (a `csr_matrix` X
   leaves Counts/Scores unavailable); `var` index = gene names (the transcript
   gene list when there is no `points.zarr`).
 - `points/<name>/points.parquet` (one file or `part.<i>.parquet`): columns `x`,

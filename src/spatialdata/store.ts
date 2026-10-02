@@ -33,7 +33,7 @@ export interface SpatialDataStore {
   elements: Record<ElementKind, string[]>;
 }
 
-const fetchJson = async (url: string): Promise<any | null> => {
+export const fetchJson = async (url: string): Promise<any | null> => {
   const res = await fetch(url);
   if (res.status === 404 || res.status === 403) return null;
   if (!res.ok) throw new Error(`${url} returned ${res.status}`);
@@ -235,9 +235,16 @@ export const fetchByteLength = async (url: string): Promise<number | null> => {
     return null;
   }
   const total = Number(res.headers.get('Content-Range')?.split('/')[1]);
-  if (res.status === 206 && total > 0) {
+  if (res.status === 206) {
     await res.body?.cancel();
-    return total;
+    if (total > 0) return total;
+    // A partial body without a readable Content-Range is a CORS policy that
+    // doesn't expose the header — not a 1-byte file, which is what reading the
+    // body's length would report.
+    throw new Error(
+      `${url}: the server answered a range request but its CORS policy hides ` +
+        'Content-Range (allow HEAD, or add Content-Range to the exposed response headers)',
+    );
   }
   // Ranges unsupported: the whole file came back.
   return (await res.arrayBuffer()).byteLength || null;

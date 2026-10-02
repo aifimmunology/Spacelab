@@ -17,7 +17,7 @@ import type {
   TranscriptsData,
   ZarrGroupSource,
 } from '../config/types';
-import { omeTiffScaleFactor, nObsCutoff, CHANNEL_DEFAULT_COLORS } from '../config/constants';
+import { omeTiffScaleFactor, CHANNEL_DEFAULT_COLORS } from '../config/constants';
 import {
   TRANSCRIPTS_ZARR_MAJOR_VERSION,
   CELLS_ZARR_MAJOR_VERSION,
@@ -214,7 +214,6 @@ export const usePolygonData = (
   uuid: string | null,
   enabled = true,
 ) => {
-  const [obsKeysForPlottingAnnotations, setObsKeysForPlottingAnnotations] = useState<string[]>([]);
   const [polygonOffset, setPolygonOffset] = useState<number>(0);
   const [polygonCoords, setPolygonCoords] = useState<Float32Array>(new Float32Array());
 
@@ -254,16 +253,9 @@ export const usePolygonData = (
         const attrs = attrsGroup.attrs as Record<string, any>;
         const polygonOffset = attrs.polygon_offset;
 
-        const obsGroups: string[] = attrs.obs_groups || [];
-        const nUniqueObs: number[] = attrs.n_unique_obs || [];
-        const obsKeysForPlottingAnnotations = obsGroups.filter(
-          (_group, idx) => nUniqueObs[idx] <= nObsCutoff,
-        );
-
         if (isMounted) {
           setPolygonCoords(rawData);
           setPolygonOffset(polygonOffset);
-          setObsKeysForPlottingAnnotations(obsKeysForPlottingAnnotations);
         }
       } catch (err) {
         if (isMounted) {
@@ -295,7 +287,6 @@ export const usePolygonData = (
   }, []);
 
   return {
-    obsKeysForPlottingAnnotations,
     polygonOffset,
     polygonCoords,
     releasePolygonCoords,
@@ -305,9 +296,8 @@ export const usePolygonData = (
 };
 
 // --- Cell annotations (obs) ---
-// The three reads the cells layer's annotation dropdown makes. Which columns
-// are plottable, and how, is decided by the prep script and recorded in the
-// cells/ group attrs; categorical columns carry their categories as an attr.
+// The three reads the cells layer's annotation dropdown makes. Categorical
+// columns carry their categories as an attr.
 
 export const loadCellAnnotationOptions = async (
   rootUrl: string,
@@ -316,8 +306,22 @@ export const loadCellAnnotationOptions = async (
   const store = new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`);
   const group = await zarr.open(store, { kind: 'group' });
   const attrs = group.attrs as Record<string, any>;
+  // Every obs column: the prep's annotation_dropdown_options first, in its
+  // order, then any column it left out (the obs group's column-order).
+  let obsColumns: string[] = [];
+  try {
+    const obs = await zarr.open(
+      new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/obs/`),
+      { kind: 'group' },
+    );
+    const order = (obs.attrs as Record<string, any>)['column-order'];
+    obsColumns = Array.isArray(order) ? order : [];
+  } catch {
+    // no obs group: the attr's list is all there is
+  }
+  const prepOrder: string[] = attrs.annotation_dropdown_options || [];
   return {
-    options: attrs.annotation_dropdown_options || [],
+    options: [...new Set([...prepOrder, ...obsColumns])],
     hierarchy: attrs.celltype_hierarchy || {},
   };
 };

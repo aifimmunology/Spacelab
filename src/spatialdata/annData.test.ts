@@ -1,11 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-  MAX_CATEGORIES,
-  MISSING_CATEGORY,
-  normalizeCategorical,
-  toNumbers,
-  valuesToCategorical,
-} from './annData';
+import { MAX_PLOTTABLE_CATEGORIES } from '../config/constants';
+import { MISSING_CATEGORY, normalizeCategorical, toNumbers, valuesToCategorical } from './annData';
 
 describe('normalizeCategorical', () => {
   it('passes valid codes through', () => {
@@ -23,9 +18,10 @@ describe('normalizeCategorical', () => {
     expect(col.kind === 'categorical' && Array.from(col.codes)).toEqual([0, 2, 1]);
   });
 
-  it('refuses more categories than the codes can hold', () => {
-    const cats = Array.from({ length: MAX_CATEGORIES + 1 }, (_, i) => `c${i}`);
-    expect(() => normalizeCategorical(cats, [0])).toThrow(/too many/);
+  it('returns every stored category, leaving the plot limit to the cells layer', () => {
+    const cats = Array.from({ length: MAX_PLOTTABLE_CATEGORIES + 1 }, (_, i) => `c${i}`);
+    const col = normalizeCategorical(cats, [0]);
+    expect(col.kind === 'categorical' && col.categories.length).toBe(MAX_PLOTTABLE_CATEGORIES + 1);
   });
 });
 
@@ -56,9 +52,17 @@ describe('valuesToCategorical', () => {
     expect(col.kind === 'categorical' && col.categories).toEqual(['false', 'true']);
   });
 
-  it('stops at the category limit instead of building a huge legend', () => {
-    const ids = Array.from({ length: MAX_CATEGORIES + 5 }, (_, i) => `cell-${i}`);
-    expect(() => valuesToCategorical(ids)).toThrow(/too many/);
+  it('stops one past the plot limit instead of categorizing every distinct value', () => {
+    const ids = Array.from({ length: 200_000 }, (_, i) => `cell-${i}`);
+    const col = valuesToCategorical(ids);
+    expect(col.kind === 'categorical' && col.categories.length).toBe(MAX_PLOTTABLE_CATEGORIES + 1);
+  });
+
+  it('keeps a column at exactly the limit', () => {
+    const ids = Array.from({ length: MAX_PLOTTABLE_CATEGORIES }, (_, i) => `g${i}`);
+    const col = valuesToCategorical([...ids, ...ids]);
+    expect(col.kind === 'categorical' && col.categories.length).toBe(MAX_PLOTTABLE_CATEGORIES);
+    expect(col.kind === 'categorical' && col.codes.length).toBe(2 * MAX_PLOTTABLE_CATEGORIES);
   });
 });
 

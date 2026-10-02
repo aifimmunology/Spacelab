@@ -293,29 +293,34 @@ def _cell_order(root, shapes_index_col, shapes_ids, n_shapes, table):
     rules as resolveCellsLayout in src/spatialdata/cells.ts: join on the shapes'
     index column when the table has it, by row order when only the lengths
     match, else unjoined (cells are the shapes). Returns (dest | None, n_cells,
-    description); dest[i] = -1 drops shape i, None keeps shapes order."""
+    description, join); dest[i] = -1 drops shape i, None keeps shapes order. `join`
+    is the CellJoin the app would derive, recorded so it needn't read the parquet."""
     if not table:
-        return None, n_shapes, "shapes order (no table)"
+        return None, n_shapes, "shapes order (no table)", {"mode": "none"}
     tbl = root["tables"][table]
     region = tbl.attrs.get("region")
     if isinstance(region, list) and len(region) > 1:
-        return None, n_shapes, f"shapes order (table '{table}' annotates {len(region)} regions)"
+        return (None, n_shapes, f"shapes order (table '{table}' annotates {len(region)} regions)",
+                {"mode": "none"})
     obs = tbl["obs"]
     index_name = obs.attrs.get("_index", "_index")
     n_obs = obs[index_name].shape[0] if index_name in obs else 0
     if n_obs == 0:
-        return None, n_shapes, "shapes order (empty table)"
+        return None, n_shapes, "shapes order (empty table)", {"mode": "none"}
     columns = obs.attrs.get("column-order", [])
     if shapes_index_col and shapes_index_col in columns:
         table_ids = _read_string_column(obs, shapes_index_col)
         if n_shapes == n_obs and np.array_equal(shapes_ids, table_ids):
-            return None, n_obs, f"table order (= shapes order, by '{shapes_index_col}')"
+            return (None, n_obs, f"table order (= shapes order, by '{shapes_index_col}')",
+                    {"mode": "column", "column": shapes_index_col})
         row_of = {cid: r for r, cid in enumerate(table_ids)}
         dest = np.fromiter((row_of.get(cid, -1) for cid in shapes_ids), np.int64, n_shapes)
-        return dest, n_obs, f"table order (joined on '{shapes_index_col}')"
+        return (dest, n_obs, f"table order (joined on '{shapes_index_col}')",
+                {"mode": "column", "column": shapes_index_col})
     if n_obs == n_shapes:
-        return None, n_obs, "table order (assumed = shapes order: no shared id column)"
-    return None, n_shapes, f"shapes order (table '{table}' doesn't match the shapes)"
+        return (None, n_obs, "table order (assumed = shapes order: no shared id column)",
+                {"mode": "order"})
+    return None, n_shapes, f"shapes order (table '{table}' doesn't match the shapes)", {"mode": "none"}
 
 
 def _ring_coords(geoms: np.ndarray):
@@ -371,7 +376,7 @@ def write_shapes_zarr(root, store_path: str, shapes: str, table: str | None) -> 
 
     geoms = shapely.from_wkb(tbl.column(geom_col).to_numpy(zero_copy_only=False))
     ids = _as_str(tbl.column(index_col).to_pylist()) if index_col else None
-    dest, n_cells, order = _cell_order(root, index_col, ids, len(geoms), table)
+    dest, n_cells, order, join = _cell_order(root, index_col, ids, len(geoms), table)
     xy, starts, lengths = _ring_coords(geoms)
     vertices, polygon_offset, n_missing = flatten_rings(xy, starts, lengths, dest, n_cells)
 
@@ -383,7 +388,12 @@ def write_shapes_zarr(root, store_path: str, shapes: str, table: str | None) -> 
         "number_cells": n_cells,
         "cell_order": order,
         "source_element": f"shapes/{shapes}",
-        "table": table if order.startswith("table") else None,
+        "table": table if join["mode"] != "none" else None,
+        # What resolveCellsLayout would otherwise read from the parquet footer, so
+        # the app can lay cells out without touching shapes.parquet at all.
+        "join": join,
+        "n_shapes": len(geoms),
+        "shapes_index_column": index_col,
         "spatial_units": "element",
     })
     uns = g.create_group("uns")

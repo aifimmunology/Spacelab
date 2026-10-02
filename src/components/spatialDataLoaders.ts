@@ -280,7 +280,6 @@ export const useSpatialDataPolygonData = (
   }, []);
 
   return {
-    obsKeysForPlottingAnnotations: [] as string[],
     polygonOffset,
     polygonCoords,
     releasePolygonCoords,

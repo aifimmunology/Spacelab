@@ -13,7 +13,7 @@ import * as zarr from 'zarrita';
 import { readStringColumn } from '../spatialdata/annData';
 import { resolveCellsLayout } from '../spatialdata/cells';
 import { openParquet, readRowGroups } from '../spatialdata/parquet';
-import { elementToWorld, openSpatialDataStore } from '../spatialdata/store';
+import { elementToWorld, openSpatialDataStore, resolveParquetFiles } from '../spatialdata/store';
 import { flattenWkbPolygons, joinIndex } from '../spatialdata/wkbPolygons';
 
 const ctx: Worker = self as any;
@@ -33,7 +33,11 @@ ctx.onmessage = async (e: MessageEvent) => {
 
     const wkbs: Uint8Array[] = [];
     const shapeIds: unknown[] = [];
-    for (const f of layout.shapesFiles) {
+    // A layout read from shapes.zarr's attrs never located the parquet.
+    const files = layout.shapesFiles.length
+      ? layout.shapesFiles
+      : await resolveParquetFiles(`${store.url}/shapes/${layout.shapesName}/shapes.parquet`);
+    for (const f of files) {
       const pq = await openParquet(f);
       await readRowGroups(pq, columns, (cols) => {
         const geom = cols[layout.geometryColumn];

@@ -5,6 +5,7 @@
 // Everything is normalized here to the two shapes the cells layer consumes.
 
 import * as zarr from 'zarrita';
+import { MAX_PLOTTABLE_CATEGORIES } from '../config/constants';
 import type { CellAnnotationColumn } from '../config/types';
 import { toNumberArray } from '../utils/functions';
 
@@ -12,9 +13,6 @@ import { toNumberArray } from '../utils/functions';
 // exactly one group.
 export type ObsColumn = CellAnnotationColumn;
 
-// Cells are grouped by a Uint8Array of codes (utils separateGroups), and a
-// legend past a few hundred entries is unreadable anyway.
-export const MAX_CATEGORIES = 256;
 export const MISSING_CATEGORY = 'NA';
 
 type Readable = ArrayLike<unknown> & { get?: (i: number) => unknown };
@@ -32,11 +30,10 @@ export const toNumbers = (data: Readable, mask?: Readable | null): ArrayLike<num
   return out;
 };
 
-const tooManyCategories = (n: number) =>
-  new Error(`${n} distinct values is too many to color by (limit ${MAX_CATEGORIES})`);
-
 // Remaps stored category codes, sending negative (missing) codes to a
-// trailing NA category that is only added when some cell needs it.
+// trailing NA category that is only added when some cell needs it. Columns
+// past MAX_PLOTTABLE_CATEGORIES are returned anyway; the cells layer refuses
+// to plot them.
 export const normalizeCategorical = (
   categories: ArrayLike<unknown>,
   codes: ArrayLike<number>,
@@ -50,7 +47,6 @@ export const normalizeCategorical = (
     }
   }
   if (hasMissing) cats.push(MISSING_CATEGORY);
-  if (cats.length > MAX_CATEGORIES) throw tooManyCategories(cats.length);
   const na = cats.length - 1;
   const out = new Uint8Array(codes.length);
   for (let i = 0; i < codes.length; i++) {
@@ -75,8 +71,12 @@ export const valuesToCategorical = (data: Readable, mask?: Readable | null): Obs
     const key = String(v);
     let code = codeOf.get(key);
     if (code === undefined) {
+      // One past the limit is enough to know it can't be plotted; a per-cell
+      // id column (200k distinct values) isn't worth categorizing in full.
+      if (seen.length === MAX_PLOTTABLE_CATEGORIES) {
+        return { kind: 'categorical', categories: [...seen, key], codes: new Uint8Array(0) };
+      }
       code = seen.length;
-      if (code >= MAX_CATEGORIES) throw tooManyCategories(code + 1);
       codeOf.set(key, code);
       seen.push(key);
     }

@@ -46,8 +46,11 @@ import {
 } from '../spatialdata/store';
 import { unitScale } from '../spatialdata/transforms';
 
-// 4096² — Xenium's smallest level is ~2.7k x 2.1k.
-const MAX_WINDOW_SAMPLE_PIXELS = 4096 * 4096;
+// Default contrast windows are computed on the finest pyramid level within
+// this budget (2048², ~8 MB per uint16 channel): finer levels keep more of the
+// bright detail that averaging-based pyramids smooth away, while staying
+// cheap to fetch from a bucket at load.
+const MAX_WINDOW_SAMPLE_PIXELS = 2048 * 2048;
 
 export const resolveDataSourceType = (entry: TissueEntry | null | undefined): DataSourceType =>
   entry?.dataSourceType === 'spatialData' ? 'spatialData' : 'allenSpatialData';
@@ -678,9 +681,9 @@ export const loadSpatialDataImage = async (
 // Counterpart of useOMEZarrConfig. A SpatialData image's omero block carries
 // channel labels only — no color, window or active flag — so colors come from
 // CHANNEL_DEFAULT_COLORS and windows (unless the manifest sets them) are
-// computed from the image's smallest level, the way the allen prep script
-// computes them at conversion time. Pixel size comes from the cells/points
-// transform, in µm per image pixel.
+// computed from the finest level within MAX_WINDOW_SAMPLE_PIXELS (see
+// channelWindow). Pixel size comes from the cells/points transform, in µm per
+// image pixel.
 export const useSpatialDataOMEZarrConfig = (
   loader: any,
   manifestChannels: any[] | undefined,
@@ -697,20 +700,21 @@ export const useSpatialDataOMEZarrConfig = (
 
     const run = async () => {
       const omero = loader.metadata.omero;
+      // Levels run finest first. If none fits the budget (e.g. a single-scale
+      // image), windows fall back to the defaults rather than read GBs.
       const levels: any[] = loader.data;
-      const smallest = levels[levels.length - 1];
-      const channelKey = smallest.labels.includes('c') ? 'c' : null;
-      // A single-scale image's "smallest" level is full resolution; reading that
-      // per channel would take GBs, so windows then fall back to the defaults.
-      const [h, w] = smallest.shape.slice(-2);
-      const canSample = h * w <= MAX_WINDOW_SAMPLE_PIXELS;
+      const sampleLevel = levels.find((lv) => {
+        const [h, w] = lv.shape.slice(-2);
+        return h * w <= MAX_WINDOW_SAMPLE_PIXELS;
+      });
+      const channelKey = levels[0].labels.includes('c') ? 'c' : null;
 
       const channels = await Promise.all(
         omero.channels.map(async (ch: any, idx: number) => {
           const mch = manifestChannels?.find((m: any) => m.label === ch.label);
           let win = mch?.window ?? ch.window;
-          if (!win && channelKey && canSample) {
-            const raster = await smallest.getRaster({ selection: { [channelKey]: idx } });
+          if (!win && channelKey && sampleLevel) {
+            const raster = await sampleLevel.getRaster({ selection: { [channelKey]: idx } });
             win = channelWindow(raster.data);
           }
           return {

@@ -21,16 +21,27 @@ describe('channelWindow', () => {
     const values = Array.from({ length: 5001 }, () => Math.floor(rng() ** 3 * 20000));
     const win = channelWindow(Uint16Array.from(values));
     expect(win.start).toBeCloseTo(numpyPercentile(values, 1), 6);
-    expect(win.end).toBeCloseTo(numpyPercentile(values, 99), 6);
+    expect(win.end).toBeCloseTo(numpyPercentile(values, 99.9), 6);
     expect(win.min).toBe(Math.trunc(Math.min(...values) * 0.66));
-    expect(win.max).toBe(Math.trunc(Math.max(...values) * 0.66));
+    expect(win.max).toBe(
+      Math.max(Math.trunc(Math.max(...values) * 0.66), Math.ceil(numpyPercentile(values, 99.9))),
+    );
   });
 
   it('matches numpy percentiles on float data (sort path)', () => {
     const values = [0.5, 3.25, 1, 8, 2, 13.5, 21];
     const win = channelWindow(Float32Array.from(values));
     expect(win.start).toBeCloseTo(numpyPercentile(values, 1), 5);
-    expect(win.end).toBeCloseTo(numpyPercentile(values, 99), 5);
+    expect(win.end).toBeCloseTo(numpyPercentile(values, 99.9), 5);
+  });
+
+  it('keeps the slider bounds wide enough to hold the default window', () => {
+    // A few bright pixels: p99.9 lands above 0.66x the max.
+    const values = [...new Array(990).fill(100), ...new Array(10).fill(1000)];
+    const win = channelWindow(Uint16Array.from(values));
+    expect(win.end).toBeGreaterThan(Math.trunc(1000 * 0.66));
+    expect(win.max).toBeGreaterThanOrEqual(win.end);
+    expect(win.min).toBeLessThanOrEqual(win.start);
   });
 
   it('widens a blank channel so the window is never empty', () => {
@@ -40,6 +51,6 @@ describe('channelWindow', () => {
   });
 
   it('handles a single pixel', () => {
-    expect(channelWindow(Uint16Array.from([40]))).toEqual({ min: 26, max: 26, start: 40, end: 41 });
+    expect(channelWindow(Uint16Array.from([40]))).toEqual({ min: 26, max: 41, start: 40, end: 41 });
   });
 });

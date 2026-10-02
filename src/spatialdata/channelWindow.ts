@@ -1,7 +1,13 @@
-// Default contrast window for a channel with none recorded. Same rule as the
-// allen prep script's finalize_zarr_metadata_and_thumbnail (prep_xenium_data.py):
-// start/end at the 1st/99th percentiles, slider bounds at 0.66x the data's
-// min/max, so a SpatialData tissue opens looking like a converted one.
+// Default contrast window for a channel with none recorded. Starts from the
+// allen prep script's rule (finalize_zarr_metadata_and_thumbnail: start at the
+// 1st percentile, slider bounds at 0.66x the data's min/max) but ends at the
+// 99.9th percentile, not the 99th: the window is computed on a downsampled
+// level, and spatialdata builds pyramids by averaging, which pulls bright
+// features down — p99 there sits 30–50% below full-resolution p99, which blew
+// out the tissue. p99.9 is also the thumbnail's stretch.
+
+const LOW_PERCENTILE = 1;
+const HIGH_PERCENTILE = 99.9;
 
 export interface ChannelWindow {
   min: number;
@@ -59,15 +65,21 @@ export const channelWindow = (data: ArrayLike<number>): ChannelWindow => {
         break;
       }
     }
-    start = percentileHistogram(hist, n, 1);
-    end = percentileHistogram(hist, n, 99);
+    start = percentileHistogram(hist, n, LOW_PERCENTILE);
+    end = percentileHistogram(hist, n, HIGH_PERCENTILE);
   } else {
     const sorted = Float64Array.from(data).sort();
     min = sorted[0];
     max = sorted[n - 1];
-    start = percentileSorted(sorted, 1);
-    end = percentileSorted(sorted, 99);
+    start = percentileSorted(sorted, LOW_PERCENTILE);
+    end = percentileSorted(sorted, HIGH_PERCENTILE);
   }
   if (start === end) end = start + 1;
-  return { min: Math.trunc(min * 0.66), max: Math.trunc(max * 0.66), start, end };
+  // The slider must reach the default window, or the window is clamped to it.
+  return {
+    min: Math.min(Math.trunc(min * 0.66), Math.floor(start)),
+    max: Math.max(Math.trunc(max * 0.66), Math.ceil(end)),
+    start,
+    end,
+  };
 };

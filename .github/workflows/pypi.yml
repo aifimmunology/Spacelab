@@ -36,6 +36,8 @@ jobs:
           for i in $(seq 20); do curl -sf localhost:3100/health && break; sleep 0.5; done
           curl -sf localhost:3100/ | grep -q '<div id="root"'
           curl -sf localhost:3100/tissue-set-manifest.json
+          # SpatialData parquet reads need byte ranges, not the whole file.
+          curl -sf -r 0-0 -o /dev/null -w '%{http_code}' localhost:3100/tissue-set-manifest.json | grep -q 206
       - uses: actions/upload-artifact@v4
         with:
           name: python-dist
@@ -55,3 +57,4 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           repository-url: ${{ (inputs.target || 'pypi') == 'testpypi' && 'https://test.pypi.org/legacy/' || 'https://upload.pypi.org/legacy/' }}
+          skip-existing: true   # a retried release re-uploads nothing already published

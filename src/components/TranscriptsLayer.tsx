@@ -2,11 +2,22 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 
-import type { TranscriptsDropdownSelectionType } from '../config/types';
+import type { DataSource, TranscriptsDropdownSelectionType } from '../config/types';
 
-import { TRANSCRIPT_COLORS, omeTiffScaleFactor } from '../config/constants';
+import { TRANSCRIPT_COLORS } from '../config/constants';
 
-import { useTranscriptsData, useCellExpressionData, loadCellScores } from './dataLoaders';
+import {
+  allenTranscriptsSource,
+  useTranscriptsData,
+  useCellExpressionData,
+  loadCellScores,
+} from './dataLoaders';
+import {
+  useSpatialDataCellExpression,
+  useSpatialDataSidecars,
+  useSpatialDataTranscriptNames,
+  useSpatialDataTranscriptsData,
+} from './spatialDataLoaders';
 import {
   makeBlendedHeatmapPolygons,
   generateBlendedHeatmapColors,
@@ -60,7 +71,11 @@ const usePersistentTranscriptColors = (
 };
 
 // --- Helper: Check Availability & Get Names ---
-const useTranscriptAvailability = (selectedDatasetUUID: string | null, rootUrl: string) => {
+// `transcriptsUrl`: the allen transcripts/ group or a SpatialData points.zarr.
+const useTranscriptAvailability = (
+  selectedDatasetUUID: string | null,
+  transcriptsUrl: string | null,
+) => {
   const [names, setNames] = useState<string[]>([]);
   const [isAvailable, setIsAvailable] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
@@ -68,7 +83,7 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null, rootUrl: 
 
   useEffect(() => {
     // If no dataset is selected yet, reset and abort
-    if (!selectedDatasetUUID) {
+    if (!selectedDatasetUUID || !transcriptsUrl) {
       setIsAvailable(false);
       setNames([]);
       return;
@@ -79,9 +94,7 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null, rootUrl: 
 
     const checkAvailability = async () => {
       try {
-        const response = await fetch(
-          `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/transcripts/positions/.zattrs`,
-        );
+        const response = await fetch(`${transcriptsUrl}/positions/.zattrs`);
 
         if (response.status === 404) {
           if (isMounted) {
@@ -116,7 +129,7 @@ const useTranscriptAvailability = (selectedDatasetUUID: string | null, rootUrl: 
     return () => {
       isMounted = false;
     };
-  }, [selectedDatasetUUID, rootUrl]);
+  }, [selectedDatasetUUID, transcriptsUrl]);
 
   return { names, isAvailable, loading, error, selectedDatasetUUID };
 };
@@ -127,12 +140,38 @@ export const useTranscriptsLayer = (
   selectedDatasetUUID: string | null,
   sharedValue: unknown,
   rootUrl: string,
+  dataSource: DataSource,
 ) => {
+  // Points come from a per-gene zarr group — the allen transcripts/, or a
+  // SpatialData store's prepped points.zarr — or, for an unprepped SpatialData
+  // store, from its points parquet. Both families of hooks are always called
+  // (hook order); the one not in use gets no uuid and stays idle. Cell
+  // expression is separate: it follows the format (cells/X vs the table's X).
+  const isSpatialData = dataSource.type === 'spatialData';
+  const allenUUID = isSpatialData ? null : selectedDatasetUUID;
+  const spatialDataUUID = isSpatialData ? selectedDatasetUUID : null;
+
+  const sidecars = useSpatialDataSidecars(rootUrl, spatialDataUUID, dataSource.elements);
+  const allenTranscripts = useMemo(
+    () => (allenUUID ? allenTranscriptsSource(rootUrl, allenUUID) : null),
+    [rootUrl, allenUUID],
+  );
+  const transcriptsZarr = isSpatialData ? sidecars.transcripts : allenTranscripts;
+  const usesPointsParquet = isSpatialData && !sidecars.transcripts;
+  const zarrUUID = transcriptsZarr ? selectedDatasetUUID : null;
+  const parquetUUID = usesPointsParquet && sidecars.resolved ? selectedDatasetUUID : null;
+
+  const zarrAvailability = useTranscriptAvailability(zarrUUID, transcriptsZarr?.url ?? null);
+  const parquetAvailability = useSpatialDataTranscriptNames(
+    parquetUUID,
+    rootUrl,
+    dataSource.elements,
+  );
   const {
     names: transcriptNames,
     isAvailable,
     loading: namesLoading,
-  } = useTranscriptAvailability(selectedDatasetUUID, rootUrl);
+  } = usesPointsParquet ? parquetAvailability : zarrAvailability;
 
   // --- CHANGED: Apply the per-dataset state hook ---
   const [selection, setSelection] = usePerDatasetState<TranscriptsDropdownSelectionType>(
@@ -213,6 +252,25 @@ export const useTranscriptsLayer = (
     setShowModeHelp(false);
   }, [viewType]);
 
+  const zarrTranscripts = useTranscriptsData(
+    transcriptsZarr,
+    selection,
+    qScoreThreshold,
+    maxPoints,
+    zarrUUID,
+  );
+  const parquetTranscripts = useSpatialDataTranscriptsData(
+    rootUrl,
+    selection,
+    qScoreThreshold,
+    maxPoints,
+    parquetUUID,
+    dataSource.elements,
+  );
+  const { transcriptsData, loading: dataLoading } = usesPointsParquet
+    ? parquetTranscripts
+    : zarrTranscripts;
+
   // Paired Mode State
   const [pairedTranscripts, setPairedTranscripts] = usePerDatasetState<string[]>(
     selectedDatasetUUID,
@@ -289,19 +347,32 @@ export const useTranscriptsLayer = (
       if (!pairedData[geneName] && !fetchingData[geneName]) {
         setFetchingData((prev) => ({ ...prev, [geneName]: true }));
 
-        // Fire both the polygon math AND the counts fetching at the same time
-        Promise.all([
-          makeBlendedHeatmapPolygons(rootUrl, geneName, heatmapGridSize, selectedDatasetUUID),
-          getTranscriptCounts(
-            rootUrl,
-            geneName,
-            blendedHeatmapUpperBound,
-            24,
-            heatmapGridSize,
-            selectedDatasetUUID,
-          ),
-        ])
-          .then(([polygons, counts]) => {
+        // A zarr group carries a precomputed density CSR (polygon math and
+        // counts fetched at the same time); parquet points are binned instead.
+        const load = !transcriptsZarr
+          ? parquetTranscripts.loadPairedDensity(
+              geneName,
+              heatmapGridSize,
+              blendedHeatmapUpperBound,
+              24,
+            )
+          : Promise.all([
+              makeBlendedHeatmapPolygons(
+                transcriptsZarr.url,
+                geneName,
+                heatmapGridSize,
+                transcriptsZarr.toWorld,
+              ),
+              getTranscriptCounts(
+                transcriptsZarr.url,
+                geneName,
+                blendedHeatmapUpperBound,
+                24,
+                heatmapGridSize,
+              ),
+            ]).then(([polygons, counts]) => ({ polygons, counts }));
+        load
+          .then(({ polygons, counts }) => {
             setPairedData((prev) => ({ ...prev, [geneName]: { polygons, counts } }));
           })
           .catch((err) => {
@@ -322,7 +393,8 @@ export const useTranscriptsLayer = (
     selectedDatasetUUID,
     setFetchingData,
     setPairedData,
-    rootUrl,
+    transcriptsZarr,
+    parquetTranscripts.loadPairedDensity,
   ]);
 
   // --- Shared-view restore (see utils/shareState.ts contract) ---
@@ -478,15 +550,6 @@ export const useTranscriptsLayer = (
     [serializeTranscriptsShare, shareDropped],
   );
 
-  const { transcriptsData, loading: dataLoading } = useTranscriptsData(
-    rootUrl,
-    selection,
-    qScoreThreshold,
-    maxPoints,
-    omeTiffScaleFactor,
-    selectedDatasetUUID,
-  );
-
   const colorMap = usePersistentTranscriptColors(selection, TRANSCRIPT_COLORS);
 
   // --- "VIEW AS COUNTS": per-cell expression overlay ---
@@ -494,11 +557,19 @@ export const useTranscriptsLayer = (
   // (cells.X). App passes these into useCellsLayer, which colors the cell polygons
   // by viridis, overriding the annotation. Cleared when not in counts mode.
   const isCountsMode = viewType === 'counts';
+  const countsGene = isCountsMode ? focusedTranscript : null;
+  const allenExpression = useCellExpressionData(rootUrl, allenUUID, countsGene);
+  const spatialDataExpression = useSpatialDataCellExpression(
+    rootUrl,
+    spatialDataUUID,
+    countsGene,
+    dataSource.elements,
+  );
   const {
     expressionValues,
     expressionRange,
     loading: expressionLoading,
-  } = useCellExpressionData(rootUrl, selectedDatasetUUID, isCountsMode ? focusedTranscript : null);
+  } = isSpatialData ? spatialDataExpression : allenExpression;
 
   // --- "VIEW AS SCORES": per-cell weighted-average expression overlay ---
   // Computed on demand (Calculate click), then fed into the same expression
@@ -534,7 +605,10 @@ export const useTranscriptsLayer = (
     if (!selectedDatasetUUID || selection.length < 2) return;
     const genes = selection.map((s) => s.label);
     setScoreCalculating(true);
-    loadCellScores(rootUrl, selectedDatasetUUID, genes, geneWeights, useZScore)
+    const scores = isSpatialData
+      ? spatialDataExpression.loadScores(genes, geneWeights, useZScore)
+      : loadCellScores(rootUrl, selectedDatasetUUID, genes, geneWeights, useZScore);
+    scores
       .then(({ scoreValues: vals, scoreRange: range, missingGenes }) => {
         setScoreValues(vals.length > 0 ? vals : null);
         setScoreRange(vals.length > 0 ? range : null);
@@ -546,7 +620,15 @@ export const useTranscriptsLayer = (
         setScoreRange(null);
       })
       .finally(() => setScoreCalculating(false));
-  }, [selectedDatasetUUID, selection, geneWeights, useZScore, rootUrl]);
+  }, [
+    selectedDatasetUUID,
+    selection,
+    geneWeights,
+    useZScore,
+    rootUrl,
+    isSpatialData,
+    spatialDataExpression.loadScores,
+  ]);
 
   // Reset every weight back to the default (1.0 = equal weighting).
   const handleResetWeights = useCallback(() => {

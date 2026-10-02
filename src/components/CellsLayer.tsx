@@ -1,6 +1,5 @@
 import type React from 'react';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import * as zarr from 'zarrita';
 import { SolidPolygonLayer, PathLayer } from '@deck.gl/layers';
 
 import type {
@@ -11,19 +10,33 @@ import type {
   PolygonCullStateType,
   binaryPolygonDataType,
   CellAnnotationOptionType,
+  DataSource,
   PolygonPickingInfo,
 } from '../config/types';
-import { usePolygonData } from './dataLoaders';
+import {
+  allenCellsSource,
+  usePolygonData,
+  loadCellAnnotationOptions,
+  loadCellAnnotationColumn,
+  loadCellCount,
+} from './dataLoaders';
+import {
+  useSpatialDataPolygonData,
+  useSpatialDataSidecars,
+  loadSpatialDataCellAnnotationOptions,
+  loadSpatialDataCellAnnotationColumn,
+  loadSpatialDataCellCount,
+} from './spatialDataLoaders';
 import {
   ANNOTATION_COLORS,
   POLYGON_RESOLUTION_STRIDES,
   MIN_POLYGON_DISTINCT_VERTICES,
-  HIDDEN_CELL_ANNOTATION_FIELDS,
   POLYGON_AUTO_RESOLUTION_PX,
   POLYGON_AUTO_RESOLUTION_HYSTERESIS,
   POLYGON_NOMINAL_CELL_EXTENT,
   POLYGON_CULL_PADDING,
   POLYGON_CULL_DEBOUNCE_MS,
+  MAX_PLOTTABLE_CATEGORIES,
 } from '../config/constants';
 import {
   separateGroups,
@@ -109,11 +122,34 @@ export const useCellsLayer = (
   // so a pan/zoom gesture does NOT rebuild geometry per frame.
   viewStateDetail: { target?: number[]; zoom?: number | number[] } | null | undefined,
   rootUrl: string,
+  dataSource: DataSource,
 ) => {
   const expressionActive = !!expressionOverride?.active;
+  const isSpatialData = dataSource.type === 'spatialData';
+  const spatialDataElements = dataSource.elements;
+  // The obs reads behind the annotation dropdown, for this tissue's format.
+  const annotationLoaders = isSpatialData
+    ? {
+        options: (uuid: string) =>
+          loadSpatialDataCellAnnotationOptions(rootUrl, uuid, spatialDataElements),
+        column: (uuid: string, key: string) =>
+          loadSpatialDataCellAnnotationColumn(rootUrl, uuid, key, spatialDataElements),
+        cellCount: (uuid: string) => loadSpatialDataCellCount(rootUrl, uuid, spatialDataElements),
+      }
+    : {
+        options: (uuid: string) => loadCellAnnotationOptions(rootUrl, uuid),
+        column: (uuid: string, key: string) => loadCellAnnotationColumn(rootUrl, uuid, key),
+        cellCount: (uuid: string) => loadCellCount(rootUrl, uuid),
+      };
   const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
   const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
+  // Set when the picked column has too many categories to plot; shown under
+  // the annotation dropdown until dismissed or another column is picked.
+  const [categoryLimitAlert, setCategoryLimitAlert] = useState<string | null>(null);
+  useEffect(() => {
+    setCategoryLimitAlert(null);
+  }, [selectedDatasetUUID]);
 
   const [cellAnnotationsColorMap, setCellAnnotationsColorMap] =
     usePerDatasetState<CellAnnotationsColorMapType>(selectedDatasetUUID, {});
@@ -155,13 +191,39 @@ export const useCellsLayer = (
   // largest download) start only after that and stream in behind the image.
   const imageReady = !!viewStateDetail;
 
+  // Outlines come from a zarr vertex array — the allen cells/ group, or a
+  // SpatialData store's prepped shapes.zarr — or, for an unprepped SpatialData
+  // store, from its shapes parquet. Both hooks are always called (hook order);
+  // the one not in use gets no uuid and stays idle.
+  const sidecars = useSpatialDataSidecars(
+    rootUrl,
+    isSpatialData ? selectedDatasetUUID : null,
+    spatialDataElements,
+  );
+  const allenCells = useMemo(
+    () => (selectedDatasetUUID ? allenCellsSource(rootUrl, selectedDatasetUUID) : null),
+    [rootUrl, selectedDatasetUUID],
+  );
+  const cellsZarr = isSpatialData ? sidecars.cells : allenCells;
+  const usesShapesParquet = isSpatialData && !sidecars.cells;
+  const zarrPolygons = usePolygonData(
+    cellsZarr,
+    cellsZarr ? selectedDatasetUUID : null,
+    imageReady,
+  );
+  const parquetPolygons = useSpatialDataPolygonData(
+    rootUrl,
+    usesShapesParquet && sidecars.resolved ? selectedDatasetUUID : null,
+    imageReady,
+    spatialDataElements,
+  );
   const {
     polygonOffset,
     polygonCoords,
     releasePolygonCoords,
     loading: polygonFetching,
     error: polygonError,
-  } = usePolygonData(rootUrl, selectedDatasetUUID, imageReady);
+  } = usesShapesParquet ? parquetPolygons : zarrPolygons;
 
   // [floats, step] per level, sized to THIS dataset's polygon_offset — it is 50
   // on most runs and 26 on others, and a pair that disagrees with it either
@@ -275,18 +337,12 @@ export const useCellsLayer = (
       setIsLoadingAnnotations(true);
 
       try {
-        const store = new zarr.FetchStore(
-          `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`,
-        );
-        const obsAttrs = await zarr.open(store, { kind: 'group' });
-        const attrs = obsAttrs.attrs as Record<string, any>;
-        const options = attrs.annotation_dropdown_options || [];
-        const hierarchy = attrs.celltype_hierarchy || {};
+        const { options, hierarchy } = await annotationLoaders.options(selectedDatasetUUID);
 
         if (isMounted) {
-          let visibleOptions = options.filter(
-            (cat: string) => !HIDDEN_CELL_ANNOTATION_FIELDS.includes(cat),
-          );
+          // Every obs column the data has; the manifest's obsColumnsToKeep (below)
+          // is the only filter.
+          let visibleOptions = options;
 
           // If the dataset declares a celltype hierarchy, surface those levels
           // first (in their declared order), then the remaining options as-is.
@@ -326,7 +382,9 @@ export const useCellsLayer = (
     return () => {
       isMounted = false;
     };
-  }, [selectedDatasetUUID, obsColumnsToKeep, rootUrl]);
+    // annotationLoaders is rebuilt every render; what it reads from is listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDatasetUUID, obsColumnsToKeep, rootUrl, isSpatialData, spatialDataElements]);
 
   const handleOpacityChange = useCallback(
     (_event: Event, value: number | number[]) => {
@@ -372,25 +430,27 @@ export const useCellsLayer = (
 
   const handleCellAnnotationsChange = async (_event: React.SyntheticEvent, selectedKey: string) => {
     setIsLoadingPolygonAnnotations(true);
+    setCategoryLimitAlert(null);
     try {
       let cats: string[] = [];
       let codeData: Uint8Array = new Uint8Array();
 
       if (selectedKey !== 'None') {
-        // Detect categorical vs continuous: categorical obs columns are zarr
-        // groups whose attrs contain `categories`; continuous columns are plain
-        // numeric arrays (group-open throws / no categories).
-        let attrs: Record<string, any> = {};
-        let isCategorical = false;
-        try {
-          const obsStore = new zarr.FetchStore(
-            `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
+        // The loader module decides categorical vs numeric from the stored
+        // encoding; how to color it is decided here.
+        const column = await annotationLoaders.column(selectedDatasetUUID!, selectedKey);
+        const isCategorical = column.kind === 'categorical';
+
+        // String columns past the limit (per-cell ids, free text) aren't
+        // plotted: the current coloring and selection stay as they were. The
+        // SpatialData reader stops counting one past the limit, so the exact
+        // number isn't always known.
+        if (isCategorical && column.categories.length > MAX_PLOTTABLE_CATEGORIES) {
+          setCategoryLimitAlert(
+            `"${selectedKey}" has too many categories to plot (current limit is ${MAX_PLOTTABLE_CATEGORIES} unique categories).`,
           );
-          const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
-          attrs = obsAttrs.attrs as Record<string, any>;
-          isCategorical = Array.isArray(attrs.categories);
-        } catch {
-          isCategorical = false;
+          setIsLoadingPolygonAnnotations(false);
+          return;
         }
 
         // Cluster annotations are cluster IDs, not measurements: even when the
@@ -411,12 +471,10 @@ export const useCellsLayer = (
 
         if (useContinuous) {
           // --- CONTINUOUS PATH ---
-          const valStore = new zarr.FetchStore(
-            `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
-          );
-          const valArr = await zarr.open(valStore, { kind: 'array' });
-          const valChunk = await zarr.get(valArr);
-          const values = new Float32Array(valChunk.data as ArrayLike<number>);
+          if (column.kind !== 'numeric') {
+            throw new Error(`${selectedKey} is categorical and can't be colored continuously`);
+          }
+          const values = new Float32Array(column.values);
 
           let min = Infinity;
           let max = -Infinity;
@@ -445,19 +503,14 @@ export const useCellsLayer = (
           return;
         }
 
-        if (!isCategorical) {
+        if (column.kind === 'numeric') {
           // --- NUMERIC → SYNTHESIZED CATEGORICAL ---
           // Reached for numeric columns colored categorically (cluster names, or
           // a manifest continuous:false override like tls_index). No stored
           // `categories`, so build them from the distinct integer values (sorted
           // ascending) and remap each cell to that category's index, mirroring
           // the shape of a real categorical column.
-          const valStore = new zarr.FetchStore(
-            `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/`,
-          );
-          const valArr = await zarr.open(valStore, { kind: 'array' });
-          const valChunk = await zarr.get(valArr);
-          const raw = valChunk.data as ArrayLike<number>;
+          const raw = column.values;
 
           const uniqueSorted = Array.from(new Set(Array.from(raw as ArrayLike<number>)))
             .filter((v) => Number.isFinite(v))
@@ -465,26 +518,28 @@ export const useCellsLayer = (
           const codeOf = new Map<number, number>(uniqueSorted.map((v, i) => [v, i]));
 
           cats = uniqueSorted.map((v) => String(v));
+          // Missing (NaN) values get their own trailing category rather than
+          // being lumped into the first one.
+          let hasMissing = false;
+          for (let i = 0; i < raw.length; i++) {
+            if (!Number.isFinite(raw[i])) {
+              hasMissing = true;
+              break;
+            }
+          }
+          if (hasMissing) cats.push('NA');
+          const missingCode = cats.length - 1;
           codeData = new Uint8Array(raw.length);
-          for (let i = 0; i < raw.length; i++) codeData[i] = codeOf.get(raw[i]) ?? 0;
+          for (let i = 0; i < raw.length; i++) {
+            codeData[i] = Number.isFinite(raw[i]) ? (codeOf.get(raw[i]) ?? 0) : missingCode;
+          }
         } else {
-          cats = attrs.categories;
-
-          const codeStore = new zarr.FetchStore(
-            `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/obs/${selectedKey}/codes/`,
-          );
-          const codeArrZarr = await zarr.open(codeStore, { kind: 'array' });
-          const codes = await zarr.get(codeArrZarr);
-          codeData = codes.data as Uint8Array;
+          cats = column.categories;
+          codeData = column.codes as Uint8Array;
         }
       } else {
-        const obsStore = new zarr.FetchStore(
-          `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/cells/`,
-        );
-        const obsAttrs = await zarr.open(obsStore, { kind: 'group' });
-        const attrs = obsAttrs.attrs as Record<string, any>;
         cats = ['All cells'];
-        codeData = new Uint8Array(attrs.number_cells);
+        codeData = new Uint8Array(await annotationLoaders.cellCount(selectedDatasetUUID!));
       }
 
       const separatedCellAnnotationsCodes = separateGroups(codeData);
@@ -515,6 +570,7 @@ export const useCellsLayer = (
       setCellAnnotationsColorMap(cellColorMap);
     } catch (error) {
       console.error('Failed to fetch cell annotation data:', error);
+      setIsLoadingPolygonAnnotations(false);
     }
   };
 
@@ -1417,6 +1473,8 @@ export const useCellsLayer = (
       cellAnnotationsColorMap={cellAnnotationsColorMap}
       cellColorOverrides={cellColorOverrides}
       setCellColorOverrides={setCellColorOverrides}
+      categoryLimitAlert={categoryLimitAlert}
+      onDismissCategoryLimitAlert={() => setCategoryLimitAlert(null)}
     />
   );
 

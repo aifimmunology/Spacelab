@@ -31,7 +31,8 @@ import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
 import { DOCS_URL, HEADER_HEIGHT } from '../config/constants';
-import type { TissueEntry, TissueSet } from '../config/types';
+import type { DataSourceType, TissueEntry, TissueSet } from '../config/types';
+import { SPATIALDATA_THUMBNAIL_PATH } from '../spatialdata/sidecars';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
 import {
   buildTissueIndex,
@@ -49,33 +50,54 @@ import {
 interface TissueThumbnailProps {
   uuid: string;
   rootUrl: string;
+  dataSourceType?: DataSourceType;
 }
 
-export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid, rootUrl }) => (
-  <Box
-    sx={{
-      width: '100%',
-      height: 180,
-      backgroundColor: '#000',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      overflow: 'hidden',
-    }}
-  >
-    {/* No display:none placeholder (and so no loading spinner overlay): an element
-        with no layout box can never intersect the viewport, so it would deadlock
-        loading="lazy" (never shown → never loads → never shown). The black box
-        above is the placeholder. */}
-    <img
-      src={`${rootUrl}/${uuid}-spatial-viz.zarr/thumbnail.png`}
-      alt="Tissue preview"
-      loading="lazy"
-      decoding="async"
-      style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }}
-    />
-  </Box>
-);
+export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({
+  uuid,
+  rootUrl,
+  dataSourceType,
+}) => {
+  // thumbnail.png is optional (a SpatialData store has none until
+  // data/prep_spatialdata.py writes images/thumbnail.png), so a failed load gets
+  // a labeled tile, not a broken-image icon.
+  const [failed, setFailed] = useState(false);
+  const path = dataSourceType === 'spatialData' ? SPATIALDATA_THUMBNAIL_PATH : 'thumbnail.png';
+  const src = `${rootUrl}/${uuid}-spatial-viz.zarr/${path}`;
+  useEffect(() => setFailed(false), [src]);
+  return (
+    <Box
+      sx={{
+        width: '100%',
+        height: 180,
+        backgroundColor: '#000',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+      }}
+    >
+      {/* No display:none placeholder (and so no loading spinner overlay): an element
+          with no layout box can never intersect the viewport, so it would deadlock
+          loading="lazy" (never shown → never loads → never shown). The black box
+          above is the placeholder. */}
+      {failed ? (
+        <Typography variant="body2" sx={{ color: 'grey.500' }}>
+          No preview
+        </Typography>
+      ) : (
+        <img
+          src={src}
+          alt="Tissue preview"
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }}
+        />
+      )}
+    </Box>
+  );
+};
 
 interface MultiTissueLandingPageProps {
   mode: 'light' | 'dark';
@@ -240,7 +262,7 @@ const TissueCard = memo<TissueCardProps>(({ uuid, tissue, rootUrl, onSelect }) =
       boxShadow: 3,
     }}
   >
-    <TissueThumbnail uuid={uuid} rootUrl={rootUrl} />
+    <TissueThumbnail uuid={uuid} rootUrl={rootUrl} dataSourceType={tissue.dataSourceType} />
 
     <CardContent sx={{ flexGrow: 1 }}>
       <Typography variant="h5" component="div" gutterBottom>
@@ -737,7 +759,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                     size="small"
                     aria-label="Copy a shareable link to this view"
                   >
-                    <Icon icon="material-symbols:link-2" width={22} height={22} />
+                    <Icon icon="material-symbols-light:link-2" width={22} height={22} />
                   </IconButton>
                 </Tooltip>
                 <Tooltip enterDelay={250} title="Delete this saved view" arrow>

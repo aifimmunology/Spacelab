@@ -20,7 +20,7 @@ OME-Zarr with the <a href="https://ome.github.io/ome-ngff-validator/" target="_b
 
 ## Convert the data
 
-1. For Xenium or Atera data, speficy inputs with a conversion config ([example config](#example-config)). 
+1. For Xenium or Atera data, specify inputs with a conversion config ([example config](#example-config)). 
 For Cell DIVE data, use `data/prep_cell_dive_data.py`. 
 
 > To have an agent generate the config for you, run `ls -R` from your data directory and use the output with the `/convert-data` skill in this repo. 
@@ -44,19 +44,15 @@ For Cell DIVE data, use `data/prep_cell_dive_data.py`.
 
    ```
 
-   Cell DIVE:
+   Cell DIVE (no Docker image: `data/Dockerfile` runs the Xenium prep only).
+   Run the script directly; it needs `bioformats2raw` on your PATH. Only make
+   changes to `<edit me ...>`
    ```bash
-   docker build -t convert-tissue -f data/Dockerfile .
+   python data/prep_cell_dive_data.py \
+     --afi <edit me with .afi path> \
+     --output-dir <edit me with output name>
    ```
-
-   Convert the data. Only make changes to `<edit me ...>`
-   ```bash
-   docker run --rm \
-     -v <edit me with your data path>:/data \
-     convert-tissue \
-     --afi /data/<edit me with .afi path> \
-     --output-dir /data/<edit me with output name>
-   ```
+   The result is an image-only tissue (no cells or transcripts).
 
 
 3. Point the app at the converted output with the DATA_DIR env variable:
@@ -74,7 +70,7 @@ The simplest usage provides a tissue ID and path to Xenium outputs:
 
 ```json
 [
-  {"tissue_id": "Xenim-tissue-001", "xenium_dir": "/path/to/xenium/output/001"},
+  {"tissue_id": "Xenium-tissue-001", "xenium_dir": "/path/to/xenium/output/001"},
   {"tissue_id": "Xenium-tissue-002", "xenium_dir": "/path/to/xenium/output/002"}
 ]
 ```
@@ -170,7 +166,7 @@ shared default fails loudly instead of quietly applying to nothing. A duplicate
 
 ### Rounds
 
-`rounds` referrs to post-Xenium imaging rounds as an OME-Tiff file. Provide alignment 
+`rounds` refers to post-Xenium imaging rounds as an OME-Tiff file. Provide alignment 
 matrices to have the pipeline handle alignment.
 
 Each entry in `rounds`:

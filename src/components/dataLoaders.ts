@@ -1,16 +1,23 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import * as zarr from 'zarrita';
 import { describeDataLoadError } from '../utils/dataLoadError';
+import { createCellScoreAccumulator, resolveScoreGenes } from '../utils/cellScores';
+
+import { toNumberArray } from '../utils/functions';
+import { scaleAffine, transformFlatInPlace } from '../utils/affine';
 
 import type {
+  CellAnnotationColumn,
+  CellAnnotationOptions,
   DataSetInfo,
   DataSetTranscriptsInfo,
   TilelayerDimensions,
   TranscriptsDropdownSelectionType,
   TiffConfig,
   TranscriptsData,
+  ZarrGroupSource,
 } from '../config/types';
-import { omeTiffScaleFactor, nObsCutoff, CHANNEL_DEFAULT_COLORS } from '../config/constants';
+import { omeTiffScaleFactor, CHANNEL_DEFAULT_COLORS } from '../config/constants';
 import {
   TRANSCRIPTS_ZARR_MAJOR_VERSION,
   CELLS_ZARR_MAJOR_VERSION,
@@ -183,13 +190,30 @@ export const useDZIMetadata = (uuid: string | null, rootUrl: string) => {
   return { dimensions, loading, error };
 };
 
+// The allen format stores cells and transcripts in µm; the image is in pixels.
+const ALLEN_TO_WORLD = scaleAffine(omeTiffScaleFactor);
+
+export const allenCellsSource = (rootUrl: string, uuid: string): ZarrGroupSource => ({
+  url: `${rootUrl}/${uuid}-spatial-viz.zarr/cells`,
+  toWorld: ALLEN_TO_WORLD,
+});
+
+export const allenTranscriptsSource = (rootUrl: string, uuid: string): ZarrGroupSource => ({
+  url: `${rootUrl}/${uuid}-spatial-viz.zarr/transcripts`,
+  toWorld: ALLEN_TO_WORLD,
+});
+
 // Cell polygon vertices for a dataset. `enabled` defers the fetch: the vertex
 // array is the largest single download in the app (~70 MB at 240k cells, ~200 MB
 // at 1M), so it is held back until the tissue image is up and the app is
 // interactive, then streamed in behind it. Callers must treat "not loaded yet"
-// as a normal state, not a loading gate.
-export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = true) => {
-  const [obsKeysForPlottingAnnotations, setObsKeysForPlottingAnnotations] = useState<string[]>([]);
+// as a normal state, not a loading gate. `source` is the allen cells/ group or a
+// SpatialData shapes.zarr: uns/polygon_vertices plus a polygon_offset attr.
+export const usePolygonData = (
+  source: ZarrGroupSource | null,
+  uuid: string | null,
+  enabled = true,
+) => {
   const [polygonOffset, setPolygonOffset] = useState<number>(0);
   const [polygonCoords, setPolygonCoords] = useState<Float32Array>(new Float32Array());
 
@@ -207,40 +231,31 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = 
     setError(undefined);
   }, [uuid]);
 
+  const sourceUrl = source?.url;
+  const toWorld = source?.toWorld;
   useEffect(() => {
-    if (!uuid || !enabled) return;
+    if (!uuid || !enabled || !sourceUrl || !toWorld) return;
 
     let isMounted = true;
     setLoading(true);
 
     const loadZarr = async () => {
       try {
-        const arrStore = new zarr.FetchStore(
-          `${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/uns/polygon_vertices/`,
-        );
+        const arrStore = new zarr.FetchStore(`${sourceUrl}/uns/polygon_vertices/`);
         const z = await zarr.open(arrStore, { kind: 'array' });
         const arr = await zarr.get(z);
 
         const rawData = arr.data as Float32Array;
-        for (let i = 0; i < rawData.length; i++) {
-          rawData[i] = rawData[i] * omeTiffScaleFactor;
-        }
+        transformFlatInPlace(rawData, toWorld);
 
-        const groupStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/`);
+        const groupStore = new zarr.FetchStore(`${sourceUrl}/`);
         const attrsGroup = await zarr.open(groupStore, { kind: 'group' });
         const attrs = attrsGroup.attrs as Record<string, any>;
         const polygonOffset = attrs.polygon_offset;
 
-        const obsGroups: string[] = attrs.obs_groups || [];
-        const nUniqueObs: number[] = attrs.n_unique_obs || [];
-        const obsKeysForPlottingAnnotations = obsGroups.filter(
-          (_group, idx) => nUniqueObs[idx] <= nObsCutoff,
-        );
-
         if (isMounted) {
           setPolygonCoords(rawData);
           setPolygonOffset(polygonOffset);
-          setObsKeysForPlottingAnnotations(obsKeysForPlottingAnnotations);
         }
       } catch (err) {
         if (isMounted) {
@@ -259,7 +274,7 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = 
     return () => {
       isMounted = false;
     };
-  }, [ROOT_URL, uuid, enabled]);
+  }, [sourceUrl, toWorld, uuid, enabled]);
 
   // Drop this hook's reference to the vertex array once the consumer has handed
   // it to the polygon worker, which caches it for the dataset's lifetime. At 1M
@@ -272,7 +287,6 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = 
   }, []);
 
   return {
-    obsKeysForPlottingAnnotations,
     polygonOffset,
     polygonCoords,
     releasePolygonCoords,
@@ -281,12 +295,81 @@ export const usePolygonData = (ROOT_URL: string, uuid: string | null, enabled = 
   };
 };
 
+// --- Cell annotations (obs) ---
+// The three reads the cells layer's annotation dropdown makes. Categorical
+// columns carry their categories as an attr.
+
+export const loadCellAnnotationOptions = async (
+  rootUrl: string,
+  uuid: string,
+): Promise<CellAnnotationOptions> => {
+  const store = new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`);
+  const group = await zarr.open(store, { kind: 'group' });
+  const attrs = group.attrs as Record<string, any>;
+  // Every obs column: the prep's annotation_dropdown_options first, in its
+  // order, then any column it left out (the obs group's column-order).
+  let obsColumns: string[] = [];
+  try {
+    const obs = await zarr.open(
+      new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/obs/`),
+      { kind: 'group' },
+    );
+    const order = (obs.attrs as Record<string, any>)['column-order'];
+    obsColumns = Array.isArray(order) ? order : [];
+  } catch {
+    // no obs group: the attr's list is all there is
+  }
+  const prepOrder: string[] = attrs.annotation_dropdown_options || [];
+  return {
+    options: [...new Set([...prepOrder, ...obsColumns])],
+    hierarchy: attrs.celltype_hierarchy || {},
+  };
+};
+
+// A categorical column is a group whose attrs hold `categories` (+ a `codes`
+// array); anything else is read as a plain numeric array.
+export const loadCellAnnotationColumn = async (
+  rootUrl: string,
+  uuid: string,
+  key: string,
+): Promise<CellAnnotationColumn> => {
+  const colUrl = `${rootUrl}/${uuid}-spatial-viz.zarr/cells/obs/${key}/`;
+  let categories: unknown;
+  try {
+    const group = await zarr.open(new zarr.FetchStore(colUrl), { kind: 'group' });
+    categories = (group.attrs as Record<string, any>).categories;
+  } catch {
+    categories = undefined;
+  }
+
+  if (Array.isArray(categories)) {
+    const codeStore = new zarr.FetchStore(`${colUrl}codes/`);
+    const codes = await zarr.get(await zarr.open(codeStore, { kind: 'array' }));
+    return { kind: 'categorical', categories, codes: codes.data as ArrayLike<number> };
+  }
+
+  const valArr = await zarr.open(new zarr.FetchStore(colUrl), { kind: 'array' });
+  const valChunk = await zarr.get(valArr);
+  return {
+    kind: 'numeric',
+    values: toNumberArray(valChunk.data as ArrayLike<number | bigint>),
+  };
+};
+
+// Cell count for the "None" (all cells) annotation.
+export const loadCellCount = async (rootUrl: string, uuid: string): Promise<number> => {
+  const store = new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`);
+  const group = await zarr.open(store, { kind: 'group' });
+  return (group.attrs as Record<string, any>).number_cells;
+};
+
+// `source` is the allen transcripts/ group or a SpatialData points.zarr:
+// positions/<i> + q_scores/<i> per gene.
 export const useTranscriptsData = (
-  ROOT_URL: string,
+  source: ZarrGroupSource | null,
   transcriptSelection: TranscriptsDropdownSelectionType,
   transcriptQualityScoreThreshold: number,
   maxPointsPerTranscript: number,
-  omeTiffScaleFactor: number,
   uuid: string | null,
 ) => {
   const [transcriptsData, setTranscriptsData] = useState<TranscriptsData>({});
@@ -295,13 +378,17 @@ export const useTranscriptsData = (
 
   const workerRef = useRef<Worker | null>(null);
   const pendingFetchesRef = useRef<Set<string>>(new Set());
+  const transcriptsUrl = source?.url;
+  const toWorld = source?.toWorld;
 
   // worker Lifecycle & Cache Reset
   useEffect(() => {
-    if (!uuid) return;
-
+    // Cleared before the guard so leaving a tissue (landing page, or a
+    // SpatialData tissue without points.zarr, which this hook sits out) drops
+    // its point arrays.
     setTranscriptsData({});
     pendingFetchesRef.current.clear();
+    if (!uuid || !transcriptsUrl) return;
 
     const worker = new Worker(new URL('./../workers/transcripts.worker.ts', import.meta.url), {
       type: 'module',
@@ -334,7 +421,7 @@ export const useTranscriptsData = (
       workerRef.current = null;
       pendingFetchesRef.current.clear();
     };
-  }, [ROOT_URL, transcriptQualityScoreThreshold, maxPointsPerTranscript, omeTiffScaleFactor, uuid]);
+  }, [transcriptsUrl, toWorld, transcriptQualityScoreThreshold, maxPointsPerTranscript, uuid]);
 
   // fetching logic (diffing)
   useEffect(() => {
@@ -367,21 +454,20 @@ export const useTranscriptsData = (
       });
 
       workerRef.current.postMessage({
-        ROOT_URL,
-        uuid, // Pass uuid down to the worker so it knows what to fetch
+        transcriptsUrl,
+        toWorld,
         transcriptSelection: itemsToFetch,
         transcriptQualityScoreThreshold,
         maxPointsPerTranscript,
-        omeTiffScaleFactor,
       });
     }
   }, [
     transcriptSelection,
     transcriptsData,
-    ROOT_URL,
+    transcriptsUrl,
+    toWorld,
     transcriptQualityScoreThreshold,
     maxPointsPerTranscript,
-    omeTiffScaleFactor,
     uuid,
   ]);
 
@@ -500,20 +586,9 @@ export const useCellExpressionData = (
   return { expressionValues, expressionRange, loading };
 };
 
-// Computes a per-cell gene score = weighted mean of the selected genes'
-// per-cell expression from cells/X: score(cell) = Σ(wᵢ·exprᵢ) / Σ(wᵢ), over the
-// genes that resolve to a column in X. Used by the transcripts "Scores" view to
-// color cell polygons (same viridis overlay as "Counts"). Unlike the live counts
-// hook, this is a plain async fn invoked on a "Calculate" click.
-// - Genes absent from cells/X are dropped entirely (returned in `missingGenes`)
-//   and never contribute to numerator or denominator.
-// - Per cell, non-finite expression entries are skipped (their weight excluded
-//   from that cell's denominator) so NaNs don't poison a cell.
-// - A cell with no finite contributions is left as NaN (rendered grey by viridis).
-// - When `useZScore` is true, each gene's expression is standardized across cells
-//   (subtract the gene's mean, divide by its population std) BEFORE the weighted
-//   average, so genes on different expression scales contribute comparably. Genes
-//   with zero variance contribute 0 (their std is treated as 1 to avoid /0).
+// Per-cell weighted gene score from cells/X for the transcripts "Scores" view
+// (see utils/cellScores for the exact semantics). Unlike the live counts hook,
+// this is a plain async fn invoked on a "Calculate" click.
 export const loadCellScores = async (
   ROOT_URL: string,
   uuid: string,
@@ -522,18 +597,7 @@ export const loadCellScores = async (
   useZScore = false,
 ): Promise<{ scoreValues: Float32Array; scoreRange: [number, number]; missingGenes: string[] }> => {
   const names = await loadCellExpressionGeneNames(ROOT_URL, uuid);
-
-  const missingGenes: string[] = [];
-  const resolved: { col: number; weight: number }[] = [];
-  for (const gene of genes) {
-    const colIdx = names.indexOf(gene);
-    if (colIdx === -1) {
-      missingGenes.push(gene);
-      continue;
-    }
-    const w = weights[gene];
-    resolved.push({ col: colIdx, weight: Number.isFinite(w) ? w : 1.0 });
-  }
+  const { resolved, missingGenes } = resolveScoreGenes(names, genes, weights);
 
   if (resolved.length === 0) {
     return { scoreValues: new Float32Array(0), scoreRange: [0, 1], missingGenes };
@@ -542,74 +606,24 @@ export const loadCellScores = async (
   const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/X/`);
   const xArr = await zarr.open(xStore, { kind: 'array' });
 
-  let nCells = 0;
-  let weightedSum: Float64Array | null = null;
-  let weightTotal: Float64Array | null = null;
-
+  const scores = createCellScoreAccumulator(useZScore);
   for (const { col, weight } of resolved) {
     const colData = await zarr.get(xArr, [null, col]);
-    const values = colData.data as ArrayLike<number>;
-    if (!weightedSum) {
-      nCells = values.length;
-      weightedSum = new Float64Array(nCells);
-      weightTotal = new Float64Array(nCells);
-    }
-
-    // When standardizing, first pass computes this gene's mean/std over finite
-    // cells; zero variance falls back to std=1 so a flat gene contributes 0.
-    let mean = 0;
-    let std = 1;
-    if (useZScore) {
-      let sum = 0;
-      let sumSq = 0;
-      let count = 0;
-      for (let i = 0; i < nCells; i++) {
-        const v = values[i];
-        if (Number.isFinite(v)) {
-          sum += v;
-          sumSq += v * v;
-          count += 1;
-        }
-      }
-      if (count > 0) {
-        mean = sum / count;
-        const variance = sumSq / count - mean * mean;
-        std = variance > 0 ? Math.sqrt(variance) : 1;
-      }
-    }
-
-    for (let i = 0; i < nCells; i++) {
-      const v = values[i];
-      if (Number.isFinite(v)) {
-        const contribution = useZScore ? (v - mean) / std : v;
-        weightedSum![i] += weight * contribution;
-        weightTotal![i] += weight;
-      }
-    }
+    scores.add(colData.data as ArrayLike<number>, weight);
   }
-
-  const scoreValues = new Float32Array(nCells);
-  let min = Infinity;
-  let max = -Infinity;
-  for (let i = 0; i < nCells; i++) {
-    const denom = weightTotal![i];
-    const score = denom > 0 ? weightedSum![i] / denom : NaN;
-    scoreValues[i] = score;
-    if (Number.isFinite(score)) {
-      if (score < min) min = score;
-      if (score > max) max = score;
-    }
-  }
-
-  return { scoreValues, scoreRange: min <= max ? [min, max] : [0, 1], missingGenes };
+  return { ...scores.result(), missingGenes };
 };
 
 export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
   const [config, setConfig] = useState<TiffConfig | undefined>();
 
   useEffect(() => {
-    // Wait until Viv loads the .zattrs metadata
-    if (!loader?.metadata?.omero) return;
+    // Wait until Viv loads the .zattrs metadata; no loader (landing page, or a
+    // SpatialData tissue) means no config rather than the last tissue's.
+    if (!loader?.metadata?.omero) {
+      setConfig(undefined);
+      return;
+    }
 
     try {
       const omero = loader.metadata.omero;

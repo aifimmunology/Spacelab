@@ -15,6 +15,7 @@ A high-performance web application for visualizing large-scale, multi-tissue, an
 - [Quick start](#quick-start)
 - [Prepare data](#prepare-data)
   - [Regenerate only the tissue manifest](#regenerate-only-the-tissue-manifest)
+  - [SpatialData stores (no conversion)](#spatialdata-stores-no-conversion)
 - [Converting data](#converting-data-convert_tissuepy---jobs)
   - [Config keys](#config-keys)
   - [Input states it absorbs](#input-states-it-absorbs)
@@ -95,6 +96,68 @@ data conversion or other writes:
 ```bash
 python ./data/prep_xenium_data.py --manifest /path/to/spatial-viz-tmp_app_ready
 ```
+
+### SpatialData stores (no conversion)
+A [SpatialData](https://spatialdata.scverse.org) store (e.g. written by
+`spatialdata_io.xenium`) can be served as-is: name it `<uuid>-spatial-viz.zarr`,
+put it in the data directory, and mark its manifest entry:
+
+```jsonc
+"<uuid>": {
+  "dataSourceType": "spatialData",       // absent = the converted format above
+  "majorLabel": "TIS08729-001",
+  // OPTIONAL — which element of each kind to read, when a store has several
+  // (default: the first in sorted order, e.g. cell_boundaries).
+  "spatialDataElements": { "image": "morphology_focus", "shapes": "cell_boundaries",
+                           "points": "transcripts", "table": "table" }
+}
+```
+
+The app reads the image, cell outlines (GeoParquet), the AnnData table (`obs`
+annotations, `X` expression), and the transcript points (Parquet) directly; see
+`tests/fixtures/FIXTURE_CONTRACT.md` for exactly what it expects.
+
+**Prep (recommended):** one command adds fast-loading sidecars next to the
+SpatialData files, in the converted format's layouts, and leaves the SpatialData
+files themselves untouched:
+
+```bash
+uv run data/prep_spatialdata.py /data/<uuid>-spatial-viz.zarr
+```
+
+1. Checks `images/morphology_focus` is a multiscale pyramid that Viv can read; exits
+   with an error (writing nothing) if not. Pass `--image` for another element.
+   It also warns (without changing anything) when level-0 chunks are larger than
+   1024×1024 — see **Image chunk size** below.
+2. Writes the landing-page card to `images/thumbnail.png`.
+3. Writes `shapes/<shapes>/shapes.zarr` (`uns/polygon_vertices`, `polygon_offset`,
+   in table order), so outlines load as one array instead of decoding WKB.
+4. Writes `points/<points>/points.zarr` (`positions/<i>`, `q_scores/<i>`,
+   `density/gene`), so a gene loads only its own points.
+5. Checks `tables/<table>/X` is dense or CSC. A CSR `X` is only reported: the app
+   doesn't read CSR, so Counts/Scores stay unavailable until `X` is rewritten
+   (e.g. `adata.X = adata.X.tocsc()`).
+
+Pass `--shapes`/`--points`/`--table` if the manifest's `spatialDataElements` picks
+non-default elements. Without the sidecars the store still loads, more slowly:
+- **Transcripts** are one unsorted table, so the first load of a gene scans every
+  point (~3 s for 24M transcripts locally); later threshold/point-cap changes
+  re-sample from memory. The "Paired" density grid is computed from the points.
+- The card shows "No preview".
+
+Either way, **image contrast** defaults are computed from the smallest pyramid
+level (the same p1/p99 rule prep uses) unless the manifest's `channels` set them.
+
+**Image chunk size:** keep image chunks at **1024×1024 px or smaller** in y/x
+(the converted format uses 1024). viv takes its tile size from the level-0
+chunks, so larger chunks mean larger tiles: `spatialdata_io.xenium` writes
+4096×4096, and each such tile is 4096² × 2 bytes × 4 channels ≈ 128 MB in RAM,
+plus as much again on the GPU, versus ≈ 8 MB for a 1024 tile. Such an image
+still renders, but zooming and panning are slow and memory use runs to several
+GB. The viewer shows a warning when it opens one. To fix it, rechunk the image
+to 1024×1024 or smaller before serving it.
+- The server must honour HTTP `Range` requests (the app's `server.js` does;
+  `python -m http.server` does not).
 
 **Next:** download the prepared `*_app_ready` data locally (and untar if needed).
 

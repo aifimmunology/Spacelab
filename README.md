@@ -122,8 +122,14 @@ SpatialData files, in the converted format's layouts, and leaves the SpatialData
 files themselves untouched:
 
 ```bash
-uv run data/prep_spatialdata.py /data/<uuid>-spatial-viz.zarr
+spacelab prep /data/<uuid>-spatial-viz.zarr
+# or, from a checkout: uv run data/prep_spatialdata.py /data/<uuid>-spatial-viz.zarr
 ```
+
+`spacelab prep` runs the bundled script through `uv run --script` when `uv` is on
+`PATH`, which installs its dependencies (zarr 3, shapely, pyarrow, …) on the fly;
+without `uv` it uses the current Python, which must already have them. It takes
+the same `--image`, `--shapes`, `--points`, `--table` flags; see `spacelab prep --help`.
 
 1. Checks `images/morphology_focus` is a multiscale pyramid that Viv can read; exits
    with an error (writing nothing) if not. Pass `--image` for another element.

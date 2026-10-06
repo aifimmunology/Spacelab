@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { SolidPolygonLayer, PathLayer } from '@deck.gl/layers';
+import { SolidPolygonLayer, PathLayer, GeoJsonLayer } from '@deck.gl/layers';
 
 import type {
   CellAnnotationsColorMapType,
@@ -54,6 +54,21 @@ import {
 import { getPolygonTooltip } from '../utils/tooltips';
 import { CellsLayerMenu, CellsLayerSettings } from '../ui/CellsLayerMenu';
 import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
+
+const GEOJSON_PERF_TEST = true;
+// cell_boundaries' micron -> image-pixel scale (its zarr.json), so the outlines
+// sit over the image.
+const GEOJSON_SCALE = 4.705882352941177;
+// On-screen cell size (px) at which the view switches to in-view polygons with
+// outlines — the standard layer's full-resolution threshold.
+const GEOJSON_ZOOMED_IN_PX = POLYGON_AUTO_RESOLUTION_PX.high;
+// biome-ignore format: column-major 4x4
+const GEOJSON_MODEL_MATRIX = [
+  GEOJSON_SCALE, 0, 0, 0,
+  0, GEOJSON_SCALE, 0, 0,
+  0, 0, 1, 0,
+  0, 0, 0, 1,
+];
 
 // Per-cell viridis RGB lookup (packed) for expression values over [min, max].
 const computeExpressionColors = (
@@ -130,17 +145,17 @@ export const useCellsLayer = (
   // The obs reads behind the annotation dropdown, for this tissue's format.
   const annotationLoaders = isSpatialData
     ? {
-        options: (uuid: string) =>
-          loadSpatialDataCellAnnotationOptions(rootUrl, uuid, spatialDataElements),
-        column: (uuid: string, key: string) =>
-          loadSpatialDataCellAnnotationColumn(rootUrl, uuid, key, spatialDataElements),
-        cellCount: (uuid: string) => loadSpatialDataCellCount(rootUrl, uuid, spatialDataElements),
-      }
+      options: (uuid: string) =>
+        loadSpatialDataCellAnnotationOptions(rootUrl, uuid, spatialDataElements),
+      column: (uuid: string, key: string) =>
+        loadSpatialDataCellAnnotationColumn(rootUrl, uuid, key, spatialDataElements),
+      cellCount: (uuid: string) => loadSpatialDataCellCount(rootUrl, uuid, spatialDataElements),
+    }
     : {
-        options: (uuid: string) => loadCellAnnotationOptions(rootUrl, uuid),
-        column: (uuid: string, key: string) => loadCellAnnotationColumn(rootUrl, uuid, key),
-        cellCount: (uuid: string) => loadCellCount(rootUrl, uuid),
-      };
+      options: (uuid: string) => loadCellAnnotationOptions(rootUrl, uuid),
+      column: (uuid: string, key: string) => loadCellAnnotationColumn(rootUrl, uuid, key),
+      cellCount: (uuid: string) => loadCellCount(rootUrl, uuid),
+    };
   const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
   const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
@@ -209,12 +224,12 @@ export const useCellsLayer = (
   const zarrPolygons = usePolygonData(
     cellsZarr,
     cellsZarr ? selectedDatasetUUID : null,
-    imageReady,
+    imageReady && !GEOJSON_PERF_TEST,
   );
   const parquetPolygons = useSpatialDataPolygonData(
     rootUrl,
     usesShapesParquet && sidecars.resolved ? selectedDatasetUUID : null,
-    imageReady,
+    imageReady && !GEOJSON_PERF_TEST,
     spatialDataElements,
   );
   const {
@@ -937,12 +952,12 @@ export const useCellsLayer = (
         zoom === null
           ? 'low'
           : autoPolygonResolution(
-              cellSizeWorld,
-              zoom,
-              POLYGON_AUTO_RESOLUTION_PX,
-              autoLevelRef.current,
-              POLYGON_AUTO_RESOLUTION_HYSTERESIS,
-            );
+            cellSizeWorld,
+            zoom,
+            POLYGON_AUTO_RESOLUTION_PX,
+            autoLevelRef.current,
+            POLYGON_AUTO_RESOLUTION_HYSTERESIS,
+          );
       autoLevelRef.current = level;
 
       const viewBounds = viewportWorldBounds(
@@ -1103,9 +1118,9 @@ export const useCellsLayer = (
     () =>
       expressionActive
         ? computeExpressionColors(
-            expressionOverride?.values ?? null,
-            expressionOverride?.range ?? null,
-          )
+          expressionOverride?.values ?? null,
+          expressionOverride?.range ?? null,
+        )
         : null,
     [expressionActive, expressionOverride?.values, expressionOverride?.range],
   );
@@ -1118,6 +1133,139 @@ export const useCellsLayer = (
   // indistinguishable pair. Only in auto mode: a pinned level stays literal.
   const flattenOutlineToFill = polygonResolutionMode === 'auto' && cullState?.level === 'low';
   const drawFilled = cellsMenuAlignment === 'solid' || flattenOutlineToFill;
+
+  // PERF TEST: GeoJSON outlines converted to binary (loaders.gl geojsonToBinary)
+  // in a worker and handed to deck.gl, replacing the worker-built polygon layers
+  // (whose loads are disabled above). Zoomed out: every polygon, fill only.
+  // Zoomed in: only the polygons in the (padded) view, rebuilt by the worker
+  // as the camera moves, with outlines.
+  const geojsonWorkerRef = useRef<Worker | null>(null);
+  const geojsonRequestRef = useRef<{ id: number; bounds: [number, number, number, number] | null }>(
+    { id: 0, bounds: null },
+  );
+  const geojsonZoomedInRef = useRef(false);
+  const [geojsonFull, setGeojsonFull] = useState<{ binary: any; meanExtent: number } | null>(null);
+  const [geojsonView, setGeojsonView] = useState<any>(null);
+  const [geojsonZoomedIn, setGeojsonZoomedIn] = useState(false);
+  useEffect(() => {
+    setGeojsonFull(null);
+    setGeojsonView(null);
+    setGeojsonZoomedIn(false);
+    geojsonZoomedInRef.current = false;
+    geojsonRequestRef.current = { id: 0, bounds: null };
+    if (!GEOJSON_PERF_TEST || !selectedDatasetUUID) return;
+    const base = `${rootUrl}/${selectedDatasetUUID}-spatial-viz.zarr/shapes/cell_boundaries`;
+    // //const url = `${base}/baysor-cell-polygons.geojson`;
+    const url = `${base}/baysor-cell-polygons.geojson`;
+    const worker = new Worker(new URL('../workers/geojsonBinary.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    geojsonWorkerRef.current = worker;
+    worker.onmessage = (e) => {
+      const msg = e.data;
+      if (msg.type === 'LOADED') {
+        console.info(
+          `[perf] geojson -> binary: ${msg.nPolygons} polygons in ${msg.ms.toFixed(0)} ms`,
+        );
+        setGeojsonFull({ binary: msg.binary, meanExtent: msg.meanExtent });
+      } else if (msg.type === 'VIEW') {
+        if (msg.requestId !== geojsonRequestRef.current.id) return; // superseded
+        console.info(
+          `[perf] geojson view: ${msg.nPolygons} polygons -> binary in ${msg.ms.toFixed(0)} ms`,
+        );
+        setGeojsonView(msg.binary);
+      } else {
+        console.error('[perf] geojson worker:', msg.message);
+      }
+    };
+    worker.postMessage({ type: 'LOAD', url });
+    return () => {
+      worker.terminate();
+      geojsonWorkerRef.current = null;
+    };
+  }, [selectedDatasetUUID, rootUrl]);
+
+  // Debounced like the standard cull: on settle, decide zoomed in/out from the
+  // on-screen cell size, and when zoomed in request a new in-view binary only
+  // once the viewport leaves the padded rect last requested.
+  useEffect(() => {
+    if (!geojsonFull) return;
+    const timer = window.setTimeout(() => {
+      const zoom = viewZoomScalar(viewStateDetail);
+      const cellPx = zoom === null ? 0 : geojsonFull.meanExtent * GEOJSON_SCALE * 2 ** zoom;
+      // Sticky like autoPolygonResolution, so zooming near the threshold doesn't flip-flop.
+      const threshold = geojsonZoomedInRef.current
+        ? GEOJSON_ZOOMED_IN_PX * POLYGON_AUTO_RESOLUTION_HYSTERESIS
+        : GEOJSON_ZOOMED_IN_PX;
+      const zoomedIn = cellPx >= threshold;
+      geojsonZoomedInRef.current = zoomedIn;
+      setGeojsonZoomedIn(zoomedIn);
+      if (!zoomedIn) return;
+
+      const view = viewportWorldBounds(viewStateDetail, window.innerWidth, window.innerHeight);
+      const worker = geojsonWorkerRef.current;
+      if (!view || !worker) return;
+      const last = geojsonRequestRef.current.bounds;
+      if (last && boundsContain(last, view)) return;
+      const bounds = padBounds(view, POLYGON_CULL_PADDING);
+      const id = geojsonRequestRef.current.id + 1;
+      geojsonRequestRef.current = { id, bounds };
+      worker.postMessage({
+        type: 'VIEW',
+        requestId: id,
+        bounds: bounds.map((v) => v / GEOJSON_SCALE), // world -> GeoJSON space
+      });
+    }, POLYGON_CULL_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [geojsonFull, viewStateDetail, resizeTick]);
+
+  const geojsonLayers = useMemo(() => {
+    if (!geojsonFull || !selectedDatasetUUID || !cellsLayerVisible) return [];
+    const fill: [number, number, number, number] = [0, 200, 255, Math.round(polygonOpacity * 255)];
+    const line: [number, number, number, number] = [255, 255, 255, 255];
+    const common = {
+      // deck.gl's typings want a math.gl Matrix4; a plain 16-array works at runtime.
+      modelMatrix: GEOJSON_MODEL_MATRIX as any,
+      filled: true,
+      getFillColor: fill,
+      getLineColor: line,
+      lineWidthUnits: 'pixels' as const,
+      getLineWidth: polygonLineWidth,
+    };
+    // Until the first in-view binary lands, the full fill stands in for it.
+    const showView = geojsonZoomedIn && !!geojsonView;
+    // Two layers rather than swapping data on one, so going back to zoomed out
+    // reuses the full set already on the GPU instead of re-uploading it.
+    const layers: GeoJsonLayer[] = [
+      new GeoJsonLayer({
+        ...common,
+        id: `geojson-cells-all-${selectedDatasetUUID}`,
+        data: geojsonFull.binary,
+        stroked: false,
+        visible: !showView,
+      }),
+    ];
+    if (geojsonView) {
+      layers.push(
+        new GeoJsonLayer({
+          ...common,
+          id: `geojson-cells-view-${selectedDatasetUUID}`,
+          data: geojsonView,
+          stroked: true,
+          visible: showView,
+        }),
+      );
+    }
+    return layers;
+  }, [
+    geojsonFull,
+    geojsonView,
+    geojsonZoomedIn,
+    selectedDatasetUUID,
+    cellsLayerVisible,
+    polygonOpacity,
+    polygonLineWidth,
+  ]);
 
   const polygonLayers = useMemo(() => {
     // --- EXPRESSION OVERLAY ("view as counts"): one layer over all cells in
@@ -1498,12 +1646,12 @@ export const useCellsLayer = (
   );
 
   return {
-    layers: polygonLayers,
+    layers: GEOJSON_PERF_TEST ? geojsonLayers : polygonLayers,
     renderControls,
     renderSettings,
     // Background progress, NOT a gate: the tissue page renders without waiting on
     // it. Drives the on-canvas indicator so cells appearing late is legible.
-    cellsGeometryLoading,
+    cellsGeometryLoading: cellsGeometryLoading && !GEOJSON_PERF_TEST,
     polygonFetching,
     // Set when the cell-polygon vertex fetch fails; used above to stop
     // cellsGeometryLoading from spinning forever. Not itself alarming — many

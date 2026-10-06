@@ -12,6 +12,7 @@ import {
   IconButton,
   ToggleButtonGroup,
   ToggleButton,
+  MenuItem,
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
@@ -22,6 +23,7 @@ import type {
   PolygonCullStateType,
   binaryPolygonDataType,
   CellAnnotationOptionType,
+  SegmentationOption,
 } from '../config/types';
 import { sumCellCountsOfVisibleGroups } from '../utils/functions';
 import CustomLoadingCircle from './Loading';
@@ -95,7 +97,14 @@ interface CellsLayerMenuProps {
   setCellColorOverrides: SetState<Record<string, [number, number, number]>>;
   categoryLimitAlert: string | null;
   onDismissCategoryLimitAlert: () => void;
+  segmentations: SegmentationOption[];
+  selectedSegmentationPath: string | null; // null = the default segmentation
+  onSegmentationChange: (path: string | null) => void;
+  segmentationAlert: { severity: 'error' | 'warning'; message: string } | null;
 }
+
+// Select value standing in for "the default segmentation" (null).
+const DEFAULT_SEGMENTATION = '__default__';
 
 // ---- Cells sidebar panel (annotation dropdown, legend, proportion bars) ----
 export function CellsLayerMenu({
@@ -124,9 +133,39 @@ export function CellsLayerMenu({
   setCellColorOverrides,
   categoryLimitAlert,
   onDismissCategoryLimitAlert,
+  segmentations,
+  selectedSegmentationPath,
+  onSegmentationChange,
+  segmentationAlert,
 }: CellsLayerMenuProps) {
   return (
     <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      {segmentations.length > 0 && (
+        <Box sx={{ mb: 2, flexShrink: 0 }}>
+          <TextField
+            select
+            label="Segmentation"
+            size="small"
+            fullWidth
+            value={selectedSegmentationPath ?? DEFAULT_SEGMENTATION}
+            onChange={(e) =>
+              onSegmentationChange(e.target.value === DEFAULT_SEGMENTATION ? null : e.target.value)
+            }
+          >
+            <MenuItem value={DEFAULT_SEGMENTATION}>Default</MenuItem>
+            {segmentations.map((s) => (
+              <MenuItem key={s.path} value={s.path}>
+                {s.label}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Box>
+      )}
+      {segmentationAlert && (
+        <Alert severity={segmentationAlert.severity} sx={{ mb: 2, flexShrink: 0 }}>
+          {segmentationAlert.message}
+        </Alert>
+      )}
       <Box sx={{ mb: 2, flexShrink: 0 }}>
         <Autocomplete<CellAnnotationOptionType, false, false, false>
           // A refused pick (too many categories) leaves `value` unchanged, which

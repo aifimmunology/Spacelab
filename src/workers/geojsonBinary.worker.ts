@@ -1,4 +1,4 @@
-// PERF TEST: fetch a GeoJSON file and convert it with loaders.gl's
+// Fetch a GeoJSON cell segmentation and convert it with loaders.gl's
 // geojsonToBinary, so GeoJsonLayer gets flat typed arrays (and precomputed
 // triangles) instead of 100k+ feature objects. The features stay cached here so
 // the zoomed-in view can be rebuilt as a binary of just the polygons in view.
@@ -8,7 +8,9 @@
 //   LOAD { url }
 //     -> LOADED { binary, nPolygons, meanExtent, ms }   all polygons
 //   VIEW { bounds: [minX, minY, maxX, maxY], requestId }
-//     -> VIEW { binary, nPolygons, requestId, ms }     bbox center inside bounds
+//     -> VIEW { binary, cellIndex, nPolygons, requestId, ms }
+//        polygons whose bbox center is inside bounds; cellIndex maps each one
+//        (the binary's featureIds) back to its index in the whole file
 //   any failure -> ERROR { message }
 
 import { geojsonToBinary } from '@loaders.gl/gis';
@@ -83,19 +85,29 @@ ctx.onmessage = async (e: MessageEvent) => {
     if (msg.type === 'VIEW') {
       const [minX, minY, maxX, maxY] = msg.bounds;
       const inView = [];
+      const indices = [];
       for (let i = 0; i < features.length; i++) {
         const x = centerX[i];
         const y = centerY[i];
-        if (x >= minX && x <= maxX && y >= minY && y <= maxY) inView.push(features[i]);
+        if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
+          inView.push(features[i]);
+          indices.push(i);
+        }
       }
-      postBinary(
+      const cellIndex = Uint32Array.from(indices);
+      const binary = geojsonToBinary(inView);
+      const buffers = new Set<ArrayBuffer>([cellIndex.buffer]);
+      collectBuffers(binary, buffers);
+      ctx.postMessage(
         {
           type: 'VIEW',
+          binary,
+          cellIndex,
           nPolygons: inView.length,
           requestId: msg.requestId,
           ms: performance.now() - t0,
         },
-        geojsonToBinary(inView),
+        [...buffers],
       );
     }
   } catch (err) {

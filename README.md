@@ -418,6 +418,17 @@ to the default behavior, so a bad edit only affects the one thing it touches.
     // dropdown (by their obs name). Omit the field to show ALL columns.
     "obsColumnsToKeep": ["label_fine", "zone_consol", "tls_index", "distance_to_tls"],
 
+    // OPTIONAL — alternative cell segmentations, offered in a "Segmentation"
+    // dropdown above the cell annotations ("Default" is always the first option).
+    // `path` is relative to cells/uns/ (allen format) or to the cells' shapes
+    // element, e.g. shapes/cell_boundaries/ (SpatialData). A path ending in
+    // .geojson is read as GeoJSON; anything else as a flat polygon-array group.
+    // See "Alternative segmentations" below for both formats.
+    "segmentations": [
+      { "label": "Baysor",  "path": "baysor-cell-polygons.geojson" },
+      { "label": "Proseg",  "path": "proseg" }
+    ],
+
     // OPTIONAL — custom colors, keyed by obs annotation column (same name the
     // app shows in the cell-annotation dropdown). Each column is an object with
     // a `continuous` flag and a `colors` payload:
@@ -464,6 +475,10 @@ Notes:
   and do not currently affect rendering.
 - `obsColumnsToKeep` restricts the annotation dropdown to the listed obs columns.
   Omit the field entirely to show every available column.
+- `segmentations` lists alternative cell outlines as `{ "label", "path" }` entries;
+  entries without a string `label` or a non-empty `path` are skipped. The tissue's
+  normal outlines stay available as "Default", and the dropdown only appears when
+  the list is non-empty.
 - `customColors` is per-tissue and per-obs-column. Each entry is
   `{ "continuous": <bool>, "colors": <dict | list> }`:
   `continuous:false` → categorical, `colors` is `{ category: [R,G,B] }`;
@@ -475,6 +490,74 @@ Notes:
   gene-expression ("view as counts") overlay and transcript heatmap stay viridis.
 - Colors are `[R, G, B]` integers in `0–255`. Malformed values are ignored
   individually and fall back to the default color/scale.
+
+#### Alternative segmentations
+Each `segmentations` entry points at a file or zarr group stored next to the
+tissue's default outlines:
+
+| Format | Location of `path` |
+| --- | --- |
+| allen (`*-spatial-viz.zarr`) | `<uuid>-spatial-viz.zarr/cells/uns/<path>` |
+| SpatialData | `<store>/shapes/<cells shapes element>/<path>`, e.g. `shapes/cell_boundaries/<path>` |
+
+Both formats use the **same coordinates as the default outlines**: microns for
+the allen format (the app scales them to image pixels), or the shapes element's
+own coordinate system for SpatialData (the element's transform is applied).
+
+**GeoJSON** (`path` ends in `.geojson`) — one Polygon per cell, in cell order:
+
+```json
+{
+  "type": "GeometryCollection",
+  "geometries": [
+    { "type": "Polygon", "coordinates": [[[542.5, 589.4], [542.5, 591.4], [543.5, 591.4], [542.5, 589.4]]] },
+    { "type": "Polygon", "coordinates": [[[557.5, 593.4], [563.5, 597.4], [565.5, 597.4], [557.5, 593.4]]] }
+  ]
+}
+```
+
+- The top level is a `GeometryCollection` (`geometries`) or a `FeatureCollection`
+  (`features[].geometry`). Baysor's polygon output (a `GeometryCollection`, like
+  `baysor-cell-polygons.geojson`) loads as-is.
+- Each geometry is a `Polygon`. The first ring is the cell outline; holes are drawn
+  but not required. Rings can have any number of vertices, and the count can vary
+  from cell to cell. `MultiPolygon` and `null` geometries are not supported.
+- Extra keys (`"cell": 0`, feature `properties`) are ignored. **Order is what
+  matters:** polygon *i* is colored by row *i* of the cell table (obs).
+- If the number of polygons differs from the length of the selected annotation
+  (or counts), no order can be assumed: the cells are drawn in a single color, and
+  the Cells layer menu warns that the labels and polygons don't line up. Fix the
+  data so they match. The check uses the loaded values, not the `number_cells`
+  attr. It skips "None" (all cells, one color) and never applies to the
+  **Default** outlines, which color by index exactly as before.
+- The file is fetched and converted in a web worker (loaders.gl
+  `geojsonToBinary`), so it never blocks the page. Zoomed out, every polygon is
+  drawn as a fill; zoomed in, only the polygons in view are drawn, with outlines.
+  As a guide, 1M polygons (~11M vertices, 264 MB) load in about 5 s.
+
+**Flat polygon array** (any other `path`) — the same layout as the default
+outlines, a zarr v2 group:
+
+```
+<path>/
+  .zgroup
+  .zattrs              {"polygon_offset": 50}      floats per cell
+  polygon_vertices/    float32, length = n_cells × polygon_offset
+```
+
+Each cell's ring is stored as `x0, y0, x1, y1, …`, closed (the last vertex repeats
+the first) and padded to `polygon_offset` floats by repeating that closing
+vertex. Flat arrays go through the same pipeline as the default outlines.
+Unlike GeoJSON polygons, they show a hover tooltip. Both formats follow the
+annotation and counts coloring, and the same cell-count rule applies.
+
+To try it at scale, `scripts/generate_mock_geojson_demo.py` writes a mock tissue
+with 1M cells. Its default outlines and a GeoJSON segmentation hold the same
+polygons, so you can compare the two:
+
+```bash
+uv run --group dev python scripts/generate_mock_geojson_demo.py ~/mock_1m_geojson
+```
 
 #### Finding a tissue on the landing page
 The landing page shows **15 tissue cards per page** and only requests the thumbnails
@@ -503,7 +586,7 @@ Search covers, per manifest entry:
 | `description` | `obsColumnsToKeep` |
 | every `filterableMetadata` **key** and **value** (so `tissue type` matches `tissueType`) | `customColors` (obs column names and RGB values) |
 | `nCells`, as the rendered chip text (`300`, `1.2M` and `300 cells` all match) | metadata values of exactly `Unknown`, which the cards hide too |
-| `sampleInfo` labels and values | |
+| `sampleInfo` labels and values | `segmentations` |
 | the dataset key, when a human named it (`TIS05392-001-008_R1`); a random UUID key needs at least 8 characters typed | |
 
 So editing a tissue's `description`, `sampleInfo` or `filterableMetadata` is what makes

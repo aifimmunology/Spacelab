@@ -198,6 +198,12 @@ export const allenCellsSource = (rootUrl: string, uuid: string): ZarrGroupSource
   toWorld: ALLEN_TO_WORLD,
 });
 
+// Base of a tissue's alternative segmentations (manifest "segmentations").
+export const allenSegmentationsSource = (rootUrl: string, uuid: string): ZarrGroupSource => ({
+  url: `${rootUrl}/${uuid}-spatial-viz.zarr/cells/uns`,
+  toWorld: ALLEN_TO_WORLD,
+});
+
 export const allenTranscriptsSource = (rootUrl: string, uuid: string): ZarrGroupSource => ({
   url: `${rootUrl}/${uuid}-spatial-viz.zarr/transcripts`,
   toWorld: ALLEN_TO_WORLD,
@@ -208,11 +214,13 @@ export const allenTranscriptsSource = (rootUrl: string, uuid: string): ZarrGroup
 // at 1M), so it is held back until the tissue image is up and the app is
 // interactive, then streamed in behind it. Callers must treat "not loaded yet"
 // as a normal state, not a loading gate. `source` is the allen cells/ group or a
-// SpatialData shapes.zarr: uns/polygon_vertices plus a polygon_offset attr.
+// SpatialData shapes.zarr: uns/polygon_vertices plus a polygon_offset attr. An
+// alternative segmentation group keeps its vertices at `polygon_vertices`.
 export const usePolygonData = (
   source: ZarrGroupSource | null,
   uuid: string | null,
   enabled = true,
+  verticesPath = 'uns/polygon_vertices',
 ) => {
   const [polygonOffset, setPolygonOffset] = useState<number>(0);
   const [polygonCoords, setPolygonCoords] = useState<Float32Array>(new Float32Array());
@@ -241,7 +249,7 @@ export const usePolygonData = (
 
     const loadZarr = async () => {
       try {
-        const arrStore = new zarr.FetchStore(`${sourceUrl}/uns/polygon_vertices/`);
+        const arrStore = new zarr.FetchStore(`${sourceUrl}/${verticesPath}/`);
         const z = await zarr.open(arrStore, { kind: 'array' });
         const arr = await zarr.get(z);
 
@@ -274,7 +282,7 @@ export const usePolygonData = (
     return () => {
       isMounted = false;
     };
-  }, [sourceUrl, toWorld, uuid, enabled]);
+  }, [sourceUrl, toWorld, uuid, enabled, verticesPath]);
 
   // Drop this hook's reference to the vertex array once the consumer has handed
   // it to the polygon worker, which caches it for the dataset's lifetime. At 1M

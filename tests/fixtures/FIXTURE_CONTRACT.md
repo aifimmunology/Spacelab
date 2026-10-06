@@ -37,7 +37,10 @@ skipped; `platform` also feeds the header), `sampleInfo` ([{label, value}]),
 omero channels **by label**), `obsColumnsToKeep` (string[] allowlist for the
 annotation dropdown — the only filter on it, for both formats; absent = every obs
 column), `customColors` ({col: {continuous, colors}} — RGB triples
-0–255; gradients need ≥2 stops).
+0–255; gradients need ≥2 stops), `segmentations` ([{label, path}] — alternative
+outlines under `cells/uns/<path>` (allen) or the cells' shapes element
+(SpatialData): `*.geojson` = GeoJSON Polygons in cell order, else a zarr group of
+`polygon_vertices` + `polygon_offset` attr; same units as the default outlines).
 
 ## Image: `<uuid>-spatial-viz.zarr/0/` (ImageLayer.tsx, dataLoaders.ts useOMEZarrConfig)
 

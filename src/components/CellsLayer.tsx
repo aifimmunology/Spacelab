@@ -116,11 +116,11 @@ const isGeoJsonPath = (path: string) => /\.geojson$/i.test(path);
 const parseSegmentations = (raw: unknown): SegmentationOption[] =>
   Array.isArray(raw)
     ? raw
-      .filter(
-        (s): s is SegmentationOption =>
-          !!s && typeof s.path === 'string' && s.path.length > 0 && typeof s.label === 'string',
-      )
-      .map((s) => ({ label: s.label, path: s.path.replace(/^\/+|\/+$/g, '') }))
+        .filter(
+          (s): s is SegmentationOption =>
+            !!s && typeof s.path === 'string' && s.path.length > 0 && typeof s.label === 'string',
+        )
+        .map((s) => ({ label: s.label, path: s.path.replace(/^\/+|\/+$/g, '') }))
     : [];
 
 // Per-cell viridis RGB lookup (packed) for expression values over [min, max].
@@ -198,17 +198,17 @@ export const useCellsLayer = (
   // The obs reads behind the annotation dropdown, for this tissue's format.
   const annotationLoaders = isSpatialData
     ? {
-      options: (uuid: string) =>
-        loadSpatialDataCellAnnotationOptions(rootUrl, uuid, spatialDataElements),
-      column: (uuid: string, key: string) =>
-        loadSpatialDataCellAnnotationColumn(rootUrl, uuid, key, spatialDataElements),
-      cellCount: (uuid: string) => loadSpatialDataCellCount(rootUrl, uuid, spatialDataElements),
-    }
+        options: (uuid: string) =>
+          loadSpatialDataCellAnnotationOptions(rootUrl, uuid, spatialDataElements),
+        column: (uuid: string, key: string) =>
+          loadSpatialDataCellAnnotationColumn(rootUrl, uuid, key, spatialDataElements),
+        cellCount: (uuid: string) => loadSpatialDataCellCount(rootUrl, uuid, spatialDataElements),
+      }
     : {
-      options: (uuid: string) => loadCellAnnotationOptions(rootUrl, uuid),
-      column: (uuid: string, key: string) => loadCellAnnotationColumn(rootUrl, uuid, key),
-      cellCount: (uuid: string) => loadCellCount(rootUrl, uuid),
-    };
+        options: (uuid: string) => loadCellAnnotationOptions(rootUrl, uuid),
+        column: (uuid: string, key: string) => loadCellAnnotationColumn(rootUrl, uuid, key),
+        cellCount: (uuid: string) => loadCellCount(rootUrl, uuid),
+      };
   const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
   const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
@@ -324,9 +324,9 @@ export const useCellsLayer = (
     () =>
       selectedSegmentation && segmentationsBase
         ? {
-          url: `${segmentationsBase.url}/${selectedSegmentation.path}`,
-          toWorld: segmentationsBase.toWorld,
-        }
+            url: `${segmentationsBase.url}/${selectedSegmentation.path}`,
+            toWorld: segmentationsBase.toWorld,
+          }
         : null,
     [selectedSegmentation, segmentationsBase],
   );
@@ -373,10 +373,10 @@ export const useCellsLayer = (
     loading: polygonFetching,
     error: polygonError,
   } = segmentationKind === 'flat'
-      ? flatSegmentationPolygons
-      : usesShapesParquet
-        ? parquetPolygons
-        : zarrPolygons;
+    ? flatSegmentationPolygons
+    : usesShapesParquet
+      ? parquetPolygons
+      : zarrPolygons;
 
   const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<
     CellAnnotationOptionType[]
@@ -1142,12 +1142,12 @@ export const useCellsLayer = (
         zoom === null
           ? 'low'
           : autoPolygonResolution(
-            cellSizeWorld,
-            zoom,
-            POLYGON_AUTO_RESOLUTION_PX,
-            autoLevelRef.current,
-            POLYGON_AUTO_RESOLUTION_HYSTERESIS,
-          );
+              cellSizeWorld,
+              zoom,
+              POLYGON_AUTO_RESOLUTION_PX,
+              autoLevelRef.current,
+              POLYGON_AUTO_RESOLUTION_HYSTERESIS,
+            );
       autoLevelRef.current = level;
 
       const viewBounds = viewportWorldBounds(
@@ -1317,9 +1317,9 @@ export const useCellsLayer = (
     () =>
       expressionActive
         ? computeExpressionColors(
-          expressionOverride?.values ?? null,
-          expressionOverride?.range ?? null,
-        )
+            expressionOverride?.values ?? null,
+            expressionOverride?.range ?? null,
+          )
         : null,
     [expressionActive, expressionOverride?.values, expressionOverride?.range],
   );
@@ -1648,19 +1648,19 @@ export const useCellsLayer = (
   const segmentationAlert: { severity: 'error' | 'warning'; message: string } | null =
     selectedSegmentation && segmentationLoadError
       ? {
-        severity: 'error',
-        message: `Could not load segmentation "${selectedSegmentation.label}": ${segmentationLoadError}`,
-      }
+          severity: 'error',
+          message: `Could not load segmentation "${selectedSegmentation.label}": ${segmentationLoadError}`,
+        }
       : flatPolygonsMismatch || geojsonPolygonsMismatch
         ? {
-          severity: 'warning',
-          message:
-            `The cell labels (obs) have ${annotationLength?.toLocaleString()} rows, but ` +
-            `${segmentationName} has ${segmentationPolygonCount.toLocaleString()} polygons. ` +
-            'Labels can only be matched to polygons when both have the same length and ' +
-            'order, so the cells are shown in a single color. Correct the data so the ' +
-            'labels and polygons line up.',
-        }
+            severity: 'warning',
+            message:
+              `The cell labels (obs) have ${annotationLength?.toLocaleString()} rows, but ` +
+              `${segmentationName} has ${segmentationPolygonCount.toLocaleString()} polygons. ` +
+              'Labels can only be matched to polygons when both have the same length and ' +
+              'order, so the cells are shown in a single color. Correct the data so the ' +
+              'labels and polygons line up.',
+          }
         : null;
 
   const polygonLayers = useMemo(() => {
@@ -1673,38 +1673,38 @@ export const useCellsLayer = (
       return [
         drawFilled
           ? new SolidPolygonLayer({
-            id: 'cells-unmatched',
-            data: {
-              length,
-              startIndices,
-              attributes: { getPolygon: { value: positions, size: 2 } },
-            },
-            visible: cellsLayerVisible,
-            getFillColor: SINGLE_SEGMENTATION_COLOR,
-            opacity: polygonOpacity,
-            filled: true,
-            positionFormat: 'XY',
-            _normalize: false,
-            useDevicePixels: false,
-          })
+              id: 'cells-unmatched',
+              data: {
+                length,
+                startIndices,
+                attributes: { getPolygon: { value: positions, size: 2 } },
+              },
+              visible: cellsLayerVisible,
+              getFillColor: SINGLE_SEGMENTATION_COLOR,
+              opacity: polygonOpacity,
+              filled: true,
+              positionFormat: 'XY',
+              _normalize: false,
+              useDevicePixels: false,
+            })
           : new PathLayer({
-            id: 'cells-unmatched-outline',
-            data: {
-              length,
-              startIndices,
-              attributes: { getPath: { value: positions, size: 2 } },
-            },
-            _pathType: 'open',
-            visible: cellsLayerVisible,
-            getColor: SINGLE_SEGMENTATION_COLOR,
-            widthUnits: 'pixels',
-            widthMinPixels: 0.5,
-            widthMaxPixels: 20,
-            getWidth: polygonLineWidth,
-            opacity: polygonOpacity,
-            jointRounded: false,
-            miterLimit: 0,
-          }),
+              id: 'cells-unmatched-outline',
+              data: {
+                length,
+                startIndices,
+                attributes: { getPath: { value: positions, size: 2 } },
+              },
+              _pathType: 'open',
+              visible: cellsLayerVisible,
+              getColor: SINGLE_SEGMENTATION_COLOR,
+              widthUnits: 'pixels',
+              widthMinPixels: 0.5,
+              widthMaxPixels: 20,
+              getWidth: polygonLineWidth,
+              opacity: polygonOpacity,
+              jointRounded: false,
+              miterLimit: 0,
+            }),
       ];
     }
 

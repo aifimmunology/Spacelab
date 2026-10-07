@@ -3,8 +3,19 @@
 What a `DATA_DIR` directory must contain for the app to fully work. Derived by
 reading the app loaders (authoritative files noted per section). The generator
 (`generate_fixture.py`) implements this; `tests/python/test_fixture_generator.py`
-validates the committed output against it. If a loader changes its on-disk
+validates the generated output against it. If a loader changes its on-disk
 expectations, update all three together.
+
+The fixture is generated, not committed (`bun run fixture`; git-ignored). It has
+one tissue per format: `synthetic-tissue-01` in the
+allen format below, and `synthetic-tissue-02` as a SpatialData store (see
+[SpatialData tissues](#spatialdata-tissues)), written by
+`generate_spatialdata_fixture.py` with `spatialdata` 0.7.3 (zarr v3, consolidated
+metadata, points as a directory of parquet parts, no prep sidecars). Both list a
+GeoJSON alternative segmentation in the manifest's `segmentations`:
+`cells/uns/geojson-cells.geojson` and
+`shapes/cell_boundaries/geojson-cells.geojson`, a `GeometryCollection` of closed
+Polygons with 6-12 vertices, one per cell in cell order.
 
 ```
 DATA_DIR/

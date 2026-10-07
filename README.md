@@ -419,7 +419,8 @@ to the default behavior, so a bad edit only affects the one thing it touches.
     "obsColumnsToKeep": ["label_fine", "zone_consol", "tls_index", "distance_to_tls"],
 
     // OPTIONAL — alternative cell segmentations, offered in a "Segmentation"
-    // dropdown above the cell annotations ("Default" is always the first option).
+    // dropdown above the cell annotations ("Xenium segmentations", the tissue's
+    // own outlines, is always the first option).
     // `path` is relative to cells/uns/ (allen format) or to the cells' shapes
     // element, e.g. shapes/cell_boundaries/ (SpatialData). A path ending in
     // .geojson is read as GeoJSON; anything else as a flat polygon-array group.
@@ -477,8 +478,8 @@ Notes:
   Omit the field entirely to show every available column.
 - `segmentations` lists alternative cell outlines as `{ "label", "path" }` entries;
   entries without a string `label` or a non-empty `path` are skipped. The tissue's
-  normal outlines stay available as "Default", and the dropdown only appears when
-  the list is non-empty.
+  normal outlines stay available as "Xenium segmentations", and the dropdown only
+  appears when the list is non-empty.
 - `customColors` is per-tissue and per-obs-column. Each entry is
   `{ "continuous": <bool>, "colors": <dict | list> }`:
   `continuous:false` → categorical, `colors` is `{ category: [R,G,B] }`;
@@ -529,11 +530,13 @@ own coordinate system for SpatialData (the element's transform is applied).
   the Cells layer menu warns that the labels and polygons don't line up. Fix the
   data so they match. The check uses the loaded values, not the `number_cells`
   attr. It skips "None" (all cells, one color) and never applies to the
-  **Default** outlines, which color by index exactly as before.
+  tissue's own **Xenium segmentations**, which color by index exactly as before.
 - The file is fetched and converted in a web worker (loaders.gl
   `geojsonToBinary`), so it never blocks the page. Zoomed out, every polygon is
-  drawn as a fill; zoomed in, only the polygons in view are drawn, with outlines.
-  As a guide, 1M polygons (~11M vertices, 264 MB) load in about 5 s.
+  drawn as a fill; zoomed in, only the polygons in view are drawn, with fills and
+  outlines. These rules are fixed, so **View cells as** (Solid/Outline) is
+  disabled while a GeoJSON segmentation is selected. As a guide, 1M polygons
+  (~11M vertices, 264 MB) load in about 5 s.
 
 **Flat polygon array** (any other `path`) — the same layout as the default
 outlines, a zarr v2 group:
@@ -620,11 +623,15 @@ Clone the repo and run the app with a small synthetic data set
 git clone https://github.com/aifimmunology/spatial-data-explorer.git
 cd spatial-data-explorer
 bun install
+bun run fixture                               # generate the synthetic data (needs uv)
 DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```
 
 That serves the app at `http://localhost:3000/` with the small synthetic
-dataset committed in this repo. All commands are run from the repo root.
+dataset. The dataset isn't committed (it is hundreds of zarr files);
+`bun run fixture` generates it into `tests/fixtures/synthetic-data/` from the
+scripts in `tests/fixtures/`, identically every time. All commands are run from
+the repo root.
 
 To build and run the `spacelab` package from your checkout:
 ```bash
@@ -668,8 +675,8 @@ DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
 The app opens at `http://localhost:3000/` and reloads on save. `DATA_DIR` must
 point to a `*_app_ready` directory (the same thing you mount into the container).
 If `DATA_DIR` is omitted the app still runs but shows no tissues; with no real
-data handy, use the committed synthetic dataset
-(`DATA_DIR=tests/fixtures/synthetic-data`, as in [Development setup](#development-setup)).
+data handy, generate the synthetic dataset with `bun run fixture` and use
+`DATA_DIR=tests/fixtures/synthetic-data`, as in [Development setup](#development-setup).
 
 > The data directory is served by a small dev-only Vite plugin (`serveDataDir`
 > in `vite.config.ts`). Production is unaffected — it uses `server.js`. Before
@@ -687,7 +694,8 @@ docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 -v /path/to/data/dir:/spat
 ```
 
 The app and data will be running at `http://localhost:3000/`. (To smoke-test
-the image without real data, mount the synthetic fixture:
+the image without real data, generate the synthetic fixture with
+`bun run fixture` and mount it:
 `-v "$PWD/tests/fixtures/synthetic-data:/spatial_data_dir"` — this is what CI does.)
 
 ### Iframe testing (mimic public-facing app)
@@ -718,10 +726,20 @@ Or everything the JS side of CI checks in one line:
 bun run lint && bun run typecheck && bun run test
 ```
 
-The e2e suite and server tests run against the deterministic synthetic dataset
-committed at `tests/fixtures/synthetic-data/`. Its on-disk contract is
-documented in `tests/fixtures/FIXTURE_CONTRACT.md`, and it can be regenerated
-with `uv run --group dev python tests/fixtures/generate_fixture.py`. See
+The e2e suite runs against a deterministic synthetic dataset in
+`tests/fixtures/synthetic-data/`: one standard tissue and one scverse
+SpatialData tissue, each with a GeoJSON segmentation. It isn't committed —
+generate it first, then build and run the suite:
+
+```bash
+bun run fixture        # tests/fixtures/generate_fixture.py; needs uv
+bun run build
+bun run test:e2e       # first time: bunx playwright install chromium
+```
+
+Its on-disk contract is documented in `tests/fixtures/FIXTURE_CONTRACT.md`. For
+a large demo, `scripts/generate_mock_geojson_demo.py` writes a 1M-cell tissue
+(see [Alternative segmentations](#alternative-segmentations)). See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for the full testing guide.
 
 ## Contributing

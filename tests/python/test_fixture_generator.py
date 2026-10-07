@@ -1,36 +1,64 @@
-"""Validate the committed synthetic fixture against the app's on-disk contract.
+"""Validate the generated synthetic fixture against the app's on-disk contract.
 
-Guards against fixture rot: if tests/fixtures/synthetic-data/ is regenerated
-(or the contract in tests/fixtures/FIXTURE_CONTRACT.md evolves), these
-invariants must keep holding or the server tests, e2e suite, and CI smoke test
-would silently degrade.
+Guards against fixture rot: tests/fixtures/synthetic-data/ is generated (not
+committed) by tests/fixtures/generate_fixture.py, and if the generator or the
+contract in tests/fixtures/FIXTURE_CONTRACT.md evolves, these invariants must
+keep holding or the e2e suite and CI smoke test would silently degrade. The
+fixture is generated here when it is missing.
 """
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 import zarr
 
-FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "synthetic-data"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURE = FIXTURES / "synthetic-data"
 MAX_FIXTURE_MB = 10
 
 
 @pytest.fixture(scope="module")
 def manifest() -> dict:
+    if not (FIXTURE / "tissue-set-manifest.json").exists():
+        subprocess.run([sys.executable, str(FIXTURES / "generate_fixture.py")], check=True)
     return json.loads((FIXTURE / "tissue-set-manifest.json").read_text())
 
 
+def is_spatialdata(entry: dict) -> bool:
+    return entry.get("dataSourceType") == "spatialData"
+
+
 def tissue_roots(manifest: dict) -> list[Path]:
-    return [FIXTURE / f"{uuid}-spatial-viz.zarr" for uuid in manifest]
+    """The allen-format tissues: everything the per-format checks below read."""
+    return [
+        FIXTURE / f"{uuid}-spatial-viz.zarr"
+        for uuid, entry in manifest.items()
+        if not is_spatialdata(entry)
+    ]
 
 
-def test_fixture_exists_and_is_committed_size(manifest):
+def spatialdata_roots(manifest: dict) -> list[Path]:
+    return [
+        FIXTURE / f"{uuid}-spatial-viz.zarr"
+        for uuid, entry in manifest.items()
+        if is_spatialdata(entry)
+    ]
+
+
+def zarr_json(path: Path) -> dict:
+    return json.loads((path / "zarr.json").read_text())
+
+
+def test_fixture_exists_and_is_small(manifest):
     assert FIXTURE.is_dir()
     total_mb = sum(f.stat().st_size for f in FIXTURE.rglob("*") if f.is_file()) / 1e6
     assert total_mb < MAX_FIXTURE_MB, (
-        f"fixture grew to {total_mb:.1f} MB (cap {MAX_FIXTURE_MB} MB) — keep it small, it is committed"
+        f"fixture grew to {total_mb:.1f} MB (cap {MAX_FIXTURE_MB} MB) — keep it small: "
+        "every CI run generates it and mounts it into the app"
     )
 
 
@@ -153,8 +181,70 @@ def test_density_csr_contract(manifest):
 
 
 def test_supporting_files_exist(manifest):
-    for uuid in manifest:
-        root = FIXTURE / f"{uuid}-spatial-viz.zarr"
+    for root in tissue_roots(manifest):
         panel = json.loads((root / "gene_panel.json").read_text())
         assert "panel" in panel["payload"] and "chemistry" in panel["payload"]
         assert (root / "thumbnail.png").stat().st_size > 0
+
+
+def test_fixture_covers_both_formats(manifest):
+    # the e2e suite runs every data-layer journey on one tissue of each format
+    assert tissue_roots(manifest) and spatialdata_roots(manifest)
+
+
+def test_spatialdata_store_contract(manifest):
+    """The SpatialData tissue is a real scverse store (see FIXTURE_CONTRACT.md):
+    zarr v3 with consolidated metadata — the app can't list directories over HTTP —
+    one element of each kind, joined by cell_id, and no prep sidecars."""
+    for root in spatialdata_roots(manifest):
+        meta = zarr_json(root)["consolidated_metadata"]["metadata"]
+        for element in (
+            "images/morphology",
+            "shapes/cell_boundaries",
+            "points/transcripts",
+            "tables/table",
+        ):
+            assert element in meta, element
+
+        image = meta["images/morphology"]["attributes"]
+        multiscales = image.get("multiscales") or image["ome"]["multiscales"]
+        assert len(multiscales[0]["datasets"]) >= 2, "need a real pyramid"
+
+        assert (root / "shapes/cell_boundaries/shapes.parquet").stat().st_size > 0
+        assert (root / "points/transcripts/points.parquet").stat().st_size > 0
+        assert not (root / "shapes/cell_boundaries/shapes.zarr").exists(), "no prep sidecars"
+        assert not (root / "points/transcripts/points.zarr").exists(), "no prep sidecars"
+
+        table = meta["tables/table"]["attributes"]
+        assert table["region"] == "cell_boundaries" and table["instance_key"] == "cell_id"
+        assert (root / "images/thumbnail.png").stat().st_size > 0
+
+
+def _n_cells(root: Path, entry: dict) -> int:
+    if is_spatialdata(entry):
+        meta = zarr_json(root)["consolidated_metadata"]["metadata"]
+        return meta["tables/table/obs/cell_type/codes"]["shape"][0]
+    return zarr.open_group(str(root / "cells"), mode="r").attrs["number_cells"]
+
+
+def test_geojson_segmentations_contract(manifest):
+    """Every tissue carries a GeoJSON alternative segmentation the app can load and
+    color: one closed Polygon per cell, in cell order (so as many as obs rows)."""
+    for uuid, entry in manifest.items():
+        root = FIXTURE / f"{uuid}-spatial-viz.zarr"
+        segmentations = entry.get("segmentations")
+        assert segmentations, f"{uuid}: the e2e suite expects a GeoJSON segmentation"
+        base = root / ("shapes/cell_boundaries" if is_spatialdata(entry) else "cells/uns")
+        for seg in segmentations:
+            assert seg["label"] and seg["path"].endswith(".geojson"), seg
+            doc = json.loads((base / seg["path"]).read_text())
+            assert doc["type"] == "GeometryCollection"
+            geometries = doc["geometries"]
+            assert len(geometries) == _n_cells(root, entry), uuid
+            vertex_counts = set()
+            for g in geometries:
+                assert g["type"] == "Polygon"
+                ring = g["coordinates"][0]
+                assert ring[0] == ring[-1], "rings are closed"
+                vertex_counts.add(len(ring))
+            assert len(vertex_counts) > 1, "vertex counts vary, like real segmentations"

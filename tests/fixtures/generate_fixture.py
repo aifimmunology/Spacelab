@@ -1,10 +1,20 @@
 #!/usr/bin/env python3
-"""Generate the committed synthetic test dataset under tests/fixtures/synthetic-data/.
+"""Generate the synthetic test dataset under tests/fixtures/synthetic-data/.
+
+The dataset is git-ignored, not committed (it is hundreds of zarr files): run
+this (or `bun run fixture`) before the e2e suite or `DATA_DIR=...` dev runs.
 
 The output is a minimal but complete *_app_ready directory the app can serve as
-DATA_DIR: landing page with two tissues, OME-Zarr image pyramid, cell polygons
-with categorical + continuous annotations, per-gene transcript points, and the
-CSR density grid for the blended heatmap. It is used by the server tests, the
+DATA_DIR, with one tissue per supported format:
+
+- synthetic-tissue-01: the allen (`*-spatial-viz.zarr`) format, written here —
+  OME-Zarr image pyramid, cell polygons with categorical + continuous
+  annotations, per-gene transcript points, and the CSR density grid.
+- synthetic-tissue-02: a scverse SpatialData store, written by
+  generate_spatialdata_fixture.py with the real `spatialdata` library.
+
+Both also carry a GeoJSON alternative segmentation (manifest "segmentations"),
+in cell order, so annotations color it. It is used by the server tests, the
 Playwright e2e suite, and the CI Docker smoke test.
 
 The on-disk contract is derived from the app loaders (src/components/dataLoaders.ts,
@@ -20,10 +30,13 @@ tests/fixtures/FIXTURE_CONTRACT.md for the full spec. Key invariants:
 
 Deterministic: fixed RNG seed, no timestamps. Regenerate with:
     uv run --group dev python tests/fixtures/generate_fixture.py
+(this also runs generate_spatialdata_fixture.py, which needs `uv` on PATH.)
 """
 
 import json
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +53,9 @@ EXTENT_UM = IMG_PX * UM_PER_PX  # ~108.8
 
 GENES = [f"GENE{chr(ord('A') + i)}" for i in range(20)]
 CELL_TYPES = ["T cell", "B cell", "Macrophage"]
+
+# The GeoJSON alternative segmentation every tissue carries (manifest "segmentations").
+GEOJSON_SEGMENTATION = {"label": "GeoJSON segmentation", "path": "geojson-cells.geojson"}
 
 COMPRESSOR = Zlib(level=6)  # decodable by both zarr.js (image) and zarrita
 
@@ -146,6 +162,31 @@ def cell_polygons(rng: np.random.Generator, n_cells: int, n_vertices: int = 25) 
     return flat.ravel(), centroids
 
 
+def geojson_rings(
+    rng: np.random.Generator, centroids: np.ndarray, min_verts: int = 6, max_verts: int = 12
+) -> list[list[list[float]]]:
+    """One closed ring per cell, in cell order, around the same centroids as the
+    default outlines but with 6-12 vertices each, so vertex counts vary like a
+    real alternative segmentation (Baysor, Proseg) and the two are visibly different."""
+    rings = []
+    for cx, cy in centroids:
+        n = int(rng.integers(min_verts, max_verts + 1))
+        angles = rng.uniform(0, 2 * np.pi) + np.linspace(0, 2 * np.pi, n, endpoint=False)
+        radii = rng.uniform(2.0, 3.5, size=n)
+        ring = [
+            [round(float(cx + r * np.cos(a)), 3), round(float(cy + r * np.sin(a)), 3)]
+            for r, a in zip(radii, angles)
+        ]
+        rings.append(ring + [ring[0]])
+    return rings
+
+
+def write_geojson(path: Path, rings: list) -> None:
+    """GeometryCollection of Polygons — the shape Baysor writes."""
+    geometries = [{"type": "Polygon", "coordinates": [ring]} for ring in rings]
+    path.write_text(json.dumps({"type": "GeometryCollection", "geometries": geometries}))
+
+
 def write_cells(root: Path, rng: np.random.Generator, n_cells: int) -> None:
     """anndata-style cells/ group (zarrita reader)."""
     store = zarr.DirectoryStore(str(root / "cells"))
@@ -183,6 +224,12 @@ def write_cells(root: Path, rng: np.random.Generator, n_cells: int) -> None:
     # dense expression matrix for counts/scores coloring
     x_mat = rng.poisson(lam=3.0, size=(n_cells, len(GENES))).astype(np.float32)
     grp.create_dataset("X", data=x_mat, dtype="<f4", chunks=(n_cells, 5), compressor=COMPRESSOR)
+
+    # its own RNG, so adding the GeoJSON left every other array of the fixture unchanged
+    write_geojson(
+        root / "cells" / "uns" / GEOJSON_SEGMENTATION["path"],
+        geojson_rings(np.random.default_rng(n_cells), centroids),
+    )
 
     grp.attrs.put(
         {
@@ -332,7 +379,30 @@ def write_tissue(uuid: str, seed: int, n_cells: int, species: str, tissue: str) 
             {"label": "Seed", "value": str(seed)},
         ],
         "obsColumnsToKeep": ["cell_type", "score"],
+        "segmentations": [GEOJSON_SEGMENTATION],
     }
+
+
+def write_spatialdata_tissue(uuid: str, seed: int, n_cells: int) -> None:
+    """Runs the SpatialData generator in its own uv environment: `spatialdata`
+    needs zarr>=3, and this generator (like the prep pipeline) pins zarr<3."""
+    script = Path(__file__).resolve().parent / "generate_spatialdata_fixture.py"
+    subprocess.run(
+        [
+            "uv",
+            "run",
+            "--quiet",
+            str(script),
+            str(OUT / f"{uuid}-spatial-viz.zarr"),
+            "--seed",
+            str(seed),
+            "--cells",
+            str(n_cells),
+        ],
+        check=True,
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
 
 
 def main() -> None:
@@ -344,9 +414,25 @@ def main() -> None:
         "synthetic-tissue-01": write_tissue(
             "synthetic-tissue-01", seed=101, n_cells=300, species="Human", tissue="Tonsil"
         ),
-        "synthetic-tissue-02": write_tissue(
-            "synthetic-tissue-02", seed=202, n_cells=250, species="Mouse", tissue="Spleen"
-        ),
+    }
+    write_spatialdata_tissue("synthetic-tissue-02", seed=202, n_cells=250)
+    manifest["synthetic-tissue-02"] = {
+        "dataSourceType": "spatialData",
+        "majorLabel": "Synthetic Spleen",
+        "description": "Deterministic synthetic spleen dataset for tests, as a scverse "
+        "SpatialData store (250 cells).",
+        "nCells": "250",
+        "filterableMetadata": {
+            "species": "Mouse",
+            "tissueType": "Spleen",
+            "platform": "Xenium 1.0",
+        },
+        "sampleInfo": [
+            {"label": "Source", "value": "tests/fixtures/generate_spatialdata_fixture.py"},
+            {"label": "Seed", "value": "202"},
+        ],
+        "obsColumnsToKeep": ["cell_type", "score"],
+        "segmentations": [GEOJSON_SEGMENTATION],
     }
     # exercise the customColors manifest path on one tissue
     manifest["synthetic-tissue-02"]["customColors"] = {

@@ -115,8 +115,8 @@ Example manifest file with various customizations:
 `segmentations`
 : Alternative cell outlines, as a list of `{ "label", "path" }` entries. They are
   offered in a **Segmentation** dropdown at the top of the Cells layer menu, above
-  the cell annotations. The tissue's normal outlines stay available as "Default",
-  and the dropdown only appears when the list is non-empty. Entries without a
+  the cell annotations. The tissue's normal outlines stay available as "Xenium
+  segmentations", and the dropdown only appears when the list is non-empty. Entries without a
   string `label` or a non-empty `path` are skipped. See
   [Alternative segmentations](#alternative-segmentations) for where the files go
   and how they must be structured.
@@ -168,8 +168,8 @@ and polygons have different dimensions, so the data should be corrected.
 
 The length comes from the loaded values themselves, not from the `number_cells`
 attr, which some older datasets have out of date. "None" (all cells in one color)
-has no labels to misalign and is never flagged. The **Default** outlines are
-never checked either: they color by index exactly as they always have, so
+has no labels to misalign and is never flagged. The tissue's own **Xenium
+segmentations** are never checked either: they color by index exactly as they always have, so
 existing datasets render unchanged.
 
 ### GeoJSON
@@ -202,8 +202,12 @@ The file is fetched and converted in a web worker (loaders.gl
 
 - **Zoomed out**, every polygon is drawn as a fill, without outlines.
 - **Zoomed in** (a typical cell covering about 24 px or more on screen), only the
-  polygons in the current view are drawn, with outlines. They are rebuilt as you
-  pan.
+  polygons in the current view are drawn, with fills and white outlines. They are
+  rebuilt as you pan.
+
+These rules are fixed, so the **View cells as** setting (Solid/Outline) is
+disabled while a GeoJSON segmentation is selected. The line-width slider still
+sets the outline width.
 
 GeoJSON polygons don't show a hover tooltip. As a guide to scale, 1M polygons
 (~11M vertices, a 264 MB file) load in about 5 s.

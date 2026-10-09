@@ -125,6 +125,9 @@ interface MultiTissueLandingPageProps {
   // Called with the pasted bucket URL when the manifest fails to load and the
   // user submits the embedded prompt.
   onBucketUrlSubmit: (url: string) => void;
+  // Present only while rootUrl is a connected bucket (not this deployment's own
+  // origin); drops the remembered bucket so local data is used again.
+  onUseLocalData?: () => void;
   // Set when a user-submitted bucket URL itself failed (bad format, unreachable,
   // no manifest at that location, CORS). null otherwise.
   bucketUrlError: string | null;
@@ -308,6 +311,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   shareBase,
   rootUrl,
   onBucketUrlSubmit,
+  onUseLocalData,
   bucketUrlError,
   manifestFetchError,
   bucketPromptRequestToken,
@@ -1135,6 +1139,16 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
                   {bucketUrlError}
                 </Typography>
+              )}
+              {onUseLocalData && (
+                <Box sx={{ mt: 2, textAlign: 'center' }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    Connected to {rootUrl}
+                  </Typography>
+                  <Button size="small" onClick={onUseLocalData}>
+                    Use this deployment's data instead
+                  </Button>
+                </Box>
               )}
             </Card>
           ) : !availableTissues ? (

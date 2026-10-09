@@ -40,7 +40,7 @@ import {
   type SavedView,
 } from './utils/shareState';
 import { resolveShareBase } from './utils/shareBase';
-import { resolveBucketUrl, loadPersistedRootUrl, persistRootUrl } from './utils/bucketUrl';
+import { resolveBucketUrl } from './utils/bucketUrl';
 import { removeDeckTooltip } from './utils/tooltips';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
@@ -185,21 +185,10 @@ const App: React.FC = () => {
   // ROOT_URL-shaped fetch across the app reads THIS value rather than the
   // constant, so switching it re-points everything at once.
   //
-  // Initialized with two fallbacks, in priority order:
-  //  1. A rootUrl embedded in the ?share link itself (see getShareBlob) — this
-  //     is what makes a shared/saved link for a bucket-connected view work on
-  //     a FRESH session (a different browser, or this one after sessionStorage
-  //     is gone): the link is self-contained rather than relying on local state.
-  //  2. sessionStorage (see utils/bucketUrl.ts), so a same-tab reload with no
-  //     share param — notably onLoadSavedView's window.location.search
-  //     navigation used to carry one, but a plain browser refresh doesn't —
-  //     still doesn't lose a connected bucket.
-  const [rootUrl, setRootUrl] = useState(
-    () => sharedStateRef.current?.rootUrl || loadPersistedRootUrl(ROOT_URL),
-  );
-  useEffect(() => {
-    persistRootUrl(rootUrl, ROOT_URL);
-  }, [rootUrl]);
+  // Initialized from a rootUrl embedded in the ?share link (see getShareBlob), so
+  // a shared/saved bucket view is self-contained. Never persisted to browser
+  // storage: a remembered bucket silently overrides this deployment's own data.
+  const [rootUrl, setRootUrl] = useState(() => sharedStateRef.current?.rootUrl || ROOT_URL);
 
   // The whole tissue-set manifest, fetched ONCE here and passed down. Two things
   // derive from it — the landing page's tissue cards and the saved-view scope — and
@@ -256,6 +245,13 @@ const App: React.FC = () => {
     }
     setBucketUrlError(null);
     setRootUrl(resolved);
+    setManifestRetryToken((t) => t + 1);
+  }, []);
+
+  const handleUseLocalData = useCallback(() => {
+    setBucketUrlError(null);
+    setManifestFetchError(null);
+    setRootUrl(ROOT_URL);
     setManifestRetryToken((t) => t + 1);
   }, []);
 
@@ -815,6 +811,7 @@ const App: React.FC = () => {
             shareBase={SHARE_BASE}
             rootUrl={rootUrl}
             onBucketUrlSubmit={handleBucketUrlSubmit}
+            onUseLocalData={rootUrl !== ROOT_URL ? handleUseLocalData : undefined}
             bucketUrlError={bucketUrlError}
             manifestFetchError={manifestFetchError}
             bucketPromptRequestToken={bucketPromptRequestToken}

@@ -212,6 +212,18 @@ sets the outline width.
 GeoJSON polygons don't show a hover tooltip. As a guide to scale, 1M polygons
 (~11M vertices, a 264 MB file) load in about 5 s.
 
+Some hosts (reverse proxies in front of a bucket) refuse to serve a single file this
+large. Convert it to the flat polygon array below, which is chunked and so unaffected:
+
+```bash
+uv run --group dev python scripts/geojson_to_flat_zarr.py path/to/cells/uns/baysor-cell-polygons.geojson
+# writes cells/uns/baysor-cell-polygons/ ; use "path": "baysor-cell-polygons"
+```
+
+Rings are padded or resampled to a common vertex count (`--percentile`, default 99, capped
+at `--max-vertices`, default 64); the script prints the stride, the in-app memory cost and
+how many cells were resampled.
+
 ### Flat polygon array
 
 The same layout as the default outlines, as a zarr v2 group:

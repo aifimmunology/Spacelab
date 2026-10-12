@@ -1,7 +1,7 @@
 # docker build -t convert-tissue -f batch_pipeline/Dockerfile .
 #
 # docker run --rm \
-#   -v /Users/christian.lafrance/testing-grounds/test-convert-skill:/data \
+#   -v /path/to/your/data:/data \
 #   convert-tissue \
 #   --jobs /data/convert_config.json -o /data/out
 #

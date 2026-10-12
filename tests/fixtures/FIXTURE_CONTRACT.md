@@ -12,13 +12,18 @@ DATA_DIR/
 └── <uuid>-spatial-viz.zarr/       # one per tissue; <uuid> is the manifest key
     ├── thumbnail.png              # optional (landing-page card)
     ├── gene_panel.json            # effectively required (Data info tab)
-    ├── 0/                         # OME-Zarr image pyramid — zarr v2 ONLY (viv/zarr.js)
+    ├── 0/                         # OME-Zarr image pyramid (viv 0.20 / zarrita)
     ├── cells/                     # anndata-style zarr (zarrita)
     └── transcripts/               # zarrita + raw .zattrs fetches (v2 required)
 ```
 
-Write **everything as zarr v2** (`.zgroup`/`.zattrs`/`.zarray`): the viv image
-reader only supports v2, and two `.zattrs` files are fetched as literal URLs.
+Write **everything as zarr v2** (`.zgroup`/`.zattrs`/`.zarray`): two `.zattrs`
+files are fetched as literal URLs, and the prep scripts pin zarr<3. (The image
+reader, viv 0.20 on zarrita, accepts v2 or v3.)
+
+This is the contract for the default (`allenSpatialData`) format. A manifest
+entry with `"dataSourceType": "spatialData"` is read by a separate loader with
+its own contract — see [SpatialData tissues](#spatialdata-tissues) at the end.
 Compressors safe for both in-browser readers: `zlib`, `gzip`, `blosc`, or none.
 
 ## tissue-set-manifest.json (App.tsx, MultiTissueLandingPage.tsx, CellsLayer.tsx)
@@ -30,7 +35,8 @@ data URL (`${ROOT_URL}/${uuid}-spatial-viz.zarr/…`). Entry fields, all optiona
 skipped; `platform` also feeds the header), `sampleInfo` ([{label, value}]),
 `channels` ([{label, window:{min,max,start,end}}] — contrast overrides matched to
 omero channels **by label**), `obsColumnsToKeep` (string[] allowlist for the
-annotation dropdown), `customColors` ({col: {continuous, colors}} — RGB triples
+annotation dropdown — the only filter on it, for both formats; absent = every obs
+column), `customColors` ({col: {continuous, colors}} — RGB triples
 0–255; gradients need ≥2 stops).
 
 ## Image: `<uuid>-spatial-viz.zarr/0/` (ImageLayer.tsx, dataLoaders.ts useOMEZarrConfig)
@@ -46,8 +52,8 @@ chunks `(1,1,1,256,256)`. Pixel size is hardcoded app-side: 0.2125 µm/px.
 Group attrs: `major_version` **6** (warn-gated vs supportedXeniumVersions.ts),
 `minor_version` (0/1/2), `number_cells` (**required** — Info tab throws without
 it), `spatial_units`, `polygon_offset` (**floats per polygon** = 2 × vertices),
-`annotation_dropdown_options` (["None", ...obs cols]; names in
-HIDDEN_CELL_ANNOTATION_FIELDS are filtered), `celltype_hierarchy` ({} ok),
+`annotation_dropdown_options` (["None", ...obs cols]; sets the dropdown's order —
+obs columns it omits, from `obs/.zattrs` `column-order`, are appended), `celltype_hierarchy` ({} ok),
 `X_gene_names` (column order of `X`).
 
 - `uns/polygon_vertices`: **required**, 1-D float32, length
@@ -85,3 +91,50 @@ Image is in pixels; polygons, transcript positions, and the density grid are in
 
 `{"payload": {"panel": {"species", "tissue", "num_gene_targets"}, "chemistry": {"version"}}}` —
 fetched with no catch; generate it well-formed.
+
+## SpatialData tissues
+
+(`src/components/spatialDataLoaders.ts`, `src/spatialdata/*`, `src/workers/spatialdata*.worker.ts`)
+
+Manifest entry `"dataSourceType": "spatialData"`; `<uuid>-spatial-viz.zarr` is a
+SpatialData store (zarr v3 + consolidated `zarr.json`, or zarr v2 + `.zmetadata`),
+read as-is. Consolidated metadata is **required** unless the manifest's
+`spatialDataElements` names every element: HTTP can't list directories. Element
+kinds used (first in sorted order unless `spatialDataElements` picks one):
+
+- `images/<name>`: **required** OME-NGFF multiscale (0.4 or 0.5), any axis order
+  containing `c`, `y`, `x`. `omero.channels` needs only `label`; missing
+  `window`s are computed from the smallest level (p1/p99, prep's rule). World
+  space is this image's level-0 pixel grid. Recommended y/x chunks ≤ 1024 px:
+  viv's tile edge is the level-0 chunk edge, and above `LARGE_IMAGE_TILE_PX`
+  (1024) the viewer warns that tiles are large and performance may suffer.
+- `shapes/<name>/shapes.parquet` (one file, or a directory of `part.<i>.parquet`):
+  GeoParquet with a WKB geometry column (Polygon/MultiPolygon; the first exterior
+  ring is drawn, padded or resampled to ≤64 vertices) and a pandas index column.
+- `tables/<name>`: AnnData (`obs`, `var`, `X`). Cells are in **table order**
+  everywhere: shapes are joined to it by the obs column named like the shapes'
+  index (e.g. `cell_id`), else by row order when the counts match, else cells go
+  unannotated. `obs` columns: `categorical` (categories as a child array),
+  `string-array`, numeric (int64 ok), `nullable-*`. Every obs column is offered
+  in the annotation dropdown; a categorical/string column with more than
+  `MAX_PLOTTABLE_CATEGORIES` (100) categories, e.g. `cell_id`, is listed but
+  selecting it shows a "too many categories" alert instead of plotting (both
+  formats). `X`: dense or `csc_matrix` (a `csr_matrix` X
+  leaves Counts/Scores unavailable); `var` index = gene names (the transcript
+  gene list when there is no `points.zarr`).
+- `points/<name>/points.parquet` (one file or `part.<i>.parquet`): columns `x`,
+  `y`, the `spatialdata_attrs.feature_key` column, and optionally `qv` (quality
+  filter; absent = no filtering). No per-gene index is needed or used.
+- Every element's `coordinateTransformations` (identity/scale/translation/affine/
+  sequence) must reach a coordinate system the image also has (`global` preferred).
+- The server must support HTTP `Range` requests (parquet footers and columns).
+- Optional sidecars from `data/prep_spatialdata.py` (zarr v2, in the allen
+  layouts above, coordinates in the element's own units, mapped by its
+  transform). Each is used when present, else the parquet above is read:
+  - `shapes/<name>/shapes.zarr`: like `cells/` — attrs `polygon_offset`,
+    `number_cells` (must equal the app's cell count, else ignored),
+    `uns/polygon_vertices` in table order, NaN for a cell without an outline.
+  - `points/<name>/points.zarr`: like `transcripts/` — `positions/<i>`,
+    `q_scores/<i>` (gene list in `positions` attrs `gene_names`),
+    `density/gene` CSR, root attr `number_rnas`.
+  - `images/thumbnail.png`: the landing-page card (optional; "No preview" without it).

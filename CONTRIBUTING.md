@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in improving the Spatial Data Explorer! This guide
+Thanks for your interest in improving SpaceLab! This guide
 covers the development setup, the test layers, and what is expected in a PR.
 
 ## Development setup
@@ -83,16 +83,21 @@ The fixture is capped at 10 MB (enforced by a test) — keep it small.
   rule is disabled in `biome.json` because its unsafe autofix once rewrote them
   wholesale and caused a severe render-loop performance regression.
 
-### Optional: local review hook
+### Optional: local hooks
 
-`.githooks/pre-commit` runs an AI review of staged diffs if you have the
-`claude` CLI installed. It is strictly opt-in:
+The hooks in `.githooks/` are strictly opt-in. Enable them once per clone:
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-Skip it any time with `SPATIAL_REVIEW=0 git commit ...` or `--no-verify`.
+Nothing runs on commit. On push, they run lint, typecheck and unit tests (~3s), then an
+AI review of the commits being pushed if you have the `claude` CLI installed. A failing
+check or a Critical/High finding blocks the push; the review report is written to
+`.last-review.md`. Skip the checks with `SPATIAL_CHECKS=0 git push ...`, the review with
+`SPATIAL_REVIEW=0 git push ...`, or both with `git push --no-verify`.
+
+See `.githooks/README.md` for details.
 
 ## Reporting issues
 

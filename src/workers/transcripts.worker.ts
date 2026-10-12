@@ -3,31 +3,28 @@
 // After quality filtering, if downsampling is needed based on maxPointsPerTranscript,
 // reservoir sampling is applied. The filter/downsample step lives in
 // transcriptsProcessing.ts (unit-tested); this file fetches from zarr and posts results.
+// The group is the allen transcripts/ or a SpatialData points.zarr (same layout).
 
 import * as zarr from 'zarrita';
 import { filterAndSampleTranscripts } from './transcriptsProcessing';
+import { transformFlatInPlace } from '../utils/affine';
 
 const ctx: Worker = self as any;
 
 ctx.onmessage = async (e: MessageEvent) => {
   const {
-    ROOT_URL,
+    transcriptsUrl,
+    toWorld,
     transcriptSelection,
     transcriptQualityScoreThreshold,
     maxPointsPerTranscript,
-    omeTiffScaleFactor,
-    uuid,
   } = e.data;
 
   try {
     // promises from zarr includes positions and quality scores
     const loadPromises = transcriptSelection.map(async (sel: any) => {
-      const posStore = new zarr.FetchStore(
-        `${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts/positions/${sel.value}/`,
-      );
-      const qStore = new zarr.FetchStore(
-        `${ROOT_URL}/${uuid}-spatial-viz.zarr/transcripts/q_scores/${sel.value}/`,
-      );
+      const posStore = new zarr.FetchStore(`${transcriptsUrl}/positions/${sel.value}/`);
+      const qStore = new zarr.FetchStore(`${transcriptsUrl}/q_scores/${sel.value}/`);
 
       const [positionsZ, qScoresZ] = await Promise.all([
         zarr.open(posStore, { kind: 'array' }),
@@ -62,8 +59,9 @@ ctx.onmessage = async (e: MessageEvent) => {
         totalPoints: positions.shape[0],
         transcriptQualityScoreThreshold,
         maxPointsPerTranscript,
-        omeTiffScaleFactor,
+        omeTiffScaleFactor: 1, // only the kept points are moved, below
       });
+      transformFlatInPlace(sampled.transcriptPositions, toWorld);
 
       transferList.push(sampled.transcriptPositions.buffer as ArrayBuffer);
       transferList.push(sampled.transcriptQScores.buffer as ArrayBuffer);

@@ -1,4 +1,4 @@
-# Multi-stage Dockerfile for the spatial-data-explorer (Vite + Express + Bun)
+# Multi-stage Dockerfile for SpaceLab (Vite + Express + Bun)
 
 # Stage 1: Build frontend with Vite
 FROM oven/bun:1 AS builder

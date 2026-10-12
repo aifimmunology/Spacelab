@@ -1,67 +1,62 @@
-# Spatial Data Explorer
+# SpaceLab
 
 [![CI](https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-A React + DeckGL web app for visualizing multi-tissue and multi-modal spatial data. 
-
+A high-performance web application for visualizing large-scale, multi-tissue, and multi-modal spatial data, built with React, [deck.gl](https://github.com/visgl/deck.gl), and [Viv](https://github.com/hms-dbmi/viv?tab=readme-ov-file).
 <p align="center">
-  <img src="./docs/images/multi-tissue-page.png" alt="Multi-tissue page" width="49%" />
-  <img src="./docs/images/single-tissue-page.png" alt="Single-tissue page" width="49%" />
+  <img src="./docs/images/multi-tissue-page.jpg" alt="Multi-tissue page" width="49%" />
+  <img src="./docs/images/single-tissue-page.jpg" alt="Single-tissue page" width="49%" />
 </p>
 
 ## Contents
 
-- [Prerequisites](#prerequisites)
+- [Installation](#installation)
 - [Quick start](#quick-start)
-- [Repository layout](#repository-layout)
 - [Prepare data](#prepare-data)
   - [Regenerate only the tissue manifest](#regenerate-only-the-tissue-manifest)
+  - [SpatialData stores (no conversion)](#spatialdata-stores-no-conversion)
 - [Converting data](#converting-data-convert_tissuepy---jobs)
   - [Config keys](#config-keys)
   - [Input states it absorbs](#input-states-it-absorbs)
   - [Command-line flags](#command-line-flags)
   - [Running the conversion in Docker](#running-the-conversion-in-docker)
   - [Customizing the tissue manifest](#customizing-the-tissue-manifest)
-- [Local development (hot reload)](#local-development-hot-reload)
-- [Build Docker image](#build-docker-image)
-- [Iframe testing (mimic public-facing app)](#iframe-testing-mimic-public-facing-app)
-- [Testing](#testing)
+- [Developers](#developers)
+  - [Development setup](#development-setup)
+  - [Repository layout](#repository-layout)
+  - [Local development (hot reload)](#local-development-hot-reload)
+  - [Build Docker image](#build-docker-image)
+  - [Iframe testing (mimic public-facing app)](#iframe-testing-mimic-public-facing-app)
+  - [Testing](#testing)
 - [Contributing](#contributing)
 - [License and citation](#license-and-citation)
 - [Versions](#versions)
 
 
-## Prerequisites
+## Installation
 
-[Bun](https://bun.sh). (Also [Docker](https://docs.docker.com/get-docker/)
-for the production build, and Python + [uv](https://docs.astral.sh/uv/) for the
-data-prep pipeline and Python tests.)
+SpaceLab needs Python 3.10+.
+
+```bash
+pip install spacelab
+```
 
 ## Quick start
-Run the app locally with synthetic data or connect to a data source with a URL. All commands are run from `spatial-data-explorer/`.
-Install Bun
+
+Simply run `spacelab` in your terminal and connect to cloud storage in the app. 
+
+You can also run `spacelab` in a directory containing local data and `tissue-set-manifest.json`.
+
+Or, provide the path to the directory containing the data and manifest file:
+
 ```bash
-curl -fsSL https://bun.sh/install | bash
-
+spacelab /path/to/data_app_ready
 ```
 
-Clone the repo and run the app with a small synthetic data set 
-```bash
-git clone https://github.com/aifimmunology/spatial-data-explorer.git
-cd spatial-data-explorer
-bun install
-DATA_DIR=tests/fixtures/synthetic-data bun run dev
-```
+Any of these options will run the app at `http://localhost:3000/` (default) or the provided `--port` and opens it in your browser. 
+Options: `--port`, `--host`, `--no-browser`; see `spacelab --help`.
 
-That serves the app at `http://localhost:3000/` with the small synthetic
-dataset committed in this repo.
-
-To convert your own data, use the Claude skill to generate the run config
-```
-/convert-data read /path/to/input/data and generate run config for batch_pipeline/. Save config to /path/to/output
-
-```
 
 Quick data conversion with Docker (see [Prepare data](#prepare-data) for detailed instructions)
 ```bash
@@ -80,27 +75,9 @@ docker run --rm \
 
 Run the app with the converted data
 ```bash
-DATA_DIR=/path/to/output bun run dev
+spacelab /path/to/output
 ```
 
-
-## Repository layout
-
-```
-spatial-data-explorer/
-├── src/                 # the React + deck.gl app (Vite)
-├── public/              # static assets bundled into the app
-├── index.html           # app entry point
-├── server.js            # production Express server (serves dist/ + DATA_DIR)
-├── Dockerfile           # production image (typecheck + vite build + server)
-├── data/                # Python data-prep scripts (Xenium, Atera, CellDIVE)
-├── batch_pipeline/      # tissue conversion + post-Xenium alignment, single or batch
-├── tests/               # server tests, e2e suite, Python tests, synthetic fixture
-├── dev/                 # internal dev utilities (iframe harness)
-└── docs/                # images and docs assets
-```
-
-Unit tests are colocated with the code (`src/**/*.test.ts`).
 
 ## Prepare data
 
@@ -119,6 +96,74 @@ data conversion or other writes:
 ```bash
 python ./data/prep_xenium_data.py --manifest /path/to/spatial-viz-tmp_app_ready
 ```
+
+### SpatialData stores (no conversion)
+A [SpatialData](https://spatialdata.scverse.org) store (e.g. written by
+`spatialdata_io.xenium`) can be served as-is: name it `<uuid>-spatial-viz.zarr`,
+put it in the data directory, and mark its manifest entry:
+
+```jsonc
+"<uuid>": {
+  "dataSourceType": "spatialData",       // absent = the converted format above
+  "majorLabel": "TIS08729-001",
+  // OPTIONAL — which element of each kind to read, when a store has several
+  // (default: the first in sorted order, e.g. cell_boundaries).
+  "spatialDataElements": { "image": "morphology_focus", "shapes": "cell_boundaries",
+                           "points": "transcripts", "table": "table" }
+}
+```
+
+The app reads the image, cell outlines (GeoParquet), the AnnData table (`obs`
+annotations, `X` expression), and the transcript points (Parquet) directly; see
+`tests/fixtures/FIXTURE_CONTRACT.md` for exactly what it expects.
+
+**Prep (recommended):** one command adds fast-loading sidecars next to the
+SpatialData files, in the converted format's layouts, and leaves the SpatialData
+files themselves untouched:
+
+```bash
+spacelab prep /data/<uuid>-spatial-viz.zarr
+# or, from a checkout: uv run data/prep_spatialdata.py /data/<uuid>-spatial-viz.zarr
+```
+
+`spacelab prep` runs the bundled script through `uv run --script` when `uv` is on
+`PATH`, which installs its dependencies (zarr 3, shapely, pyarrow, …) on the fly;
+without `uv` it uses the current Python, which must already have them. It takes
+the same `--image`, `--shapes`, `--points`, `--table` flags; see `spacelab prep --help`.
+
+1. Checks `images/morphology_focus` is a multiscale pyramid that Viv can read; exits
+   with an error (writing nothing) if not. Pass `--image` for another element.
+   It also warns (without changing anything) when level-0 chunks are larger than
+   1024×1024 — see **Image chunk size** below.
+2. Writes the landing-page card to `images/thumbnail.png`.
+3. Writes `shapes/<shapes>/shapes.zarr` (`uns/polygon_vertices`, `polygon_offset`,
+   in table order), so outlines load as one array instead of decoding WKB.
+4. Writes `points/<points>/points.zarr` (`positions/<i>`, `q_scores/<i>`,
+   `density/gene`), so a gene loads only its own points.
+5. Checks `tables/<table>/X` is dense or CSC. A CSR `X` is only reported: the app
+   doesn't read CSR, so Counts/Scores stay unavailable until `X` is rewritten
+   (e.g. `adata.X = adata.X.tocsc()`).
+
+Pass `--shapes`/`--points`/`--table` if the manifest's `spatialDataElements` picks
+non-default elements. Without the sidecars the store still loads, more slowly:
+- **Transcripts** are one unsorted table, so the first load of a gene scans every
+  point (~3 s for 24M transcripts locally); later threshold/point-cap changes
+  re-sample from memory. The "Paired" density grid is computed from the points.
+- The card shows "No preview".
+
+Either way, **image contrast** defaults are computed from the smallest pyramid
+level (the same p1/p99 rule prep uses) unless the manifest's `channels` set them.
+
+**Image chunk size:** keep image chunks at **1024×1024 px or smaller** in y/x
+(the converted format uses 1024). viv takes its tile size from the level-0
+chunks, so larger chunks mean larger tiles: `spatialdata_io.xenium` writes
+4096×4096, and each such tile is 4096² × 2 bytes × 4 channels ≈ 128 MB in RAM,
+plus as much again on the GPU, versus ≈ 8 MB for a 1024 tile. Such an image
+still renders, but zooming and panning are slow and memory use runs to several
+GB. The viewer shows a warning when it opens one. To fix it, rechunk the image
+to 1024×1024 or smaller before serving it.
+- The server must honour HTTP `Range` requests (the app's `server.js` does;
+  `python -m http.server` does not).
 
 **Next:** download the prepared `*_app_ready` data locally (and untar if needed).
 
@@ -471,7 +516,60 @@ it findable — the other manifest fields are deliberately excluded to keep resu
 | `?tissuePageSize=<n>` | Cards per page. Default `15`, clamped to `200`; anything that is not a positive integer is ignored. Read once on the initial navigation. |
 | `?share=<blob>` | Opens a shared view directly (written by the share dialog; stripped from the URL on load). |
 
-## Local development (hot reload)
+## Developers
+
+Working on SpaceLab itself (the app, the server, or the package) uses Bun and
+Docker rather than the `spacelab` package.
+
+### Development setup
+
+Prerequisites: [Bun](https://bun.sh), plus [Docker](https://docs.docker.com/get-docker/)
+for the production build and Python + [uv](https://docs.astral.sh/uv/) for the
+data-prep pipeline, the `spacelab` package and the Python tests.
+
+Install Bun
+```bash
+curl -fsSL https://bun.sh/install | bash
+```
+
+Clone the repo and run the app with a small synthetic data set
+```bash
+git clone https://github.com/aifimmunology/spatial-data-explorer.git
+cd spatial-data-explorer
+bun install
+DATA_DIR=tests/fixtures/synthetic-data bun run dev
+```
+
+That serves the app at `http://localhost:3000/` with the small synthetic
+dataset committed in this repo. All commands are run from the repo root.
+
+To build and run the `spacelab` package from your checkout:
+```bash
+./py/build.sh                                        # vite build → bundled into py/, then uv build
+uv tool install --force py/dist/spacelab-*.whl       # puts `spacelab` on your PATH
+```
+
+### Repository layout
+
+```
+spatial-data-explorer/
+├── src/                 # the React + deck.gl app (Vite)
+├── public/              # static assets bundled into the app
+├── index.html           # app entry point
+├── server.js            # production Express server (serves dist/ + DATA_DIR)
+├── Dockerfile           # production image (typecheck + vite build + server)
+├── py/                  # the `spacelab` PyPI package (CLI + server; bundles the built app)
+├── scripts/             # repo maintenance scripts (e.g. bundled-icon generation)
+├── data/                # Python data-prep scripts (Xenium, Atera, CellDIVE)
+├── batch_pipeline/      # tissue conversion + post-Xenium alignment, single or batch
+├── tests/               # server tests, e2e suite, Python tests, synthetic fixture
+├── dev/                 # dev utilities (iframe harness)
+└── docs/                # images and docs assets
+```
+
+Unit tests are colocated with the code (`src/**/*.test.ts`).
+
+### Local development (hot reload)
 
 For day-to-day development, run the Vite dev server instead of rebuilding the
 Docker image on every change. It serves the app with hot module reload **and**
@@ -488,14 +586,14 @@ The app opens at `http://localhost:3000/` and reloads on save. `DATA_DIR` must
 point to a `*_app_ready` directory (the same thing you mount into the container).
 If `DATA_DIR` is omitted the app still runs but shows no tissues; with no real
 data handy, use the committed synthetic dataset
-(`DATA_DIR=tests/fixtures/synthetic-data`, as in the Quick start).
+(`DATA_DIR=tests/fixtures/synthetic-data`, as in [Development setup](#development-setup)).
 
 > The data directory is served by a small dev-only Vite plugin (`serveDataDir`
 > in `vite.config.ts`). Production is unaffected — it uses `server.js`. Before
 > shipping, still verify with the real Docker build below, since that's what runs
 > in production.
 
-## Build Docker image
+### Build Docker image
 
 ```bash
 docker build -t spatial-app .
@@ -509,14 +607,14 @@ The app and data will be running at `http://localhost:3000/`. (To smoke-test
 the image without real data, mount the synthetic fixture:
 `-v "$PWD/tests/fixtures/synthetic-data:/spatial_data_dir"` — this is what CI does.)
 
-## Iframe testing (mimic public-facing app)
+### Iframe testing (mimic public-facing app)
 The public-facing app is served in an iframe with a public URL which masks the public URL. To run a local 
 environment that mimics this process:
 - Run the Bun dev environment as above on localhost:3000
 - Serve the iframe html file with `python3 -m http.server 8080`. Open localhost:8080 and navigate to 
   dev/iframe-test.html. This will open the app.
 
-## Testing
+### Testing
 
 Every PR runs lint, typecheck, unit tests, Python tests, and a Docker build +
 Playwright e2e suite in CI (`.github/workflows/ci.yml`) — all jobs must pass

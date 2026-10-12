@@ -7,43 +7,37 @@ once after cloning:
 git config core.hooksPath .githooks
 ```
 
-## run-checks.sh — mandatory lint / typecheck / test gate
+## run-checks.sh — lint / typecheck / test gate
 
-`bun run lint && bun run typecheck && bun run test`. Invoked from both commit hooks below;
-it is not a hook itself. Takes ~3s.
+`bun run lint && bun run typecheck && bun run test`. Invoked from `pre-push`; it is not a
+hook itself. Takes ~3s. Nothing runs on commit, so commit as often as you like.
 
-## prepare-commit-msg — the gate that `--no-verify` cannot skip
+## pre-push — checks + SpaceLab code review
 
-Git skips `pre-commit` entirely under `git commit --no-verify`, so no code in that hook can
-survive the flag. Git does **not** skip `prepare-commit-msg`, and a non-zero exit there aborts
-the commit — so the gate lives here.
+Runs `run-checks.sh`, then a blocking review of the commits being pushed: the independent
+reviewer in `./AGENTS.md`, via the headless `claude` CLI. It **aborts the push** if the checks
+fail or the review finds Critical/High issues. The review requires the `claude` CLI on `PATH`
+(skips gracefully if absent). Report is written to `./.last-review.md`.
 
-Skipped for `merge` and `squash` commits, which don't author new code.
+What it reviews, from the refs git passes on stdin:
 
-## pre-commit — spatial-data-explorer code review
-
-Blocking review of staged changes under `./`. Runs the independent reviewer
-in `./AGENTS.md` via the headless `claude` CLI and **aborts the commit** if it
-finds Critical/High issues. Requires the `claude` CLI on `PATH` (skips gracefully if absent).
-Report is written to `./.last-review.md`.
-
-It also runs `run-checks.sh` up front, so a lint/type/test failure aborts in seconds instead of
-after the slow review. That means the gate runs twice on an ordinary commit (~3s of duplicated
-work), which is deliberate — cheaper than coordinating the two hooks through a marker file that
-could go stale.
+| Push | Reviewed diff |
+| --- | --- |
+| Existing remote branch | remote tip → local tip (only the new commits) |
+| New remote branch | merge-base with the remote's default branch → local tip |
+| Branch deletion, or nothing new | nothing; the push proceeds |
 
 ## Bypasses
 
-| Command | Code review | lint/typecheck/test |
+| Command | lint/typecheck/test | Code review |
 | --- | --- | --- |
-| `git commit` | runs | runs |
-| `SPATIAL_REVIEW=0 git commit` | skipped | runs |
-| `git commit --no-verify` | skipped | **runs** |
-| `SPATIAL_CHECKS=0 git commit` | runs | skipped |
-| `SPATIAL_CHECKS=0 git commit --no-verify` | skipped | skipped |
+| `git push` | runs | runs |
+| `SPATIAL_REVIEW=0 git push` | runs | skipped |
+| `SPATIAL_CHECKS=0 git push` | skipped | runs |
+| `git push --no-verify` | skipped | skipped |
 
-`SPATIAL_CHECKS=0` is the deliberate escape hatch for genuine emergencies (a broken dependency,
-a WIP commit on a scratch branch). It is intentionally more effort to type than `-n`.
+`SPATIAL_CHECKS=0` is the deliberate escape hatch for genuine emergencies (a broken
+dependency, a WIP push to a scratch branch).
 
 Note that *any* client-side hook is bypassable by someone willing to unset `core.hooksPath` or
 edit these files. Treat this as a fast feedback loop, not an enforcement boundary — CI is the

@@ -12,4 +12,3 @@
 - [ ] Tests added or updated for changed behavior
 - [ ] `uv run --group dev pytest` passes (if Python code changed)
 - [ ] `CHANGELOG.md` bullet added (if the change is user-facing)
-- [ ] Fixture + `tests/fixtures/FIXTURE_CONTRACT.md` updated (if the on-disk data contract changed)

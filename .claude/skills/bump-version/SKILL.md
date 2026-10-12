@@ -1,12 +1,12 @@
 ---
 name: bump-version
-description: Bump the spatial-data-explorer app version (patch by default; accepts "major"/"minor"/"patch" as an argument), update the CHANGELOG from the commits since the last version bump, commit, then push and open a PR. Use when the user asks to "update the version", "bump the version", "cut a release", or "version and readme".
+description: Bump the SpaceLab app version (patch by default; accepts "major"/"minor"/"patch" as an argument), update the CHANGELOG from the commits since the last version bump, commit, then push and open a PR. Use when the user asks to "update the version", "bump the version", "cut a release", or "version and readme".
 ---
 
 # Bump version + update CHANGELOG + commit
 
-Performs the project's standard version-bump action for the **spatial-data-explorer** app:
-bump the version in two files, add a CHANGELOG entry summarizing the work
+Performs the project's standard version-bump action for the **SpaceLab** app:
+bump the version in four files (plus `uv.lock`), add a CHANGELOG entry summarizing the work
 since the last bump, commit — matching the existing `version, readme` commit
 convention — then push the branch and open a pull request.
 
@@ -14,10 +14,12 @@ convention — then push the branch and open a pull request.
 
 - Optional argument: `major`, `minor`, or `patch`. **Default: `patch`.**
 
-## Files this touches (paths relative to the app root `apps/spatial-data-explorer/`)
+## Files this touches (paths relative to the repo root)
 
 - `package.json` — the `"version": "X.Y.Z"` field
 - `src/config/constants.ts` — `export const APP_VERSION = 'X.Y.Z';`
+- `py/pyproject.toml` — the `spacelab` PyPI package `version = "X.Y.Z"` (CI fails if it drifts from package.json)
+- `pyproject.toml` — the data-prep pipeline `version = "X.Y.Z"`; then run `uv lock` so `uv.lock` records it
 - `CHANGELOG.md` — the version changelog list (at the repo root)
 
 ## Steps
@@ -43,9 +45,11 @@ convention — then push the branch and open a pull request.
    vague) and group them into a few concise, user-facing bullet points. Prefix
    data-pipeline changes with `Data prep:` to match existing entries.
 
-4. **Update the two version files** with exact string replacements:
+4. **Update the four version files** with exact string replacements:
    - `package.json`: `"version": "<CURRENT>"` → `"version": "<NEXT>"`
    - `constants.ts`: `export const APP_VERSION = '<CURRENT>';` → `... = '<NEXT>';`
+   - `py/pyproject.toml`: `version = "<CURRENT>"` → `version = "<NEXT>"`
+   - `pyproject.toml`: `version = "<CURRENT>"` → `version = "<NEXT>"`, then `uv lock`
 
 5. **Add the CHANGELOG entry.** In `CHANGELOG.md`, insert a new section at the
    top of the version list, immediately above the current top entry (the first
@@ -58,10 +62,10 @@ convention — then push the branch and open a pull request.
    Keep the existing entries unchanged. The README's `## Versions` section just
    links to `CHANGELOG.md`, so it does not need editing.
 
-6. **Commit** the three files (do not stage unrelated changes) on the current
+6. **Commit** the six files (do not stage unrelated changes) on the current
    branch:
    ```bash
-   git add package.json src/config/constants.ts CHANGELOG.md
+   git add package.json src/config/constants.ts py/pyproject.toml pyproject.toml uv.lock CHANGELOG.md
    git commit -m "version, readme
 
    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
@@ -102,7 +106,8 @@ convention — then push the branch and open a pull request.
   target `main`; the tag is cut on merge to `main`.)
 - Keep the commit message exactly `version, readme` (plus the co-author trailer)
   to match the project's history.
-- Only bump these three files; leave any other working-tree changes untouched.
+- Only touch these six files (the four version files, `uv.lock`, `CHANGELOG.md`);
+  leave any other working-tree changes untouched.
 - Pushing and opening the PR are part of this skill's flow — invoking the skill is
   the authorization. If the branch is the default branch (`main`) itself,
   stop and ask the user to provide/confirm a feature branch first rather than

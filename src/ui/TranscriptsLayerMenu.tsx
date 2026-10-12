@@ -619,7 +619,11 @@ export function TranscriptsLayerMenu({
                     aria-pressed={showModeHelp}
                     sx={{ ml: 0.5, p: 0.25 }}
                   >
-                    <IconifyIcon icon="mdi:information-outline" width={16} height={16} />
+                    <IconifyIcon
+                      icon="material-symbols-light:info-outline"
+                      width={16}
+                      height={16}
+                    />
                   </IconButton>
                 </Tooltip>
               )}
@@ -713,7 +717,11 @@ export function TranscriptsLayerMenu({
                           title="Each cell's score is the weighted mean of the selected genes' expression. Weights default to 1.0 (a simple average); adjust them per gene below."
                         >
                           <Box sx={{ display: 'flex', color: 'text.secondary' }}>
-                            <IconifyIcon icon="mdi:information-outline" width={16} height={16} />
+                            <IconifyIcon
+                              icon="material-symbols-light:info-outline"
+                              width={16}
+                              height={16}
+                            />
                           </Box>
                         </Tooltip>
                       </Box>
@@ -730,7 +738,11 @@ export function TranscriptsLayerMenu({
                           title="Each gene is first standardized across all cells (subtract its mean, divide by its standard deviation), then the weighted mean is taken. This lets genes on different expression scales contribute comparably. Weights default to 1.0; adjust them per gene below."
                         >
                           <Box sx={{ display: 'flex', color: 'text.secondary' }}>
-                            <IconifyIcon icon="mdi:information-outline" width={16} height={16} />
+                            <IconifyIcon
+                              icon="material-symbols-light:info-outline"
+                              width={16}
+                              height={16}
+                            />
                           </Box>
                         </Tooltip>
                       </Box>

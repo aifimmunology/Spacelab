@@ -1,5 +1,41 @@
 # Development
 
+Working on SpaceLab itself (the app, the server, or the package) uses Bun and
+Docker rather than the `spacelab` package.
+
+## Development setup
+
+Prerequisites: <a href="https://bun.sh" target="_blank">Bun</a>, plus
+<a href="https://docs.docker.com/get-docker/" target="_blank">Docker</a> for the
+production build and Python + <a href="https://docs.astral.sh/uv/" target="_blank">uv</a>
+for the data-prep pipeline, the `spacelab` package and the Python tests.
+
+Install Bun:
+
+```bash
+curl -fsSL https://bun.sh/install | bash
+```
+
+Note: You may need to restart your terminal after install with `exec /bin/zsh` or `exec /bin/bash`.
+
+Clone the repo and run the app with the small synthetic dataset committed in it:
+
+```bash
+git clone https://github.com/aifimmunology/spatial-data-explorer.git
+cd spatial-data-explorer
+bun install
+DATA_DIR=tests/fixtures/synthetic-data bun run dev
+```
+
+The app is served at <http://localhost:3000/>. All commands are run from the repo root.
+
+To build and run the `spacelab` package from your checkout:
+
+```bash
+./py/build.sh                                        # vite build, bundled into py/, then uv build
+uv tool install --force py/dist/spacelab-*.whl       # puts `spacelab` on your PATH
+```
+
 ## Repository layout
 
 ```text
@@ -9,10 +45,12 @@ spatial-data-explorer/
 ├── index.html           # app entry point
 ├── server.js            # production Express server (serves dist/ + DATA_DIR)
 ├── Dockerfile           # production image (typecheck + vite build + server)
+├── py/                  # the `spacelab` PyPI package (CLI + server; bundles the built app)
+├── scripts/             # repo maintenance scripts (e.g. bundled-icon generation)
 ├── data/                # Python data-prep scripts (Xenium, Atera, CellDIVE)
 ├── batch_pipeline/      # tissue conversion + post-Xenium alignment, single or batch
 ├── tests/               # server tests, e2e suite, Python tests, synthetic fixture
-├── dev/                 # internal dev utilities (iframe harness)
+├── dev/                 # dev utilities (iframe harness)
 └── docs/                # this documentation (Sphinx)
 ```
 

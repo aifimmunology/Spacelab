@@ -1,4 +1,5 @@
 import type { COLOR_OPTIONS } from './constants';
+import type { Affine2D } from '../utils/affine';
 
 // general app
 export interface AppProps {
@@ -12,6 +13,36 @@ export type ColorOption = keyof typeof COLOR_OPTIONS;
 export type ActiveSelectionType = 'dataset-info' | 'tissue' | 'cells' | 'transcripts' | null;
 
 // tissue-set manifest
+// Which on-disk layout a tissue's `<uuid>-spatial-viz.zarr` uses, and so which
+// loader module reads it: 'allenSpatialData' is the app's own prep-script
+// format (components/dataLoaders.ts), 'spatialData' is a scverse SpatialData
+// store read as-is (components/spatialDataLoaders.ts). Absent means allen.
+export type DataSourceType = 'spatialData' | 'allenSpatialData';
+
+// SpatialData element names to read, for stores holding more than one of a
+// kind (e.g. cell_boundaries + nucleus_boundaries). Each is optional; an unset
+// kind falls back to the store's first element of that kind in sorted order.
+export interface SpatialDataElementNames {
+  image?: string;
+  shapes?: string;
+  points?: string;
+  table?: string;
+}
+
+// What each layer hook needs to pick and drive its loader module.
+export interface DataSource {
+  type: DataSourceType;
+  elements?: SpatialDataElementNames;
+}
+
+// A zarr group in the allen format's cells/ or transcripts/ layout — which the
+// SpatialData sidecars (shapes.zarr, points.zarr) share — and how its
+// coordinates map to world space. One reader serves both formats.
+export interface ZarrGroupSource {
+  url: string;
+  toWorld: Affine2D;
+}
+
 // Shape of the tissue-set manifest, keyed by dataset UUID.
 // A filterable metadata value may be a single value or a list of values
 // (e.g. a tissue with multiple disease states); a list becomes several chips.
@@ -32,6 +63,8 @@ export interface TissueEntry {
     label: string;
     window?: { min?: number; max?: number; start?: number; end?: number };
   }[];
+  dataSourceType?: DataSourceType;
+  spatialDataElements?: SpatialDataElementNames;
 }
 
 export interface TissueSet {
@@ -155,6 +188,18 @@ export type binaryPolygonDataType = {
 export type CellAnnotationsColorMapType = {
   [key: string]: [number, number, number];
 };
+
+// One obs column as the loader modules hand it to the cells layer, whatever
+// the on-disk encoding. codes index categories, one entry per cell; numeric
+// values keep the stored precision (category labels are built from them).
+export type CellAnnotationColumn =
+  | { kind: 'categorical'; categories: string[]; codes: ArrayLike<number> }
+  | { kind: 'numeric'; values: ArrayLike<number> };
+
+export interface CellAnnotationOptions {
+  options: string[]; // obs columns offered in the annotation dropdown, in order
+  hierarchy: Record<string, any>; // celltype_hierarchy ({} when the dataset has none)
+}
 
 export type CellsDataStateType = {
   cellAnnotationsSelection: { label: string; value: string } | null; // the annotation from the cell annotaitons dropdown

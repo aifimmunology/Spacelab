@@ -169,6 +169,18 @@ export function separateGroups(codes: Uint8Array): Record<number, number[]> {
   return indexObj;
 }
 
+// A numeric zarr chunk as plain numbers. int64/uint64 columns decode to
+// BigInt64Array, which every typed-array constructor and Math call rejects;
+// other numeric arrays pass through untouched (same precision, no copy).
+export const toNumberArray = (data: ArrayLike<number | bigint>): ArrayLike<number> => {
+  if (!(data instanceof BigInt64Array || data instanceof BigUint64Array)) {
+    return data as ArrayLike<number>;
+  }
+  const out = new Float64Array(data.length);
+  for (let i = 0; i < data.length; i++) out[i] = Number(data[i]);
+  return out;
+};
+
 // given object of data {0: [1, 2, 3], 1: [8, 9], ...} and object of bools for each key
 // {0: true, 1: false, ...}, return the total length of keys of the first object if true
 // in the second object (result: 3, since 0 is true and len=3, and 1 is false and len=2).

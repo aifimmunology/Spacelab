@@ -93,6 +93,8 @@ interface CellsLayerMenuProps {
   cellAnnotationsColorMap: CellAnnotationsColorMapType;
   cellColorOverrides: Record<string, [number, number, number]>;
   setCellColorOverrides: SetState<Record<string, [number, number, number]>>;
+  categoryLimitAlert: string | null;
+  onDismissCategoryLimitAlert: () => void;
 }
 
 // ---- Cells sidebar panel (annotation dropdown, legend, proportion bars) ----
@@ -120,11 +122,17 @@ export function CellsLayerMenu({
   cellAnnotationsColorMap,
   cellColorOverrides,
   setCellColorOverrides,
+  categoryLimitAlert,
+  onDismissCategoryLimitAlert,
 }: CellsLayerMenuProps) {
   return (
     <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <Box sx={{ mb: 2, flexShrink: 0 }}>
         <Autocomplete<CellAnnotationOptionType, false, false, false>
+          // A refused pick (too many categories) leaves `value` unchanged, which
+          // MUI doesn't treat as a reason to reset the typed text; remounting
+          // puts the plotted column's label back.
+          key={categoryLimitAlert ?? 'plottable'}
           options={cellAnnotationDropdownOptions}
           loading={isLoadingAnnotations}
           value={cellsDataState.cellAnnotationsSelection}
@@ -180,6 +188,11 @@ export function CellsLayerMenu({
           size="small"
           isOptionEqualToValue={(option, value) => option.value === value.value}
         />
+        {categoryLimitAlert && (
+          <Alert severity="warning" sx={{ mt: 1 }} onClose={onDismissCategoryLimitAlert}>
+            {categoryLimitAlert}
+          </Alert>
+        )}
         {/* The geometry download is the outer wait: while it runs, an annotation
             can already be picked and will draw the moment the vertices land. */}
         {cellsGeometryLoading ? (

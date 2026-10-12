@@ -1,10 +1,5 @@
 name: Release
 
-# Release pin: when package.json's version changes on main, tag that commit
-# v<version> (an immutable, checkout-able pin) and publish a GitHub Release with
-# notes taken from the matching CHANGELOG.md section. Only fires on a real
-# version bump — if the tag already exists, it no-ops.
-
 on:
   push:
     branches: [main]
@@ -23,6 +18,8 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      created: ${{ steps.check.outputs.exists == 'false' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,7 +38,7 @@ jobs:
         run: |
           if git rev-parse -q --verify "refs/tags/${{ steps.v.outputs.tag }}" >/dev/null; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Tag ${{ steps.v.outputs.tag }} already exists — nothing to release."
+            echo "Tag ${{ steps.v.outputs.tag }} already exists. Nothing to release."
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
@@ -76,3 +73,17 @@ jobs:
             --title "$tag" \
             --notes-file release-notes.md \
             --target "${{ github.sha }}"
+
+  # PyPI trusted publishing reads the *calling* workflow from the OIDC token, so
+  # the `pypi` environment needs a trusted publisher registered for release.yml
+  # (the real release) as well as pypi.yml (manual TestPyPI rehearsals).
+  # A manual re-run publishes even though the tag exists, so a release whose tag
+  # succeeded but whose upload failed can be retried; files already on PyPI are
+  # skipped (see pypi.yml).
+  pypi:
+    needs: release
+    if: needs.release.outputs.created == 'true' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/pypi.yml
+    permissions:
+      contents: read    # checkout in the called workflow
+      id-token: write   # trusted publishing

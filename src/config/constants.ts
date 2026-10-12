@@ -1,36 +1,16 @@
 import type { OrthographicViewState } from '@deck.gl/core';
-import type { CellAnnotationOptionType } from './types';
 
 export const APP_VERSION = '0.25.0';
+
+// GitHub Pages redeploys the docs on every push to main (docs.yml), so this always
+// shows the latest docs. Update it if the repo is renamed.
+export const DOCS_URL = 'https://aifimmunology.github.io/spatial-data-explorer/';
 
 // ui
 export const ICON_HEIGHT: number = 25;
 export const ICON_WIDTH: number = 25;
 
 export const HEADER_HEIGHT = 55; // affects header height and vertical side menu width
-
-export const cellAnnotationOptions: CellAnnotationOptionType[] = [
-  'CellTypist_predicted_labels',
-  'cluster_cellcharter',
-  'segmentation_method',
-  'sample',
-].map((name) => ({ label: name, value: name }));
-
-// obs columns to hide from the cells annotation dropdown (not useful to plot)
-export const HIDDEN_CELL_ANNOTATION_FIELDS: string[] = [
-  'x_centroid',
-  'y_centroid',
-  'transcript_counts',
-  'control_probe_counts',
-  'genomic_control_counts',
-  'control_codeword_counts',
-  'unassigned_codeword_counts',
-  'deprecated_codeword_counts',
-  'method',
-  'n_genes_by_counts',
-  '_scvi_batch',
-  '_scvi_labels',
-];
 
 // data locations
 // Guarded so pure-logic modules that import constants can load in a node test
@@ -47,7 +27,6 @@ export const IMAGE_URL = 'http://localhost:8000/LuCa-7color_Scan.ome.tif';
 export const H5AD_PATH = 'xenium_TIS02790-001_adata_scvi_cellcharter.h5ad';
 
 // data config
-export const nObsCutoff = 30; // obs keys with more unique values than this will not be plottable for legibility
 export const omeTiffScaleFactor = 4.7058823;
 
 // for ome-tiff channels
@@ -164,9 +143,20 @@ export const CHANNEL_DEFAULT_COLORS: [number, number, number][] = [
 // Max number of marker channels that can be displayed at once in the tissue image
 // layer. This is viv's hard shader limit (MAX_CHANNELS) — viv throws
 // ("N channels passed in, but only M are allowed") if more selections are passed.
-// The app builds against @hms-dbmi/viv 0.18 (see package.json), whose limit is 6.
+// The app builds against @hms-dbmi/viv 0.20.1 (see package.json), whose limit is 6.
 // Bump this only alongside a viv upgrade whose MAX_CHANNELS is higher.
 export const MAX_ACTIVE_CHANNELS = 6;
+
+// viv's image tile edge is the level-0 chunk edge. Above this, every tile fetch
+// moves and decodes a whole oversized chunk (4096² uint16 = 32 MB per channel)
+// and each cached tile holds that much in RAM and GPU memory, so the viewer
+// warns. The converted format writes 1024² chunks.
+export const LARGE_IMAGE_TILE_PX = 1024;
+
+// A string (categorical) obs column with more groups than this isn't plotted —
+// the legend and palette are unreadable well before that — and the cells menu
+// says so instead. Applies to both data formats.
+export const MAX_PLOTTABLE_CATEGORIES = 100;
 
 // How many markers to display by default when seeding a fresh dataset. Fewer than
 // the hard cap so the initial view isn't overloaded; falls back to whatever markers

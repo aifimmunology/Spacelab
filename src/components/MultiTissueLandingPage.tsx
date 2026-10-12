@@ -30,8 +30,9 @@ import { keyframes } from '@mui/system';
 import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
-import { HEADER_HEIGHT } from '../config/constants';
-import type { TissueEntry, TissueSet } from '../config/types';
+import { DOCS_URL, HEADER_HEIGHT } from '../config/constants';
+import type { DataSourceType, TissueEntry, TissueSet } from '../config/types';
+import { SPATIALDATA_THUMBNAIL_PATH } from '../spatialdata/sidecars';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
 import {
   buildTissueIndex,
@@ -49,33 +50,54 @@ import {
 interface TissueThumbnailProps {
   uuid: string;
   rootUrl: string;
+  dataSourceType?: DataSourceType;
 }
 
-export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({ uuid, rootUrl }) => (
-  <Box
-    sx={{
-      width: '100%',
-      height: 180,
-      backgroundColor: '#000',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      overflow: 'hidden',
-    }}
-  >
-    {/* No display:none placeholder (and so no loading spinner overlay): an element
-        with no layout box can never intersect the viewport, so it would deadlock
-        loading="lazy" (never shown → never loads → never shown). The black box
-        above is the placeholder. */}
-    <img
-      src={`${rootUrl}/${uuid}-spatial-viz.zarr/thumbnail.png`}
-      alt="Tissue preview"
-      loading="lazy"
-      decoding="async"
-      style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }}
-    />
-  </Box>
-);
+export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({
+  uuid,
+  rootUrl,
+  dataSourceType,
+}) => {
+  // thumbnail.png is optional (a SpatialData store has none until
+  // data/prep_spatialdata.py writes images/thumbnail.png), so a failed load gets
+  // a labeled tile, not a broken-image icon.
+  const [failed, setFailed] = useState(false);
+  const path = dataSourceType === 'spatialData' ? SPATIALDATA_THUMBNAIL_PATH : 'thumbnail.png';
+  const src = `${rootUrl}/${uuid}-spatial-viz.zarr/${path}`;
+  useEffect(() => setFailed(false), [src]);
+  return (
+    <Box
+      sx={{
+        width: '100%',
+        height: 180,
+        backgroundColor: '#000',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+      }}
+    >
+      {/* No display:none placeholder (and so no loading spinner overlay): an element
+          with no layout box can never intersect the viewport, so it would deadlock
+          loading="lazy" (never shown → never loads → never shown). The black box
+          above is the placeholder. */}
+      {failed ? (
+        <Typography variant="body2" sx={{ color: 'grey.500' }}>
+          No preview
+        </Typography>
+      ) : (
+        <img
+          src={src}
+          alt="Tissue preview"
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }}
+        />
+      )}
+    </Box>
+  );
+};
 
 interface MultiTissueLandingPageProps {
   mode: 'light' | 'dark';
@@ -103,6 +125,9 @@ interface MultiTissueLandingPageProps {
   // Called with the pasted bucket URL when the manifest fails to load and the
   // user submits the embedded prompt.
   onBucketUrlSubmit: (url: string) => void;
+  // Present only while rootUrl is a connected bucket (not this deployment's own
+  // origin); drops the remembered bucket so local data is used again.
+  onUseLocalData?: () => void;
   // Set when a user-submitted bucket URL itself failed (bad format, unreachable,
   // no manifest at that location, CORS). null otherwise.
   bucketUrlError: string | null;
@@ -240,7 +265,7 @@ const TissueCard = memo<TissueCardProps>(({ uuid, tissue, rootUrl, onSelect }) =
       boxShadow: 3,
     }}
   >
-    <TissueThumbnail uuid={uuid} rootUrl={rootUrl} />
+    <TissueThumbnail uuid={uuid} rootUrl={rootUrl} dataSourceType={tissue.dataSourceType} />
 
     <CardContent sx={{ flexGrow: 1 }}>
       <Typography variant="h5" component="div" gutterBottom>
@@ -286,6 +311,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   shareBase,
   rootUrl,
   onBucketUrlSubmit,
+  onUseLocalData,
   bucketUrlError,
   manifestFetchError,
   bucketPromptRequestToken,
@@ -737,7 +763,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                     size="small"
                     aria-label="Copy a shareable link to this view"
                   >
-                    <Icon icon="material-symbols:link-2" width={22} height={22} />
+                    <Icon icon="material-symbols-light:link-2" width={22} height={22} />
                   </IconButton>
                 </Tooltip>
                 <Tooltip enterDelay={250} title="Delete this saved view" arrow>
@@ -807,7 +833,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         }}
       >
         <Box component="h1" sx={visuallyHidden}>
-          Spatial data explorer — select a tissue
+          SpaceLab — select a tissue
         </Box>
 
         {/* Ambient blurred background behind the "connect to a data source"
@@ -819,11 +845,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               position: 'absolute',
               zIndex: -1,
               inset: '-90%',
-              backgroundImage: 'url(blurred-bg.png)',
+              backgroundImage: 'url(blurred-bg.jpg)',
               backgroundSize: 'cover',
               backgroundPosition: 'center',
               filter: 'blur(6px)',
-              opacity: mode === 'dark' ? 0.8 : 0.8,
+              opacity: mode === 'dark' ? 1 : 1,
               animation: `${slowPan} 60s ease-in-out infinite`,
               '@media (prefers-reduced-motion: reduce)': {
                 animation: 'none',
@@ -915,7 +941,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                     the count is advertised here. */}
                 <Badge badgeContent={activeFilterCount} color="primary">
                   <Icon
-                    icon="material-symbols-light:filter-alt-outline"
+                    icon="material-symbols-light:filter-list-rounded"
                     width={isPhone ? 20 : 24}
                     height={isPhone ? 20 : 24}
                   />
@@ -1038,7 +1064,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               >
                 Read the{' '}
                 <Link
-                  href="https://github.com/aifimmunology/spatial-data-explorer#quick-start"
+                  href={`${DOCS_URL}getting-started.html`}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -1113,6 +1139,16 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
                   {bucketUrlError}
                 </Typography>
+              )}
+              {onUseLocalData && (
+                <Box sx={{ mt: 2, textAlign: 'center' }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    Connected to {rootUrl}
+                  </Typography>
+                  <Button size="small" onClick={onUseLocalData}>
+                    Use this deployment's data instead
+                  </Button>
+                </Box>
               )}
             </Card>
           ) : !availableTissues ? (

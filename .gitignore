@@ -23,9 +23,16 @@ __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
 .venv/
+*.egg-info/
 
 # Personal Claude Code settings (per-clone)
 .claude/settings.local.json
 
 # Sphinx docs build
 docs/_build/
+
+# PyPI package build output (frontend copied in by py/build.sh)
+py/src/spacelab/static/
+py/src/spacelab/prep_spatialdata.py
+py/dist/
+py/LICENSE

@@ -1,0 +1,60 @@
+name: PyPI
+
+# Builds the frontend, bundles it into the `spacelab` wheel, and publishes it via
+# PyPI trusted publishing (OIDC, no tokens). Called by release.yml on a version
+# bump; run manually to rehearse against TestPyPI.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Index to publish to
+        type: choice
+        options: [testpypi, pypi]
+        default: testpypi
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: astral-sh/setup-uv@v6
+      - name: Check versions match
+        run: |
+          js=$(jq -r .version package.json)
+          for f in py/pyproject.toml pyproject.toml; do
+            v=$(grep -m1 '^version' "$f" | cut -d'"' -f2)
+            [ "$js" = "$v" ] || { echo "package.json $js != $f $v"; exit 1; }
+          done
+      - run: py/build.sh
+      - name: Smoke-test the wheel
+        run: |
+          mkdir -p /tmp/data && echo '{}' > /tmp/data/tissue-set-manifest.json
+          uvx --from py/dist/*.whl spacelab /tmp/data --port 3100 --no-browser &
+          for i in $(seq 20); do curl -sf localhost:3100/health && break; sleep 0.5; done
+          curl -sf localhost:3100/ | grep -q '<div id="root"'
+          curl -sf localhost:3100/tissue-set-manifest.json
+          # SpatialData parquet reads need byte ranges, not the whole file.
+          curl -sf -r 0-0 -o /dev/null -w '%{http_code}' localhost:3100/tissue-set-manifest.json | grep -q 206
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: py/dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target || 'pypi' }}
+    permissions:
+      id-token: write   # trusted publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: ${{ (inputs.target || 'pypi') == 'testpypi' && 'https://test.pypi.org/legacy/' || 'https://upload.pypi.org/legacy/' }}
+          skip-existing: true   # a retried release re-uploads nothing already published

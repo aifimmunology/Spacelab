@@ -33,6 +33,8 @@ jobs:
         run: |
           mkdir -p /tmp/data && echo '{}' > /tmp/data/tissue-set-manifest.json
           uvx --from py/dist/*.whl spacelab /tmp/data --port 3100 --no-browser &
+          # A live uvx holds the uv cache lock, which stalls setup-uv's post-job cache prune.
+          trap 'kill $!; wait $! 2>/dev/null || true' EXIT
           for i in $(seq 20); do curl -sf localhost:3100/health && break; sleep 0.5; done
           curl -sf localhost:3100/ | grep -q '<div id="root"'
           curl -sf localhost:3100/tissue-set-manifest.json

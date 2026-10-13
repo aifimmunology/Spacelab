@@ -4,7 +4,7 @@ export const APP_VERSION = '0.25.0';
 
 // GitHub Pages redeploys the docs on every push to main (docs.yml), so this always
 // shows the latest docs. Update it if the repo is renamed.
-export const DOCS_URL = 'https://aifimmunology.github.io/spatial-data-explorer/';
+export const DOCS_URL = 'https://aifimmunology.github.io/spacelab/';
 
 // ui
 export const ICON_HEIGHT: number = 25;
@@ -18,10 +18,10 @@ export const HEADER_HEIGHT = 55; // affects header height and vertical side menu
 export const ROOT_URL =
   typeof window !== 'undefined'
     ? window.location.protocol +
-      '//' +
-      window.location.hostname +
-      (window.location.port ? `:${window.location.port}` : '') +
-      window.location.pathname.replace(/\/+$/, '')
+    '//' +
+    window.location.hostname +
+    (window.location.port ? `:${window.location.port}` : '') +
+    window.location.pathname.replace(/\/+$/, '')
     : '';
 export const IMAGE_URL = 'http://localhost:8000/LuCa-7color_Scan.ome.tif';
 export const H5AD_PATH = 'xenium_TIS02790-001_adata_scvi_cellcharter.h5ad';

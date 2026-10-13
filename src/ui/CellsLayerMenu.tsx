@@ -37,14 +37,12 @@ interface ViewCellPolygonsAsToggleProps {
   cellsMenuAlignment: string;
   setCellsMenuAlignment?: SetState<string>;
   handleCellsMenuTypeChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
-  disabled?: boolean;
 }
 
 // Solid / outline toggle for the cell polygons.
 function ViewCellPolygonsAsToggle({
   cellsMenuAlignment,
   handleCellsMenuTypeChange,
-  disabled = false,
 }: ViewCellPolygonsAsToggleProps) {
   return (
     <Box>
@@ -57,17 +55,11 @@ function ViewCellPolygonsAsToggle({
           onChange={handleCellsMenuTypeChange}
           aria-label="Platform"
           size="small"
-          disabled={disabled}
         >
           <ToggleButton value="solid">Solid</ToggleButton>
           <ToggleButton value="outline">Outline</ToggleButton>
         </ToggleButtonGroup>
       </Box>
-      {disabled && (
-        <Typography variant="caption" sx={{ display: 'block', mt: 1, opacity: 0.7 }}>
-          GeoJSON segmentations are always drawn filled, with outlines once zoomed in.
-        </Typography>
-      )}
 
       {cellsMenuAlignment === 'solid' ? (
         <Box sx={{ mt: 2, width: 300 }}></Box>
@@ -610,9 +602,6 @@ interface CellsLayerSettingsProps {
     value: string | null,
   ) => void;
   nCells: number;
-  // A GeoJSON segmentation is selected: it has its own fixed fill/outline rules
-  // and no resolution levels.
-  geojsonActive: boolean;
 }
 
 // ---- Cells settings panel (opacity, solid/outline, resolution) ----
@@ -627,7 +616,6 @@ export function CellsLayerSettings({
   polygonResolutionMode,
   handlePolygonResolutionChange,
   nCells,
-  geojsonActive,
 }: CellsLayerSettingsProps) {
   return (
     <Box sx={{ p: 1 }}>
@@ -649,10 +637,9 @@ export function CellsLayerSettings({
         cellsMenuAlignment={cellsMenuAlignment}
         setCellsMenuAlignment={setCellsMenuAlignment}
         handleCellsMenuTypeChange={handleCellsMenuTypeChange}
-        disabled={geojsonActive}
       />
 
-      {(cellsMenuAlignment === 'outline' || geojsonActive) && (
+      {cellsMenuAlignment === 'outline' && (
         <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
           <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Line width</Typography>
           <Slider
@@ -676,7 +663,6 @@ export function CellsLayerSettings({
           exclusive
           onChange={handlePolygonResolutionChange}
           size="small"
-          disabled={geojsonActive}
         >
           <ToggleButton value="auto">Auto</ToggleButton>
           <ToggleButton value="low">Low</ToggleButton>
@@ -685,7 +671,7 @@ export function CellsLayerSettings({
         </ToggleButtonGroup>
       </Box>
 
-      {!geojsonActive && polygonResolutionMode === 'high' && nCells > 500_000 && (
+      {polygonResolutionMode === 'high' && nCells > 500_000 && (
         <Alert severity="warning" sx={{ mt: 2 }}>
           High resolution pinned over 500,000 cells renders every vertex at once and will incur
           significant performance costs. Auto keeps the same detail when zoomed in while drawing

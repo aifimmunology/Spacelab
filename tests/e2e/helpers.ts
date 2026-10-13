@@ -10,7 +10,7 @@ export const SPLEEN = 'Synthetic Spleen'; // scverse SpatialData store
 
 // The fixture's manifest "segmentations" entry (tests/fixtures/generate_fixture.py)
 // and the name the tissue's own outlines are listed under.
-export const GEOJSON_SEGMENTATION = 'GeoJSON segmentation';
+export const ALT_SEGMENTATION = 'Alternative segmentation';
 export const DEFAULT_SEGMENTATION = 'Xenium segmentations';
 export const CELL_TYPES = ['T cell', 'B cell', 'Macrophage'];
 

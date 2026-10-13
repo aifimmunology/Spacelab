@@ -107,7 +107,7 @@ The e2e suite runs against a deterministic synthetic dataset generated into
 `tests/fixtures/synthetic-data/` (not committed). It holds one tissue per format
 the app reads: "Synthetic Tonsil" in the allen (`*-spatial-viz.zarr`) format and
 "Synthetic Spleen" as a scverse SpatialData store, written by the real
-`spatialdata` library. Both carry a GeoJSON alternative segmentation as well as
+`spatialdata` library. Both carry a flat alternative segmentation as well as
 their own outlines. Its on-disk contract is documented in
 `tests/fixtures/FIXTURE_CONTRACT.md`, and it is generated with `bun run fixture`
 (`uv run --group dev python tests/fixtures/generate_fixture.py`; needs `uv` on
@@ -126,10 +126,6 @@ bun run fixture
 bun run build
 bunx playwright test   # first time: bunx playwright install chromium
 ```
-
-For a large demo, `scripts/generate_mock_geojson_demo.py` writes a 1M-cell
-tissue whose default outlines and GeoJSON segmentation hold the same polygons
-(see {doc}`manifest`).
 
 ## Building these docs
 

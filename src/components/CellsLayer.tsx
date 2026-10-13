@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { SolidPolygonLayer, PathLayer, GeoJsonLayer } from '@deck.gl/layers';
+import { SolidPolygonLayer, PathLayer } from '@deck.gl/layers';
 
 import type {
   CellAnnotationsColorMapType,
@@ -15,8 +15,6 @@ import type {
   SegmentationOption,
   ZarrGroupSource,
 } from '../config/types';
-import type { Affine2D } from '../utils/affine';
-import { invert, unitScale } from '../spatialdata/transforms';
 import {
   allenCellsSource,
   allenSegmentationsSource,
@@ -61,56 +59,9 @@ import { getPolygonTooltip } from '../utils/tooltips';
 import { CellsLayerMenu, CellsLayerSettings } from '../ui/CellsLayerMenu';
 import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
 
-// On-screen cell size (px) at which a GeoJSON segmentation switches to in-view
-// polygons with outlines — the standard layer's full-resolution threshold.
-// GeoJSON is always drawn this way; the "View cells as" setting doesn't apply.
-const GEOJSON_ZOOMED_IN_PX = POLYGON_AUTO_RESOLUTION_PX.high;
-
-// Color of a segmentation drawn without annotations: nothing selected, or its
-// polygon count doesn't match the cell table. Same as the "All cells" category.
+// Color of a segmentation drawn without annotations: its polygon count doesn't
+// match the cell table. Same as the "All cells" category.
 const SINGLE_SEGMENTATION_COLOR = ANNOTATION_COLORS[0];
-
-// Element -> image-pixel affine as a deck.gl modelMatrix (column-major 4x4).
-const affineToModelMatrix = (t: Affine2D) =>
-  // biome-ignore format: column-major 4x4
-  [
-    t.a, t.c, 0, 0,
-    t.b, t.d, 0, 0,
-    0, 0, 1, 0,
-    t.tx, t.ty, 0, 1,
-  ];
-
-// World-space rect -> the bbox of its corners in the element's own coordinates.
-const boundsToElement = (
-  b: [number, number, number, number],
-  toWorld: Affine2D,
-): [number, number, number, number] => {
-  const inv = invert(toWorld);
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (const [x, y] of [
-    [b[0], b[1]],
-    [b[2], b[1]],
-    [b[0], b[3]],
-    [b[2], b[3]],
-  ]) {
-    xs.push(inv.a * x + inv.b * y + inv.tx);
-    ys.push(inv.c * x + inv.d * y + inv.ty);
-  }
-  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-};
-
-// How many GeoJSON segmentations stay loaded, the active one included. At 1M
-// polygons each costs ~250 MB of binary plus the worker's parsed features.
-const GEOJSON_CACHE_ENTRIES = 2;
-
-interface GeojsonFull {
-  binary: any; // loaders.gl BinaryFeatureCollection, every polygon
-  nPolygons: number;
-  meanExtent: number; // mean bbox extent, in the GeoJSON's own units
-}
-
-const isGeoJsonPath = (path: string) => /\.geojson$/i.test(path);
 
 // Manifest "segmentations": [{ label, path }]; malformed entries are dropped.
 const parseSegmentations = (raw: unknown): SegmentationOption[] =>
@@ -277,19 +228,20 @@ export const useCellsLayer = (
 
   // --- Segmentation choice ---
   // The manifest's "segmentations" (set by the manifest read below) are
-  // alternatives to the default outlines: a flat vertex array, drawn through the
-  // same polygon worker, or a GeoJSON file, drawn by GeoJsonLayer. null = default.
+  // alternatives to the default outlines: zarr groups holding a flat vertex
+  // array (see scripts/geojson_to_flat_zarr.py), drawn through the same polygon
+  // worker. null = default.
   const [segmentations, setSegmentations] = useState<SegmentationOption[]>([]);
+  // Which tissue `segmentations` was read for. Polygon downloads wait on it, so a
+  // shared view naming an alternative segmentation never first fetches the
+  // default outlines (~200 MB at 1M cells) only to switch away from them.
+  const [segmentationsUuid, setSegmentationsUuid] = useState<string | null>(null);
+  const segmentationsResolved = !!selectedDatasetUUID && segmentationsUuid === selectedDatasetUUID;
   const [segmentationPath, setSegmentationPath] = usePerDatasetState<string | null>(
     selectedDatasetUUID,
     null,
   );
   const selectedSegmentation = segmentations.find((s) => s.path === segmentationPath) ?? null;
-  const segmentationKind: 'Xenium segmentations' | 'flat' | 'geojson' = !selectedSegmentation
-    ? 'Xenium segmentations'
-    : isGeoJsonPath(selectedSegmentation.path)
-      ? 'geojson'
-      : 'flat';
 
   // Where alternative segmentations live, and their transform to image pixels:
   // cells/uns/ for allen, the cells' shapes element for SpatialData.
@@ -333,9 +285,6 @@ export const useCellsLayer = (
 
   // The polygon worker's cache key: a tissue AND the segmentation drawn from it,
   // so switching segmentation invalidates geometry exactly like switching tissue.
-  // Keyed on GeoJSON choices too, though the worker never draws them: coming back
-  // to the default re-activates it, which drops the worker's groups, and only a
-  // key change makes this side resend them.
   const geomKey = selectedDatasetUUID
     ? `${selectedDatasetUUID}|${selectedSegmentation?.path ?? ''}`
     : null;
@@ -346,24 +295,24 @@ export const useCellsLayer = (
   // Cleared again once that geometry is INIT'd, so a later switch back to it
   // asks the cache instead of re-enabling (and so refetching from) its loader.
   const [fetchKey, setFetchKey] = useState<string | null>(null);
-  const shouldFetch = imageReady && !!geomKey && fetchKey === geomKey;
+  const shouldFetch = imageReady && segmentationsResolved && !!geomKey && fetchKey === geomKey;
 
   // Only the selected segmentation's loader runs.
   const zarrPolygons = usePolygonData(
     cellsZarr,
     cellsZarr ? selectedDatasetUUID : null,
-    shouldFetch && segmentationKind === 'Xenium segmentations',
+    shouldFetch && !selectedSegmentation,
   );
   const parquetPolygons = useSpatialDataPolygonData(
     rootUrl,
     usesShapesParquet && sidecars.resolved ? selectedDatasetUUID : null,
-    shouldFetch && segmentationKind === 'Xenium segmentations',
+    shouldFetch && !selectedSegmentation,
     spatialDataElements,
   );
   const flatSegmentationPolygons = usePolygonData(
-    segmentationKind === 'flat' ? segmentationSource : null,
+    segmentationSource,
     selectedDatasetUUID,
-    shouldFetch && segmentationKind === 'flat',
+    shouldFetch && !!selectedSegmentation,
     'polygon_vertices',
   );
   const {
@@ -372,7 +321,7 @@ export const useCellsLayer = (
     releasePolygonCoords,
     loading: polygonFetching,
     error: polygonError,
-  } = segmentationKind === 'flat'
+  } = selectedSegmentation
     ? flatSegmentationPolygons
     : usesShapesParquet
       ? parquetPolygons
@@ -425,12 +374,14 @@ export const useCellsLayer = (
           Array.isArray(keep) ? keep.filter((c: unknown) => typeof c === 'string') : null,
         );
         setSegmentations(parseSegmentations(entry?.segmentations));
+        setSegmentationsUuid(selectedDatasetUUID);
       })
       .catch(() => {
         if (!cancelled) {
           setCustomColors({});
           setObsColumnsToKeep(null);
           setSegmentations([]);
+          setSegmentationsUuid(selectedDatasetUUID);
         }
       });
     return () => {
@@ -943,6 +894,26 @@ export const useCellsLayer = (
     setCellColorOverrides,
   ]);
 
+  // Shared-view restore: the selected segmentation. Set as soon as the tissue is
+  // known, before the manifest's list arrives, so the first geometry fetch is
+  // already the shared one; a path the manifest no longer lists is dropped.
+  const segmentationRestoredRef = useRef(false);
+  const segmentationCheckedRef = useRef(false);
+  useEffect(() => {
+    if (!parsedCellsShare?.segmentation || segmentationRestoredRef.current || !selectedDatasetUUID)
+      return;
+    segmentationRestoredRef.current = true;
+    setSegmentationPath(parsedCellsShare.segmentation);
+  }, [parsedCellsShare, selectedDatasetUUID, setSegmentationPath]);
+  useEffect(() => {
+    const path = parsedCellsShare?.segmentation;
+    if (!path || segmentationCheckedRef.current || !segmentationsResolved) return;
+    segmentationCheckedRef.current = true;
+    if (segmentations.some((s) => s.path === path)) return;
+    setSegmentationPath(null);
+    setShareDropped((prev) => (prev.includes(path) ? prev : [...prev, path]));
+  }, [parsedCellsShare, segmentationsResolved, segmentations, setSegmentationPath]);
+
   // Resets the active cell-annotation coloring back to "None" (all cells).
   const clearCellAnnotations = useCallback(() => {
     setCellsDataState((prev) => ({
@@ -983,6 +954,7 @@ export const useCellsLayer = (
       renderAs: cellsMenuAlignment,
       resolution: polygonResolutionMode,
       ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
+      ...(selectedSegmentation ? { segmentation: selectedSegmentation.path } : {}),
     }),
     [
       cellsDataState.cellAnnotationsSelection,
@@ -993,6 +965,7 @@ export const useCellsLayer = (
       cellsMenuAlignment,
       polygonResolutionMode,
       cellColorOverrides,
+      selectedSegmentation,
     ],
   );
   const shareSlice: ShareSlice = useMemo(
@@ -1080,12 +1053,11 @@ export const useCellsLayer = (
 
   // --- Polygon worker: reuse the geometry if it is still cached ---
   // INIT_DONE (cached) or NOT_CACHED (download it; see fetchKey) comes back.
-  // GeoJSON segmentations never go through this worker.
   useEffect(() => {
     const worker = polygonWorkerRef.current;
-    if (!worker || !geomKey || segmentationKind === 'geojson') return;
+    if (!worker || !geomKey) return;
     worker.postMessage({ type: 'ACTIVATE', uuid: geomKey });
-  }, [geomKey, segmentationKind]);
+  }, [geomKey]);
 
   // --- Polygon worker: hand it this dataset's geometry, once ---
   // All vertices for all cells are still downloaded and sent in full; what
@@ -1192,10 +1164,7 @@ export const useCellsLayer = (
   // The default outlines are never checked: they color by index exactly as they
   // always have, so legacy data renders unchanged.
   const flatPolygonsMismatch =
-    segmentationKind === 'flat' &&
-    geomReady &&
-    annotationLength !== null &&
-    nCells !== annotationLength;
+    !!selectedSegmentation && geomReady && annotationLength !== null && nCells !== annotationLength;
   const groupsPayload = useMemo<Record<number, number[]> | 'all' | null>(() => {
     if (flatPolygonsMismatch || cellsDataState.annotationType === 'continuous') return 'all';
     const codes = cellsDataState.cellAnnotationsCodes;
@@ -1333,330 +1302,22 @@ export const useCellsLayer = (
   const flattenOutlineToFill = polygonResolutionMode === 'auto' && cullState?.level === 'low';
   const drawFilled = cellsMenuAlignment === 'solid' || flattenOutlineToFill;
 
-  // --- GeoJSON segmentation ---
-  // Converted to binary (loaders.gl geojsonToBinary) in a worker and drawn by
-  // GeoJsonLayer instead of the polygon worker's layers. Zoomed out: every
-  // polygon, fill only. Zoomed in: only the polygons in the (padded) view,
-  // rebuilt by the worker as the camera moves, with outlines.
-  const geojsonWorkerRef = useRef<Worker | null>(null);
-  const geojsonRequestRef = useRef<{ id: number; bounds: [number, number, number, number] | null }>(
-    { id: 0, bounds: null },
-  );
-  const geojsonZoomedInRef = useRef(false);
-  const [geojsonFull, setGeojsonFull] = useState<GeojsonFull | null>(null);
-  const [geojsonView, setGeojsonView] = useState<{ binary: any; cellIndex: Uint32Array } | null>(
-    null,
-  );
-  const [geojsonZoomedIn, setGeojsonZoomedIn] = useState(false);
-  const [geojsonError, setGeojsonError] = useState<string>();
-  const geojsonUrl = segmentationKind === 'geojson' ? segmentationSource?.url : undefined;
-  const geojsonToWorld = segmentationKind === 'geojson' ? segmentationSource?.toWorld : undefined;
-  // Loaded GeoJSON segmentations outlive a switch away, keyed by URL, so
-  // switching back skips the download and parse: the converter worker (which
-  // keeps the parsed features for in-view rebuilds) plus the full binary. A
-  // worker still loading keeps filling its entry in the background.
-  const geojsonCacheRef = useRef(
-    new Map<string, { worker: Worker; full: GeojsonFull | null; error?: string }>(),
-  );
-  const geojsonActiveUrlRef = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    setGeojsonView(null);
-    setGeojsonZoomedIn(false);
-    geojsonZoomedInRef.current = false;
-    geojsonRequestRef.current = { id: 0, bounds: null };
-    geojsonActiveUrlRef.current = geojsonUrl;
-    const cache = geojsonCacheRef.current;
-    const cached = geojsonUrl ? cache.get(geojsonUrl) : undefined;
-    if (!geojsonUrl || !imageReady || cached) {
-      setGeojsonFull(cached?.full ?? null);
-      setGeojsonError(cached?.error);
-      geojsonWorkerRef.current = cached?.worker ?? null;
-      if (geojsonUrl && cached) {
-        cache.delete(geojsonUrl); // re-insert: Map order doubles as LRU order
-        cache.set(geojsonUrl, cached);
-      }
-      return;
-    }
-
-    setGeojsonFull(null);
-    setGeojsonError(undefined);
-    const url = geojsonUrl;
-    const worker = new Worker(new URL('../workers/geojsonBinary.worker.ts', import.meta.url), {
-      type: 'module',
-    });
-    const entry: { worker: Worker; full: GeojsonFull | null; error?: string } = {
-      worker,
-      full: null,
-    };
-    worker.onmessage = (e) => {
-      const msg = e.data;
-      const active = geojsonActiveUrlRef.current === url;
-      if (msg.type === 'LOADED') {
-        console.info(
-          `GeoJSON segmentation: ${msg.nPolygons} polygons -> binary in ${msg.ms.toFixed(0)} ms`,
-        );
-        entry.full = { binary: msg.binary, nPolygons: msg.nPolygons, meanExtent: msg.meanExtent };
-        if (active) setGeojsonFull(entry.full);
-      } else if (msg.type === 'VIEW') {
-        if (!active || msg.requestId !== geojsonRequestRef.current.id) return; // superseded
-        setGeojsonView({ binary: msg.binary, cellIndex: msg.cellIndex });
-      } else {
-        console.error('GeoJSON segmentation worker:', msg.message);
-        if (active) setGeojsonError(msg.message);
-        // Not cached: picking it again retries the download.
-        worker.terminate();
-        if (cache.get(url) === entry) cache.delete(url);
-      }
-    };
-    worker.postMessage({ type: 'LOAD', url });
-    cache.set(url, entry);
-    geojsonWorkerRef.current = worker;
-    for (const [key, old] of cache) {
-      if (cache.size <= GEOJSON_CACHE_ENTRIES) break;
-      if (key === url) continue;
-      old.worker.terminate();
-      cache.delete(key);
-    }
-  }, [geojsonUrl, imageReady]);
-  useEffect(() => {
-    const cache = geojsonCacheRef.current;
-    return () => {
-      for (const { worker } of cache.values()) worker.terminate();
-      cache.clear();
-    };
-  }, []);
-
-  // Debounced like the standard cull: on settle, decide zoomed in/out from the
-  // on-screen cell size, and when zoomed in request a new in-view binary only
-  // once the viewport leaves the padded rect last requested.
-  useEffect(() => {
-    if (!geojsonFull || !geojsonToWorld) return;
-    const timer = window.setTimeout(() => {
-      const zoom = viewZoomScalar(viewStateDetail);
-      const cellPx =
-        zoom === null ? 0 : geojsonFull.meanExtent * unitScale(geojsonToWorld) * 2 ** zoom;
-      // Sticky like autoPolygonResolution, so zooming near the threshold doesn't flip-flop.
-      const threshold = geojsonZoomedInRef.current
-        ? GEOJSON_ZOOMED_IN_PX * POLYGON_AUTO_RESOLUTION_HYSTERESIS
-        : GEOJSON_ZOOMED_IN_PX;
-      const zoomedIn = cellPx >= threshold;
-      geojsonZoomedInRef.current = zoomedIn;
-      setGeojsonZoomedIn(zoomedIn);
-      if (!zoomedIn) return;
-
-      const view = viewportWorldBounds(viewStateDetail, window.innerWidth, window.innerHeight);
-      const worker = geojsonWorkerRef.current;
-      if (!view || !worker) return;
-      const last = geojsonRequestRef.current.bounds;
-      if (last && boundsContain(last, view)) return;
-      const bounds = padBounds(view, POLYGON_CULL_PADDING);
-      const id = geojsonRequestRef.current.id + 1;
-      geojsonRequestRef.current = { id, bounds };
-      worker.postMessage({
-        type: 'VIEW',
-        requestId: id,
-        bounds: boundsToElement(bounds, geojsonToWorld),
-      });
-    }, POLYGON_CULL_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [geojsonFull, geojsonToWorld, viewStateDetail, resizeTick]);
-
-  const geojsonPolygonsMismatch =
-    !!geojsonFull && annotationLength !== null && geojsonFull.nPolygons !== annotationLength;
-
-  // RGBA per polygon, by the same rules as the polygon worker's layers: polygon
-  // i is cell i of the table. Hidden categories get alpha 0.
-  const geojsonCellColors = useMemo(() => {
-    if (!geojsonFull) return null;
-    const n = geojsonFull.nPolygons;
-    const out = new Uint8Array(n * 4);
-    const fillAll = ([r, g, b]: readonly number[]) => {
-      for (let i = 0; i < n; i++) out.set([r, g, b, 255], i * 4);
-    };
-    const fromPacked = (rgb: Uint8Array) => {
-      for (let i = 0; i < n; i++) {
-        const o = i * 3;
-        if (o + 2 < rgb.length) out.set([rgb[o], rgb[o + 1], rgb[o + 2], 255], i * 4);
-        else out.set([128, 128, 128, 255], i * 4);
-      }
-    };
-
-    if (geojsonPolygonsMismatch) fillAll(SINGLE_SEGMENTATION_COLOR);
-    else if (expressionActive) {
-      if (expressionColors) fromPacked(expressionColors);
-      else fillAll([128, 128, 128]); // per-cell values still loading
-    } else if (
-      cellsDataState.cellAnnotationsSelection &&
-      cellsDataState.annotationType === 'continuous' &&
-      continuousCellColors
-    ) {
-      fromPacked(continuousCellColors);
-    } else if (
-      cellsDataState.cellAnnotationsSelection &&
-      Object.keys(cellsDataState.cellAnnotationsCodes).length > 0
-    ) {
-      for (const key in cellsDataState.cellAnnotationsCodes) {
-        const ord = parseInt(key, 10);
-        const category = cellsDataState.cellAnnotationsCats[ord];
-        const [r, g, b] = cellColorOverrides[category] ||
-          cellAnnotationsColorMap[category] || [128, 128, 128];
-        const a = layerVisibility[ord] === false ? 0 : 255;
-        for (const cell of cellsDataState.cellAnnotationsCodes[key]) {
-          if (cell < n) out.set([r, g, b, a], cell * 4);
-        }
-      }
-    } else fillAll(SINGLE_SEGMENTATION_COLOR);
-    return out;
-  }, [
-    geojsonFull,
-    geojsonPolygonsMismatch,
-    expressionActive,
-    expressionColors,
-    continuousCellColors,
-    cellsDataState.cellAnnotationsSelection,
-    cellsDataState.annotationType,
-    cellsDataState.cellAnnotationsCodes,
-    cellsDataState.cellAnnotationsCats,
-    cellColorOverrides,
-    cellAnnotationsColorMap,
-    layerVisibility,
-  ]);
-
-  // An annotation change raises the "Loading cells" spinner and the polygon
-  // worker's grouped build lowers it, but a GeoJSON segmentation never goes
-  // through that worker: its build is done once the per-cell colors exist.
-  useEffect(() => {
-    if (segmentationKind === 'geojson' && geojsonCellColors) {
-      setIsLoadingPolygonAnnotations(false);
-    }
-  }, [segmentationKind, geojsonCellColors]);
-
-  // Per-vertex color attributes (GeoJsonLayer spreads polygons.attributes into
-  // both its fill and outline sublayers). `featureIds` index the binary's own
-  // features, so the in-view subset maps back to cells through cellIndex.
-  // Outlines are white, faded out with their cell (hidden categories vanish).
-  const colorGeojson = useCallback(
-    (binary: any, cellIndex: Uint32Array | null, cellColors: Uint8Array) => {
-      const p = binary.polygons;
-      const fid = p.featureIds.value;
-      const fill = new Uint8Array(fid.length * 4);
-      const line = new Uint8Array(fid.length * 4);
-      for (let v = 0; v < fid.length; v++) {
-        const o = (cellIndex ? cellIndex[fid[v]] : fid[v]) * 4;
-        const d = v * 4;
-        fill[d] = cellColors[o];
-        fill[d + 1] = cellColors[o + 1];
-        fill[d + 2] = cellColors[o + 2];
-        fill[d + 3] = cellColors[o + 3];
-        line[d] = 255;
-        line[d + 1] = 255;
-        line[d + 2] = 255;
-        line[d + 3] = cellColors[o + 3];
-      }
-      return {
-        ...binary,
-        polygons: {
-          ...p,
-          attributes: {
-            ...p.attributes,
-            getFillColor: { value: fill, size: 4, normalized: true },
-            getColor: { value: line, size: 4, normalized: true },
-          },
-        },
-      };
-    },
-    [],
-  );
-  const geojsonFullColored = useMemo(
-    () =>
-      geojsonFull && geojsonCellColors
-        ? colorGeojson(geojsonFull.binary, null, geojsonCellColors)
-        : null,
-    [geojsonFull, geojsonCellColors, colorGeojson],
-  );
-  const geojsonViewColored = useMemo(
-    () =>
-      geojsonView && geojsonCellColors
-        ? colorGeojson(geojsonView.binary, geojsonView.cellIndex, geojsonCellColors)
-        : null,
-    [geojsonView, geojsonCellColors, colorGeojson],
-  );
-  const geojsonModelMatrix = useMemo(
-    () => (geojsonToWorld ? affineToModelMatrix(geojsonToWorld) : null),
-    [geojsonToWorld],
-  );
-
-  const geojsonLayers = useMemo(() => {
-    if (!geojsonFullColored || !geojsonModelMatrix || !selectedDatasetUUID || !cellsLayerVisible)
-      return [];
-    const common = {
-      // deck.gl's typings want a math.gl Matrix4; a plain 16-array works at runtime.
-      modelMatrix: geojsonModelMatrix as any,
-      opacity: polygonOpacity,
-      lineWidthUnits: 'pixels' as const,
-      getLineWidth: polygonLineWidth,
-    };
-    // Until the first in-view binary lands, the full fill stands in for it.
-    const showView = geojsonZoomedIn && !!geojsonViewColored;
-    // Two layers rather than swapping data on one, so going back to zoomed out
-    // reuses the full set already on the GPU instead of re-uploading it.
-    const layers: GeoJsonLayer[] = [
-      new GeoJsonLayer({
-        ...common,
-        id: `geojson-cells-all-${selectedDatasetUUID}`,
-        data: geojsonFullColored,
-        filled: true,
-        stroked: false,
-        visible: !showView,
-      }),
-    ];
-    if (geojsonViewColored) {
-      layers.push(
-        new GeoJsonLayer({
-          ...common,
-          id: `geojson-cells-view-${selectedDatasetUUID}`,
-          data: geojsonViewColored,
-          filled: true,
-          stroked: true,
-          visible: showView,
-        }),
-      );
-    }
-    return layers;
-  }, [
-    geojsonFullColored,
-    geojsonViewColored,
-    geojsonModelMatrix,
-    geojsonZoomedIn,
-    selectedDatasetUUID,
-    cellsLayerVisible,
-    polygonOpacity,
-    polygonLineWidth,
-  ]);
-
-  // The selected segmentation's load state and problems, for the menu.
-  const segmentationLoading =
-    segmentationKind === 'geojson'
-      ? !!selectedDatasetUUID && imageReady && !geojsonFull && !geojsonError
-      : cellsGeometryLoading;
-  const segmentationPolygonCount =
-    segmentationKind === 'geojson' ? (geojsonFull?.nPolygons ?? 0) : nCells;
+  // The selected segmentation's load problems, for the menu.
   const segmentationName = selectedSegmentation
     ? `segmentation "${selectedSegmentation.label}"`
     : 'the Xenium segmentations';
-  const segmentationLoadError = segmentationKind === 'geojson' ? geojsonError : polygonError;
   const segmentationAlert: { severity: 'error' | 'warning'; message: string } | null =
-    selectedSegmentation && segmentationLoadError
+    selectedSegmentation && polygonError
       ? {
           severity: 'error',
-          message: `Could not load segmentation "${selectedSegmentation.label}": ${segmentationLoadError}`,
+          message: `Could not load segmentation "${selectedSegmentation.label}": ${polygonError}`,
         }
-      : flatPolygonsMismatch || geojsonPolygonsMismatch
+      : flatPolygonsMismatch
         ? {
             severity: 'warning',
             message:
               `The cell labels (obs) have ${annotationLength?.toLocaleString()} rows, but ` +
-              `${segmentationName} has ${segmentationPolygonCount.toLocaleString()} polygons. ` +
+              `${segmentationName} has ${nCells.toLocaleString()} polygons. ` +
               'Labels can only be matched to polygons when both have the same length and ' +
               'order, so the cells are shown in a single color. Correct the data so the ' +
               'labels and polygons line up.',
@@ -2027,7 +1688,7 @@ export const useCellsLayer = (
       handleCellAnnotationsChange={handleCellAnnotationsChange}
       setBinaryPolygonData={setBinaryPolygonData}
       setIsLoadingPolygonAnnotations={setIsLoadingPolygonAnnotations}
-      cellsGeometryLoading={segmentationLoading}
+      cellsGeometryLoading={cellsGeometryLoading}
       segmentations={segmentations}
       selectedSegmentationPath={selectedSegmentation?.path ?? null}
       onSegmentationChange={setSegmentationPath}
@@ -2063,18 +1724,17 @@ export const useCellsLayer = (
       setPolygonLineWidth={setPolygonLineWidth}
       polygonResolutionMode={polygonResolutionMode}
       handlePolygonResolutionChange={handlePolygonResolutionChange}
-      nCells={segmentationPolygonCount}
-      geojsonActive={segmentationKind === 'geojson'}
+      nCells={nCells}
     />
   );
 
   return {
-    layers: segmentationKind === 'geojson' ? geojsonLayers : polygonLayers,
+    layers: polygonLayers,
     renderControls,
     renderSettings,
     // Background progress, NOT a gate: the tissue page renders without waiting on
     // it. Drives the on-canvas indicator so cells appearing late is legible.
-    cellsGeometryLoading: segmentationLoading,
+    cellsGeometryLoading,
     polygonFetching,
     // Set when the cell-polygon vertex fetch fails; used above to stop
     // cellsGeometryLoading from spinning forever. Not itself alarming — many

@@ -12,10 +12,10 @@ allen format below, and `synthetic-tissue-02` as a SpatialData store (see
 [SpatialData tissues](#spatialdata-tissues)), written by
 `generate_spatialdata_fixture.py` with `spatialdata` 0.7.3 (zarr v3, consolidated
 metadata, points as a directory of parquet parts, no prep sidecars). Both list a
-GeoJSON alternative segmentation in the manifest's `segmentations`:
-`cells/uns/geojson-cells.geojson` and
-`shapes/cell_boundaries/geojson-cells.geojson`, a `GeometryCollection` of closed
-Polygons with 6-12 vertices, one per cell in cell order.
+flat alternative segmentation in the manifest's `segmentations`:
+`cells/uns/alt-cells/` and `shapes/cell_boundaries/alt-cells/`, a zarr v2 group
+of `polygon_vertices` + `polygon_offset` attr holding closed rings with 6-12
+distinct vertices (padded to a fixed stride), one per cell in cell order.
 
 ```
 DATA_DIR/
@@ -50,8 +50,9 @@ annotation dropdown — the only filter on it, for both formats; absent = every 
 column), `customColors` ({col: {continuous, colors}} — RGB triples
 0–255; gradients need ≥2 stops), `segmentations` ([{label, path}] — alternative
 outlines under `cells/uns/<path>` (allen) or the cells' shapes element
-(SpatialData): `*.geojson` = GeoJSON Polygons in cell order, else a zarr group of
-`polygon_vertices` + `polygon_offset` attr; same units as the default outlines).
+(SpatialData): a zarr group of `polygon_vertices` + `polygon_offset` attr, in cell
+order — `scripts/geojson_to_flat_zarr.py` converts a GeoJSON to it; same units as
+the default outlines).
 
 ## Image: `<uuid>-spatial-viz.zarr/0/` (ImageLayer.tsx, dataLoaders.ts useOMEZarrConfig)
 

@@ -69,7 +69,7 @@ bun run fixture   # = uv run --group dev python tests/fixtures/generate_fixture.
 
 It holds one standard tissue (`generate_fixture.py`) and one scverse SpatialData
 tissue (`generate_spatialdata_fixture.py`, run by the first in its own uv
-environment), each with a GeoJSON segmentation. Its on-disk contract is
+environment), each with an alternative segmentation. Its on-disk contract is
 documented in `tests/fixtures/FIXTURE_CONTRACT.md`. If you change what the app
 reads from disk, update the contract and the generators together, and keep
 `tests/python/test_fixture_generator.py` green (it generates the fixture itself

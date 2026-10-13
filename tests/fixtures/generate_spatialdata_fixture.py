@@ -20,9 +20,9 @@ system, so the app's transform handling is exercised. No prep sidecars
 (shapes.zarr, points.zarr) are written: the app reads the parquet directly.
 Two extras sit outside SpatialData's own elements, at paths the app reads:
 
-  images/thumbnail.png                          landing-page card
-  shapes/cell_boundaries/geojson-cells.geojson  GeoJSON alternative segmentation,
-                                                in cell order, in the shapes' um
+  images/thumbnail.png               landing-page card
+  shapes/cell_boundaries/alt-cells/  flat alternative segmentation (zarr v2
+                                     group), in cell order, in the shapes' um
 
 Called by generate_fixture.py; standalone it is
 
@@ -47,7 +47,7 @@ from shapely.geometry import Polygon
 from spatialdata.models import Image2DModel, PointsModel, ShapesModel, TableModel
 from spatialdata.transformations import Identity, Scale
 
-# Shared image/polygon/GeoJSON helpers, so both fixture tissues look alike.
+# Shared image/polygon/segmentation helpers, so both fixture tissues look alike.
 _spec = importlib.util.spec_from_file_location(
     "generate_fixture", Path(__file__).resolve().parent / "generate_fixture.py"
 )
@@ -133,7 +133,7 @@ def build(rng: np.random.Generator, n_cells: int) -> tuple[sd.SpatialData, list]
         points={POINTS: points},
         tables={TABLE: table},
     )
-    return sdata, fx.geojson_rings(rng, centroids)
+    return sdata, fx.alt_segmentation_rings(rng, centroids)
 
 
 def main() -> None:
@@ -146,13 +146,15 @@ def main() -> None:
     rng = np.random.default_rng(args.seed)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # spatialdata/xarray deprecation chatter
-        sdata, geojson = build(rng, args.cells)
+        sdata, alt_rings = build(rng, args.cells)
         if args.out.exists():
             shutil.rmtree(args.out)
         sdata.write(args.out)
 
     fx.write_thumbnail(args.out / "images", rng)
-    fx.write_geojson(args.out / "shapes" / SHAPES / fx.GEOJSON_SEGMENTATION["path"], geojson)
+    fx.write_flat_segmentation(
+        args.out / "shapes" / SHAPES / fx.ALT_SEGMENTATION["path"], alt_rings
+    )
     print(f"Wrote SpatialData store {args.out}")
 
 

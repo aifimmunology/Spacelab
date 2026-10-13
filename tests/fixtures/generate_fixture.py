@@ -13,7 +13,7 @@ DATA_DIR, with one tissue per supported format:
 - synthetic-tissue-02: a scverse SpatialData store, written by
   generate_spatialdata_fixture.py with the real `spatialdata` library.
 
-Both also carry a GeoJSON alternative segmentation (manifest "segmentations"),
+Both also carry a flat alternative segmentation (manifest "segmentations"),
 in cell order, so annotations color it. It is used by the server tests, the
 Playwright e2e suite, and the CI Docker smoke test.
 
@@ -54,8 +54,9 @@ EXTENT_UM = IMG_PX * UM_PER_PX  # ~108.8
 GENES = [f"GENE{chr(ord('A') + i)}" for i in range(20)]
 CELL_TYPES = ["T cell", "B cell", "Macrophage"]
 
-# The GeoJSON alternative segmentation every tissue carries (manifest "segmentations").
-GEOJSON_SEGMENTATION = {"label": "GeoJSON segmentation", "path": "geojson-cells.geojson"}
+# The alternative segmentation every tissue carries (manifest "segmentations"):
+# a zarr group in the layout scripts/geojson_to_flat_zarr.py writes.
+ALT_SEGMENTATION = {"label": "Alternative segmentation", "path": "alt-cells"}
 
 COMPRESSOR = Zlib(level=6)  # decodable by both zarr.js (image) and zarrita
 
@@ -162,7 +163,7 @@ def cell_polygons(rng: np.random.Generator, n_cells: int, n_vertices: int = 25) 
     return flat.ravel(), centroids
 
 
-def geojson_rings(
+def alt_segmentation_rings(
     rng: np.random.Generator, centroids: np.ndarray, min_verts: int = 6, max_verts: int = 12
 ) -> list[list[list[float]]]:
     """One closed ring per cell, in cell order, around the same centroids as the
@@ -181,10 +182,35 @@ def geojson_rings(
     return rings
 
 
-def write_geojson(path: Path, rings: list) -> None:
-    """GeometryCollection of Polygons — the shape Baysor writes."""
-    geometries = [{"type": "Polygon", "coordinates": [ring]} for ring in rings]
-    path.write_text(json.dumps({"type": "GeometryCollection", "geometries": geometries}))
+def write_flat_segmentation(path: Path, rings: list) -> None:
+    """Zarr v2 group of fixed-stride rings: polygon_vertices + a polygon_offset attr.
+
+    Shorter rings are padded with their closing vertex, as geojson_to_flat_zarr.py
+    does. Written by hand (one uncompressed chunk) so it is valid zarr v2 from both
+    this generator's zarr<3 env and the SpatialData generator's zarr>=3 one.
+    """
+    stride = max(len(r) for r in rings)
+    flat = np.array([r + [r[-1]] * (stride - len(r)) for r in rings], dtype="<f4").ravel()
+    path.mkdir(parents=True)
+    (path / ".zgroup").write_text(json.dumps({"zarr_format": 2}))
+    (path / ".zattrs").write_text(json.dumps({"polygon_offset": stride * 2}))
+    arr = path / "polygon_vertices"
+    arr.mkdir()
+    (arr / ".zarray").write_text(
+        json.dumps(
+            {
+                "zarr_format": 2,
+                "shape": [flat.size],
+                "chunks": [flat.size],
+                "dtype": "<f4",
+                "compressor": None,
+                "fill_value": 0.0,
+                "filters": None,
+                "order": "C",
+            }
+        )
+    )
+    (arr / "0").write_bytes(flat.tobytes())
 
 
 def write_cells(root: Path, rng: np.random.Generator, n_cells: int) -> None:
@@ -225,10 +251,10 @@ def write_cells(root: Path, rng: np.random.Generator, n_cells: int) -> None:
     x_mat = rng.poisson(lam=3.0, size=(n_cells, len(GENES))).astype(np.float32)
     grp.create_dataset("X", data=x_mat, dtype="<f4", chunks=(n_cells, 5), compressor=COMPRESSOR)
 
-    # its own RNG, so adding the GeoJSON left every other array of the fixture unchanged
-    write_geojson(
-        root / "cells" / "uns" / GEOJSON_SEGMENTATION["path"],
-        geojson_rings(np.random.default_rng(n_cells), centroids),
+    # its own RNG, so adding it left every other array of the fixture unchanged
+    write_flat_segmentation(
+        root / "cells" / "uns" / ALT_SEGMENTATION["path"],
+        alt_segmentation_rings(np.random.default_rng(n_cells), centroids),
     )
 
     grp.attrs.put(
@@ -379,7 +405,7 @@ def write_tissue(uuid: str, seed: int, n_cells: int, species: str, tissue: str) 
             {"label": "Seed", "value": str(seed)},
         ],
         "obsColumnsToKeep": ["cell_type", "score"],
-        "segmentations": [GEOJSON_SEGMENTATION],
+        "segmentations": [ALT_SEGMENTATION],
     }
 
 
@@ -432,7 +458,7 @@ def main() -> None:
             {"label": "Seed", "value": "202"},
         ],
         "obsColumnsToKeep": ["cell_type", "score"],
-        "segmentations": [GEOJSON_SEGMENTATION],
+        "segmentations": [ALT_SEGMENTATION],
     }
     # exercise the customColors manifest path on one tissue
     manifest["synthetic-tissue-02"]["customColors"] = {

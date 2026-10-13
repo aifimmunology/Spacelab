@@ -419,6 +419,7 @@ export interface CellsShareValue {
   resolution?: PolygonResolution; // polygon resolution level
   lineWidth?: number; // outline line width (pixels), used in outline mode
   colors?: Record<string, [number, number, number]>; // per-celltype color overrides (by name)
+  segmentation?: string; // manifest "segmentations" path; absent = the default outlines
 }
 
 export function parseCellsSlice(value: unknown): CellsShareValue | null {
@@ -444,6 +445,8 @@ export function parseCellsSlice(value: unknown): CellsShareValue | null {
   if (lineWidth !== undefined) out.lineWidth = lineWidth;
   const colors = asColorMap(value.colors);
   if (colors) out.colors = colors;
+  if (typeof value.segmentation === 'string' && value.segmentation.length > 0)
+    out.segmentation = value.segmentation;
   return out;
 }
 

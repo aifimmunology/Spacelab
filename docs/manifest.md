@@ -49,10 +49,10 @@ Example manifest file with various customizations:
     // Allowlist of obs columns in the cell-annotation dropdown. Omit to show all.
     "obsColumnsToKeep": ["label_fine", "zone_consol", "tls_index", "distance_to_tls"],
 
-    // Alternative cell segmentations for the "Segmentation" dropdown.
-    // A .geojson path is read as GeoJSON; anything else as a flat polygon array.
+    // Alternative cell segmentations for the "Segmentation" dropdown, each a
+    // flat polygon-array zarr group (convert GeoJSON with geojson_to_flat_zarr.py).
     "segmentations": [
-      { "label": "Baysor", "path": "baysor-cell-polygons.geojson" },
+      { "label": "Baysor", "path": "baysor-cell-polygons" },
       { "label": "Proseg", "path": "proseg" }
     ],
 
@@ -142,19 +142,18 @@ Example manifest file with various customizations:
 
 ## Alternative segmentations
 
-Each `segmentations` entry points at a file or zarr group stored next to the
-tissue's default outlines:
+Each `segmentations` entry points at a zarr group stored next to the tissue's
+default outlines:
 
 | Format | Location of `path` |
 | --- | --- |
 | allen (`*-spatial-viz.zarr`) | `<uuid>-spatial-viz.zarr/cells/uns/<path>` |
 | SpatialData | `<store>/shapes/<cells shapes element>/<path>`, e.g. `shapes/cell_boundaries/<path>` |
 
-The type comes from the name: a `path` ending in `.geojson` is read as GeoJSON,
-and anything else as a flat polygon array. Both use the **same coordinates as the
-default outlines**: microns for the allen format (the app scales them to image
-pixels), or the shapes element's own coordinate system for SpatialData (the
-element's transform is applied).
+The group is a [flat polygon array](#flat-polygon-array), in the **same
+coordinates as the default outlines**: microns for the allen format (the app
+scales them to image pixels), or the shapes element's own coordinate system for
+SpatialData (the element's transform is applied).
 
 ### Coloring and cell order
 
@@ -172,58 +171,6 @@ has no labels to misalign and is never flagged. The tissue's own **Xenium
 segmentations** are never checked either: they color by index exactly as they always have, so
 existing datasets render unchanged.
 
-### GeoJSON
-
-One `Polygon` per cell, in cell order:
-
-```json
-{
-  "type": "GeometryCollection",
-  "geometries": [
-    { "type": "Polygon", "coordinates": [[[542.5, 589.4], [542.5, 591.4], [543.5, 591.4], [542.5, 589.4]]] },
-    { "type": "Polygon", "coordinates": [[[557.5, 593.4], [563.5, 597.4], [565.5, 597.4], [557.5, 593.4]]] }
-  ]
-}
-```
-
-- The top level is a `GeometryCollection` (`geometries`) or a `FeatureCollection`
-  (`features[].geometry`). Baysor's polygon output (a `GeometryCollection`, like
-  `baysor-cell-polygons.geojson`) loads as-is.
-- Each geometry is a `Polygon`. The first ring is the cell outline; holes are
-  drawn but not required. Rings can have any number of vertices, and the count
-  can vary from cell to cell. Close each ring (last vertex = first), as GeoJSON
-  requires.
-- `MultiPolygon` and `null` geometries are not supported. Give every cell exactly
-  one `Polygon`, so that the polygon count lines up with the obs rows.
-- Extra keys (`"cell": 0`, feature `properties`) are ignored. Only the order is used.
-
-The file is fetched and converted in a web worker (loaders.gl
-`geojsonToBinary`), so it never blocks the page:
-
-- **Zoomed out**, every polygon is drawn as a fill, without outlines.
-- **Zoomed in** (a typical cell covering about 24 px or more on screen), only the
-  polygons in the current view are drawn, with fills and white outlines. They are
-  rebuilt as you pan.
-
-These rules are fixed, so the **View cells as** setting (Solid/Outline) is
-disabled while a GeoJSON segmentation is selected. The line-width slider still
-sets the outline width.
-
-GeoJSON polygons don't show a hover tooltip. As a guide to scale, 1M polygons
-(~11M vertices, a 264 MB file) load in about 5 s.
-
-Some hosts (reverse proxies in front of a bucket) refuse to serve a single file this
-large. Convert it to the flat polygon array below, which is chunked and so unaffected:
-
-```bash
-uv run --group dev python scripts/geojson_to_flat_zarr.py path/to/cells/uns/baysor-cell-polygons.geojson
-# writes cells/uns/baysor-cell-polygons/ ; use "path": "baysor-cell-polygons"
-```
-
-Rings are padded or resampled to a common vertex count (`--percentile`, default 99, capped
-at `--max-vertices`, default 64); the script prints the stride, the in-app memory cost and
-how many cells were resampled.
-
 ### Flat polygon array
 
 The same layout as the default outlines, as a zarr v2 group:
@@ -240,13 +187,19 @@ repeats the first) and padded to `polygon_offset` floats by repeating that
 closing vertex. Flat arrays go through the same pipeline as the default outlines,
 including hover tooltips.
 
-### Trying it at scale
+### Converting a GeoJSON segmentation
 
-`scripts/generate_mock_geojson_demo.py` writes a mock 10 × 10 mm tissue with 1M
-irregular cells (6–16 vertices each). Its default outlines and its GeoJSON
-segmentation hold the same polygons, so you can compare the two:
+GeoJSON isn't read by the app. Convert it to a flat polygon array first:
 
 ```bash
-uv run --group dev python scripts/generate_mock_geojson_demo.py ~/mock_1m_geojson
-spacelab ~/mock_1m_geojson   # or mount it as DATA_DIR
+uv run --group dev python scripts/geojson_to_flat_zarr.py path/to/cells/uns/baysor-cell-polygons.geojson
+# writes cells/uns/baysor-cell-polygons/ ; use "path": "baysor-cell-polygons"
 ```
+
+The input is a `GeometryCollection` or `FeatureCollection` of `Polygon`s, one per
+cell in cell order (Baysor's `baysor-cell-polygons.geojson` works as-is); only each
+polygon's outer ring is kept. Cell *i* of the output is feature *i* of the input, so
+it lines up with the obs rows exactly when the GeoJSON does. Rings are padded or
+resampled to a common vertex count (`--percentile`, default 99, capped at
+`--max-vertices`, default 64); the script prints the stride, the in-app memory cost
+and how many cells were resampled.

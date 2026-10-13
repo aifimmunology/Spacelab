@@ -227,24 +227,21 @@ def _n_cells(root: Path, entry: dict) -> int:
     return zarr.open_group(str(root / "cells"), mode="r").attrs["number_cells"]
 
 
-def test_geojson_segmentations_contract(manifest):
-    """Every tissue carries a GeoJSON alternative segmentation the app can load and
-    color: one closed Polygon per cell, in cell order (so as many as obs rows)."""
+def test_alt_segmentations_contract(manifest):
+    """Every tissue carries a flat alternative segmentation the app can load and
+    color: a zarr v2 group of fixed-stride closed rings, one per cell in cell order
+    (so as many as obs rows)."""
     for uuid, entry in manifest.items():
         root = FIXTURE / f"{uuid}-spatial-viz.zarr"
         segmentations = entry.get("segmentations")
-        assert segmentations, f"{uuid}: the e2e suite expects a GeoJSON segmentation"
+        assert segmentations, f"{uuid}: the e2e suite expects an alternative segmentation"
         base = root / ("shapes/cell_boundaries" if is_spatialdata(entry) else "cells/uns")
         for seg in segmentations:
-            assert seg["label"] and seg["path"].endswith(".geojson"), seg
-            doc = json.loads((base / seg["path"]).read_text())
-            assert doc["type"] == "GeometryCollection"
-            geometries = doc["geometries"]
-            assert len(geometries) == _n_cells(root, entry), uuid
-            vertex_counts = set()
-            for g in geometries:
-                assert g["type"] == "Polygon"
-                ring = g["coordinates"][0]
-                assert ring[0] == ring[-1], "rings are closed"
-                vertex_counts.add(len(ring))
-            assert len(vertex_counts) > 1, "vertex counts vary, like real segmentations"
+            assert seg["label"] and seg["path"], seg
+            group = zarr.open_group(str(base / seg["path"]), mode="r")
+            offset = group.attrs["polygon_offset"]
+            rings = group["polygon_vertices"][:].reshape(-1, offset // 2, 2)
+            assert len(rings) == _n_cells(root, entry), uuid
+            assert (rings[:, 0] == rings[:, -1]).all(), "rings are closed"
+            distinct = {len(np.unique(r, axis=0)) for r in rings}
+            assert len(distinct) > 1, "vertex counts vary, like real segmentations"

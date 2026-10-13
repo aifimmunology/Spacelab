@@ -10,7 +10,7 @@ import {
   DEFAULT_SEGMENTATION,
   expectCanvasChange,
   expectCellsSettled,
-  GEOJSON_SEGMENTATION,
+  ALT_SEGMENTATION,
   openCells,
   openLayer,
   openSettings,
@@ -25,7 +25,7 @@ import {
 // Every menu permutation of the three data layers (tissue image, cells,
 // transcripts), on one tissue of each format the app reads: TONSIL is the allen
 // *-spatial-viz.zarr format, SPLEEN a scverse SpatialData store. Both carry a
-// GeoJSON alternative segmentation as well as their own outlines.
+// flat alternative segmentation as well as their own outlines.
 //
 // Each test opens its tissue fresh, so a failure names one permutation and
 // never cascades into the next. Every test also fails on page/console errors.
@@ -34,7 +34,7 @@ const TISSUES = [
   { name: TONSIL, format: 'allen' },
   { name: SPLEEN, format: 'SpatialData' },
 ];
-const SEGMENTATIONS = [DEFAULT_SEGMENTATION, GEOJSON_SEGMENTATION];
+const SEGMENTATIONS = [DEFAULT_SEGMENTATION, ALT_SEGMENTATION];
 const MARKERS = ['DAPI', 'CD45'];
 
 let errors: string[] = [];
@@ -125,13 +125,13 @@ for (const tissue of TISSUES) {
 
     // ---------------------------------------------------------------- cells
     test.describe('cells layer', () => {
-      test('lists the tissue outlines and the GeoJSON segmentation', async ({ page }) => {
+      test('lists the tissue outlines and the alternative segmentation', async ({ page }) => {
         await openTissue(page, tissue.name);
         await openCells(page);
         await expect(segmentationSelect(page)).toHaveText(DEFAULT_SEGMENTATION);
         await segmentationSelect(page).click();
         const options = page.getByRole('option');
-        await expect(options).toHaveText([DEFAULT_SEGMENTATION, GEOJSON_SEGMENTATION]);
+        await expect(options).toHaveText([DEFAULT_SEGMENTATION, ALT_SEGMENTATION]);
         await page.keyboard.press('Escape');
       });
 
@@ -186,13 +186,13 @@ for (const tissue of TISSUES) {
         await openTissue(page, tissue.name);
         await showCells(page, DEFAULT_SEGMENTATION);
         const xenium = await canvasShot(page);
-        await chooseSegmentation(page, GEOJSON_SEGMENTATION);
+        await chooseSegmentation(page, ALT_SEGMENTATION);
         await expectCellsSettled(page);
-        await expectCanvasChange(page, xenium, 'switching to GeoJSON');
-        const geojson = await canvasShot(page);
+        await expectCanvasChange(page, xenium, 'switching to the alternative');
+        const alt = await canvasShot(page);
         await chooseSegmentation(page, DEFAULT_SEGMENTATION);
         await expectCellsSettled(page);
-        await expectCanvasChange(page, geojson, 'switching back');
+        await expectCanvasChange(page, alt, 'switching back');
         for (const cat of CELL_TYPES)
           await expect(page.getByText(cat, { exact: true })).toBeVisible();
       });
@@ -220,46 +220,22 @@ for (const tissue of TISSUES) {
         }
       }
 
-      test(`${DEFAULT_SEGMENTATION}: Solid and Outline draw differently`, async ({ page }) => {
-        await openTissue(page, tissue.name);
-        await showCells(page, DEFAULT_SEGMENTATION);
-        await openSettings(page);
-        await toggle(page, 'High').click(); // outlines are drawn as fills at low detail
-        await toggle(page, 'Solid').click();
-        await closeSettings(page);
-        await expectCellsSettled(page);
-        const solid = await canvasShot(page);
-        await openSettings(page);
-        await toggle(page, 'Outline').click();
-        await closeSettings(page);
-        await expectCanvasChange(page, solid, 'Outline after Solid');
-      });
-
-      test(`${GEOJSON_SEGMENTATION}: View cells as and Resolution are disabled`, async ({
-        page,
-      }) => {
-        await openTissue(page, tissue.name);
-        await showCells(page, GEOJSON_SEGMENTATION);
-        await openSettings(page);
-        for (const name of ['Solid', 'Outline', 'Auto', 'Low', 'Medium', 'High']) {
-          await expect(toggle(page, name)).toBeDisabled();
-        }
-        await expect(
-          page.getByText(
-            'GeoJSON segmentations are always drawn filled, with outlines once zoomed in.',
-          ),
-        ).toBeVisible();
-        // GeoJSON outlines are drawn when zoomed in, so their width stays adjustable
-        await expect(page.getByLabel('Outline line width')).toBeVisible();
-
-        // and both come back with the tissue's own outlines
-        await closeSettings(page);
-        await chooseSegmentation(page, DEFAULT_SEGMENTATION);
-        await openSettings(page);
-        for (const name of ['Solid', 'Outline', 'Auto', 'Low', 'Medium', 'High']) {
-          await expect(toggle(page, name)).toBeEnabled();
-        }
-      });
+      for (const segmentation of SEGMENTATIONS) {
+        test(`${segmentation}: Solid and Outline draw differently`, async ({ page }) => {
+          await openTissue(page, tissue.name);
+          await showCells(page, segmentation);
+          await openSettings(page);
+          await toggle(page, 'High').click(); // outlines are drawn as fills at low detail
+          await toggle(page, 'Solid').click();
+          await closeSettings(page);
+          await expectCellsSettled(page);
+          const solid = await canvasShot(page);
+          await openSettings(page);
+          await toggle(page, 'Outline').click();
+          await closeSettings(page);
+          await expectCanvasChange(page, solid, 'Outline after Solid');
+        });
+      }
 
       test('opacity changes the cells', async ({ page }) => {
         await openTissue(page, tissue.name);

@@ -1,12 +1,17 @@
-import { expect, type Page, test } from '@playwright/test';
+import { type Browser, expect, type Page, test } from '@playwright/test';
 import {
+  ALT_SEGMENTATION,
   CELL_TYPES,
   canvasShot,
   chooseAnnotation,
+  chooseSegmentation,
   collectErrors,
+  expectCellsSettled,
+  openCells,
   openTissue,
   pixelStats,
   SPLEEN,
+  segmentationSelect,
   TONSIL,
 } from './helpers';
 
@@ -265,33 +270,51 @@ test.describe('tissue viewer', () => {
   }
 });
 
+// Share menu -> copy link, then open that URL in a new browser context.
+async function openShareLinkFresh(page: Page, browser: Browser) {
+  await page.getByRole('button', { name: 'Share' }).click();
+  await page.getByRole('menuitem', { name: /Copy sharable link/ }).click();
+  await expect(page.getByText('Link copied')).toBeVisible();
+  const shareUrl = await page.evaluate(() => navigator.clipboard.readText());
+  expect(shareUrl).toContain('share=');
+
+  const context = await browser.newContext();
+  const fresh = await context.newPage();
+  // rewrite to this run's base URL (SHARE_BASE may differ from the test origin)
+  const target = new URL(shareUrl);
+  const local = new URL(page.url());
+  target.protocol = local.protocol;
+  target.host = local.host;
+  await fresh.goto(target.toString());
+  return { fresh, context };
+}
+
 test.describe('share links', () => {
   test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
   test('share URL restores the tissue view in a fresh context', async ({ page, browser }) => {
     await openTissue(page, TONSIL);
-
-    // Share menu -> copy link puts the share URL on the clipboard
-    await page.getByRole('button', { name: 'Share' }).click();
-    await page.getByRole('menuitem', { name: /Copy sharable link/ }).click();
-    await expect(page.getByText('Link copied')).toBeVisible();
-    const shareUrl = await page.evaluate(() => navigator.clipboard.readText());
-    expect(shareUrl).toContain('share=');
-
-    const context = await browser.newContext();
-    const fresh = await context.newPage();
-    // rewrite to this run's base URL (SHARE_BASE may differ from the test origin)
-    const target = new URL(shareUrl);
-    const local = new URL(page.url());
-    target.protocol = local.protocol;
-    target.host = local.host;
-    await fresh.goto(target.toString());
+    const { fresh, context } = await openShareLinkFresh(page, browser);
 
     // shared view skips the landing page and opens the viewer directly
     await expect(fresh.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
     await expect(fresh.getByRole('button', { name: 'Load Tissue' })).toHaveCount(0);
     await context.close();
   });
+
+  for (const tissue of [TONSIL, SPLEEN]) {
+    test(`${tissue}: share URL restores the selected segmentation`, async ({ page, browser }) => {
+      await openTissue(page, tissue);
+      await chooseSegmentation(page, ALT_SEGMENTATION);
+      await expectCellsSettled(page);
+      const { fresh, context } = await openShareLinkFresh(page, browser);
+
+      await expect(fresh.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+      await openCells(fresh);
+      await expect(segmentationSelect(fresh)).toHaveText(ALT_SEGMENTATION);
+      await context.close();
+    });
+  }
 });
 
 test.describe('data serving', () => {

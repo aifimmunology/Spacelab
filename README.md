@@ -422,11 +422,10 @@ to the default behavior, so a bad edit only affects the one thing it touches.
     // dropdown above the cell annotations ("Xenium segmentations", the tissue's
     // own outlines, is always the first option).
     // `path` is relative to cells/uns/ (allen format) or to the cells' shapes
-    // element, e.g. shapes/cell_boundaries/ (SpatialData). A path ending in
-    // .geojson is read as GeoJSON; anything else as a flat polygon-array group.
-    // See "Alternative segmentations" below for both formats.
+    // element, e.g. shapes/cell_boundaries/ (SpatialData), of a flat
+    // polygon-array zarr group. See "Alternative segmentations" below.
     "segmentations": [
-      { "label": "Baysor",  "path": "baysor-cell-polygons.geojson" },
+      { "label": "Baysor",  "path": "baysor-cell-polygons" },
       { "label": "Proseg",  "path": "proseg" }
     ],
 
@@ -493,53 +492,19 @@ Notes:
   individually and fall back to the default color/scale.
 
 #### Alternative segmentations
-Each `segmentations` entry points at a file or zarr group stored next to the
-tissue's default outlines:
+Each `segmentations` entry points at a zarr group stored next to the tissue's
+default outlines:
 
 | Format | Location of `path` |
 | --- | --- |
 | allen (`*-spatial-viz.zarr`) | `<uuid>-spatial-viz.zarr/cells/uns/<path>` |
 | SpatialData | `<store>/shapes/<cells shapes element>/<path>`, e.g. `shapes/cell_boundaries/<path>` |
 
-Both formats use the **same coordinates as the default outlines**: microns for
-the allen format (the app scales them to image pixels), or the shapes element's
-own coordinate system for SpatialData (the element's transform is applied).
+It uses the **same coordinates as the default outlines**: microns for the allen
+format (the app scales them to image pixels), or the shapes element's own
+coordinate system for SpatialData (the element's transform is applied).
 
-**GeoJSON** (`path` ends in `.geojson`) — one Polygon per cell, in cell order:
-
-```json
-{
-  "type": "GeometryCollection",
-  "geometries": [
-    { "type": "Polygon", "coordinates": [[[542.5, 589.4], [542.5, 591.4], [543.5, 591.4], [542.5, 589.4]]] },
-    { "type": "Polygon", "coordinates": [[[557.5, 593.4], [563.5, 597.4], [565.5, 597.4], [557.5, 593.4]]] }
-  ]
-}
-```
-
-- The top level is a `GeometryCollection` (`geometries`) or a `FeatureCollection`
-  (`features[].geometry`). Baysor's polygon output (a `GeometryCollection`, like
-  `baysor-cell-polygons.geojson`) loads as-is.
-- Each geometry is a `Polygon`. The first ring is the cell outline; holes are drawn
-  but not required. Rings can have any number of vertices, and the count can vary
-  from cell to cell. `MultiPolygon` and `null` geometries are not supported.
-- Extra keys (`"cell": 0`, feature `properties`) are ignored. **Order is what
-  matters:** polygon *i* is colored by row *i* of the cell table (obs).
-- If the number of polygons differs from the length of the selected annotation
-  (or counts), no order can be assumed: the cells are drawn in a single color, and
-  the Cells layer menu warns that the labels and polygons don't line up. Fix the
-  data so they match. The check uses the loaded values, not the `number_cells`
-  attr. It skips "None" (all cells, one color) and never applies to the
-  tissue's own **Xenium segmentations**, which color by index exactly as before.
-- The file is fetched and converted in a web worker (loaders.gl
-  `geojsonToBinary`), so it never blocks the page. Zoomed out, every polygon is
-  drawn as a fill; zoomed in, only the polygons in view are drawn, with fills and
-  outlines. These rules are fixed, so **View cells as** (Solid/Outline) is
-  disabled while a GeoJSON segmentation is selected. As a guide, 1M polygons
-  (~11M vertices, 264 MB) load in about 5 s.
-
-**Flat polygon array** (any other `path`) — the same layout as the default
-outlines, a zarr v2 group:
+**Flat polygon array** — the same layout as the default outlines, a zarr v2 group:
 
 ```
 <path>/
@@ -550,17 +515,26 @@ outlines, a zarr v2 group:
 
 Each cell's ring is stored as `x0, y0, x1, y1, …`, closed (the last vertex repeats
 the first) and padded to `polygon_offset` floats by repeating that closing
-vertex. Flat arrays go through the same pipeline as the default outlines.
-Unlike GeoJSON polygons, they show a hover tooltip. Both formats follow the
-annotation and counts coloring, and the same cell-count rule applies.
+vertex. Flat arrays go through the same pipeline as the default outlines,
+including hover tooltips and the annotation and counts coloring.
 
-To try it at scale, `scripts/generate_mock_geojson_demo.py` writes a mock tissue
-with 1M cells. Its default outlines and a GeoJSON segmentation hold the same
-polygons, so you can compare the two:
+Polygon *i* is colored by row *i* of the cell table (obs). If the number of
+polygons differs from the length of the selected annotation (or counts), no order
+can be assumed: the cells are drawn in a single color, and the Cells layer menu
+warns that the labels and polygons don't line up. The check uses the loaded
+values, not the `number_cells` attr. It skips "None" (all cells, one color) and
+never applies to the tissue's own **Xenium segmentations**, which color by index
+exactly as before.
+
+GeoJSON isn't read by the app; convert it to a flat polygon array first:
 
 ```bash
-uv run --group dev python scripts/generate_mock_geojson_demo.py ~/mock_1m_geojson
+uv run --group dev python scripts/geojson_to_flat_zarr.py TIS.zarr/cells/uns/baysor-cell-polygons.geojson
+# writes cells/uns/baysor-cell-polygons/ ; use "path": "baysor-cell-polygons"
 ```
+
+See [docs/manifest.md](docs/manifest.md#converting-a-geojson-segmentation) for its
+input rules and options.
 
 #### Finding a tissue on the landing page
 The landing page shows **15 tissue cards per page** and only requests the thumbnails
@@ -728,7 +702,7 @@ bun run lint && bun run typecheck && bun run test
 
 The e2e suite runs against a deterministic synthetic dataset in
 `tests/fixtures/synthetic-data/`: one standard tissue and one scverse
-SpatialData tissue, each with a GeoJSON segmentation. It isn't committed —
+SpatialData tissue, each with an alternative segmentation. It isn't committed —
 generate it first, then build and run the suite:
 
 ```bash
@@ -737,9 +711,7 @@ bun run build
 bun run test:e2e       # first time: bunx playwright install chromium
 ```
 
-Its on-disk contract is documented in `tests/fixtures/FIXTURE_CONTRACT.md`. For
-a large demo, `scripts/generate_mock_geojson_demo.py` writes a 1M-cell tissue
-(see [Alternative segmentations](#alternative-segmentations)). See
+Its on-disk contract is documented in `tests/fixtures/FIXTURE_CONTRACT.md`. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for the full testing guide.
 
 ## Contributing

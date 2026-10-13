@@ -23,7 +23,7 @@ build-backend = "hatchling.build"
 packages = ["src/spacelab"]
 # static/ is gitignored build output (copied from the Vite dist/), so it must be
 # listed as an artifact or hatch will skip it.
-artifacts = ["src/spacelab/static/**"]
+artifacts = ["src/spacelab/static/**", "src/spacelab/prep_spatialdata.py"]
 
 [tool.hatch.build.targets.sdist]
-artifacts = ["src/spacelab/static/**"]
+artifacts = ["src/spacelab/static/**", "src/spacelab/prep_spatialdata.py"]

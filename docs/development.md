@@ -18,14 +18,18 @@ curl -fsSL https://bun.sh/install | bash
 
 Note: You may need to restart your terminal after install with `exec /bin/zsh` or `exec /bin/bash`.
 
-Clone the repo and run the app with the small synthetic dataset committed in it:
+Clone the repo, generate the small synthetic dataset, and run the app on it:
 
 ```bash
 git clone https://github.com/aifimmunology/spatial-data-explorer.git
 cd spatial-data-explorer
 bun install
+bun run fixture        # writes tests/fixtures/synthetic-data/; needs uv
 DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```
+
+The dataset isn't committed (it is hundreds of zarr files); the scripts in
+`tests/fixtures/` generate it identically every time.
 
 The app is served at <http://localhost:3000/>. All commands are run from the repo root.
 
@@ -69,7 +73,7 @@ DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
 ```
 
 The app opens at <http://localhost:3000/> and reloads on save. With no real data
-handy, use `DATA_DIR=tests/fixtures/synthetic-data`.
+handy, run `bun run fixture` and use `DATA_DIR=tests/fixtures/synthetic-data`.
 
 :::{note}
 The data directory is served by a small dev-only Vite plugin (`serveDataDir` in
@@ -99,10 +103,29 @@ Everything the JS side of CI checks, in one line:
 bun run lint && bun run typecheck && bun run test
 ```
 
-The e2e suite and server tests run against the deterministic synthetic dataset
-committed at `tests/fixtures/synthetic-data/`. Its on-disk contract is
-documented in `tests/fixtures/FIXTURE_CONTRACT.md`, and it can be regenerated
-with `uv run --group dev python tests/fixtures/generate_fixture.py`.
+The e2e suite runs against a deterministic synthetic dataset generated into
+`tests/fixtures/synthetic-data/` (not committed). It holds one tissue per format
+the app reads: "Synthetic Tonsil" in the allen (`*-spatial-viz.zarr`) format and
+"Synthetic Spleen" as a scverse SpatialData store, written by the real
+`spatialdata` library. Both carry a flat alternative segmentation as well as
+their own outlines. Its on-disk contract is documented in
+`tests/fixtures/FIXTURE_CONTRACT.md`, and it is generated with `bun run fixture`
+(`uv run --group dev python tests/fixtures/generate_fixture.py`; needs `uv` on
+your PATH). Generation is byte-for-byte deterministic. The Python contract tests
+generate it themselves when it is missing; the e2e suite stops with a pointer to
+`bun run fixture`.
+
+`tests/e2e/layers.spec.ts` walks every menu permutation of the three data layers
+on both tissues: image markers (hide, isolate, remove/add), cells (segmentation
+× annotation, View cells as × Resolution, layer and category visibility,
+opacity) and transcripts (Points, Heatmap, Paired, Counts and Scores, the last
+two on both segmentations). To run the e2e suite locally:
+
+```bash
+bun run fixture
+bun run build
+bunx playwright test   # first time: bunx playwright install chromium
+```
 
 ## Building these docs
 

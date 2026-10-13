@@ -418,6 +418,17 @@ to the default behavior, so a bad edit only affects the one thing it touches.
     // dropdown (by their obs name). Omit the field to show ALL columns.
     "obsColumnsToKeep": ["label_fine", "zone_consol", "tls_index", "distance_to_tls"],
 
+    // OPTIONAL — alternative cell segmentations, offered in a "Segmentation"
+    // dropdown above the cell annotations ("Xenium segmentations", the tissue's
+    // own outlines, is always the first option).
+    // `path` is relative to cells/uns/ (allen format) or to the cells' shapes
+    // element, e.g. shapes/cell_boundaries/ (SpatialData), of a flat
+    // polygon-array zarr group. See "Alternative segmentations" below.
+    "segmentations": [
+      { "label": "Baysor",  "path": "baysor-cell-polygons" },
+      { "label": "Proseg",  "path": "proseg" }
+    ],
+
     // OPTIONAL — custom colors, keyed by obs annotation column (same name the
     // app shows in the cell-annotation dropdown). Each column is an object with
     // a `continuous` flag and a `colors` payload:
@@ -464,6 +475,10 @@ Notes:
   and do not currently affect rendering.
 - `obsColumnsToKeep` restricts the annotation dropdown to the listed obs columns.
   Omit the field entirely to show every available column.
+- `segmentations` lists alternative cell outlines as `{ "label", "path" }` entries;
+  entries without a string `label` or a non-empty `path` are skipped. The tissue's
+  normal outlines stay available as "Xenium segmentations", and the dropdown only
+  appears when the list is non-empty.
 - `customColors` is per-tissue and per-obs-column. Each entry is
   `{ "continuous": <bool>, "colors": <dict | list> }`:
   `continuous:false` → categorical, `colors` is `{ category: [R,G,B] }`;
@@ -475,6 +490,51 @@ Notes:
   gene-expression ("view as counts") overlay and transcript heatmap stay viridis.
 - Colors are `[R, G, B]` integers in `0–255`. Malformed values are ignored
   individually and fall back to the default color/scale.
+
+#### Alternative segmentations
+Each `segmentations` entry points at a zarr group stored next to the tissue's
+default outlines:
+
+| Format | Location of `path` |
+| --- | --- |
+| allen (`*-spatial-viz.zarr`) | `<uuid>-spatial-viz.zarr/cells/uns/<path>` |
+| SpatialData | `<store>/shapes/<cells shapes element>/<path>`, e.g. `shapes/cell_boundaries/<path>` |
+
+It uses the **same coordinates as the default outlines**: microns for the allen
+format (the app scales them to image pixels), or the shapes element's own
+coordinate system for SpatialData (the element's transform is applied).
+
+**Flat polygon array** — the same layout as the default outlines, a zarr v2 group:
+
+```
+<path>/
+  .zgroup
+  .zattrs              {"polygon_offset": 50}      floats per cell
+  polygon_vertices/    float32, length = n_cells × polygon_offset
+```
+
+Each cell's ring is stored as `x0, y0, x1, y1, …`, closed (the last vertex repeats
+the first) and padded to `polygon_offset` floats by repeating that closing
+vertex. Flat arrays go through the same pipeline as the default outlines,
+including hover tooltips and the annotation and counts coloring.
+
+Polygon *i* is colored by row *i* of the cell table (obs). If the number of
+polygons differs from the length of the selected annotation (or counts), no order
+can be assumed: the cells are drawn in a single color, and the Cells layer menu
+warns that the labels and polygons don't line up. The check uses the loaded
+values, not the `number_cells` attr. It skips "None" (all cells, one color) and
+never applies to the tissue's own **Xenium segmentations**, which color by index
+exactly as before.
+
+GeoJSON isn't read by the app; convert it to a flat polygon array first:
+
+```bash
+uv run --group dev python scripts/geojson_to_flat_zarr.py TIS.zarr/cells/uns/baysor-cell-polygons.geojson
+# writes cells/uns/baysor-cell-polygons/ ; use "path": "baysor-cell-polygons"
+```
+
+See [docs/manifest.md](docs/manifest.md#converting-a-geojson-segmentation) for its
+input rules and options.
 
 #### Finding a tissue on the landing page
 The landing page shows **15 tissue cards per page** and only requests the thumbnails
@@ -503,7 +563,7 @@ Search covers, per manifest entry:
 | `description` | `obsColumnsToKeep` |
 | every `filterableMetadata` **key** and **value** (so `tissue type` matches `tissueType`) | `customColors` (obs column names and RGB values) |
 | `nCells`, as the rendered chip text (`300`, `1.2M` and `300 cells` all match) | metadata values of exactly `Unknown`, which the cards hide too |
-| `sampleInfo` labels and values | |
+| `sampleInfo` labels and values | `segmentations` |
 | the dataset key, when a human named it (`TIS05392-001-008_R1`); a random UUID key needs at least 8 characters typed | |
 
 So editing a tissue's `description`, `sampleInfo` or `filterableMetadata` is what makes
@@ -537,11 +597,15 @@ Clone the repo and run the app with a small synthetic data set
 git clone https://github.com/aifimmunology/spatial-data-explorer.git
 cd spatial-data-explorer
 bun install
+bun run fixture                               # generate the synthetic data (needs uv)
 DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```
 
 That serves the app at `http://localhost:3000/` with the small synthetic
-dataset committed in this repo. All commands are run from the repo root.
+dataset. The dataset isn't committed (it is hundreds of zarr files);
+`bun run fixture` generates it into `tests/fixtures/synthetic-data/` from the
+scripts in `tests/fixtures/`, identically every time. All commands are run from
+the repo root.
 
 To build and run the `spacelab` package from your checkout:
 ```bash
@@ -585,8 +649,8 @@ DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
 The app opens at `http://localhost:3000/` and reloads on save. `DATA_DIR` must
 point to a `*_app_ready` directory (the same thing you mount into the container).
 If `DATA_DIR` is omitted the app still runs but shows no tissues; with no real
-data handy, use the committed synthetic dataset
-(`DATA_DIR=tests/fixtures/synthetic-data`, as in [Development setup](#development-setup)).
+data handy, generate the synthetic dataset with `bun run fixture` and use
+`DATA_DIR=tests/fixtures/synthetic-data`, as in [Development setup](#development-setup).
 
 > The data directory is served by a small dev-only Vite plugin (`serveDataDir`
 > in `vite.config.ts`). Production is unaffected — it uses `server.js`. Before
@@ -604,7 +668,8 @@ docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 -v /path/to/data/dir:/spat
 ```
 
 The app and data will be running at `http://localhost:3000/`. (To smoke-test
-the image without real data, mount the synthetic fixture:
+the image without real data, generate the synthetic fixture with
+`bun run fixture` and mount it:
 `-v "$PWD/tests/fixtures/synthetic-data:/spatial_data_dir"` — this is what CI does.)
 
 ### Iframe testing (mimic public-facing app)
@@ -635,10 +700,18 @@ Or everything the JS side of CI checks in one line:
 bun run lint && bun run typecheck && bun run test
 ```
 
-The e2e suite and server tests run against the deterministic synthetic dataset
-committed at `tests/fixtures/synthetic-data/`. Its on-disk contract is
-documented in `tests/fixtures/FIXTURE_CONTRACT.md`, and it can be regenerated
-with `uv run --group dev python tests/fixtures/generate_fixture.py`. See
+The e2e suite runs against a deterministic synthetic dataset in
+`tests/fixtures/synthetic-data/`: one standard tissue and one scverse
+SpatialData tissue, each with an alternative segmentation. It isn't committed —
+generate it first, then build and run the suite:
+
+```bash
+bun run fixture        # tests/fixtures/generate_fixture.py; needs uv
+bun run build
+bun run test:e2e       # first time: bunx playwright install chromium
+```
+
+Its on-disk contract is documented in `tests/fixtures/FIXTURE_CONTRACT.md`. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for the full testing guide.
 
 ## Contributing

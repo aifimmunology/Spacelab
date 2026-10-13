@@ -29,6 +29,7 @@ import type {
   TissueEntry,
   TranscriptsData,
   TranscriptsDropdownSelectionType,
+  ZarrGroupSource,
 } from '../config/types';
 import { CHANNEL_DEFAULT_COLORS } from '../config/constants';
 import { finiteRange } from '../utils/cellScores';
@@ -315,6 +316,23 @@ export const loadSpatialDataCellAnnotationColumn = async (
   const layout = await resolveCellsLayout(store, elements);
   if (!layout?.tableName) throw new Error('This SpatialData store has no cell table');
   return readDataFrameColumn(tableLocation(store, layout.tableName).resolve('obs'), key);
+};
+
+// The cells' shapes element (where alternative segmentations sit) and its
+// transform to image pixels; null when the store has no cells layout.
+export const loadSpatialDataShapesSource = async (
+  rootUrl: string,
+  uuid: string,
+  elements?: SpatialDataElementNames,
+): Promise<ZarrGroupSource | null> => {
+  const store = await openSpatialDataStore(rootUrl, uuid, elements);
+  const layout = await resolveCellsLayout(store, elements);
+  if (!layout) return null;
+  const path = `shapes/${layout.shapesName}`;
+  return {
+    url: `${store.url}/${path}`,
+    toWorld: await elementToWorld(store, layout.imageName, path),
+  };
 };
 
 export const loadSpatialDataCellCount = async (

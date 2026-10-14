@@ -111,26 +111,24 @@ Unit tests are colocated with the code (`src/**/*.test.ts`).
 For day-to-day development, run the Vite dev server instead of rebuilding the
 Docker image on every change. It serves the app with hot module reload **and**
 serves your local data directory at the same origin (mirroring `server.js` in
-production), so the app loads real data while you edit.
+production).
 
 From the repo root (`bun install` first if you haven't already):
 
 ```bash
-DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
+DATA_DIR=/path/to/data bun run dev
 ```
 
 The app opens at `http://localhost:3000/` and reloads on save. `DATA_DIR` must
-point to a `*_app_ready` directory (the same thing you mount into the container).
-If `DATA_DIR` is omitted the app still runs but shows no tissues; with no real
-data handy, use the committed synthetic dataset
-(`DATA_DIR=tests/fixtures/synthetic-data`, as in [Development setup](#development-setup)).
+point to a directory with data (the same thing you mount into the container).
+If `DATA_DIR` is omitted the app still runs but shows no tissues.
 
 > The data directory is served by a small dev-only Vite plugin (`serveDataDir`
-> in `vite.config.ts`). Production is unaffected — it uses `server.js`. Before
-> shipping, still verify with the real Docker build below, since that's what runs
-> in production.
+> in `vite.config.ts`).
 
 ### Build Docker image
+
+The `Dockerfile` can be used for hosting the app. 
 
 ```bash
 docker build -t spatial-app .
@@ -140,13 +138,10 @@ docker build -t spatial-app .
 docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 -v /path/to/data/dir:/spatial_data_dir spatial-app
 ```
 
-The app and data will be running at `http://localhost:3000/`. (To smoke-test
-the image without real data, mount the synthetic fixture:
-`-v "$PWD/tests/fixtures/synthetic-data:/spatial_data_dir"` — this is what CI does.)
+The app and data will be running at `http://localhost:3000/`.
 
 ### Iframe testing (mimic public-facing app)
-The public-facing app is served in an iframe with a public URL which masks the public URL. To run a local 
-environment that mimics this process:
+If a public-facing app is served in an iframe with a proxy URL:
 - Run the Bun dev environment as above on localhost:3000
 - Serve the iframe html file with `python3 -m http.server 8080`. Open localhost:8080 and navigate to 
   dev/iframe-test.html. This will open the app.

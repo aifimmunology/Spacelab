@@ -6,7 +6,7 @@
 
 A high-performance web application for visualizing large-scale, multi-tissue, and multi-modal spatial data, built with React, [deck.gl](https://github.com/visgl/deck.gl), and [Viv](https://github.com/hms-dbmi/viv?tab=readme-ov-file).
 
-See the [documentation](https://aifimmunology.github.io/spatial-data-explorer/) for guides on converting data, the manifest, and using the app.
+See the <a href="https://aifimmunology.github.io/spatial-data-explorer/" target="_blank" rel="noopener noreferrer">documentation</a> for guides on converting data, the manifest, and using the app.
 <p align="center">
   <img src="./docs/images/multi-tissue-page.jpg" alt="Multi-tissue page" width="49%" />
   <img src="./docs/images/single-tissue-page.jpg" alt="Single-tissue page" width="49%" />

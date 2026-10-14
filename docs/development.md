@@ -1,6 +1,6 @@
 # Development
 
-Working on SpaceLab itself (the app, the server, or the package) uses Bun and
+Working on Spacelab itself (the app, the server, or the package) uses Bun and
 Docker rather than the `spacelab` package.
 
 ## Development setup
@@ -21,8 +21,8 @@ Note: You may need to restart your terminal after install with `exec /bin/zsh` o
 Clone the repo, generate the small synthetic dataset, and run the app on it:
 
 ```bash
-git clone https://github.com/aifimmunology/spatial-data-explorer.git
-cd spatial-data-explorer
+git clone https://github.com/aifimmunology/Spacelab.git
+cd Spacelab
 bun install
 bun run fixture        # writes tests/fixtures/synthetic-data/; needs uv
 DATA_DIR=tests/fixtures/synthetic-data bun run dev

@@ -4,7 +4,7 @@ export const APP_VERSION = '0.25.0';
 
 // GitHub Pages redeploys the docs on every push to main (docs.yml), so this always
 // shows the latest docs. Update it if the repo is renamed.
-export const DOCS_URL = 'https://aifimmunology.github.io/spacelab/';
+export const DOCS_URL = 'https://aifimmunology.github.io/Spacelab/';
 
 // ui
 export const ICON_HEIGHT: number = 25;

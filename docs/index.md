@@ -1,23 +1,21 @@
-# SpaceLab
+# Spacelab
 
-A React + deck.gl web app for visualizing multi-tissue and multi-modal spatial
-data — tissue imagery, cell segmentations, annotations and transcripts from
-Xenium, Atera and CellDIVE runs.
+{{ badges }}
 
+A web application for visualizing multi-tissue and multi-modal spatial data. 
+Control mIF tissue images, cell segmentations with annotations, and transcripts positions 
+from Xenium, Atera, and CellDIVE runs. View <a href="https://spatialdata.scverse.org/en/stable/index.html" target="_blank" rel="noopener noreferrer">SpatialData</a>
+objects simply with `spacelab prep`. 
+
+## Multi-Tissue Gallery Page
 ```{image} images/multi-tissue-page.jpg
 :alt: Multi-tissue page
-:width: 49%
 ```
+
+## Tissue Explorer
 ```{image} images/single-tissue-page.jpg
 :alt: Single-tissue page
-:width: 49%
 ```
-
-The workflow is three steps:
-
-1. **Convert** your raw data into the app-ready format ({doc}`converting-data`).
-2. **View** the `*_app_ready` directory with `spacelab` ({doc}`getting-started`).
-3. **Customize** how each tissue appears by editing its manifest entry ({doc}`manifest`).
 
 ```{toctree}
 :maxdepth: 2

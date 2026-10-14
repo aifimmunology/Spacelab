@@ -10,7 +10,7 @@ dependencies = []
 keywords = ["spatial-transcriptomics", "xenium", "visualization", "zarr"]
 
 [project.urls]
-Repository = "https://github.com/aifimmunology/spatial-data-explorer"
+Repository = "https://github.com/aifimmunology/Spacelab"
 
 [project.scripts]
 spacelab = "spacelab.cli:main"

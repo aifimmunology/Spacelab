@@ -21,8 +21,8 @@ Note: You may need to restart your terminal after install with `exec /bin/zsh` o
 Clone the repo and run the app with the small synthetic dataset committed in it:
 
 ```bash
-git clone https://github.com/aifimmunology/spatial-data-explorer.git
-cd spatial-data-explorer
+git clone https://github.com/aifimmunology/Spacelab.git
+cd Spacelab
 bun install
 DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```

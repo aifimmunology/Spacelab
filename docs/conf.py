@@ -14,8 +14,8 @@ myst_enable_extensions = ["colon_fence", "substitution"]
 myst_substitutions = {
     "badges": (
         f"![version](https://img.shields.io/badge/version-v{release}-blue) "
-        "[![CI](https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml/badge.svg)]"
-        "(https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml) "
+        "[![CI](https://github.com/aifimmunology/Spacelab/actions/workflows/ci.yml/badge.svg)]"
+        "(https://github.com/aifimmunology/Spacelab/actions/workflows/ci.yml) "
         "[![PyPI](https://img.shields.io/pypi/v/spacelab-pipeline)](https://pypi.org/project/spacelab-pipeline/)"
     ),
 }

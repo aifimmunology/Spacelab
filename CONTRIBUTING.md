@@ -11,8 +11,8 @@ and [uv](https://docs.astral.sh/uv/) (Python tooling, only needed for the
 data-prep pipeline and Python tests).
 
 ```bash
-git clone https://github.com/aifimmunology/spatial-data-explorer.git
-cd spatial-data-explorer
+git clone https://github.com/aifimmunology/Spacelab.git
+cd Spacelab
 bun install
 ```
 

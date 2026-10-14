@@ -1,12 +1,12 @@
 # Spacelab
 
-[![CI](https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml)
+[![CI](https://github.com/aifimmunology/Spacelab/actions/workflows/ci.yml/badge.svg)](https://github.com/aifimmunology/Spacelab/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/spacelab-pipeline)](https://pypi.org/project/spacelab-pipeline/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 A high-performance web application for visualizing large-scale, multi-tissue, and multi-modal spatial data, built with React, [deck.gl](https://github.com/visgl/deck.gl), and [Viv](https://github.com/hms-dbmi/viv?tab=readme-ov-file).
 
-See the <a href="https://aifimmunology.github.io/spatial-data-explorer/" target="_blank" rel="noopener noreferrer">documentation</a> for guides on converting data, the manifest, and using the app.
+See the <a href="https://aifimmunology.github.io/Spacelab/" target="_blank" rel="noopener noreferrer">documentation</a> for guides on converting data, the manifest, and using the app.
 <p align="center">
   <img src="./docs/images/multi-tissue-page.jpg" alt="Multi-tissue page" width="49%" />
   <img src="./docs/images/single-tissue-page.jpg" alt="Single-tissue page" width="49%" />
@@ -68,21 +68,7 @@ Or for a batch run, point `spacelab` to a directory of multiple `SpatialData` Za
 spacelab prep /path/to/many/zarrs
 ```
 
-This command does four things:
-- Adds `thumbnail.png` to `images/`. It is created from `images/morphology_focus` and serves as a 
-  lightweight image to display in the gallery page. 
-- Adds `shapes.zarr` to `shapes/cell_boundaries`. This is simply another representation of `shapes.parquet`
-  that is optimized for this app. 
-- Adds `points.zarr` to `points/transcripts`. This is simply another representation of `points.parquet`
-  that is optimized for this app.
-- Creates `tissue-set-manifest.json` in the same directory as `SpatialData.zarr`. This file serves 
-  as the manifest which tells that app what tisssues belong in the gallery view and also allows users 
-  to make per-tissue customizations to the app. See the {doc}`manifest` section for more info. 
-
-Note:
-`images/morphology_focus` must be a multiscaled pyramidal OME-Zarr. The performance of the app can also 
-be significally affected by the chosen tile size. See {doc}`converting-data` for recommendations on 
-ensuring the data are in the best format for this app. 
+See the <a href="https://aifimmunology.github.io/Spacelab/" target="_blank" rel="noopener noreferrer">docs</a> for more info on how to prep your data.
 
 ## Developers 
 

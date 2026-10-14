@@ -9,9 +9,6 @@ coverage/
 playwright-report/
 test-results/
 
-# Generated test data (hundreds of zarr files): `bun run fixture` writes it
-tests/fixtures/synthetic-data/
-
 # Local env
 .env
 .env.local

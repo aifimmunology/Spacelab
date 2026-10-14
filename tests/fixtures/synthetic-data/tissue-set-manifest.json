@@ -1,0 +1,95 @@
+{
+  "synthetic-tissue-01": {
+    "majorLabel": "Synthetic Tonsil",
+    "description": "Deterministic synthetic tonsil dataset for tests (300 cells, 4241 transcripts).",
+    "nCells": "300",
+    "filterableMetadata": {
+      "species": "Human",
+      "tissueType": "Tonsil",
+      "platform": "Xenium 1.0"
+    },
+    "sampleInfo": [
+      {
+        "label": "Source",
+        "value": "tests/fixtures/generate_fixture.py"
+      },
+      {
+        "label": "Seed",
+        "value": "101"
+      }
+    ],
+    "obsColumnsToKeep": [
+      "cell_type",
+      "score"
+    ],
+    "segmentations": [
+      {
+        "label": "Alternative segmentation",
+        "path": "alt-cells"
+      }
+    ]
+  },
+  "synthetic-tissue-02": {
+    "dataSourceType": "spatialData",
+    "majorLabel": "Synthetic Spleen",
+    "description": "Deterministic synthetic spleen dataset for tests, as a scverse SpatialData store (250 cells).",
+    "nCells": "250",
+    "filterableMetadata": {
+      "species": "Mouse",
+      "tissueType": "Spleen",
+      "platform": "Xenium 1.0"
+    },
+    "sampleInfo": [
+      {
+        "label": "Source",
+        "value": "tests/fixtures/generate_spatialdata_fixture.py"
+      },
+      {
+        "label": "Seed",
+        "value": "202"
+      }
+    ],
+    "obsColumnsToKeep": [
+      "cell_type",
+      "score"
+    ],
+    "segmentations": [
+      {
+        "label": "Alternative segmentation",
+        "path": "alt-cells"
+      }
+    ],
+    "customColors": {
+      "cell_type": {
+        "continuous": false,
+        "colors": {
+          "T cell": [
+            130,
+            70,
+            255
+          ],
+          "B cell": [
+            0,
+            165,
+            155
+          ]
+        }
+      },
+      "score": {
+        "continuous": true,
+        "colors": [
+          [
+            13,
+            8,
+            135
+          ],
+          [
+            240,
+            249,
+            33
+          ]
+        ]
+      }
+    }
+  }
+}

@@ -713,7 +713,13 @@ const App: React.FC = () => {
             cellsAvailable={cellsAvailable}
             transcriptsAvailable={transcriptsAvailable}
             onHideUI={() => setUiHidden(true)}
+            onResetViewport={image.resetViewport}
             onConnectDataSource={handleConnectDataSource}
+            onReturnToSelection={() => {
+              setSelectedDatasetUUID(null);
+              setActiveSection(null);
+              setUiHidden(false);
+            }}
           />
         )}
 
@@ -845,7 +851,10 @@ const App: React.FC = () => {
                     '&:hover': { backgroundColor: 'rgba(0, 0, 0, 0.75)' },
                   }}
                 >
-                  <Icon icon="material-symbols-light:fullscreen-exit" height={ICON_HEIGHT} />
+                  <Icon
+                    icon="material-symbols-light:fullscreen-exit-rounded"
+                    height={ICON_HEIGHT}
+                  />
                 </IconButton>
               </Tooltip>
             )}
@@ -891,11 +900,6 @@ const App: React.FC = () => {
                 transcriptSelectionCount={transcriptSelection.length}
                 cellsBadgeContent={cells.cellsDataState.cellAnnotationsSelection ? 1 : 0}
                 tissueBadgeContent={image.imageLegend.length}
-                onReturnToSelection={() => {
-                  setSelectedDatasetUUID(null);
-                  setActiveSection(null);
-                  setUiHidden(false);
-                }}
                 renderDatasetInfo={() =>
                   DatasetInfoDisplay({
                     datasetInfo,

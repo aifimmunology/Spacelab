@@ -527,6 +527,20 @@ export const useImageLayer = (
     }
   }, []);
 
+  // Re-fits the full tissue the way the initial load does (ignoring any shared camera).
+  const resetViewport = useCallback(() => {
+    if (!loader?.data) return;
+    const defaultViewState = getDefaultInitialViewState(
+      loader.data,
+      { height: window.innerHeight, width: window.innerWidth },
+      0.5,
+    ) as any;
+    setViewState({
+      detail: { ...defaultViewState, id: 'detail' },
+      overview: { ...defaultViewState, id: 'overview', zoom: defaultViewState.zoom - 2.5 },
+    });
+  }, [loader]);
+
   // Adds one marker, or every band of an RGB group at once (see utils/channelGroups).
   // All-or-nothing against the cap: a group that doesn't fit is rejected outright
   // rather than displayed with bands missing. The menu disables such an option, so
@@ -646,6 +660,7 @@ export const useImageLayer = (
     viewState,
     omeTiffConfig,
     handleViewStateChange,
+    resetViewport,
     renderControls,
     shareSlice,
     imageLegend,

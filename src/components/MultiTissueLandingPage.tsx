@@ -643,7 +643,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
             const prompt = !scopeKnown
               ? // Nothing was classifiable, so this really is everything in the browser.
-              `Clear all ${n} in this browser, including any saved for other tissue sets?`
+                `Clear all ${n} in this browser, including any saved for other tissue sets?`
               : foreignCount > 0
                 ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
                 : `Clear all ${n}?`;
@@ -1030,7 +1030,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 }}
               >
                 <Icon
-                  icon="material-symbols-light:cloud-outline"
+                  icon="material-symbols-light:database-outline"
                   width={26}
                   height={26}
                   color={theme.palette.text.secondary}
@@ -1140,28 +1140,6 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
                   {bucketUrlError}
                 </Typography>
-              )}
-              {onUseLocalData && (
-                <Box
-                  sx={{
-                    mt: 2.5,
-                    pt: 2,
-                    textAlign: 'center',
-                    borderTop: '1px solid',
-                    borderColor: 'divider',
-                  }}
-                >
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    Currently connected to {rootUrl}
-                  </Typography>
-                  <Button
-                    size="small"
-                    onClick={onUseLocalData}
-                    startIcon={<Icon icon="material-symbols-light:close" width={16} height={16} />}
-                  >
-                    Remove this connection
-                  </Button>
-                </Box>
               )}
             </Card>
           ) : !availableTissues ? (

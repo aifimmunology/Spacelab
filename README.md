@@ -16,6 +16,7 @@ See the <a href="https://aifimmunology.github.io/spatial-data-explorer/" target=
 
 - [Installation](#installation)
 - [Quick start](#quick-start)
+- [Developers](#Developers)
   - [Repository layout](#repository-layout)
   - [Local development (hot reload)](#local-development-hot-reload)
   - [Build Docker image](#build-docker-image)
@@ -35,18 +36,55 @@ pip install spacelab
 
 ## Quick start
 
-Simply run `spacelab` in your terminal and connect to cloud storage in the app. 
-
-You can also run `spacelab` in a directory containing local data and `tissue-set-manifest.json`.
-
-Or, provide the path to the directory containing the data and manifest file:
+Point `spacelab` to a directory with data and `tissue-set-manifest.json`, or run it from inside one:
 
 ```bash
-spacelab /path/to/data_app_ready
+spacelab /path/to/data
 ```
 
-Any of these options will run the app at `http://localhost:3000/` (default) or the provided `--port` and opens it in your browser. 
-Options: `--port`, `--host`, `--no-browser`; see `spacelab --help`.
+The app is served at <http://localhost:3000/> and opens in your browser. Run
+`spacelab` in a directory without a manifest to connect to data in cloud storage
+(Google Cloud Storage or Amazon S3) from the app instead.
+
+| Option | Default | |
+| --- | --- | --- |
+| `--port` | `3000` | Port to serve on |
+| `--host` | `127.0.0.1` | Interface to bind; `0.0.0.0` exposes it on your network |
+| `--no-browser` | off | Don't open a browser tab |
+
+## Prepare a `SpatialData` Zarr
+
+The app can read <a href="https://spatialdata.scverse.org" target="_blank" rel="noopener noreferrer">SpatialData</a> 
+Zarr stores without additional processing but this is not recommended as performance will 
+be sluggish for even modest tissues. 
+
+To optimize a `SpatialData` Zarr for the app, simply run
+```bash
+spacelab prep SpatialData.zarr
+```
+
+Or for a batch run, point `spacelab` to a directory of multiple `SpatialData` Zarr stores:
+```bash
+spacelab prep /path/to/many/zarrs
+```
+
+This command does four things:
+- Adds `thumbnail.png` to `images/`. It is created from `images/morphology_focus` and serves as a 
+  lightweight image to display in the gallery page. 
+- Adds `shapes.zarr` to `shapes/cell_boundaries`. This is simply another representation of `shapes.parquet`
+  that is optimized for this app. 
+- Adds `points.zarr` to `points/transcripts`. This is simply another representation of `points.parquet`
+  that is optimized for this app.
+- Creates `tissue-set-manifest.json` in the same directory as `SpatialData.zarr`. This file serves 
+  as the manifest which tells that app what tisssues belong in the gallery view and also allows users 
+  to make per-tissue customizations to the app. See the {doc}`manifest` section for more info. 
+
+Note:
+`images/morphology_focus` must be a multiscaled pyramidal OME-Zarr. The performance of the app can also 
+be significally affected by the chosen tile size. See {doc}`converting-data` for recommendations on 
+ensuring the data are in the best format for this app. 
+
+## Developers 
 
 ### Repository layout
 

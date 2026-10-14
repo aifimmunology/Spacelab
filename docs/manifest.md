@@ -134,3 +134,15 @@ Example manifest file using all of the above fields:
 ```
 
 
+
+## Alternative segmentations
+
+Each `segmentations` entry's `path` names a flat polygon zarr group inside the
+tissue's `cells/uns/` directory. The group holds a `polygon_vertices` float32
+array with the same number of vertices for every cell, and a `.zattrs` with
+`polygon_offset` (2 × vertices per cell). Cell *i* of the group must be row *i*
+of the tissue's obs table.
+
+To make one from a GeoJSON file (for example Baysor output), run
+`scripts/geojson_to_flat_zarr.py` on it and use the output directory name as
+the `path`.

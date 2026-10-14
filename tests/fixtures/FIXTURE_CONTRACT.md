@@ -3,8 +3,19 @@
 What a `DATA_DIR` directory must contain for the app to fully work. Derived by
 reading the app loaders (authoritative files noted per section). The generator
 (`generate_fixture.py`) implements this; `tests/python/test_fixture_generator.py`
-validates the committed output against it. If a loader changes its on-disk
+validates the generated output against it. If a loader changes its on-disk
 expectations, update all three together.
+
+The fixture is generated, not committed (`bun run fixture`; git-ignored). It has
+one tissue per format: `synthetic-tissue-01` in the
+allen format below, and `synthetic-tissue-02` as a SpatialData store (see
+[SpatialData tissues](#spatialdata-tissues)), written by
+`generate_spatialdata_fixture.py` with `spatialdata` 0.7.3 (zarr v3, consolidated
+metadata, points as a directory of parquet parts, no prep sidecars). Both list a
+flat alternative segmentation in the manifest's `segmentations`:
+`cells/uns/alt-cells/` and `shapes/cell_boundaries/alt-cells/`, a zarr v2 group
+of `polygon_vertices` + `polygon_offset` attr holding closed rings with 6-12
+distinct vertices (padded to a fixed stride), one per cell in cell order.
 
 ```
 DATA_DIR/
@@ -37,7 +48,11 @@ skipped; `platform` also feeds the header), `sampleInfo` ([{label, value}]),
 omero channels **by label**), `obsColumnsToKeep` (string[] allowlist for the
 annotation dropdown — the only filter on it, for both formats; absent = every obs
 column), `customColors` ({col: {continuous, colors}} — RGB triples
-0–255; gradients need ≥2 stops).
+0–255; gradients need ≥2 stops), `segmentations` ([{label, path}] — alternative
+outlines under `cells/uns/<path>` (allen) or the cells' shapes element
+(SpatialData): a zarr group of `polygon_vertices` + `polygon_offset` attr, in cell
+order — `scripts/geojson_to_flat_zarr.py` converts a GeoJSON to it; same units as
+the default outlines).
 
 ## Image: `<uuid>-spatial-viz.zarr/0/` (ImageLayer.tsx, dataLoaders.ts useOMEZarrConfig)
 
@@ -96,7 +111,7 @@ fetched with no catch; generate it well-formed.
 
 (`src/components/spatialDataLoaders.ts`, `src/spatialdata/*`, `src/workers/spatialdata*.worker.ts`)
 
-Manifest entry `"dataSourceType": "spatialData"`; `<uuid>-spatial-viz.zarr` is a
+Manifest entry `"dataSourceType": "spatialData"`; `<uuid>.zarr` is a
 SpatialData store (zarr v3 + consolidated `zarr.json`, or zarr v2 + `.zmetadata`),
 read as-is. Consolidated metadata is **required** unless the manifest's
 `spatialDataElements` names every element: HTTP can't list directories. Element

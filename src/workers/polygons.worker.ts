@@ -3,10 +3,13 @@
 // The processing itself lives in polygonsProcessing.ts (unit-tested); this file
 // is only the worker messaging shell plus the per-dataset caches.
 //
-// Protocol
+// Protocol (`uuid` is the caller's geometry key: a tissue plus its segmentation)
+//   ACTIVATE   { uuid }
+//              → makes an already-cached geometry the active one and replies
+//                INIT_DONE, or replies NOT_CACHED so the caller downloads it
 //   INIT       { uuid, polygonCoords, polygonOffset }
-//              → caches geometry, derives centers + grid,
-//                replies INIT_DONE { nCells, cellSizeWorld }
+//              → caches geometry, derives centers + grid, makes it active,
+//                replies INIT_DONE { nCells, cellSizeWorld, polygonOffset }
 //   SET_GROUPS { uuid, slot, groups }   groups: Record<key, cellIndices[]> | 'all'
 //              → caches the cell→group mapping for that slot
 //   BUILD      { uuid, slot, requestId, resolutionLevel, viewBounds }
@@ -17,6 +20,7 @@ import {
   initGeometry,
   buildCellGroup,
   buildBinary,
+  evictGeometries,
   type GeomCache,
   type GroupsCache,
 } from './polygonsProcessing';
@@ -25,23 +29,45 @@ const ctx: Worker = self as any;
 
 type Slot = 'groups' | 'base';
 
+// Geometries kept after their tissue/segmentation is switched away from, so
+// switching back skips the vertex download (~70 MB at 240k cells, ~200 MB at
+// 1M). Least recently used are dropped past this budget; the active one never is.
+const GEOMETRY_CACHE_BYTES = 512 * 1024 * 1024;
+const geoms = new Map<string, GeomCache>();
+
 let geom: GeomCache | null = null;
 const groupsBySlot: Partial<Record<Slot, GroupsCache>> = {};
+
+// Makes `g` the active geometry (most recently used). Groups are cell indices
+// into one specific geometry, so the caller re-sends them after every switch.
+const activate = (uuid: string, g: GeomCache) => {
+  geoms.delete(uuid);
+  geoms.set(uuid, g);
+  geom = g;
+  delete groupsBySlot.groups;
+  delete groupsBySlot.base;
+  ctx.postMessage({
+    type: 'INIT_DONE',
+    uuid,
+    payload: { nCells: g.nCells, cellSizeWorld: g.cellSizeWorld, polygonOffset: g.polygonOffset },
+  });
+};
 
 ctx.onmessage = (e: MessageEvent) => {
   const msg = e.data || {};
   const { type, uuid } = msg;
 
   try {
+    if (type === 'ACTIVATE') {
+      const cached = geoms.get(uuid);
+      if (cached) activate(uuid, cached);
+      else ctx.postMessage({ type: 'NOT_CACHED', uuid });
+      return;
+    }
+
     if (type === 'INIT') {
-      geom = initGeometry(uuid, msg.polygonCoords, msg.polygonOffset);
-      delete groupsBySlot.groups;
-      delete groupsBySlot.base;
-      ctx.postMessage({
-        type: 'INIT_DONE',
-        uuid,
-        payload: { nCells: geom.nCells, cellSizeWorld: geom.cellSizeWorld },
-      });
+      activate(uuid, initGeometry(uuid, msg.polygonCoords, msg.polygonOffset));
+      evictGeometries(geoms, uuid, GEOMETRY_CACHE_BYTES);
       return;
     }
 

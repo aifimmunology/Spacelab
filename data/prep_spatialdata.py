@@ -15,8 +15,10 @@ format uses, and leaves every SpatialData file untouched:
   shapes/<shapes>/shapes.zarr    uns/polygon_vertices + polygon_offset, as cells/uns
   points/<points>/points.zarr    positions/<i>, q_scores/<i>, density/gene, as transcripts/
   tables/<table>/X               checked: must be dense or CSC (reported, never rewritten)
+  ../tissue-set-manifest.json    default entry for this store, added if its key is absent
 
-    uv run data/prep_spatialdata.py <uuid>-spatial-viz.zarr
+    uv run data/prep_spatialdata.py <name>.zarr     # one store
+    uv run data/prep_spatialdata.py <directory>     # every SpatialData .zarr in it
 
 Sidecar coordinates stay in each element's own units (µm for Xenium), as the
 standard format's do; the app maps them to image pixels with the element's
@@ -553,6 +555,90 @@ def check_expression_matrix(root, table: str | None) -> dict:
     return report
 
 
+# --- 5. tissue-set-manifest.json ---
+
+MANIFEST_NAME = "tissue-set-manifest.json"
+# Same 1%/99% start/end and ~66% bounds as prep_xenium_data's channel windows.
+CHANNEL_START_PCT, CHANNEL_END_PCT, CHANNEL_BOUND_FRAC = 1.0, 99.0, 0.66
+CHANNEL_HEX = ["%02X%02X%02X" % tuple(int(v) for v in (t * 255).round()) for t in THUMB_TINTS]
+
+
+def count_cells(root, table: str | None) -> int | None:
+    """Row count of tables/<table>/X: a sparse X records its `shape` in the group
+    attrs, a dense X is the array itself."""
+    if not table or "X" not in root["tables"][table]:
+        return None
+    x = root["tables"][table]["X"]
+    shape = x.shape if isinstance(x, zarr.Array) else x.attrs.get("shape")
+    return int(shape[0]) if shape else None
+
+
+def default_channels(image) -> list[dict]:
+    """Manifest `channels` for the image: labels from omero when present, the
+    app's default tints, and contrast windows from the thumbnail level. The
+    first THUMB_MAX_CHANNELS start active, as in the thumbnail."""
+    arr = image[_pick_thumb_level(image)]
+    planes = np.asarray(arr[...]).reshape(-1, *arr.shape[-2:])
+    omero = _ome(dict(image.attrs)).get("omero", {}).get("channels", [])
+    channels = []
+    for i, plane in enumerate(planes):
+        label = omero[i].get("label") if i < len(omero) else None
+        lo, hi = float(plane.min()), float(plane.max())
+        start = float(np.percentile(plane, CHANNEL_START_PCT))
+        end = float(np.percentile(plane, CHANNEL_END_PCT))
+        if end <= start:
+            end = start + 1.0
+        channels.append({
+            "label": str(label) if label else f"Channel {i}",
+            "color": CHANNEL_HEX[i % len(CHANNEL_HEX)],
+            "active": i < THUMB_MAX_CHANNELS,
+            "window": {"min": int(lo * CHANNEL_BOUND_FRAC), "max": int(hi * CHANNEL_BOUND_FRAC),
+                       "start": start, "end": end},
+        })
+    return channels
+
+
+def ask_overwrite(key: str) -> bool:
+    """Y/n prompt (Enter = yes). No answer available (piped stdin) means keep the entry."""
+    try:
+        answer = input(f"'{key}' is already in {MANIFEST_NAME}. Overwrite it? [Y/n] ")
+    except EOFError:
+        return False
+    return answer.strip().lower() in ("", "y", "yes")
+
+
+def write_manifest(store_path: str, root, image, table: str | None, overwrite=ask_overwrite) -> dict:
+    """Add a default entry for this store to tissue-set-manifest.json in the
+    store's parent directory, keyed by the store name minus .zarr (the app opens
+    `<key>.zarr`). An existing entry may carry hand edits, so `overwrite(key)`
+    decides whether to replace it."""
+    store_path = os.path.abspath(store_path)
+    key = os.path.basename(store_path)
+    key = key[: -len(".zarr")] if key.endswith(".zarr") else key
+    path = os.path.join(os.path.dirname(store_path), MANIFEST_NAME)
+    manifest = {}
+    if os.path.exists(path):
+        with open(path) as f:
+            manifest = json.load(f)
+    if key in manifest and not overwrite(key):
+        return {"path": path, "key": key, "written": False}
+    n_cells = count_cells(root, table)
+    manifest[key] = {
+        "dataSourceType": "spatialData",
+        "majorLabel": key,
+        "description": "",
+        **({"nCells": str(n_cells)} if n_cells is not None else {}),
+        "filterableMetadata": {"dataType": "SpatialData"},
+        "sampleInfo": [{"label": "Data type", "value": "SpatialData"}],
+        "channels": default_channels(image),
+    }
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(manifest, f, indent=2)
+    os.replace(tmp, path)
+    return {"path": path, "key": key, "written": True}
+
+
 # --- entry point ---
 
 def _pick(root, kind: str, requested: str | None) -> str | None:
@@ -568,7 +654,7 @@ def _pick(root, kind: str, requested: str | None) -> str | None:
 
 def prep_spatialdata(store_path: str, image: str | None = "morphology_focus",
                      shapes: str | None = None, points: str | None = None,
-                     table: str | None = None) -> dict:
+                     table: str | None = None, overwrite=ask_overwrite) -> dict:
     """Check the image, write the thumbnail and the shapes/points sidecars, and
     report whether X is in a layout the app reads. Element names default as the app picks them, so pass the same names as the
     manifest's `spatialDataElements` when it sets any. Raises PrepError (and
@@ -595,28 +681,65 @@ def prep_spatialdata(store_path: str, image: str | None = "morphology_focus",
     if points:
         report["points"] = write_points_zarr(root, store_path, points)
     report["expression"] = check_expression_matrix(root, table)
+    report["manifest"] = write_manifest(store_path, root, img, table, overwrite)
     return report
+
+
+def is_spatialdata_store(path: str) -> bool:
+    return os.path.isdir(path) and any(
+        os.path.isdir(os.path.join(path, kind)) for kind in ("images", "shapes", "points", "tables")
+    )
+
+
+def find_stores(directory: str) -> list[str]:
+    return [
+        p for p in (os.path.join(directory, n) for n in sorted(os.listdir(directory)))
+        if p.endswith(".zarr") and is_spatialdata_store(p)
+    ]
+
+
+def prep_one(store: str, args) -> bool:
+    try:
+        report = prep_spatialdata(store, args.image, args.shapes, args.points, args.table)
+    except PrepError as e:
+        print(f"error: {store}: {e}", file=sys.stderr)
+        return False
+    for w in report["image"].pop("warnings"):
+        print(f"warning: images/{report['image']['name']}: {w}", file=sys.stderr)
+    if not report["expression"]["ok"]:
+        print(f"notice: {report['expression']['message']}", file=sys.stderr)
+    entry = "added to" if report["manifest"]["written"] else "left unchanged in"
+    print(f"✓ {os.path.basename(store)} prepped successfully; manifest entry {entry} {MANIFEST_NAME}")
+    return True
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("store", help="path to the <uuid>-spatial-viz.zarr SpatialData store")
+    ap.add_argument("store", help="a <name>.zarr SpatialData store, or a directory of them "
+                    "(each is prepped in turn and added to the directory's tissue-set-manifest.json)")
     ap.add_argument("--image", default="morphology_focus", help="images/<name> (default: %(default)s)")
     ap.add_argument("--shapes", help="shapes/<name> for cells (default: first in sorted order)")
     ap.add_argument("--points", help="points/<name> for transcripts (default: first in sorted order)")
     ap.add_argument("--table", help="tables/<name> annotating the cells (default: first)")
     args = ap.parse_args(argv)
-    try:
-        report = prep_spatialdata(args.store, args.image, args.shapes, args.points, args.table)
-    except PrepError as e:
-        print(f"error: {e}", file=sys.stderr)
+
+    if is_spatialdata_store(args.store):
+        return 0 if prep_one(args.store, args) else 1
+    if not os.path.isdir(args.store):
+        print(f"error: {args.store} is not a directory", file=sys.stderr)
         return 1
-    for w in report["image"].pop("warnings"):
-        print(f"warning: images/{report['image']['name']}: {w}", file=sys.stderr)
-    if not report["expression"]["ok"]:
-        print(f"notice: {report['expression']['message']}", file=sys.stderr)
-    print(json.dumps(report, indent=2))
-    return 0
+    stores = find_stores(args.store)
+    if not stores:
+        print(f"error: no SpatialData .zarr stores found in {args.store}", file=sys.stderr)
+        return 1
+    failed = []
+    for n, store in enumerate(stores, 1):
+        print(f"[{n}/{len(stores)}] {os.path.basename(store)}", file=sys.stderr)
+        if not prep_one(store, args):
+            failed.append(os.path.basename(store))
+    if failed:
+        print(f"failed: {', '.join(failed)}", file=sys.stderr)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

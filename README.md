@@ -153,10 +153,18 @@ Or everything the JS side of CI checks in one line:
 bun run lint && bun run typecheck && bun run test
 ```
 
-The e2e suite and server tests run against the deterministic synthetic dataset
-committed at `tests/fixtures/synthetic-data/`. Its on-disk contract is
-documented in `tests/fixtures/FIXTURE_CONTRACT.md`, and it can be regenerated
-with `uv run --group dev python tests/fixtures/generate_fixture.py`. See
+The e2e suite runs against a deterministic synthetic dataset in
+`tests/fixtures/synthetic-data/`: one standard tissue and one scverse
+SpatialData tissue, each with an alternative segmentation. It isn't committed —
+generate it first, then build and run the suite:
+
+```bash
+bun run fixture        # tests/fixtures/generate_fixture.py; needs uv
+bun run build
+bun run test:e2e       # first time: bunx playwright install chromium
+```
+
+Its on-disk contract is documented in `tests/fixtures/FIXTURE_CONTRACT.md`. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for the full testing guide.
 
 ## Contributing

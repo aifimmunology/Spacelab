@@ -321,8 +321,19 @@ describe('cells slice guard', () => {
         renderAs: 'bogus',
         resolution: 'ultra',
         colors: 5,
+        segmentation: '',
       }),
     ).toEqual({ annotation: 'a', hidden: ['x'] });
+  });
+
+  it('keeps the selected alternative segmentation path', () => {
+    expect(
+      parseCellsSlice({ annotation: null, hidden: [], segmentation: 'baysor-cell-polygons' }),
+    ).toEqual({ annotation: null, hidden: [], segmentation: 'baysor-cell-polygons' });
+    expect(parseCellsSlice({ annotation: null, hidden: [], segmentation: 7 })).toEqual({
+      annotation: null,
+      hidden: [],
+    });
   });
 });
 

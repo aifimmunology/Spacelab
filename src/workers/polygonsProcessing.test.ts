@@ -6,6 +6,9 @@ import {
   deriveCenters,
   buildGrid,
   queryGrid,
+  geomBytes,
+  evictGeometries,
+  type GeomCache,
 } from './polygonsProcessing';
 
 // Build a source buffer of `numPolys` polygons, each with `stride` floats,
@@ -208,5 +211,41 @@ describe('buildGrid / queryGrid', () => {
     const centerY = new Float32Array([0, 1, 2]);
     const grid = buildGrid(centerX, centerY, 3);
     expect(queryGrid(grid, centerX, centerY, [100, 100, 200, 200]).length).toBe(0);
+  });
+});
+
+describe('evictGeometries', () => {
+  const geom = (key: string, nPolys: number) => initGeometry(key, makeCoords(nPolys, 8), 8);
+  const cacheOf = (...gs: GeomCache[]) => new Map(gs.map((g) => [g.uuid, g]));
+
+  it('keeps everything that fits the budget', () => {
+    const cache = cacheOf(geom('a', 10), geom('b', 10));
+    const total = [...cache.values()].reduce((n, g) => n + geomBytes(g), 0);
+    expect(evictGeometries(cache, 'b', total)).toEqual([]);
+    expect([...cache.keys()]).toEqual(['a', 'b']);
+  });
+
+  it('drops least-recently-used entries first until it fits', () => {
+    const a = geom('a', 100);
+    const b = geom('b', 100);
+    const c = geom('c', 100);
+    const cache = cacheOf(a, b, c);
+    const dropped = evictGeometries(cache, 'c', geomBytes(b) + geomBytes(c));
+    expect(dropped).toEqual(['a']);
+    expect([...cache.keys()]).toEqual(['b', 'c']);
+  });
+
+  it('never drops the kept geometry, even when it alone exceeds the budget', () => {
+    const cache = cacheOf(geom('old', 100), geom('active', 100));
+    const dropped = evictGeometries(cache, 'active', 1);
+    expect(dropped).toEqual(['old']);
+    expect([...cache.keys()]).toEqual(['active']);
+  });
+
+  it('skips over the kept geometry when it is the oldest', () => {
+    const cache = cacheOf(geom('active', 100), geom('b', 100), geom('c', 100));
+    const dropped = evictGeometries(cache, 'active', geomBytes(cache.get('active')!));
+    expect(dropped).toEqual(['b', 'c']);
+    expect([...cache.keys()]).toEqual(['active']);
   });
 });

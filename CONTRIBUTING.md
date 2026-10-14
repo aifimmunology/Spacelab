@@ -16,10 +16,12 @@ cd Spacelab
 bun install
 ```
 
-Run the dev server with hot reload against the committed synthetic dataset —
-no real data needed:
+Run the dev server with hot reload against the synthetic dataset — no real
+data needed. Generate it first (it isn't committed; needs
+[uv](https://docs.astral.sh/uv/)):
 
 ```bash
+bun run fixture
 DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```
 
@@ -50,20 +52,28 @@ e2e suite in CI — all of them must pass. Locally:
 | Unit tests | `bun run test` | Vitest; coverage: `bun run test:coverage` |
 | Python lint | `uvx ruff check .` | ruff |
 | Python tests | `uv run --group dev pytest` | prep-pipeline pure logic + fixture validation |
-| E2E | `bun run build && bun run test:e2e` | Playwright vs `server.js` + synthetic fixture; first time: `bunx playwright install chromium` |
+| E2E | `bun run fixture && bun run build && bun run test:e2e` | Playwright vs `server.js` + synthetic fixture; first time: `bunx playwright install chromium` |
 | Production build | see `.claude/skills/build` or the README | Docker image + real serving |
 
 ### The synthetic fixture
 
-`tests/fixtures/synthetic-data/` is a small committed dataset the app can serve
-directly; the server tests, e2e suite, and the CI Docker smoke test all use it.
-Its on-disk contract is documented in `tests/fixtures/FIXTURE_CONTRACT.md`. If
-you change what the app reads from disk, update the contract, regenerate the
-fixture, and keep `tests/python/test_fixture_generator.py` green:
+`tests/fixtures/synthetic-data/` is a small dataset the app can serve directly;
+the e2e suite and the CI Docker smoke test use it. It is **generated, not
+committed** (it is hundreds of zarr files, and git-ignored): the scripts in
+`tests/fixtures/` write it identically every time, and CI generates it on each
+run.
 
 ```bash
-uv run --group dev python tests/fixtures/generate_fixture.py
+bun run fixture   # = uv run --group dev python tests/fixtures/generate_fixture.py
 ```
+
+It holds one standard tissue (`generate_fixture.py`) and one scverse SpatialData
+tissue (`generate_spatialdata_fixture.py`, run by the first in its own uv
+environment), each with an alternative segmentation. Its on-disk contract is
+documented in `tests/fixtures/FIXTURE_CONTRACT.md`. If you change what the app
+reads from disk, update the contract and the generators together, and keep
+`tests/python/test_fixture_generator.py` green (it generates the fixture itself
+when it is missing).
 
 The fixture is capped at 10 MB (enforced by a test) — keep it small.
 

@@ -12,9 +12,12 @@ import type {
   CellAnnotationOptionType,
   DataSource,
   PolygonPickingInfo,
+  SegmentationOption,
+  ZarrGroupSource,
 } from '../config/types';
 import {
   allenCellsSource,
+  allenSegmentationsSource,
   usePolygonData,
   loadCellAnnotationOptions,
   loadCellAnnotationColumn,
@@ -26,6 +29,7 @@ import {
   loadSpatialDataCellAnnotationOptions,
   loadSpatialDataCellAnnotationColumn,
   loadSpatialDataCellCount,
+  loadSpatialDataShapesSource,
 } from './spatialDataLoaders';
 import {
   ANNOTATION_COLORS,
@@ -54,6 +58,21 @@ import {
 import { getPolygonTooltip } from '../utils/tooltips';
 import { CellsLayerMenu, CellsLayerSettings } from '../ui/CellsLayerMenu';
 import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
+
+// Color of a segmentation drawn without annotations: its polygon count doesn't
+// match the cell table. Same as the "All cells" category.
+const SINGLE_SEGMENTATION_COLOR = ANNOTATION_COLORS[0];
+
+// Manifest "segmentations": [{ label, path }]; malformed entries are dropped.
+const parseSegmentations = (raw: unknown): SegmentationOption[] =>
+  Array.isArray(raw)
+    ? raw
+        .filter(
+          (s): s is SegmentationOption =>
+            !!s && typeof s.path === 'string' && s.path.length > 0 && typeof s.label === 'string',
+        )
+        .map((s) => ({ label: s.label, path: s.path.replace(/^\/+|\/+$/g, '') }))
+    : [];
 
 // Per-cell viridis RGB lookup (packed) for expression values over [min, max].
 const computeExpressionColors = (
@@ -206,16 +225,95 @@ export const useCellsLayer = (
   );
   const cellsZarr = isSpatialData ? sidecars.cells : allenCells;
   const usesShapesParquet = isSpatialData && !sidecars.cells;
+
+  // --- Segmentation choice ---
+  // The manifest's "segmentations" (set by the manifest read below) are
+  // alternatives to the default outlines: zarr groups holding a flat vertex
+  // array (see scripts/geojson_to_flat_zarr.py), drawn through the same polygon
+  // worker. null = default.
+  const [segmentations, setSegmentations] = useState<SegmentationOption[]>([]);
+  // Which tissue `segmentations` was read for. Polygon downloads wait on it, so a
+  // shared view naming an alternative segmentation never first fetches the
+  // default outlines (~200 MB at 1M cells) only to switch away from them.
+  const [segmentationsUuid, setSegmentationsUuid] = useState<string | null>(null);
+  const segmentationsResolved = !!selectedDatasetUUID && segmentationsUuid === selectedDatasetUUID;
+  const [segmentationPath, setSegmentationPath] = usePerDatasetState<string | null>(
+    selectedDatasetUUID,
+    null,
+  );
+  const selectedSegmentation = segmentations.find((s) => s.path === segmentationPath) ?? null;
+
+  // Where alternative segmentations live, and their transform to image pixels:
+  // cells/uns/ for allen, the cells' shapes element for SpatialData.
+  const [spatialDataShapesSource, setSpatialDataShapesSource] = useState<{
+    uuid: string;
+    source: ZarrGroupSource | null;
+  } | null>(null);
+  const needsShapesSource = isSpatialData && !!selectedSegmentation && !!selectedDatasetUUID;
+  useEffect(() => {
+    if (!needsShapesSource || !selectedDatasetUUID) return;
+    let cancelled = false;
+    loadSpatialDataShapesSource(rootUrl, selectedDatasetUUID, spatialDataElements)
+      .catch((err) => {
+        console.error('Could not resolve the SpatialData cells shapes element:', err);
+        return null;
+      })
+      .then((source) => {
+        if (!cancelled) setSpatialDataShapesSource({ uuid: selectedDatasetUUID, source });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsShapesSource, rootUrl, selectedDatasetUUID, spatialDataElements]);
+  const segmentationsBase = useMemo(() => {
+    if (!selectedDatasetUUID) return null;
+    if (!isSpatialData) return allenSegmentationsSource(rootUrl, selectedDatasetUUID);
+    return spatialDataShapesSource?.uuid === selectedDatasetUUID
+      ? spatialDataShapesSource.source
+      : null;
+  }, [isSpatialData, rootUrl, selectedDatasetUUID, spatialDataShapesSource]);
+  const segmentationSource = useMemo<ZarrGroupSource | null>(
+    () =>
+      selectedSegmentation && segmentationsBase
+        ? {
+            url: `${segmentationsBase.url}/${selectedSegmentation.path}`,
+            toWorld: segmentationsBase.toWorld,
+          }
+        : null,
+    [selectedSegmentation, segmentationsBase],
+  );
+
+  // The polygon worker's cache key: a tissue AND the segmentation drawn from it,
+  // so switching segmentation invalidates geometry exactly like switching tissue.
+  const geomKey = selectedDatasetUUID
+    ? `${selectedDatasetUUID}|${selectedSegmentation?.path ?? ''}`
+    : null;
+
+  // The polygon worker keeps recently used geometries (see polygons.worker.ts).
+  // On every key change this side asks it to ACTIVATE the cached one first; only
+  // a NOT_CACHED reply sets fetchKey, and only then does a loader download.
+  // Cleared again once that geometry is INIT'd, so a later switch back to it
+  // asks the cache instead of re-enabling (and so refetching from) its loader.
+  const [fetchKey, setFetchKey] = useState<string | null>(null);
+  const shouldFetch = imageReady && segmentationsResolved && !!geomKey && fetchKey === geomKey;
+
+  // Only the selected segmentation's loader runs.
   const zarrPolygons = usePolygonData(
     cellsZarr,
     cellsZarr ? selectedDatasetUUID : null,
-    imageReady,
+    shouldFetch && !selectedSegmentation,
   );
   const parquetPolygons = useSpatialDataPolygonData(
     rootUrl,
     usesShapesParquet && sidecars.resolved ? selectedDatasetUUID : null,
-    imageReady,
+    shouldFetch && !selectedSegmentation,
     spatialDataElements,
+  );
+  const flatSegmentationPolygons = usePolygonData(
+    segmentationSource,
+    selectedDatasetUUID,
+    shouldFetch && !!selectedSegmentation,
+    'polygon_vertices',
   );
   const {
     polygonOffset,
@@ -223,20 +321,11 @@ export const useCellsLayer = (
     releasePolygonCoords,
     loading: polygonFetching,
     error: polygonError,
-  } = usesShapesParquet ? parquetPolygons : zarrPolygons;
-
-  // [floats, step] per level, sized to THIS dataset's polygon_offset — it is 50
-  // on most runs and 26 on others, and a pair that disagrees with it either
-  // reads past the end of each polygon or reads x and y out of phase.
-  const resolutionLevels = useMemo(
-    () =>
-      polygonResolutionLevels(
-        polygonOffset,
-        POLYGON_RESOLUTION_STRIDES,
-        MIN_POLYGON_DISTINCT_VERTICES,
-      ),
-    [polygonOffset],
-  );
+  } = selectedSegmentation
+    ? flatSegmentationPolygons
+    : usesShapesParquet
+      ? parquetPolygons
+      : zarrPolygons;
 
   const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<
     CellAnnotationOptionType[]
@@ -269,6 +358,7 @@ export const useCellsLayer = (
     if (!selectedDatasetUUID) {
       setCustomColors({});
       setObsColumnsToKeep(null);
+      setSegmentations([]);
       return;
     }
     let cancelled = false;
@@ -283,17 +373,47 @@ export const useCellsLayer = (
         setObsColumnsToKeep(
           Array.isArray(keep) ? keep.filter((c: unknown) => typeof c === 'string') : null,
         );
+        setSegmentations(parseSegmentations(entry?.segmentations));
+        setSegmentationsUuid(selectedDatasetUUID);
       })
       .catch(() => {
         if (!cancelled) {
           setCustomColors({});
           setObsColumnsToKeep(null);
+          setSegmentations([]);
+          setSegmentationsUuid(selectedDatasetUUID);
         }
       });
     return () => {
       cancelled = true;
     };
   }, [selectedDatasetUUID, rootUrl]);
+
+  // Length of the per-cell values currently coloring the polygons: what an
+  // alternative segmentation's polygon count must equal for index-based coloring
+  // to hold. Measured from the loaded values, not the cells/ number_cells attr,
+  // which older prep runs left stale (e.g. 323k against 258k real obs rows).
+  // null = nothing per-cell to misalign ("None"/all cells is one color anyway).
+  const annotationLength = useMemo(() => {
+    if (expressionActive) return expressionOverride?.values?.length ?? null;
+    const selection = cellsDataState.cellAnnotationsSelection;
+    if (!selection || selection.value === 'None') return null;
+    if (cellsDataState.annotationType === 'continuous') {
+      return cellsDataState.continuousValues?.length ?? null;
+    }
+    let n = 0;
+    for (const key in cellsDataState.cellAnnotationsCodes) {
+      n += cellsDataState.cellAnnotationsCodes[key].length;
+    }
+    return n > 0 ? n : null;
+  }, [
+    expressionActive,
+    expressionOverride?.values,
+    cellsDataState.cellAnnotationsSelection,
+    cellsDataState.annotationType,
+    cellsDataState.continuousValues,
+    cellsDataState.cellAnnotationsCodes,
+  ]);
 
   // Validate a manifest color entry ([r, g, b] with each channel 0–255);
   // returns null for anything malformed so callers fall back to the default.
@@ -616,13 +736,14 @@ export const useCellsLayer = (
     uuid: string;
     nCells: number;
     cellSizeWorld: number;
+    polygonOffset: number;
   } | null>(null);
 
   // Readiness is a SEPARATE signal from the measured cell size: gating the build
   // effects on the measurement itself means a degenerate or non-finite extent
   // (0, NaN) silently renders no cells at all — no error, no spinner, nothing to
   // diagnose. A bad measurement only costs a conservative auto level.
-  const geomReady = geomInfo?.uuid === selectedDatasetUUID;
+  const geomReady = geomInfo?.uuid === geomKey;
   // Reported by the worker's INIT_DONE, so the main thread doesn't keep the whole
   // vertex array alive just to count cells.
   const nCells = geomReady ? geomInfo!.nCells : 0;
@@ -631,6 +752,22 @@ export const useCellsLayer = (
     Number.isFinite(measuredCellSize) && measuredCellSize > 0
       ? measuredCellSize
       : POLYGON_NOMINAL_CELL_EXTENT;
+
+  // [floats, step] per level, sized to the ACTIVE geometry's polygon_offset — it
+  // is 50 on most runs and 26 on others, and a pair that disagrees with it either
+  // reads past the end of each polygon or reads x and y out of phase. Taken from
+  // the worker, not the loader: a geometry re-activated from its cache never
+  // passes through a loader.
+  const activePolygonOffset = geomReady ? geomInfo!.polygonOffset : 0;
+  const resolutionLevels = useMemo(
+    () =>
+      polygonResolutionLevels(
+        activePolygonOffset,
+        POLYGON_RESOLUTION_STRIDES,
+        MIN_POLYGON_DISTINCT_VERTICES,
+      ),
+    [activePolygonOffset],
+  );
 
   // Cells can't be drawn yet, but the tissue is already interactive. Covers the
   // whole background pipeline — the vertex download AND the worker's indexing
@@ -757,6 +894,26 @@ export const useCellsLayer = (
     setCellColorOverrides,
   ]);
 
+  // Shared-view restore: the selected segmentation. Set as soon as the tissue is
+  // known, before the manifest's list arrives, so the first geometry fetch is
+  // already the shared one; a path the manifest no longer lists is dropped.
+  const segmentationRestoredRef = useRef(false);
+  const segmentationCheckedRef = useRef(false);
+  useEffect(() => {
+    if (!parsedCellsShare?.segmentation || segmentationRestoredRef.current || !selectedDatasetUUID)
+      return;
+    segmentationRestoredRef.current = true;
+    setSegmentationPath(parsedCellsShare.segmentation);
+  }, [parsedCellsShare, selectedDatasetUUID, setSegmentationPath]);
+  useEffect(() => {
+    const path = parsedCellsShare?.segmentation;
+    if (!path || segmentationCheckedRef.current || !segmentationsResolved) return;
+    segmentationCheckedRef.current = true;
+    if (segmentations.some((s) => s.path === path)) return;
+    setSegmentationPath(null);
+    setShareDropped((prev) => (prev.includes(path) ? prev : [...prev, path]));
+  }, [parsedCellsShare, segmentationsResolved, segmentations, setSegmentationPath]);
+
   // Resets the active cell-annotation coloring back to "None" (all cells).
   const clearCellAnnotations = useCallback(() => {
     setCellsDataState((prev) => ({
@@ -797,6 +954,7 @@ export const useCellsLayer = (
       renderAs: cellsMenuAlignment,
       resolution: polygonResolutionMode,
       ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
+      ...(selectedSegmentation ? { segmentation: selectedSegmentation.path } : {}),
     }),
     [
       cellsDataState.cellAnnotationsSelection,
@@ -807,6 +965,7 @@ export const useCellsLayer = (
       cellsMenuAlignment,
       polygonResolutionMode,
       cellColorOverrides,
+      selectedSegmentation,
     ],
   );
   const shareSlice: ShareSlice = useMemo(
@@ -817,8 +976,8 @@ export const useCellsLayer = (
   // --- Polygon worker: lifecycle ---
   // Created per mount (NOT a module singleton: a terminate() in cleanup would
   // leave a StrictMode remount, or any remount, with a dead worker).
-  const uuidRef = useRef<string | null>(selectedDatasetUUID);
-  uuidRef.current = selectedDatasetUUID;
+  const uuidRef = useRef<string | null>(geomKey);
+  uuidRef.current = geomKey;
   const requestCounterRef = useRef(0);
   const latestRequestRef = useRef<{ groups: number; base: number }>({ groups: 0, base: 0 });
   // Which group mapping the worker currently holds per slot, so a rebuild driven
@@ -834,10 +993,20 @@ export const useCellsLayer = (
 
     worker.onmessage = (event) => {
       const { type, payload, slot, requestId, uuid } = event.data;
-      if (uuid !== uuidRef.current) return; // result for a tissue we've left
+      if (uuid !== uuidRef.current) return; // result for a tissue/segmentation we've left
 
       if (type === 'INIT_DONE') {
-        setGeomInfo({ uuid, nCells: payload.nCells, cellSizeWorld: payload.cellSizeWorld });
+        setGeomInfo({
+          uuid,
+          nCells: payload.nCells,
+          cellSizeWorld: payload.cellSizeWorld,
+          polygonOffset: payload.polygonOffset,
+        });
+        setFetchKey((k) => (k === uuid ? null : k));
+        return;
+      }
+      if (type === 'NOT_CACHED') {
+        setFetchKey(uuid);
         return;
       }
       if (type === 'SUCCESS') {
@@ -880,7 +1049,15 @@ export const useCellsLayer = (
     autoLevelRef.current = null;
     groupsSentRef.current = null;
     baseGroupsSentRef.current = false;
-  }, [selectedDatasetUUID]);
+  }, [geomKey]);
+
+  // --- Polygon worker: reuse the geometry if it is still cached ---
+  // INIT_DONE (cached) or NOT_CACHED (download it; see fetchKey) comes back.
+  useEffect(() => {
+    const worker = polygonWorkerRef.current;
+    if (!worker || !geomKey) return;
+    worker.postMessage({ type: 'ACTIVATE', uuid: geomKey });
+  }, [geomKey]);
 
   // --- Polygon worker: hand it this dataset's geometry, once ---
   // All vertices for all cells are still downloaded and sent in full; what
@@ -891,16 +1068,16 @@ export const useCellsLayer = (
   // already-detached buffer, silently yielding zero cells.
   useEffect(() => {
     const worker = polygonWorkerRef.current;
-    if (!worker || !selectedDatasetUUID || !polygonOffset || !polygonCoords?.length) return;
+    if (!worker || !geomKey || !polygonOffset || !polygonCoords?.length) return;
 
     worker.postMessage({
       type: 'INIT',
-      uuid: selectedDatasetUUID,
+      uuid: geomKey,
       polygonCoords,
       polygonOffset,
     });
     releasePolygonCoords();
-  }, [selectedDatasetUUID, polygonCoords, polygonOffset, releasePolygonCoords]);
+  }, [geomKey, polygonCoords, polygonOffset, releasePolygonCoords]);
 
   // The deck canvas is 100vw x 100vh, so the world-space view rect depends on the
   // window size as well as the camera. Resizing doesn't necessarily emit a
@@ -982,16 +1159,22 @@ export const useCellsLayer = (
   // The annotation grouping to build: one index array per category, or the
   // sentinel 'all' for continuous annotations (a single group over every cell —
   // sending 1M explicit indices for that would be pure waste).
+  // An alternative segmentation whose polygon count differs from the annotation's
+  // gives no cell order to color by, so it is one group drawn in a single color.
+  // The default outlines are never checked: they color by index exactly as they
+  // always have, so legacy data renders unchanged.
+  const flatPolygonsMismatch =
+    !!selectedSegmentation && geomReady && annotationLength !== null && nCells !== annotationLength;
   const groupsPayload = useMemo<Record<number, number[]> | 'all' | null>(() => {
-    if (cellsDataState.annotationType === 'continuous') return 'all';
+    if (flatPolygonsMismatch || cellsDataState.annotationType === 'continuous') return 'all';
     const codes = cellsDataState.cellAnnotationsCodes;
     return codes && Object.keys(codes).length > 0 ? codes : null;
-  }, [cellsDataState.annotationType, cellsDataState.cellAnnotationsCodes]);
+  }, [flatPolygonsMismatch, cellsDataState.annotationType, cellsDataState.cellAnnotationsCodes]);
 
   // --- Build the annotation-grouped geometry ---
   useEffect(() => {
     const worker = polygonWorkerRef.current;
-    if (!worker || !selectedDatasetUUID || !geomReady || !cullState) return;
+    if (!worker || !geomKey || !geomReady || !cullState) return;
 
     if (!groupsPayload) {
       setBinaryPolygonData(null);
@@ -1003,7 +1186,7 @@ export const useCellsLayer = (
       groupsSentRef.current = groupsPayload;
       worker.postMessage({
         type: 'SET_GROUPS',
-        uuid: selectedDatasetUUID,
+        uuid: geomKey,
         slot: 'groups',
         groups: groupsPayload,
       });
@@ -1016,13 +1199,13 @@ export const useCellsLayer = (
     latestRequestRef.current.groups = requestId;
     worker.postMessage({
       type: 'BUILD',
-      uuid: selectedDatasetUUID,
+      uuid: geomKey,
       slot: 'groups',
       requestId,
       resolutionLevel: resolutionLevels[cullState.level],
       viewBounds: cullState.bounds,
     });
-  }, [groupsPayload, cullState, selectedDatasetUUID, geomReady, resolutionLevels]);
+  }, [groupsPayload, cullState, geomKey, geomReady, resolutionLevels]);
 
   // --- Build the base (annotation-agnostic) geometry ---
   // Only while the counts/gene-score overlay is actually drawing from it. It is
@@ -1037,13 +1220,13 @@ export const useCellsLayer = (
       baseGroupsSentRef.current = false;
       return;
     }
-    if (!worker || !selectedDatasetUUID || !geomReady || !cullState) return;
+    if (!worker || !geomKey || !geomReady || !cullState) return;
 
     if (!baseGroupsSentRef.current) {
       baseGroupsSentRef.current = true;
       worker.postMessage({
         type: 'SET_GROUPS',
-        uuid: selectedDatasetUUID,
+        uuid: geomKey,
         slot: 'base',
         groups: 'all',
       });
@@ -1053,13 +1236,13 @@ export const useCellsLayer = (
     latestRequestRef.current.base = requestId;
     worker.postMessage({
       type: 'BUILD',
-      uuid: selectedDatasetUUID,
+      uuid: geomKey,
       slot: 'base',
       requestId,
       resolutionLevel: resolutionLevels[cullState.level],
       viewBounds: cullState.bounds,
     });
-  }, [expressionActive, cullState, selectedDatasetUUID, geomReady, resolutionLevels]);
+  }, [expressionActive, cullState, geomKey, geomReady, resolutionLevels]);
 
   // Continuous color gradient for the CURRENTLY selected continuous annotation:
   // the manifest's per-column gradient if one is provided and valid, else viridis.
@@ -1119,7 +1302,73 @@ export const useCellsLayer = (
   const flattenOutlineToFill = polygonResolutionMode === 'auto' && cullState?.level === 'low';
   const drawFilled = cellsMenuAlignment === 'solid' || flattenOutlineToFill;
 
+  // The selected segmentation's load problems, for the menu.
+  const segmentationName = selectedSegmentation
+    ? `segmentation "${selectedSegmentation.label}"`
+    : 'the Xenium segmentations';
+  const segmentationAlert: { severity: 'error' | 'warning'; message: string } | null =
+    selectedSegmentation && polygonError
+      ? {
+          severity: 'error',
+          message: `Could not load segmentation "${selectedSegmentation.label}": ${polygonError}`,
+        }
+      : flatPolygonsMismatch
+        ? {
+            severity: 'warning',
+            message:
+              `The cell labels (obs) have ${annotationLength?.toLocaleString()} rows, but ` +
+              `${segmentationName} has ${nCells.toLocaleString()} polygons. ` +
+              'Labels can only be matched to polygons when both have the same length and ' +
+              'order, so the cells are shown in a single color. Correct the data so the ' +
+              'labels and polygons line up.',
+          }
+        : null;
+
   const polygonLayers = useMemo(() => {
+    // --- MISMATCHED SEGMENTATION: the polygons can't be matched to table rows,
+    // so every annotation/expression coloring is off; one group, one color. ---
+    if (flatPolygonsMismatch) {
+      const all = binaryPolygonData?.['0'];
+      if (!all) return [];
+      const { positions, startIndices, length } = all;
+      return [
+        drawFilled
+          ? new SolidPolygonLayer({
+              id: 'cells-unmatched',
+              data: {
+                length,
+                startIndices,
+                attributes: { getPolygon: { value: positions, size: 2 } },
+              },
+              visible: cellsLayerVisible,
+              getFillColor: SINGLE_SEGMENTATION_COLOR,
+              opacity: polygonOpacity,
+              filled: true,
+              positionFormat: 'XY',
+              _normalize: false,
+              useDevicePixels: false,
+            })
+          : new PathLayer({
+              id: 'cells-unmatched-outline',
+              data: {
+                length,
+                startIndices,
+                attributes: { getPath: { value: positions, size: 2 } },
+              },
+              _pathType: 'open',
+              visible: cellsLayerVisible,
+              getColor: SINGLE_SEGMENTATION_COLOR,
+              widthUnits: 'pixels',
+              widthMinPixels: 0.5,
+              widthMaxPixels: 20,
+              getWidth: polygonLineWidth,
+              opacity: polygonOpacity,
+              jointRounded: false,
+              miterLimit: 0,
+            }),
+      ];
+    }
+
     // --- EXPRESSION OVERLAY ("view as counts"): one layer over all cells in
     // cell-index order, colored by the focused gene's expression. Overrides the
     // annotation coloring entirely; still hidden when the cells layer is hidden. ---
@@ -1350,6 +1599,7 @@ export const useCellsLayer = (
 
     return layers;
   }, [
+    flatPolygonsMismatch,
     binaryPolygonData,
     baseBinaryPolygonData,
     layerVisibility,
@@ -1367,26 +1617,6 @@ export const useCellsLayer = (
     expressionColors,
     expressionOverride?.values,
     expressionOverride?.gene,
-  ]);
-
-  // Polygons currently uploaded to the GPU, for the settings readout. Counts only
-  // the groups whose layer is actually visible, matching what's on screen.
-  const renderedPolygonCount = useMemo(() => {
-    const data = expressionActive ? baseBinaryPolygonData : binaryPolygonData;
-    if (!data) return 0;
-    const perCategory = !expressionActive && cellsDataState.annotationType !== 'continuous';
-    let total = 0;
-    for (const key in data) {
-      if (perCategory && layerVisibility[parseInt(key)] === false) continue;
-      total += data[key].length;
-    }
-    return total;
-  }, [
-    expressionActive,
-    baseBinaryPolygonData,
-    binaryPolygonData,
-    cellsDataState.annotationType,
-    layerVisibility,
   ]);
 
   // Parent-level accordion grouping, hoisted so the legend header can offer
@@ -1459,6 +1689,10 @@ export const useCellsLayer = (
       setBinaryPolygonData={setBinaryPolygonData}
       setIsLoadingPolygonAnnotations={setIsLoadingPolygonAnnotations}
       cellsGeometryLoading={cellsGeometryLoading}
+      segmentations={segmentations}
+      selectedSegmentationPath={selectedSegmentation?.path ?? null}
+      onSegmentationChange={setSegmentationPath}
+      segmentationAlert={segmentationAlert}
       isLoadingPolygonAnnotations={isLoadingPolygonAnnotations}
       continuousScale={continuousScale}
       layerVisibility={layerVisibility}
@@ -1490,10 +1724,7 @@ export const useCellsLayer = (
       setPolygonLineWidth={setPolygonLineWidth}
       polygonResolutionMode={polygonResolutionMode}
       handlePolygonResolutionChange={handlePolygonResolutionChange}
-      cullState={cullState}
-      renderedPolygonCount={renderedPolygonCount}
       nCells={nCells}
-      flattenOutlineToFill={flattenOutlineToFill}
     />
   );
 

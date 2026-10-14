@@ -38,10 +38,7 @@ function TissueViewerHelp({
       </Typography>
 
       <Stack spacing={2.5} sx={{ mt: 2, flexGrow: 1 }}>
-        <LayerSection
-          icon="material-symbols-light:arrow-back-rounded"
-          title="Return to Tissue Selection"
-        >
+        <LayerSection icon="material-symbols-light:grid-view-outline-rounded" title="Gallery">
           Return to the tissue selection screen to browse and load a different tissue.
         </LayerSection>
 
@@ -89,7 +86,7 @@ function TissueViewerHelp({
 // icon (that opens this same flow) is visible everywhere too.
 function ConnectDataSourceHelp() {
   return (
-    <LayerSection icon="material-symbols-light:cloud-outline" title="Connect a Data Source">
+    <LayerSection icon="material-symbols-light:database-outline" title="Connect a Data Source">
       Click the cloud icon in the header and paste a link to a cloud storage folder containing a
       tissue-set-manifest.json. Google Cloud Storage and Amazon S3 are both supported. Read the{' '}
       <Link href={`${DOCS_URL}getting-started.html`} target="_blank" rel="noopener noreferrer">

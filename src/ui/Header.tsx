@@ -52,6 +52,10 @@ interface HeaderBarProps {
   // a different bucket, or reconnect one) — navigates back to the landing page
   // first if a tissue is currently open.
   onConnectDataSource?: () => void;
+  // Returns to the tissue selection (gallery) page.
+  onReturnToSelection?: () => void;
+  // Resets the camera to the full-tissue view.
+  onResetViewport?: () => void;
 }
 
 // 1. Dynamically generate the CSS keyframe string based on the array length
@@ -105,6 +109,8 @@ export default function HeaderBar({
   transcriptsAvailable,
   onHideUI,
   onConnectDataSource,
+  onReturnToSelection,
+  onResetViewport,
 }: HeaderBarProps) {
   // copied: link is on the clipboard. fallback: clipboard unavailable (e.g. HTTP
   // non-localhost) — show the URL for the user to copy manually.
@@ -230,6 +236,28 @@ export default function HeaderBar({
             <Icon icon="material-symbols-light:science-outline" height={ICON_HEIGHT} />
             Study Overview
           </Link> */}
+          {isTissueSelected && onReturnToSelection && (
+            <Button
+              onClick={onReturnToSelection}
+              aria-label="Gallery"
+              startIcon={
+                <Icon
+                  icon="material-symbols-light:grid-view-outline-rounded"
+                  height={20}
+                  style={{ display: 'block' }}
+                />
+              }
+              sx={{
+                color: 'white',
+                minWidth: { xs: 'auto', sm: 64 },
+                '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
+              }}
+            >
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                Gallery
+              </Box>
+            </Button>
+          )}
           {/* Share dropdown — download image, copy link and bookmark view */}
           {isTissueSelected && (
             <>
@@ -318,11 +346,11 @@ export default function HeaderBar({
               >
                 <MenuItem onClick={openDownload} sx={{ gap: 1 }}>
                   <Icon
-                    icon="material-symbols-light:download"
+                    icon="material-symbols-light:photo-camera-outline"
                     width={ICON_WIDTH}
                     height={ICON_HEIGHT}
                   />
-                  Download view as image
+                  Capture view as image
                 </MenuItem>
                 <MenuItem onClick={openBookmark} sx={{ gap: 1, alignItems: 'center' }}>
                   <Icon icon="material-symbols-light:bookmark-outline" height={ICON_HEIGHT} />
@@ -402,15 +430,35 @@ export default function HeaderBar({
             </>
           )}
 
-          {/* Hide UI (clean view) */}
-          {isTissueSelected && onHideUI && (
-            <Tooltip enterDelay={250} title="Hide interface (clean view)" arrow>
+          {isTissueSelected && onSaveView && onHideUI && (
+            <Box
+              aria-hidden
+              sx={{
+                alignSelf: 'center',
+                height: 24,
+                mx: 1,
+                borderLeft: '1px solid rgba(255, 255, 255, 0.12)',
+              }}
+            />
+          )}
+
+          {isTissueSelected && onResetViewport && (
+            <Tooltip enterDelay={250} title="Reset view to full tissue" arrow>
               <IconButton
-                onClick={onHideUI}
-                aria-label="Hide interface (clean view)"
+                onClick={onResetViewport}
+                aria-label="Reset view to full tissue"
                 sx={{ color: 'white' }}
               >
-                <Icon icon="material-symbols-light:fullscreen" height={ICON_HEIGHT} />
+                <Icon icon="material-symbols-light:zoom-out-rounded" height={ICON_HEIGHT} />
+              </IconButton>
+            </Tooltip>
+          )}
+
+          {/* Hide UI (clean view) */}
+          {isTissueSelected && onHideUI && (
+            <Tooltip enterDelay={250} title="Hide interface" arrow>
+              <IconButton onClick={onHideUI} aria-label="Hide interface" sx={{ color: 'white' }}>
+                <Icon icon="material-symbols-light:fullscreen-rounded" height={ICON_HEIGHT} />
               </IconButton>
             </Tooltip>
           )}
@@ -423,7 +471,7 @@ export default function HeaderBar({
                 aria-label="Connect a data source"
                 sx={{ color: 'white' }}
               >
-                <Icon icon="material-symbols-light:cloud-outline" height={ICON_HEIGHT} />
+                <Icon icon="material-symbols-light:database-outline" height={ICON_HEIGHT} />
               </IconButton>
             </Tooltip>
           )}

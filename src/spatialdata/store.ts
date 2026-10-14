@@ -127,8 +127,7 @@ const loadStore = async (
 const STORE_CACHE_LIMIT = 8;
 const storeCache = new Map<string, Promise<SpatialDataStore>>();
 
-export const spatialDataUrl = (rootUrl: string, uuid: string) =>
-  `${rootUrl}/${uuid}.zarr`;
+export const spatialDataUrl = (rootUrl: string, uuid: string) => `${rootUrl}/${uuid}.zarr`;
 
 export const openSpatialDataStore = (
   rootUrl: string,

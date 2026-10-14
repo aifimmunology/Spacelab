@@ -14,17 +14,6 @@ A high-performance web application for visualizing large-scale, multi-tissue, an
 
 - [Installation](#installation)
 - [Quick start](#quick-start)
-- [Prepare data](#prepare-data)
-  - [Regenerate only the tissue manifest](#regenerate-only-the-tissue-manifest)
-  - [SpatialData stores (no conversion)](#spatialdata-stores-no-conversion)
-- [Converting data](#converting-data-convert_tissuepy---jobs)
-  - [Config keys](#config-keys)
-  - [Input states it absorbs](#input-states-it-absorbs)
-  - [Command-line flags](#command-line-flags)
-  - [Running the conversion in Docker](#running-the-conversion-in-docker)
-  - [Customizing the tissue manifest](#customizing-the-tissue-manifest)
-- [Developers](#developers)
-  - [Development setup](#development-setup)
   - [Repository layout](#repository-layout)
   - [Local development (hot reload)](#local-development-hot-reload)
   - [Build Docker image](#build-docker-image)
@@ -33,7 +22,6 @@ A high-performance web application for visualizing large-scale, multi-tissue, an
 - [Contributing](#contributing)
 - [License and citation](#license-and-citation)
 - [Versions](#versions)
-
 
 ## Installation
 

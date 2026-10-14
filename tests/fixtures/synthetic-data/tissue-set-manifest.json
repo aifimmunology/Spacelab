@@ -21,11 +21,18 @@
     "obsColumnsToKeep": [
       "cell_type",
       "score"
+    ],
+    "segmentations": [
+      {
+        "label": "Alternative segmentation",
+        "path": "alt-cells"
+      }
     ]
   },
   "synthetic-tissue-02": {
+    "dataSourceType": "spatialData",
     "majorLabel": "Synthetic Spleen",
-    "description": "Deterministic synthetic spleen dataset for tests (250 cells, 4274 transcripts).",
+    "description": "Deterministic synthetic spleen dataset for tests, as a scverse SpatialData store (250 cells).",
     "nCells": "250",
     "filterableMetadata": {
       "species": "Mouse",
@@ -35,7 +42,7 @@
     "sampleInfo": [
       {
         "label": "Source",
-        "value": "tests/fixtures/generate_fixture.py"
+        "value": "tests/fixtures/generate_spatialdata_fixture.py"
       },
       {
         "label": "Seed",
@@ -45,6 +52,12 @@
     "obsColumnsToKeep": [
       "cell_type",
       "score"
+    ],
+    "segmentations": [
+      {
+        "label": "Alternative segmentation",
+        "path": "alt-cells"
+      }
     ],
     "customColors": {
       "cell_type": {

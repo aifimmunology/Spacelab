@@ -21,8 +21,6 @@ interface SideBarMenuProps {
   cellsBadgeContent: number;
   tissueBadgeContent: number;
 
-  onReturnToSelection: () => void;
-
   // section content renderers
   renderDatasetInfo: () => React.ReactNode;
   renderTissueControls: () => React.ReactNode;
@@ -49,7 +47,6 @@ export default function SideBarMenu({
   transcriptSelectionCount,
   cellsBadgeContent,
   tissueBadgeContent,
-  onReturnToSelection,
   renderDatasetInfo,
   renderTissueControls,
   renderCellsControls,
@@ -91,30 +88,6 @@ export default function SideBarMenu({
           gap: 0,
         }}
       >
-        <Tooltip enterDelay={250} title="Return to tissue selection screen" placement="right" arrow>
-          <IconButton
-            onClick={onReturnToSelection}
-            aria-label="Return to tissue selection screen"
-            sx={{
-              width: HEADER_HEIGHT,
-              height: 48,
-              borderRadius: 0,
-              backgroundColor: 'transparent',
-              color: theme.palette.text.primary,
-              '&:hover': {
-                backgroundColor: theme.palette.action.hover,
-                color: theme.palette.text.primary,
-              },
-            }}
-          >
-            <Icon
-              icon="material-symbols-light:arrow-back-rounded"
-              width={ICON_WIDTH}
-              height={ICON_HEIGHT}
-            />
-          </IconButton>
-        </Tooltip>
-
         <Tooltip enterDelay={250} title="Data info" placement="right" arrow>
           <IconButton
             onClick={() =>

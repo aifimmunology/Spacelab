@@ -207,6 +207,37 @@ export const initGeometry = (
   };
 };
 
+// Resident size of a cached geometry: the vertex array dominates, the rest is
+// per-cell centers and the grid's index arrays.
+export const geomBytes = (g: GeomCache): number =>
+  g.polygonCoords.byteLength +
+  g.centerX.byteLength +
+  g.centerY.byteLength +
+  g.grid.binStart.byteLength +
+  g.grid.order.byteLength;
+
+// Drops least-recently-used geometries (Map insertion order, oldest first) until
+// the cache fits `budgetBytes`. `keep` (the active geometry) is never dropped, so
+// a single geometry larger than the budget still stays usable. Returns the keys
+// dropped.
+export const evictGeometries = (
+  cache: Map<string, GeomCache>,
+  keep: string,
+  budgetBytes: number,
+): string[] => {
+  let total = 0;
+  for (const g of cache.values()) total += geomBytes(g);
+  const dropped: string[] = [];
+  for (const [key, g] of cache) {
+    if (total <= budgetBytes) break;
+    if (key === keep) continue;
+    cache.delete(key);
+    total -= geomBytes(g);
+    dropped.push(key);
+  }
+  return dropped;
+};
+
 // The cell→group mapping for one slot. 'all' is the sentinel for "every cell in
 // one group" (continuous annotations / the base geometry) — sending 1M explicit
 // indices for that would be pure waste.

@@ -43,6 +43,15 @@ export interface ZarrGroupSource {
   toWorld: Affine2D;
 }
 
+// An alternative cell segmentation listed under a tissue's manifest
+// "segmentations" key. `path` is relative to cells/uns/ (allen) or the cells'
+// shapes element (SpatialData): a zarr group holding a flat polygon_vertices
+// array with a polygon_offset attr (scripts/geojson_to_flat_zarr.py writes one).
+export interface SegmentationOption {
+  label: string;
+  path: string;
+}
+
 // Shape of the tissue-set manifest, keyed by dataset UUID.
 // A filterable metadata value may be a single value or a list of values
 // (e.g. a tissue with multiple disease states); a list becomes several chips.

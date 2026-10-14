@@ -1,4 +1,6 @@
 import argparse
+import shutil
+import subprocess
 import sys
 import threading
 import webbrowser
@@ -7,12 +9,33 @@ from pathlib import Path
 from spacelab import __version__
 from spacelab.server import STATIC_DIR, make_server
 
+PREP_SCRIPT = Path(__file__).parent / "prep_spatialdata.py"
+
 MANIFEST = "tissue-set-manifest.json"
 
 
+def prep(args: list[str]) -> None:
+    if not PREP_SCRIPT.is_file():
+        sys.exit(f"error: prep script not bundled at {PREP_SCRIPT} (broken install?)")
+    # uv resolves the script's inline dependencies (zarr 3, shapely, ...) on the fly.
+    uv = shutil.which("uv")
+    cmd = [uv, "run", "--script", str(PREP_SCRIPT), *args] if uv else [sys.executable, str(PREP_SCRIPT), *args]
+    try:
+        sys.exit(subprocess.call(cmd))
+    except KeyboardInterrupt:
+        sys.exit(130)
+
+
 def main(argv: list[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
+    # Handled before argparse: the serve command's optional positional would swallow "prep".
+    if argv and argv[0] == "prep":
+        prep(argv[1:])
+        return
     parser = argparse.ArgumentParser(
-        prog="spacelab", description="Serve a converted spatial dataset in the browser."
+        prog="spacelab",
+        description="Serve a converted spatial dataset in the browser. "
+        "Run `spacelab prep --help` to add fast-loading sidecars to a SpatialData store.",
     )
     parser.add_argument(
         "data_dir", nargs="?", default=".", help="*_app_ready directory (default: cwd)"

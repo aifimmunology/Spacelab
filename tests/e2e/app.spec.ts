@@ -1,13 +1,24 @@
-import { expect, type Page, test } from '@playwright/test';
-import { PNG } from 'pngjs';
+import { type Browser, expect, type Page, test } from '@playwright/test';
+import {
+  ALT_SEGMENTATION,
+  CELL_TYPES,
+  canvasShot,
+  chooseAnnotation,
+  chooseSegmentation,
+  collectErrors,
+  expectCellsSettled,
+  openCells,
+  openTissue,
+  pixelStats,
+  SPLEEN,
+  segmentationSelect,
+  TONSIL,
+} from './helpers';
 
 // End-to-end journeys against the synthetic fixture (see
-// tests/fixtures/FIXTURE_CONTRACT.md). WebGL output is asserted with pixel
-// heuristics (variance / before-after difference) — never golden images, which
-// are flaky across GPU/SwiftShader versions.
-
-const TONSIL = 'Synthetic Tonsil';
-const SPLEEN = 'Synthetic Spleen';
+// tests/fixtures/FIXTURE_CONTRACT.md): the landing page, a smoke pass over the
+// viewer, share links and data serving. Every data-layer menu permutation is in
+// layers.spec.ts.
 
 // Page size is a module constant read from the URL at import, so pagination is
 // driven by a deep link rather than by padding the fixture (the python contract
@@ -27,41 +38,6 @@ const filterChip = (page: Page, name: string) => page.getByRole('button', { name
 async function openFilters(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Show filters' }).click();
   await expect(page.getByRole('button', { name: 'Hide filters' })).toBeVisible();
-}
-
-function pixelStats(buffer: Buffer): { stddev: number; mean: number } {
-  const png = PNG.sync.read(buffer);
-  const { data } = png; // RGBA
-  const n = data.length / 4;
-  let sum = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    sum += (data[i] + data[i + 1] + data[i + 2]) / 3;
-  }
-  const mean = sum / n;
-  let varSum = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    const v = (data[i] + data[i + 1] + data[i + 2]) / 3;
-    varSum += (v - mean) ** 2;
-  }
-  return { stddev: Math.sqrt(varSum / n), mean };
-}
-
-async function canvasShot(page: Page): Promise<Buffer> {
-  const canvas = page.locator('canvas').first();
-  await expect(canvas).toBeVisible();
-  return canvas.screenshot();
-}
-
-async function openTissue(page: Page, name: string): Promise<void> {
-  await page.goto('/');
-  // scope to the tissue card containing this exact heading
-  const card = page.locator('.MuiCard-root').filter({ has: page.getByText(name, { exact: true }) });
-  await card.getByRole('button', { name: 'Load Tissue' }).click();
-  // the viewer is up once the deck.gl canvas exists and the scale bar renders
-  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/μm|mm/).first()).toBeVisible({ timeout: 30_000 });
-  // give deck.gl a beat to draw the first frame
-  await page.waitForTimeout(1500);
 }
 
 test.describe('landing page', () => {
@@ -240,17 +216,14 @@ test.describe('tissue viewer', () => {
     await openTissue(page, TONSIL);
     const before = await canvasShot(page);
 
-    await page.getByRole('button', { name: 'Cells layer' }).click();
-    await page.getByRole('combobox').first().click();
-    await page.getByRole('option', { name: 'cell_type' }).click();
-    await page.keyboard.press('Escape');
+    await chooseAnnotation(page, 'cell_type');
     await expect(page.getByText('Total cell polygons: 300')).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(1500);
 
     const after = await canvasShot(page);
     expect(before.equals(after)).toBe(false);
     // legend shows all three synthetic categories
-    for (const cat of ['T cell', 'B cell', 'Macrophage']) {
+    for (const cat of CELL_TYPES) {
       await expect(page.getByText(cat, { exact: false }).first()).toBeVisible();
     }
   });
@@ -288,51 +261,60 @@ test.describe('tissue viewer', () => {
     expect(before.equals(after)).toBe(false);
   });
 
-  test('no console errors while loading a tissue', async ({ page }) => {
-    const errors: string[] = [];
-    page.on('pageerror', (err) => errors.push(String(err)));
-    page.on('console', (msg) => {
-      if (msg.type() !== 'error') return;
-      // zarrita probes .zarray/.zgroup/.zattrs/zarr.json to auto-detect the
-      // store format and read optional attrs, so 404 resource errors on those
-      // paths are expected noise.
-      const url = msg.location().url ?? '';
-      const isZarrProbe404 =
-        msg.text().includes('404') && /\.(zarray|zgroup|zattrs)|zarr\.json/.test(url);
-      if (!isZarrProbe404) errors.push(`${msg.text()} (${url})`);
+  for (const tissue of [TONSIL, SPLEEN]) {
+    test(`no console errors while loading ${tissue}`, async ({ page }) => {
+      const errors = collectErrors(page);
+      await openTissue(page, tissue);
+      expect(errors).toEqual([]);
     });
-    await openTissue(page, SPLEEN);
-    expect(errors).toEqual([]);
-  });
+  }
 });
+
+// Share menu -> copy link, then open that URL in a new browser context.
+async function openShareLinkFresh(page: Page, browser: Browser) {
+  await page.getByRole('button', { name: 'Share' }).click();
+  await page.getByRole('menuitem', { name: /Copy sharable link/ }).click();
+  await expect(page.getByText('Link copied')).toBeVisible();
+  const shareUrl = await page.evaluate(() => navigator.clipboard.readText());
+  expect(shareUrl).toContain('share=');
+
+  const context = await browser.newContext();
+  const fresh = await context.newPage();
+  // rewrite to this run's base URL (SHARE_BASE may differ from the test origin)
+  const target = new URL(shareUrl);
+  const local = new URL(page.url());
+  target.protocol = local.protocol;
+  target.host = local.host;
+  await fresh.goto(target.toString());
+  return { fresh, context };
+}
 
 test.describe('share links', () => {
   test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
   test('share URL restores the tissue view in a fresh context', async ({ page, browser }) => {
     await openTissue(page, TONSIL);
-
-    // Share menu -> copy link puts the share URL on the clipboard
-    await page.getByRole('button', { name: 'Share' }).click();
-    await page.getByRole('menuitem', { name: /Copy sharable link/ }).click();
-    await expect(page.getByText('Link copied')).toBeVisible();
-    const shareUrl = await page.evaluate(() => navigator.clipboard.readText());
-    expect(shareUrl).toContain('share=');
-
-    const context = await browser.newContext();
-    const fresh = await context.newPage();
-    // rewrite to this run's base URL (SHARE_BASE may differ from the test origin)
-    const target = new URL(shareUrl);
-    const local = new URL(page.url());
-    target.protocol = local.protocol;
-    target.host = local.host;
-    await fresh.goto(target.toString());
+    const { fresh, context } = await openShareLinkFresh(page, browser);
 
     // shared view skips the landing page and opens the viewer directly
     await expect(fresh.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
     await expect(fresh.getByRole('button', { name: 'Load Tissue' })).toHaveCount(0);
     await context.close();
   });
+
+  for (const tissue of [TONSIL, SPLEEN]) {
+    test(`${tissue}: share URL restores the selected segmentation`, async ({ page, browser }) => {
+      await openTissue(page, tissue);
+      await chooseSegmentation(page, ALT_SEGMENTATION);
+      await expectCellsSettled(page);
+      const { fresh, context } = await openShareLinkFresh(page, browser);
+
+      await expect(fresh.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+      await openCells(fresh);
+      await expect(segmentationSelect(fresh)).toHaveText(ALT_SEGMENTATION);
+      await context.close();
+    });
+  }
 });
 
 test.describe('data serving', () => {

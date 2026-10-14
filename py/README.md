@@ -11,5 +11,5 @@ contain a `tissue-set-manifest.json` (the output of the conversion pipeline).
 
 Options: `--port 3000`, `--host 127.0.0.1`, `--no-browser`.
 
-See the [main repository](https://github.com/aifimmunology/spatial-data-explorer) for
+See the [main repository](https://github.com/aifimmunology/Spacelab) for
 converting data.

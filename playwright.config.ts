@@ -1,18 +1,26 @@
+import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
-// E2E suite against the built app serving the committed synthetic fixture
-// (tests/fixtures/synthetic-data).
+// E2E suite against the built app serving the generated synthetic fixture
+// (tests/fixtures/synthetic-data, committed; `bun run fixture` regenerates it).
 //
 // Two ways to provide the app:
 // - CI (preferred): build + run the production Docker image, then
 //     E2E_BASE_URL=http://localhost:3000 bunx playwright test
-// - Local: `bun run build` once, then `bunx playwright test` — the webServer
-//   below spawns server.js against dist/ with the fixture mounted.
+// - Local: `bun run build` once, then `bunx playwright test`
+//   — the webServer below spawns server.js against dist/ with the fixture mounted.
 //
 // WebGL runs on SwiftShader (software) so results match headless CI; canvas
 // assertions are variance/difference heuristics, never golden images.
 
 const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:3210';
+const FIXTURE_DIR = 'tests/fixtures/synthetic-data';
+
+// Without it the local server serves an empty tissue list and every test fails
+// far from the cause.
+if (!process.env.E2E_BASE_URL && !existsSync(`${FIXTURE_DIR}/tissue-set-manifest.json`)) {
+  throw new Error(`${FIXTURE_DIR} is missing. Regenerate it with: bun run fixture`);
+}
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -50,7 +58,7 @@ export default defineConfig({
         reuseExistingServer: !process.env.CI,
         env: {
           PORT: '3210',
-          DATA_DIR: 'tests/fixtures/synthetic-data',
+          DATA_DIR: FIXTURE_DIR,
         },
       },
 });

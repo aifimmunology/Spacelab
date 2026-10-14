@@ -2,7 +2,7 @@
 
 ## Installation
 
-SpaceLab needs Python 3.10+.
+Spacelab needs Python 3.10+.
 
 ```bash
 pip install spacelab
@@ -10,11 +10,10 @@ pip install spacelab
 
 ## Run the app
 
-Point `spacelab` at a converted `*_app_ready` directory (one containing
-`tissue-set-manifest.json`), or run it from inside one:
+Point `spacelab` to a directory with data and `tissue-set-manifest.json`, or run it from inside one:
 
 ```bash
-spacelab /path/to/data_app_ready
+spacelab /path/to/data
 ```
 
 The app is served at <http://localhost:3000/> and opens in your browser. Run
@@ -27,30 +26,34 @@ The app is served at <http://localhost:3000/> and opens in your browser. Run
 | `--host` | `127.0.0.1` | Interface to bind; `0.0.0.0` exposes it on your network |
 | `--no-browser` | off | Don't open a browser tab |
 
-## Prepare a SpatialData store
+## Prepare a `SpatialData` Zarr
 
-The app reads [SpatialData](https://spatialdata.scverse.org) stores
-(`<uuid>-spatial-viz.zarr`, manifest `"dataSourceType": "spatialData"`) without
-conversion, but cell outlines and transcripts are slow to read in the browser.
-`spacelab prep` adds fast-loading sidecars (a thumbnail, `shapes/<shapes>/shapes.zarr`
-and `points/<points>/points.zarr`) next to the SpatialData files and leaves those
-files untouched:
+The app can read <a href="https://spatialdata.scverse.org" target="_blank" rel="noopener noreferrer">SpatialData</a> 
+Zarr stores without additional processing but this is not recommended as performance will 
+be sluggish for even modest tissues. 
 
+To optimize a `SpatialData` Zarr for the app, simply run
 ```bash
 spacelab prep SpatialData.zarr
 ```
 
-It also checks that the image is a multiscale pyramid and that the expression
-matrix is dense or CSC, and reports what it wrote. With
-[uv](https://docs.astral.sh/uv/) installed, its dependencies (zarr 3, shapely,
-pyarrow, …) are fetched automatically; otherwise install them into the same
-Python first.
+Or for a batch run, point `spacelab` to a directory of multiple `SpatialData` Zarr stores:
+```bash
+spacelab prep /path/to/many/zarrs
+```
 
-| Option | Default | |
-| --- | --- | --- |
-| `--image` | `morphology_focus` | `images/<name>` to check and thumbnail |
-| `--shapes` | first in sorted order | `shapes/<name>` holding the cell outlines |
-| `--points` | first in sorted order | `points/<name>` holding the transcripts |
-| `--table` | first | `tables/<name>` annotating the cells |
+This command does four things:
+- Adds `thumbnail.png` to `images/`. It is created from `images/morphology_focus` and serves as a 
+  lightweight image to display in the gallery page. 
+- Adds `shapes.zarr` to `shapes/cell_boundaries`. This is simply another representation of `shapes.parquet`
+  that is optimized for this app. 
+- Adds `points.zarr` to `points/transcripts`. This is simply another representation of `points.parquet`
+  that is optimized for this app.
+- Creates `tissue-set-manifest.json` in the same directory as `SpatialData.zarr`. This file serves 
+  as the manifest which tells that app what tisssues belong in the gallery view and also allows users 
+  to make per-tissue customizations to the app. See the {doc}`manifest` section for more info. 
 
-See {doc}`converting-data` to prepare your data to view in the app.
+Note:
+`images/morphology_focus` must be a multiscaled pyramidal OME-Zarr. The performance of the app can also 
+be significally affected by the chosen tile size. See {doc}`converting-data` for recommendations on 
+ensuring the data are in the best format for this app. 

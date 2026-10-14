@@ -93,7 +93,7 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
           onViewStateChange={image.handleViewStateChange}
           //@ts-expect-error
           glOptions={{ preserveDrawingBuffer: true }}
-          useDevicePixels={false}
+          useDevicePixels
         />
       </div>
       {showMinimap && image.minimapBox && (

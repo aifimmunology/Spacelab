@@ -11,8 +11,8 @@ docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 \
 
 The app and data are served at <http://localhost:3000/>.
 
-To smoke-test the image without real data, mount the synthetic fixture instead
-(this is what CI does):
+To smoke-test the image without real data, generate the synthetic fixture with
+`bun run fixture` and mount it instead (this is what CI does):
 
 ```bash
 docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 \

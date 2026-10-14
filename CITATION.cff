@@ -9,7 +9,7 @@ authors:
   - name: "Allen Institute for Immunology"
     city: Seattle
     country: US
-repository-code: "https://github.com/aifimmunology/spatial-data-explorer"
+repository-code: "https://github.com/aifimmunology/Spacelab"
 license: MIT
 keywords:
   - spatial-transcriptomics

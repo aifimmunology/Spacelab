@@ -63,7 +63,8 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({
   // a labeled tile, not a broken-image icon.
   const [failed, setFailed] = useState(false);
   const path = dataSourceType === 'spatialData' ? SPATIALDATA_THUMBNAIL_PATH : 'thumbnail.png';
-  const src = `${rootUrl}/${uuid}-spatial-viz.zarr/${path}`;
+  const storeDir = dataSourceType === 'spatialData' ? `${uuid}.zarr` : `${uuid}-spatial-viz.zarr`;
+  const src = `${rootUrl}/${storeDir}/${path}`;
   useEffect(() => setFailed(false), [src]);
   return (
     <Box
@@ -1029,7 +1030,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 }}
               >
                 <Icon
-                  icon="material-symbols-light:cloud-outline"
+                  icon="material-symbols-light:database-outline"
                   width={26}
                   height={26}
                   color={theme.palette.text.secondary}
@@ -1139,16 +1140,6 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
                   {bucketUrlError}
                 </Typography>
-              )}
-              {onUseLocalData && (
-                <Box sx={{ mt: 2, textAlign: 'center' }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    Connected to {rootUrl}
-                  </Typography>
-                  <Button size="small" onClick={onUseLocalData}>
-                    Use this deployment's data instead
-                  </Button>
-                </Box>
               )}
             </Card>
           ) : !availableTissues ? (

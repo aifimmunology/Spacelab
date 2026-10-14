@@ -5,6 +5,13 @@ All notable changes to SpaceLab are documented in this file.
 The version numbers track the **SpaceLab** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
+### 0.26.0
+- Added PyPI publishing support for the `spacelab` package: docs, workflows, and bundling.
+- Added support for SpatialData (scverse) datasets, with a performance patch.
+- GeoJSON annotations can be converted to the polygon format with `scripts/geojson_to_flat_zarr.py` and added to a SpatialData object.
+- Cleaned up the docs and README.
+- Icon and UX improvements throughout the app for better clarity.
+
 ### 0.25.0
 - Cells can now be rendered as a rasterized, view-based layer built from the interleaved polygon coordinate array: full vertex geometry is only drawn when zoomed in far enough, and cell loading starts after the tissue image loads for a faster first view.
 - Added H&E support: post-Xenium H&E images can be shown alongside the Xenium channels and grouped in the UI, with fixes for polygon subsetting when cells don't have 25 vertices and for newer Xenium output polygon formats.

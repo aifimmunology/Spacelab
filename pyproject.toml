@@ -1,6 +1,6 @@
 [project]
 name = "spacelab-pipeline"
-version = "0.25.0"
+version = "0.26.0"
 description = "Data-prep and batch pipeline tooling for the SpaceLab app"
 requires-python = ">=3.10"
 

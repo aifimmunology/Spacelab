@@ -1,6 +1,6 @@
 [project]
 name = "spacelab"
-version = "0.25.0"
+version = "0.26.0"
 description = "Browser-based viewer for spatial transcriptomics data (Xenium, Atera, CellDIVE)"
 readme = "README.md"
 license = "MIT"

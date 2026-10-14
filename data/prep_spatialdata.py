@@ -17,7 +17,8 @@ format uses, and leaves every SpatialData file untouched:
   tables/<table>/X               checked: must be dense or CSC (reported, never rewritten)
   ../tissue-set-manifest.json    default entry for this store, added if its key is absent
 
-    uv run data/prep_spatialdata.py <name>.zarr
+    uv run data/prep_spatialdata.py <name>.zarr     # one store
+    uv run data/prep_spatialdata.py <directory>     # every SpatialData .zarr in it
 
 Sidecar coordinates stay in each element's own units (µm for Xenium), as the
 standard format's do; the app maps them to image pixels with the element's
@@ -597,10 +598,20 @@ def default_channels(image) -> list[dict]:
     return channels
 
 
-def write_manifest(store_path: str, root, image, table: str | None) -> dict:
+def ask_overwrite(key: str) -> bool:
+    """Y/n prompt (Enter = yes). No answer available (piped stdin) means keep the entry."""
+    try:
+        answer = input(f"'{key}' is already in {MANIFEST_NAME}. Overwrite it? [Y/n] ")
+    except EOFError:
+        return False
+    return answer.strip().lower() in ("", "y", "yes")
+
+
+def write_manifest(store_path: str, root, image, table: str | None, overwrite=ask_overwrite) -> dict:
     """Add a default entry for this store to tissue-set-manifest.json in the
     store's parent directory, keyed by the store name minus .zarr (the app opens
-    `<key>.zarr`). An existing entry is left alone: it may carry hand edits."""
+    `<key>.zarr`). An existing entry may carry hand edits, so `overwrite(key)`
+    decides whether to replace it."""
     store_path = os.path.abspath(store_path)
     key = os.path.basename(store_path)
     key = key[: -len(".zarr")] if key.endswith(".zarr") else key
@@ -609,7 +620,7 @@ def write_manifest(store_path: str, root, image, table: str | None) -> dict:
     if os.path.exists(path):
         with open(path) as f:
             manifest = json.load(f)
-    if key in manifest:
+    if key in manifest and not overwrite(key):
         return {"path": path, "key": key, "written": False}
     n_cells = count_cells(root, table)
     manifest[key] = {
@@ -643,7 +654,7 @@ def _pick(root, kind: str, requested: str | None) -> str | None:
 
 def prep_spatialdata(store_path: str, image: str | None = "morphology_focus",
                      shapes: str | None = None, points: str | None = None,
-                     table: str | None = None) -> dict:
+                     table: str | None = None, overwrite=ask_overwrite) -> dict:
     """Check the image, write the thumbnail and the shapes/points sidecars, and
     report whether X is in a layout the app reads. Element names default as the app picks them, so pass the same names as the
     manifest's `spatialDataElements` when it sets any. Raises PrepError (and
@@ -670,29 +681,65 @@ def prep_spatialdata(store_path: str, image: str | None = "morphology_focus",
     if points:
         report["points"] = write_points_zarr(root, store_path, points)
     report["expression"] = check_expression_matrix(root, table)
-    report["manifest"] = write_manifest(store_path, root, img, table)
+    report["manifest"] = write_manifest(store_path, root, img, table, overwrite)
     return report
+
+
+def is_spatialdata_store(path: str) -> bool:
+    return os.path.isdir(path) and any(
+        os.path.isdir(os.path.join(path, kind)) for kind in ("images", "shapes", "points", "tables")
+    )
+
+
+def find_stores(directory: str) -> list[str]:
+    return [
+        p for p in (os.path.join(directory, n) for n in sorted(os.listdir(directory)))
+        if p.endswith(".zarr") and is_spatialdata_store(p)
+    ]
+
+
+def prep_one(store: str, args) -> bool:
+    try:
+        report = prep_spatialdata(store, args.image, args.shapes, args.points, args.table)
+    except PrepError as e:
+        print(f"error: {store}: {e}", file=sys.stderr)
+        return False
+    for w in report["image"].pop("warnings"):
+        print(f"warning: images/{report['image']['name']}: {w}", file=sys.stderr)
+    if not report["expression"]["ok"]:
+        print(f"notice: {report['expression']['message']}", file=sys.stderr)
+    entry = "added to" if report["manifest"]["written"] else "left unchanged in"
+    print(f"✓ {os.path.basename(store)} prepped successfully; manifest entry {entry} {MANIFEST_NAME}")
+    return True
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("store", help="path to the <name>.zarr SpatialData store")
+    ap.add_argument("store", help="a <name>.zarr SpatialData store, or a directory of them "
+                    "(each is prepped in turn and added to the directory's tissue-set-manifest.json)")
     ap.add_argument("--image", default="morphology_focus", help="images/<name> (default: %(default)s)")
     ap.add_argument("--shapes", help="shapes/<name> for cells (default: first in sorted order)")
     ap.add_argument("--points", help="points/<name> for transcripts (default: first in sorted order)")
     ap.add_argument("--table", help="tables/<name> annotating the cells (default: first)")
     args = ap.parse_args(argv)
-    try:
-        report = prep_spatialdata(args.store, args.image, args.shapes, args.points, args.table)
-    except PrepError as e:
-        print(f"error: {e}", file=sys.stderr)
+
+    if is_spatialdata_store(args.store):
+        return 0 if prep_one(args.store, args) else 1
+    if not os.path.isdir(args.store):
+        print(f"error: {args.store} is not a directory", file=sys.stderr)
         return 1
-    for w in report["image"].pop("warnings"):
-        print(f"warning: images/{report['image']['name']}: {w}", file=sys.stderr)
-    if not report["expression"]["ok"]:
-        print(f"notice: {report['expression']['message']}", file=sys.stderr)
-    print(json.dumps(report, indent=2))
-    return 0
+    stores = find_stores(args.store)
+    if not stores:
+        print(f"error: no SpatialData .zarr stores found in {args.store}", file=sys.stderr)
+        return 1
+    failed = []
+    for n, store in enumerate(stores, 1):
+        print(f"[{n}/{len(stores)}] {os.path.basename(store)}", file=sys.stderr)
+        if not prep_one(store, args):
+            failed.append(os.path.basename(store))
+    if failed:
+        print(f"failed: {', '.join(failed)}", file=sys.stderr)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

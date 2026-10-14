@@ -125,6 +125,9 @@ files themselves untouched:
 ```bash
 spacelab prep /data/<key>.zarr
 # or, from a checkout: uv run data/prep_spatialdata.py /data/<key>.zarr
+# or point it at a directory to prep every SpatialData .zarr in it, one after another,
+# adding each to /data/tissue-set-manifest.json (asks Y/n before replacing an existing entry)
+spacelab prep /data
 ```
 
 `spacelab prep` runs the bundled script through `uv run --script` when `uv` is on

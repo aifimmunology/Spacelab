@@ -1,4 +1,4 @@
-# SpaceLab
+# Spacelab
 
 [![CI](https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/aifimmunology/spatial-data-explorer/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/spacelab-pipeline)](https://pypi.org/project/spacelab-pipeline/)

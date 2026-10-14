@@ -22,6 +22,7 @@ docs = [
   "sphinx>=7",
   "myst-parser>=3",
   "furo",
+  "sphinx-copybutton",
   "sphinx-autobuild",
 ]
 

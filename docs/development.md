@@ -1,6 +1,6 @@
 # Development
 
-Working on SpaceLab itself (the app, the server, or the package) uses Bun and
+Working on Spacelab itself (the app, the server, or the package) uses Bun and
 Docker rather than the `spacelab` package.
 
 ## Development setup

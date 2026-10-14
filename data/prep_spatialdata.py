@@ -15,8 +15,9 @@ format uses, and leaves every SpatialData file untouched:
   shapes/<shapes>/shapes.zarr    uns/polygon_vertices + polygon_offset, as cells/uns
   points/<points>/points.zarr    positions/<i>, q_scores/<i>, density/gene, as transcripts/
   tables/<table>/X               checked: must be dense or CSC (reported, never rewritten)
+  ../tissue-set-manifest.json    default entry for this store, added if its key is absent
 
-    uv run data/prep_spatialdata.py <uuid>-spatial-viz.zarr
+    uv run data/prep_spatialdata.py <name>.zarr
 
 Sidecar coordinates stay in each element's own units (µm for Xenium), as the
 standard format's do; the app maps them to image pixels with the element's
@@ -553,6 +554,80 @@ def check_expression_matrix(root, table: str | None) -> dict:
     return report
 
 
+# --- 5. tissue-set-manifest.json ---
+
+MANIFEST_NAME = "tissue-set-manifest.json"
+# Same 1%/99% start/end and ~66% bounds as prep_xenium_data's channel windows.
+CHANNEL_START_PCT, CHANNEL_END_PCT, CHANNEL_BOUND_FRAC = 1.0, 99.0, 0.66
+CHANNEL_HEX = ["%02X%02X%02X" % tuple(int(v) for v in (t * 255).round()) for t in THUMB_TINTS]
+
+
+def count_cells(root, table: str | None) -> int | None:
+    """Row count of tables/<table>/X: a sparse X records its `shape` in the group
+    attrs, a dense X is the array itself."""
+    if not table or "X" not in root["tables"][table]:
+        return None
+    x = root["tables"][table]["X"]
+    shape = x.shape if isinstance(x, zarr.Array) else x.attrs.get("shape")
+    return int(shape[0]) if shape else None
+
+
+def default_channels(image) -> list[dict]:
+    """Manifest `channels` for the image: labels from omero when present, the
+    app's default tints, and contrast windows from the thumbnail level. The
+    first THUMB_MAX_CHANNELS start active, as in the thumbnail."""
+    arr = image[_pick_thumb_level(image)]
+    planes = np.asarray(arr[...]).reshape(-1, *arr.shape[-2:])
+    omero = _ome(dict(image.attrs)).get("omero", {}).get("channels", [])
+    channels = []
+    for i, plane in enumerate(planes):
+        label = omero[i].get("label") if i < len(omero) else None
+        lo, hi = float(plane.min()), float(plane.max())
+        start = float(np.percentile(plane, CHANNEL_START_PCT))
+        end = float(np.percentile(plane, CHANNEL_END_PCT))
+        if end <= start:
+            end = start + 1.0
+        channels.append({
+            "label": str(label) if label else f"Channel {i}",
+            "color": CHANNEL_HEX[i % len(CHANNEL_HEX)],
+            "active": i < THUMB_MAX_CHANNELS,
+            "window": {"min": int(lo * CHANNEL_BOUND_FRAC), "max": int(hi * CHANNEL_BOUND_FRAC),
+                       "start": start, "end": end},
+        })
+    return channels
+
+
+def write_manifest(store_path: str, root, image, table: str | None) -> dict:
+    """Add a default entry for this store to tissue-set-manifest.json in the
+    store's parent directory, keyed by the store name minus .zarr (the app opens
+    `<key>.zarr`). An existing entry is left alone: it may carry hand edits."""
+    store_path = os.path.abspath(store_path)
+    key = os.path.basename(store_path)
+    key = key[: -len(".zarr")] if key.endswith(".zarr") else key
+    path = os.path.join(os.path.dirname(store_path), MANIFEST_NAME)
+    manifest = {}
+    if os.path.exists(path):
+        with open(path) as f:
+            manifest = json.load(f)
+    if key in manifest:
+        return {"path": path, "key": key, "written": False}
+    n_cells = count_cells(root, table)
+    manifest[key] = {
+        "dataSourceType": "spatialData",
+        "majorLabel": key,
+        "description": "",
+        **({"nCells": str(n_cells)} if n_cells is not None else {}),
+        "filterableMetadata": {"dataType": "SpatialData"},
+        "sampleInfo": [{"label": "Data type", "value": "SpatialData"}],
+        "channels": default_channels(image),
+    }
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(manifest, f, indent=2)
+    os.replace(tmp, path)
+    return {"path": path, "key": key, "written": True}
+
+
 # --- entry point ---
 
 def _pick(root, kind: str, requested: str | None) -> str | None:
@@ -595,12 +670,13 @@ def prep_spatialdata(store_path: str, image: str | None = "morphology_focus",
     if points:
         report["points"] = write_points_zarr(root, store_path, points)
     report["expression"] = check_expression_matrix(root, table)
+    report["manifest"] = write_manifest(store_path, root, img, table)
     return report
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("store", help="path to the <uuid>-spatial-viz.zarr SpatialData store")
+    ap.add_argument("store", help="path to the <name>.zarr SpatialData store")
     ap.add_argument("--image", default="morphology_focus", help="images/<name> (default: %(default)s)")
     ap.add_argument("--shapes", help="shapes/<name> for cells (default: first in sorted order)")
     ap.add_argument("--points", help="points/<name> for transcripts (default: first in sorted order)")

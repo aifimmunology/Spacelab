@@ -111,7 +111,7 @@ fetched with no catch; generate it well-formed.
 
 (`src/components/spatialDataLoaders.ts`, `src/spatialdata/*`, `src/workers/spatialdata*.worker.ts`)
 
-Manifest entry `"dataSourceType": "spatialData"`; `<uuid>-spatial-viz.zarr` is a
+Manifest entry `"dataSourceType": "spatialData"`; `<uuid>.zarr` is a
 SpatialData store (zarr v3 + consolidated `zarr.json`, or zarr v2 + `.zmetadata`),
 read as-is. Consolidated metadata is **required** unless the manifest's
 `spatialDataElements` names every element: HTTP can't list directories. Element

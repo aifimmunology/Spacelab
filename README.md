@@ -99,8 +99,9 @@ python ./data/prep_xenium_data.py --manifest /path/to/spatial-viz-tmp_app_ready
 
 ### SpatialData stores (no conversion)
 A [SpatialData](https://spatialdata.scverse.org) store (e.g. written by
-`spatialdata_io.xenium`) can be served as-is: name it `<uuid>-spatial-viz.zarr`,
-put it in the data directory, and mark its manifest entry:
+`spatialdata_io.xenium`) can be served as-is: name it `<key>.zarr`,
+put it in the data directory, and mark its manifest entry (`spacelab prep` adds a
+default one, keyed by the filename minus `.zarr`, to `tissue-set-manifest.json` next to the store):
 
 ```jsonc
 "<uuid>": {
@@ -122,8 +123,8 @@ SpatialData files, in the converted format's layouts, and leaves the SpatialData
 files themselves untouched:
 
 ```bash
-spacelab prep /data/<uuid>-spatial-viz.zarr
-# or, from a checkout: uv run data/prep_spatialdata.py /data/<uuid>-spatial-viz.zarr
+spacelab prep /data/<key>.zarr
+# or, from a checkout: uv run data/prep_spatialdata.py /data/<key>.zarr
 ```
 
 `spacelab prep` runs the bundled script through `uv run --script` when `uv` is on

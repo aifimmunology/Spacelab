@@ -21,6 +21,11 @@ FIXTURE = FIXTURES / "synthetic-data"
 MAX_FIXTURE_MB = 10
 
 
+def store_name(uuid: str, entry: dict) -> str:
+    """SpatialData stores are `<key>.zarr`; the allen format keeps `<key>-spatial-viz.zarr`."""
+    return f"{uuid}.zarr" if is_spatialdata(entry) else f"{uuid}-spatial-viz.zarr"
+
+
 @pytest.fixture(scope="module")
 def manifest() -> dict:
     if not (FIXTURE / "tissue-set-manifest.json").exists():
@@ -64,11 +69,11 @@ def test_fixture_exists_and_is_small(manifest):
 
 def test_manifest_keys_match_on_disk_dirs(manifest):
     assert isinstance(manifest, dict) and len(manifest) >= 2
-    for uuid in manifest:
-        assert (FIXTURE / f"{uuid}-spatial-viz.zarr").is_dir(), uuid
+    for uuid, entry in manifest.items():
+        assert (FIXTURE / store_name(uuid, entry)).is_dir(), uuid
     # no orphan tissue dirs either
-    on_disk = {p.name for p in FIXTURE.glob("*-spatial-viz.zarr")}
-    assert on_disk == {f"{uuid}-spatial-viz.zarr" for uuid in manifest}
+    on_disk = {p.name for p in FIXTURE.glob("*.zarr")}
+    assert on_disk == {store_name(uuid, entry) for uuid, entry in manifest.items()}
 
 
 def test_manifest_entries_have_landing_page_fields(manifest):
@@ -232,7 +237,7 @@ def test_alt_segmentations_contract(manifest):
     color: a zarr v2 group of fixed-stride closed rings, one per cell in cell order
     (so as many as obs rows)."""
     for uuid, entry in manifest.items():
-        root = FIXTURE / f"{uuid}-spatial-viz.zarr"
+        root = FIXTURE / store_name(uuid, entry)
         segmentations = entry.get("segmentations")
         assert segmentations, f"{uuid}: the e2e suite expects an alternative segmentation"
         base = root / ("shapes/cell_boundaries" if is_spatialdata(entry) else "cells/uns")

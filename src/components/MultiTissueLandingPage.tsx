@@ -63,7 +63,8 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({
   // a labeled tile, not a broken-image icon.
   const [failed, setFailed] = useState(false);
   const path = dataSourceType === 'spatialData' ? SPATIALDATA_THUMBNAIL_PATH : 'thumbnail.png';
-  const src = `${rootUrl}/${uuid}-spatial-viz.zarr/${path}`;
+  const storeDir = dataSourceType === 'spatialData' ? `${uuid}.zarr` : `${uuid}-spatial-viz.zarr`;
+  const src = `${rootUrl}/${storeDir}/${path}`;
   useEffect(() => setFailed(false), [src]);
   return (
     <Box

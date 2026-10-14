@@ -30,7 +30,7 @@ The app is served at <http://localhost:3000/> and opens in your browser. Run
 ## Prepare a SpatialData store
 
 The app reads [SpatialData](https://spatialdata.scverse.org) stores
-(`<uuid>-spatial-viz.zarr`, manifest `"dataSourceType": "spatialData"`) without
+(`<key>.zarr`, manifest `"dataSourceType": "spatialData"`) without
 conversion, but cell outlines and transcripts are slow to read in the browser.
 `spacelab prep` adds fast-loading sidecars (a thumbnail, `shapes/<shapes>/shapes.zarr`
 and `points/<points>/points.zarr`) next to the SpatialData files and leaves those

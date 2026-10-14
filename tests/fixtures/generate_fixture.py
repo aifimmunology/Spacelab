@@ -419,7 +419,7 @@ def write_spatialdata_tissue(uuid: str, seed: int, n_cells: int) -> None:
             "run",
             "--quiet",
             str(script),
-            str(OUT / f"{uuid}-spatial-viz.zarr"),
+            str(OUT / f"{uuid}.zarr"),
             "--seed",
             str(seed),
             "--cells",

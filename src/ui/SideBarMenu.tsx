@@ -474,7 +474,16 @@ export default function SideBarMenu({
                 )}
 
                 {displaySection === 'lasso' && (
-                  <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pb: 2 }}>
+                  <Box
+                    sx={{
+                      flex: 1,
+                      minHeight: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      overflowY: 'auto',
+                      pb: 2,
+                    }}
+                  >
                     {renderLassoControls()}
                   </Box>
                 )}

@@ -51,34 +51,42 @@ const BarChart = ({ chart }: { chart: LassoChart }) => {
   const total = chart.bars.reduce((sum, b) => sum + b.count, 0);
   const max = chart.bars.reduce((m, b) => Math.max(m, b.count), 0);
   return (
-    <Box>
-      <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
+    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <Typography variant="subtitle2" sx={{ fontWeight: 'bold', flexShrink: 0 }}>
         {chart.title}
       </Typography>
-      <Divider sx={{ mb: 1 }} />
-      {chart.bars.map((bar) => {
-        const share = chart.mode === 'proportion' ? total : max;
-        const widthPct = share > 0 ? (bar.count / share) * 100 : 0;
-        const n = `${bar.estimated ? '~' : ''}${bar.count.toLocaleString()}`;
-        const detail = bar.loading
-          ? '(loading…)'
-          : chart.mode === 'proportion'
-            ? `(${n}) (${widthPct.toFixed(1)}%)`
-            : `(${n})`;
-        return (
-          <Box key={bar.key} sx={{ height: 22, mb: 0.25, display: 'flex', alignItems: 'center' }}>
-            <ProportionBarRow
-              label={bar.label}
-              detail={detail}
-              widthPct={widthPct}
-              color={bar.color}
-              dimmed={bar.loading}
-            />
-          </Box>
-        );
-      })}
+      <Divider sx={{ mb: 1, flexShrink: 0 }} />
+      {/* only the bars scroll; the title above and the note below stay put */}
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 1 }}>
+        {chart.bars.map((bar) => {
+          const share = chart.mode === 'proportion' ? total : max;
+          const widthPct = share > 0 ? (bar.count / share) * 100 : 0;
+          const n = `${bar.estimated ? '~' : ''}${bar.count.toLocaleString()}`;
+          const detail = bar.loading
+            ? '(loading…)'
+            : chart.mode === 'proportion'
+              ? `(${n}) (${widthPct.toFixed(1)}%)`
+              : `(${n})`;
+          return (
+            <Box key={bar.key} sx={{ height: 22, mb: 0.25, display: 'flex', alignItems: 'center' }}>
+              <ProportionBarRow
+                label={bar.label}
+                detail={detail}
+                widthPct={widthPct}
+                color={bar.color}
+                dimmed={bar.loading}
+              />
+            </Box>
+          );
+        })}
+      </Box>
       {chart.note && (
-        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          component="p"
+          sx={{ mt: 0.5, flexShrink: 0 }}
+        >
           {chart.note}
         </Typography>
       )}
@@ -173,7 +181,18 @@ const LassoMenu = ({
   const hasSelection = selectedCount !== null && selectedCount > 0;
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, px: 1 }}>
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        px: 1,
+        flex: 1,
+        // Take the sidebar's height and no more, so the chart area below is bounded
+        // and scrolls its own list; the controls above never move.
+        minHeight: 0,
+      }}
+    >
       <Typography variant="body2" color="text.secondary">
         Click Draw lasso, then click, hold, and drag on the tissue to draw a region.
       </Typography>
@@ -213,7 +232,7 @@ const LassoMenu = ({
       {error && <Alert severity="error">{error}</Alert>}
 
       {(selectedCount !== null || error) && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 1 }}>
           {selectedCount !== null && (
             <Box>
               <Typography variant="h5" component="p" sx={{ fontWeight: 600 }}>
@@ -289,13 +308,13 @@ const LassoMenu = ({
       {feedback && <Alert severity={feedback.severity}>{feedback.text}</Alert>}
 
       {cellChart && (
-        <Box>
+        <Box sx={{ flex: 1, minHeight: 120, display: 'flex', flexDirection: 'column' }}>
           <Tabs
             value={activeTab}
             onChange={(_event, value: ChartTab) => setTab(value)}
             variant="fullWidth"
             aria-label="Selection contents"
-            sx={{ minHeight: 40, mb: 1.5, borderBottom: 1, borderColor: 'divider' }}
+            sx={{ minHeight: 40, mb: 1.5, borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}
           >
             <Tab
               value="cells"

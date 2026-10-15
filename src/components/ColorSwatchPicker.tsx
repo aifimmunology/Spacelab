@@ -11,6 +11,8 @@ interface ColorSwatchPickerProps {
   disabled?: boolean;
   // hide the static color circle and show only the palette icon trigger
   iconOnly?: boolean;
+  // tooltip / accessible name for the palette button
+  label?: string;
 }
 
 export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
@@ -18,6 +20,7 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
   onColorChange,
   disabled = false,
   iconOnly = false,
+  label = 'Change color',
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const theme = useTheme();
@@ -48,11 +51,11 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
 
       {/* 2. The explicit edit icon */}
       {!disabled && (
-        <Tooltip enterDelay={250} title="Change color" placement="top" arrow>
+        <Tooltip enterDelay={250} title={label} placement="top" arrow>
           <IconButton
             size="small"
             onClick={handleIconClick}
-            aria-label="Change color"
+            aria-label={label}
             sx={{ p: 0.25, mr: iconOnly ? 0 : 1 }}
           >
             <IconifyIcon icon="material-symbols-light:palette-outline" width={20} height={20} />

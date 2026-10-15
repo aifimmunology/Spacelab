@@ -38,6 +38,24 @@ So editing a tissue's `description`, `sampleInfo` or `filterableMetadata` (see
 {doc}`manifest`) is what makes it findable — the other manifest fields are
 deliberately excluded to keep results clean.
 
+## Selecting cells with the lasso
+
+The lasso icon at the bottom of the sidebar rail (below the divider that separates
+it from the three data layers) opens the **Lasso Select** panel and arms the tool.
+Drag on the tissue to draw a region; on release, every cell whose center falls
+inside it is selected and the outline stays on the tissue so you can pan and zoom
+around it. Press `Esc` mid-drag to abandon a lasso, or **Draw lasso** to draw
+another (a new lasso replaces the previous selection).
+
+The panel reports how many cells were selected and can **copy** their barcodes to
+the clipboard or **download** them as a `.csv` (one `cell_id` per row, in table
+order). Barcodes come from the cell table's obs index — `cells/obs` in the app's
+own format, `tables/<table>` in a SpatialData store. The tool needs the cells layer,
+so it is disabled for tissues without cell outlines. Barcodes are only offered when
+the table has one row per drawn outline, which an
+[alternative segmentation](manifest.md#alternative-segmentations) with a different
+cell count does not.
+
 ## URL query parameters
 
 | Param | Effect |

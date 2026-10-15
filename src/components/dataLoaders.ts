@@ -4,6 +4,7 @@ import { describeDataLoadError } from '../utils/dataLoadError';
 import { createCellScoreAccumulator, resolveScoreGenes } from '../utils/cellScores';
 
 import { toNumberArray } from '../utils/functions';
+import { readDataFrameIndex } from '../spatialdata/annData';
 import { scaleAffine, transformFlatInPlace } from '../utils/affine';
 
 import type {
@@ -370,6 +371,13 @@ export const loadCellCount = async (rootUrl: string, uuid: string): Promise<numb
   const group = await zarr.open(store, { kind: 'group' });
   return (group.attrs as Record<string, any>).number_cells;
 };
+
+// Cell barcodes: the obs index (cells/obs/cell_id), one per polygon, in the
+// same order as the vertex array.
+export const loadCellBarcodes = (rootUrl: string, uuid: string): Promise<string[]> =>
+  readDataFrameIndex(
+    zarr.root(new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/obs`)),
+  );
 
 // `source` is the allen transcripts/ group or a SpatialData points.zarr:
 // positions/<i> + q_scores/<i> per gene.

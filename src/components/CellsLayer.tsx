@@ -984,6 +984,15 @@ export const useCellsLayer = (
   // only by pan/zoom doesn't re-post the (large) index arrays.
   const groupsSentRef = useRef<unknown>(null);
   const baseGroupsSentRef = useRef(false);
+  // Lasso queries in flight, settled by the worker's SELECT_DONE. A geometry
+  // switch or unmount rejects them: their cell indices belong to the old geometry.
+  const pendingSelectsRef = useRef(
+    new Map<number, { resolve: (hits: Uint32Array) => void; reject: (err: Error) => void }>(),
+  );
+  const rejectPendingSelects = useCallback((reason: string) => {
+    for (const { reject } of pendingSelectsRef.current.values()) reject(new Error(reason));
+    pendingSelectsRef.current.clear();
+  }, []);
 
   useEffect(() => {
     const worker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
@@ -993,6 +1002,13 @@ export const useCellsLayer = (
 
     worker.onmessage = (event) => {
       const { type, payload, slot, requestId, uuid } = event.data;
+      if (type === 'SELECT_DONE') {
+        const pending = pendingSelectsRef.current.get(requestId);
+        pendingSelectsRef.current.delete(requestId);
+        if (payload) pending?.resolve(payload);
+        else pending?.reject(new Error('Cell outlines are not loaded yet'));
+        return;
+      }
       if (uuid !== uuidRef.current) return; // result for a tissue/segmentation we've left
 
       if (type === 'INIT_DONE') {
@@ -1034,7 +1050,21 @@ export const useCellsLayer = (
     return () => {
       worker.terminate();
       polygonWorkerRef.current = null;
+      rejectPendingSelects('Cell outlines were unloaded');
     };
+  }, [rejectPendingSelects]);
+
+  // Cell indices of the cells whose center is inside a lasso (flat world-space
+  // [x, y, ...] ring), ascending = obs-table order. Runs in the polygon worker,
+  // which already holds every cell's center and a spatial grid.
+  const selectCellsInPolygon = useCallback((ring: number[]) => {
+    const worker = polygonWorkerRef.current;
+    if (!worker || !uuidRef.current) return Promise.reject(new Error('No cell outlines loaded'));
+    const requestId = ++requestCounterRef.current;
+    return new Promise<Uint32Array>((resolve, reject) => {
+      pendingSelectsRef.current.set(requestId, { resolve, reject });
+      worker.postMessage({ type: 'SELECT', uuid: uuidRef.current, requestId, ring });
+    });
   }, []);
 
   // --- Drop the previous tissue's geometry the moment the selection changes ---
@@ -1042,6 +1072,7 @@ export const useCellsLayer = (
   // polygons now load behind its image, so anything gated on them would leave the
   // old tissue's cell layers drawn over the new image for the whole download.
   useEffect(() => {
+    rejectPendingSelects('The cell outlines changed');
     setBinaryPolygonData(null);
     setBaseBinaryPolygonData(null);
     setGeomInfo(null);
@@ -1049,7 +1080,7 @@ export const useCellsLayer = (
     autoLevelRef.current = null;
     groupsSentRef.current = null;
     baseGroupsSentRef.current = false;
-  }, [geomKey]);
+  }, [geomKey, rejectPendingSelects]);
 
   // --- Polygon worker: reuse the geometry if it is still cached ---
   // INIT_DONE (cached) or NOT_CACHED (download it; see fetchKey) comes back.
@@ -1735,6 +1766,10 @@ export const useCellsLayer = (
     // Background progress, NOT a gate: the tissue page renders without waiting on
     // it. Drives the on-canvas indicator so cells appearing late is legible.
     cellsGeometryLoading,
+    // Cell outlines are indexed in the worker: lasso selection can run, over nCells cells.
+    cellsReady: geomReady,
+    nCells,
+    selectCellsInPolygon,
     polygonFetching,
     // Set when the cell-polygon vertex fetch fails; used above to stop
     // cellsGeometryLoading from spinning forever. Not itself alarming — many

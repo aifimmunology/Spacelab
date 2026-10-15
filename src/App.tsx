@@ -12,11 +12,17 @@ import type { Deck } from '@deck.gl/core';
 
 // local imports
 import type { ActiveSelectionType, DataSource, TissueSet } from './config/types';
-import { useDatssetInfo } from './components/dataLoaders';
-import { resolveDataSourceType, useSpatialDataDatasetInfo } from './components/spatialDataLoaders';
+import { loadCellBarcodes, useDatssetInfo } from './components/dataLoaders';
+import {
+  loadSpatialDataCellBarcodes,
+  resolveDataSourceType,
+  useSpatialDataDatasetInfo,
+} from './components/spatialDataLoaders';
 import { useTranscriptsLayer } from './components/TranscriptsLayer';
 import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';
+import { useLassoTool } from './components/LassoTool';
+import LassoOverlay from './components/LassoOverlay';
 import { ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, LARGE_IMAGE_TILE_PX } from './config/constants';
 import HeaderBar from './ui/Header';
 import TissueLoadingScreen from './ui/TissueLoadingScreen';
@@ -501,6 +507,28 @@ const App: React.FC = () => {
     layerDataSource,
   );
 
+  // Lasso select: the polygon worker (owned by the cells hook) finds the cells
+  // in a drawn region; barcodes come from the obs index of whichever format
+  // this tissue is in.
+  const spatialDataElements = dataSource?.elements;
+  const loadBarcodes = useCallback(
+    (uuid: string) =>
+      isSpatialData
+        ? loadSpatialDataCellBarcodes(rootUrl, uuid, spatialDataElements)
+        : loadCellBarcodes(rootUrl, uuid),
+    [isSpatialData, rootUrl, spatialDataElements],
+  );
+  const lasso = useLassoTool({
+    open: activeSection === 'lasso' && !uiHidden,
+    uuid: selectedDatasetUUID,
+    cellsReady: cells.cellsReady,
+    nCells: cells.nCells,
+    selectCells: cells.selectCellsInPolygon,
+    loadBarcodes,
+    tissueLabel:
+      tissueManifestEntry?.majorLabel || tissueManifestEntry?.tissueID || selectedDatasetUUID || '',
+  });
+
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
   // layer hook, so it gets its own slice. serialize captures the current toggles;
   // restore is the effect below.
@@ -898,6 +926,7 @@ const App: React.FC = () => {
                 cellsAvailable={cellsAvailable}
                 transcriptsAvailable={transcriptsAvailable}
                 transcriptSelectionCount={transcriptSelection.length}
+                lassoHasSelection={lasso.selectedCount > 0}
                 cellsBadgeContent={cells.cellsDataState.cellAnnotationsSelection ? 1 : 0}
                 tissueBadgeContent={image.imageLegend.length}
                 renderDatasetInfo={() =>
@@ -916,6 +945,7 @@ const App: React.FC = () => {
                 renderCellsSettings={cells.renderSettings}
                 renderTranscriptControls={renderTranscriptControls}
                 renderTranscriptSettings={renderTranscriptSettings}
+                renderLassoControls={lasso.renderControls}
               />
             )}
             <DeckLayers
@@ -923,7 +953,14 @@ const App: React.FC = () => {
               image={image}
               cellsLayers={cells.layers}
               transcriptLayers={transcriptLayers}
+              overlayLayers={lasso.layers}
               showMinimap={!uiHidden}
+            />
+            <LassoOverlay
+              active={lasso.drawing}
+              deckRef={deckRef}
+              onComplete={lasso.complete}
+              color={lasso.color}
             />
           </Box>
         )}

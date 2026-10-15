@@ -186,6 +186,50 @@ export const queryGrid = (
   return out.subarray(0, m);
 };
 
+// Even-odd ray cast against a flat [x0, y0, x1, y1, ...] ring. The ring is
+// treated as closed whether or not it repeats its first vertex.
+export const pointInRing = (x: number, y: number, ring: ArrayLike<number>): boolean => {
+  const n = ring.length / 2;
+  let inside = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = ring[2 * i];
+    const yi = ring[2 * i + 1];
+    const xj = ring[2 * j];
+    const yj = ring[2 * j + 1];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+};
+
+// Cells whose bbox center lies inside a lasso ring (world coordinates), in
+// ascending cell-index order — which is obs-table order, so the result indexes
+// straight into the table's barcodes. The grid narrows the test to the lasso's
+// bounding box first, so a small lasso on a 1M-cell tissue touches a few bins.
+export const selectCellsInRing = (cache: GeomCache, ring: ArrayLike<number>): Uint32Array => {
+  if (ring.length < 6) return new Uint32Array(0);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let k = 0; k < ring.length; k += 2) {
+    const x = ring[k];
+    const y = ring[k + 1];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return new Uint32Array(0);
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const candidates = queryGrid(cache.grid, cache.centerX, cache.centerY, [minX, minY, maxX, maxY]);
+  const hits = new Uint32Array(candidates.length);
+  let m = 0;
+  for (let t = 0; t < candidates.length; t++) {
+    const cell = candidates[t];
+    if (pointInRing(cache.centerX[cell], cache.centerY[cell], ring)) hits[m++] = cell;
+  }
+  return hits.slice(0, m).sort();
+};
+
 // The full per-dataset geometry cache: cell count, bbox centers, mean extent,
 // and the culling grid, all derived from the flat vertex array.
 export const initGeometry = (

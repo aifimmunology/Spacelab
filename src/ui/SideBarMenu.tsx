@@ -18,6 +18,7 @@ interface SideBarMenuProps {
   cellsAvailable: boolean;
   transcriptsAvailable: boolean;
   transcriptSelectionCount: number;
+  lassoHasSelection: boolean;
   cellsBadgeContent: number;
   tissueBadgeContent: number;
 
@@ -28,6 +29,7 @@ interface SideBarMenuProps {
   renderCellsSettings: () => React.ReactNode;
   renderTranscriptControls: () => React.ReactNode;
   renderTranscriptSettings: () => React.ReactNode;
+  renderLassoControls: () => React.ReactNode;
 }
 
 // Left-hand navigation: a vertical icon rail (always visible while a tissue is
@@ -45,6 +47,7 @@ export default function SideBarMenu({
   cellsAvailable,
   transcriptsAvailable,
   transcriptSelectionCount,
+  lassoHasSelection,
   cellsBadgeContent,
   tissueBadgeContent,
   renderDatasetInfo,
@@ -53,6 +56,7 @@ export default function SideBarMenu({
   renderCellsSettings,
   renderTranscriptControls,
   renderTranscriptSettings,
+  renderLassoControls,
 }: SideBarMenuProps) {
   // The section whose content is currently displayed. It lags activeSection by
   // retaining the last non-null value so the panel keeps its content while it
@@ -241,6 +245,54 @@ export default function SideBarMenu({
           </span>
         </Tooltip>
 
+        <Box sx={{ width: HEADER_HEIGHT, borderBottom: `1px solid ${theme.palette.divider}` }}>
+          {' '}
+        </Box>
+
+        <Tooltip
+          enterDelay={250}
+          title={
+            cellsAvailable
+              ? 'Lasso select'
+              : 'Cell segmentations are not available for this data set'
+          }
+          placement="right"
+          arrow
+        >
+          {/* span wrapper so the tooltip still shows when the button is disabled */}
+          <span>
+            <IconButton
+              disabled={!cellsAvailable}
+              onClick={() => setActiveSection(activeSection === 'lasso' ? null : 'lasso')}
+              aria-label="Lasso select"
+              aria-pressed={activeSection === 'lasso'}
+              sx={{
+                width: HEADER_HEIGHT,
+                height: 48,
+                borderRadius: 0,
+                color: theme.palette.text.primary,
+                borderLeft: `3px solid ${activeSection === 'lasso' ? theme.palette.primary.main : 'transparent'}`,
+                backgroundColor:
+                  activeSection === 'lasso' ? theme.palette.action.selected : 'transparent',
+                '&.Mui-disabled': {
+                  color: theme.palette.action.disabled,
+                },
+                '&:hover': {
+                  backgroundColor: theme.palette.action.hover,
+                },
+              }}
+            >
+              <Badge variant="dot" invisible={!lassoHasSelection} color="primary">
+                <Icon
+                  icon="material-symbols-light:lasso-select-rounded"
+                  width={ICON_WIDTH}
+                  height={ICON_HEIGHT}
+                />
+              </Badge>
+            </IconButton>
+          </span>
+        </Tooltip>
+
         <Box sx={{ flexGrow: 1 }} />
 
         <Typography
@@ -310,6 +362,7 @@ export default function SideBarMenu({
                     {displaySection === 'tissue' && 'Tissue Image Layer'}
                     {displaySection === 'cells' && 'Cells Layer'}
                     {displaySection === 'transcripts' && 'Transcripts Layer'}
+                    {displaySection === 'lasso' && 'Lasso Select'}
                   </Typography>
                 </Box>
 
@@ -336,33 +389,35 @@ export default function SideBarMenu({
                     </Tooltip>
                   )}
 
-                  {displaySection && displaySection !== 'dataset-info' && (
-                    <Tooltip
-                      enterDelay={250}
-                      title={dataVisibility[displaySection] ? 'Hide layer' : 'Show layer'}
-                      placement="bottom"
-                      arrow
-                    >
-                      <IconButton
-                        onClick={() =>
-                          handleDataVisibility(displaySection, !dataVisibility[displaySection])
-                        }
-                        size="small"
-                        aria-label={dataVisibility[displaySection] ? 'Hide layer' : 'Show layer'}
-                        sx={{ color: theme.palette.text.secondary }}
+                  {displaySection &&
+                    displaySection !== 'dataset-info' &&
+                    displaySection !== 'lasso' && (
+                      <Tooltip
+                        enterDelay={250}
+                        title={dataVisibility[displaySection] ? 'Hide layer' : 'Show layer'}
+                        placement="bottom"
+                        arrow
                       >
-                        <Icon
-                          icon={
-                            dataVisibility[displaySection]
-                              ? 'material-symbols-light:visibility-outline'
-                              : 'material-symbols-light:visibility-off-outline'
+                        <IconButton
+                          onClick={() =>
+                            handleDataVisibility(displaySection, !dataVisibility[displaySection])
                           }
-                          width={ICON_WIDTH}
-                          height={ICON_HEIGHT}
-                        />
-                      </IconButton>
-                    </Tooltip>
-                  )}
+                          size="small"
+                          aria-label={dataVisibility[displaySection] ? 'Hide layer' : 'Show layer'}
+                          sx={{ color: theme.palette.text.secondary }}
+                        >
+                          <Icon
+                            icon={
+                              dataVisibility[displaySection]
+                                ? 'material-symbols-light:visibility-outline'
+                                : 'material-symbols-light:visibility-off-outline'
+                            }
+                            width={ICON_WIDTH}
+                            height={ICON_HEIGHT}
+                          />
+                        </IconButton>
+                      </Tooltip>
+                    )}
 
                   <Tooltip enterDelay={250} title="Hide sidebar" placement="bottom" arrow>
                     <IconButton
@@ -414,6 +469,10 @@ export default function SideBarMenu({
 
                 {displaySection === 'transcripts' && (
                   <Box sx={{ overflowY: 'auto' }}>{renderTranscriptControls()}</Box>
+                )}
+
+                {displaySection === 'lasso' && (
+                  <Box sx={{ overflowY: 'auto' }}>{renderLassoControls()}</Box>
                 )}
               </Box>
             </Box>

@@ -17,6 +17,8 @@ interface DeckLayersProps {
   image: ReturnType<typeof useImageLayer>;
   cellsLayers: any;
   transcriptLayers: any;
+  // Drawn above everything else (the lasso selection outline).
+  overlayLayers?: any[];
   // When false, the minimap (overview view + its border box) is hidden — used by
   // the "hide UI" clean view. The scale bar always stays.
   showMinimap?: boolean;
@@ -29,11 +31,16 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
   image,
   cellsLayers,
   transcriptLayers,
+  overlayLayers,
   showMinimap = true,
 }) => {
   const layers = useMemo(
-    () => [...toLayerArray(cellsLayers), ...toLayerArray(transcriptLayers)],
-    [cellsLayers, transcriptLayers],
+    () => [
+      ...toLayerArray(cellsLayers),
+      ...toLayerArray(transcriptLayers),
+      ...toLayerArray(overlayLayers),
+    ],
+    [cellsLayers, transcriptLayers, overlayLayers],
   );
 
   return (

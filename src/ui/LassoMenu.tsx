@@ -4,7 +4,10 @@ import {
   Box,
   Button,
   CircularProgress,
+  Divider,
   IconButton,
+  Tab,
+  Tabs,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -12,7 +15,76 @@ import { Icon } from '@iconify/react';
 import { saveAs } from 'file-saver';
 
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
+import ProportionBarRow from '../components/ProportionBarRow';
 import { ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
+
+export interface LassoBar {
+  key: string;
+  label: string;
+  count: number;
+  color: [number, number, number];
+  // Scaled up from a downsampled gene rather than counted outright.
+  estimated?: boolean;
+  loading?: boolean;
+}
+
+// A chart under the selection summary: bars, or a hint about what to select to get one.
+export type LassoChart =
+  | {
+      kind: 'bars';
+      title: string;
+      // proportion: each bar is its share of the total; count: scaled to the largest.
+      mode: 'proportion' | 'count';
+      bars: LassoBar[];
+      note?: string;
+    }
+  | { kind: 'hint'; text: string };
+
+const BarChart = ({ chart }: { chart: LassoChart }) => {
+  if (chart.kind === 'hint') {
+    return (
+      <Typography variant="body2" color="text.secondary">
+        {chart.text}
+      </Typography>
+    );
+  }
+  const total = chart.bars.reduce((sum, b) => sum + b.count, 0);
+  const max = chart.bars.reduce((m, b) => Math.max(m, b.count), 0);
+  return (
+    <Box>
+      <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
+        {chart.title}
+      </Typography>
+      <Divider sx={{ mb: 1 }} />
+      {chart.bars.map((bar) => {
+        const share = chart.mode === 'proportion' ? total : max;
+        const widthPct = share > 0 ? (bar.count / share) * 100 : 0;
+        const n = `${bar.estimated ? '~' : ''}${bar.count.toLocaleString()}`;
+        const detail = bar.loading
+          ? '(loading…)'
+          : chart.mode === 'proportion'
+            ? `(${n}) (${widthPct.toFixed(1)}%)`
+            : `(${n})`;
+        return (
+          <Box key={bar.key} sx={{ height: 22, mb: 0.25, display: 'flex', alignItems: 'center' }}>
+            <ProportionBarRow
+              label={bar.label}
+              detail={detail}
+              widthPct={widthPct}
+              color={bar.color}
+              dimmed={bar.loading}
+            />
+          </Box>
+        );
+      })}
+      {chart.note && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+          {chart.note}
+        </Typography>
+      )}
+    </Box>
+  );
+};
 
 interface LassoMenuProps {
   drawing: boolean;
@@ -26,9 +98,17 @@ interface LassoMenuProps {
   selectedCount: number | null;
   totalCells: number;
   getBarcodes: () => Promise<string[]>;
+  // Null until a lasso has resolved to at least one cell.
+  cellChart: LassoChart | null;
+  transcriptChart: LassoChart | null;
   onClear: () => void;
   fileStem: string;
 }
+
+type ChartTab = 'cells' | 'transcripts';
+
+// Compact tabs: the panel is narrow, and icon + label must fit side by side.
+const TAB_SX = { minHeight: 40, textTransform: 'none', gap: 0.5, px: 1 } as const;
 
 type Feedback = { severity: 'success' | 'error'; text: string } | null;
 
@@ -47,9 +127,13 @@ const LassoMenu = ({
   selectedCount,
   totalCells,
   getBarcodes,
+  cellChart,
+  transcriptChart,
   onClear,
   fileStem,
 }: LassoMenuProps) => {
+  const [tab, setTab] = React.useState<ChartTab>('cells');
+  const activeTab: ChartTab = tab === 'transcripts' && transcriptChart ? 'transcripts' : 'cells';
   const [busy, setBusy] = React.useState<'copy' | 'download' | null>(null);
   const [feedback, setFeedback] = React.useState<Feedback>(null);
 
@@ -91,7 +175,7 @@ const LassoMenu = ({
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, px: 1 }}>
       <Typography variant="body2" color="text.secondary">
-        Click, hold, and drag on the tissue to draw a region.
+        Click Draw lasso, then click, hold, and drag on the tissue to draw a region.
       </Typography>
 
       {!cellsReady && (
@@ -203,6 +287,50 @@ const LassoMenu = ({
       )}
 
       {feedback && <Alert severity={feedback.severity}>{feedback.text}</Alert>}
+
+      {cellChart && (
+        <Box>
+          <Tabs
+            value={activeTab}
+            onChange={(_event, value: ChartTab) => setTab(value)}
+            variant="fullWidth"
+            aria-label="Selection contents"
+            sx={{ minHeight: 40, mb: 1.5, borderBottom: 1, borderColor: 'divider' }}
+          >
+            <Tab
+              value="cells"
+              label="Cells"
+              icon={
+                <Icon
+                  icon="material-symbols-light:scatter-plot-outline"
+                  width={ICON_WIDTH}
+                  height={ICON_HEIGHT}
+                />
+              }
+              iconPosition="start"
+              sx={TAB_SX}
+            />
+            {transcriptChart && (
+              <Tab
+                value="transcripts"
+                label="Transcripts"
+                icon={
+                  <Icon
+                    icon="material-symbols-light:genetics"
+                    width={ICON_WIDTH}
+                    height={ICON_HEIGHT}
+                  />
+                }
+                iconPosition="start"
+                sx={TAB_SX}
+              />
+            )}
+          </Tabs>
+          <BarChart
+            chart={activeTab === 'transcripts' && transcriptChart ? transcriptChart : cellChart}
+          />
+        </Box>
+      )}
     </Box>
   );
 };

@@ -316,8 +316,10 @@ export default function SideBarMenu({
             top: 0,
             left: HEADER_HEIGHT,
             zIndex: 999,
-            height: '100vh',
-            maxHeight: 'calc(100vh - 32px)',
+            // The positioned parent is already sized below the header, so fill
+            // it; a viewport-based height overshoots the window by the header's
+            // height and clips the bottom of every panel.
+            height: '100%',
             display: 'flex',
             flexDirection: 'row',
             alignItems: 'stretch',
@@ -472,7 +474,9 @@ export default function SideBarMenu({
                 )}
 
                 {displaySection === 'lasso' && (
-                  <Box sx={{ overflowY: 'auto' }}>{renderLassoControls()}</Box>
+                  <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pb: 2 }}>
+                    {renderLassoControls()}
+                  </Box>
                 )}
               </Box>
             </Box>

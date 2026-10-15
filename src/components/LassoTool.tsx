@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PolygonLayer } from '@deck.gl/layers';
 
-import LassoMenu from '../ui/LassoMenu';
+import type {
+  CellsDataStateType,
+  TranscriptsData,
+  TranscriptsDropdownSelectionType,
+} from '../config/types';
+import { countPointsInRing, countSelectedByCategory, scaleToTotal } from '../utils/lassoStats';
+import LassoMenu, { type LassoBar, type LassoChart } from '../ui/LassoMenu';
 
 interface LassoSelection {
   uuid: string;
@@ -23,7 +29,21 @@ interface UseLassoToolArgs {
   loadBarcodes: (uuid: string) => Promise<string[]>;
   // Used to name the downloaded file.
   tissueLabel: string;
+  // What the Cells layer is plotting, for the cell-type chart.
+  cellsDataState: CellsDataStateType;
+  cellAnnotationsColorMap: Record<string, RGB>;
+  cellColorOverrides: Record<string, RGB>;
+  // What the Transcripts layer has loaded, for the gene-count chart.
+  transcriptsAvailable: boolean;
+  transcriptSelection: TranscriptsDropdownSelectionType;
+  transcriptsData: TranscriptsData;
+  transcriptColors: Record<string, number[]>;
 }
+
+type RGB = [number, number, number];
+const FALLBACK_COLOR: RGB = [128, 128, 128];
+const toRgb = (c: number[] | undefined): RGB =>
+  c && c.length >= 3 ? [c[0], c[1], c[2]] : FALLBACK_COLOR;
 
 export type LassoColor = [number, number, number];
 const DEFAULT_LASSO_COLOR: LassoColor = [255, 235, 59];
@@ -40,15 +60,23 @@ export const useLassoTool = ({
   selectCells,
   loadBarcodes,
   tissueLabel,
+  cellsDataState,
+  cellAnnotationsColorMap,
+  cellColorOverrides,
+  transcriptsAvailable,
+  transcriptSelection,
+  transcriptsData,
+  transcriptColors,
 }: UseLassoToolArgs) => {
   const [drawing, setDrawing] = useState(false);
   const [selection, setSelection] = useState<LassoSelection | null>(null);
   const [color, setColor] = useState<LassoColor>(DEFAULT_LASSO_COLOR);
 
-  // Opening the panel arms drawing; closing it disarms. A finished lasso also
-  // disarms (see complete), so the view can be panned to look at the result.
+  // Drawing is armed only by the Draw button. Closing the panel disarms it, and
+  // so does a finished lasso (see complete), so the view can be panned to look
+  // at the result.
   useEffect(() => {
-    setDrawing(open);
+    if (!open) setDrawing(false);
   }, [open]);
 
   // Latest values for async callbacks that must not be re-created per render.
@@ -98,7 +126,6 @@ export const useLassoTool = ({
   const clear = useCallback(() => {
     generationRef.current++;
     setSelection(null);
-    setDrawing(true);
   }, []);
 
   const getBarcodes = useCallback(async (): Promise<string[]> => {
@@ -150,6 +177,120 @@ export const useLassoTool = ({
     ];
   }, [selection, color]);
 
+  const resolved = selection?.indices ?? null;
+  const ring = selection?.ring ?? null;
+
+  // Cell types inside the lasso. Categorical annotations only: continuous ones
+  // have no categories to count.
+  const cellChart = useMemo<LassoChart | null>(() => {
+    if (!resolved || resolved.length === 0) return null;
+    const annotation = cellsDataState.cellAnnotationsSelection;
+    if (!annotation) {
+      return {
+        kind: 'hint',
+        text: 'Select a cell annotation in the Cells layer to chart cell types in this selection.',
+      };
+    }
+    if (cellsDataState.annotationType === 'continuous') {
+      return { kind: 'hint', text: 'Continuous annotations are not charted yet.' };
+    }
+    const cats = cellsDataState.cellAnnotationsCats;
+    if (cats.length === 0) return { kind: 'hint', text: 'Loading cell annotations…' };
+
+    const codes = cellsDataState.cellAnnotationsCodes;
+    let annotated = 0;
+    for (let c = 0; c < cats.length; c++) annotated += codes[c]?.length ?? 0;
+    // More labels than cell outlines: an alternative segmentation with another
+    // cell count, so the labels do not index these cells.
+    if (annotated > nCells) {
+      return { kind: 'hint', text: 'These annotations do not match the current segmentation.' };
+    }
+
+    const { counts, labeled } = countSelectedByCategory(codes, cats.length, resolved, nCells);
+    const bars: LassoBar[] = [];
+    cats.forEach((cat, i) => {
+      if (counts[i] > 0) {
+        bars.push({
+          key: cat,
+          label: cat,
+          count: counts[i],
+          color: cellColorOverrides[cat] || cellAnnotationsColorMap[cat] || FALLBACK_COLOR,
+        });
+      }
+    });
+    bars.sort((a, b) => b.count - a.count);
+    const unlabeled = resolved.length - labeled;
+    return {
+      kind: 'bars',
+      title: annotation.label,
+      mode: 'proportion',
+      bars,
+      note:
+        unlabeled > 0 ? `${unlabeled.toLocaleString()} selected cells have no label.` : undefined,
+    };
+  }, [resolved, nCells, cellsDataState, cellAnnotationsColorMap, cellColorOverrides]);
+
+  // Per-gene counts already taken for the current lasso, so picking one more
+  // gene doesn't re-scan the others (up to ~800k points each). Valid only while
+  // the point array and the lasso are the very ones counted.
+  const geneCountsRef = useRef(
+    new Map<string, { positions: Float32Array; ring: number[]; count: number }>(),
+  );
+  useEffect(() => {
+    geneCountsRef.current.clear();
+  }, [uuid]);
+
+  // Transcripts of each selected gene inside the lasso, from the points the
+  // Transcripts layer has loaded: those passing its quality cutoff, and capped
+  // per gene — a capped gene's count is scaled up and marked as an estimate.
+  const transcriptChart = useMemo<LassoChart | null>(() => {
+    if (!transcriptsAvailable || !resolved || resolved.length === 0 || !ring) return null;
+    if (transcriptSelection.length === 0) {
+      return {
+        kind: 'hint',
+        text: 'Select genes in the Transcripts layer to count them in this selection.',
+      };
+    }
+    const cache = geneCountsRef.current;
+    const wanted = new Set(transcriptSelection.map((g) => g.label));
+    for (const label of cache.keys()) if (!wanted.has(label)) cache.delete(label);
+
+    let anyEstimated = false;
+    const bars: LassoBar[] = transcriptSelection.map(({ label }) => {
+      const color = toRgb(transcriptColors[label]);
+      const info = transcriptsData[label];
+      if (!info) return { key: label, label, count: 0, color, loading: true };
+      const positions = info.transcriptPositions;
+      let hit = cache.get(label);
+      if (!hit || hit.positions !== positions || hit.ring !== ring) {
+        hit = { positions, ring, count: countPointsInRing(positions, ring) };
+        cache.set(label, hit);
+      }
+      const estimated = info.isDownsampled;
+      if (estimated) anyEstimated = true;
+      const count = estimated
+        ? scaleToTotal(hit.count, info.nDownsampledTranscripts, info.nTotalTranscripts)
+        : hit.count;
+      return { key: label, label, count, color, estimated };
+    });
+    return {
+      kind: 'bars',
+      title: 'Transcripts',
+      mode: 'count',
+      bars,
+      note: anyEstimated
+        ? '~ Genes over the point cap in the Transcripts settings are scaled up from the points loaded.'
+        : undefined,
+    };
+  }, [
+    transcriptsAvailable,
+    resolved,
+    ring,
+    transcriptSelection,
+    transcriptsData,
+    transcriptColors,
+  ]);
+
   const renderControls = () => (
     <LassoMenu
       drawing={drawing}
@@ -162,6 +303,8 @@ export const useLassoTool = ({
       selectedCount={selection?.indices?.length ?? null}
       totalCells={nCells}
       getBarcodes={getBarcodes}
+      cellChart={cellChart}
+      transcriptChart={transcriptChart}
       onClear={clear}
       fileStem={`${tissueLabel}_lasso`}
     />

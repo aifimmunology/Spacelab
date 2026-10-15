@@ -1047,6 +1047,9 @@ export const useTranscriptsLayer = (
     renderSettings,
     isAvailable,
     selection,
+    // Loaded points per selected gene (world-space, quality-filtered, possibly
+    // downsampled) — the lasso panel counts genes inside its region from these.
+    transcriptsData,
     countRange: heatmapCountRange,
     viewType,
     colorMap,

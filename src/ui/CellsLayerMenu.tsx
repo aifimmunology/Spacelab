@@ -27,6 +27,7 @@ import type {
 import { sumCellCountsOfVisibleGroups } from '../utils/functions';
 import CustomLoadingCircle from './Loading';
 import ContinuousColorBar from '../components/ContinuousColorBar';
+import ProportionBarRow from '../components/ProportionBarRow';
 import ValueHistogram from '../components/ValueHistogram';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 
@@ -389,7 +390,6 @@ export function CellsLayerMenu({
                   const count = positions ? positions.length : 0;
                   const isVisible = layerVisibility[idx] !== false;
                   const pct = totalCells > 0 ? (count / totalCells) * 100 : 0;
-                  const [r, g, b] = color;
 
                   return (
                     <Box
@@ -422,63 +422,13 @@ export function CellsLayerMenu({
                       />
 
                       {/* proportion bar — fills the remaining width to the right */}
-                      <Box
-                        sx={{
-                          position: 'relative',
-                          flexGrow: 1,
-                          height: '100%',
-                          ml: 0.5,
-                          borderRadius: 1,
-                          overflow: 'hidden',
-                          display: 'flex',
-                          alignItems: 'center',
-                        }}
-                      >
-                        {/* full-width transparent grey track */}
-                        <Box
-                          sx={{
-                            position: 'absolute',
-                            inset: 0,
-                            backgroundColor: 'rgba(128,128,128,0.15)',
-                          }}
-                        />
-                        {/* proportion bar growing from the left */}
-                        <Box
-                          sx={{
-                            position: 'absolute',
-                            left: 0,
-                            top: 0,
-                            bottom: 0,
-                            width: `${pct}%`,
-                            border: `2px solid rgba(${r}, ${g}, ${b}, ${isVisible ? 0.6 : 0.2})`,
-                            backgroundColor: `rgba(${r}, ${g}, ${b}, ${isVisible ? 0.6 : 0.2})`,
-                          }}
-                        />
-
-                        {/* right-justified label overlaid on the bar */}
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            position: 'relative',
-                            width: '100%',
-                            opacity: isVisible ? 1 : 0.5,
-                            textAlign: 'right',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            px: 0.75,
-                            fontSize: '0.75rem',
-                            lineHeight: 1.2,
-                          }}
-                        >
-                          <Box component="span" sx={{ fontWeight: 'bold' }}>
-                            {celltype}
-                          </Box>{' '}
-                          <Box component="span" sx={{ fontSize: '0.9em' }}>
-                            ({count.toLocaleString()}) ({pct.toFixed(1)}%)
-                          </Box>
-                        </Typography>
-                      </Box>
+                      <ProportionBarRow
+                        label={celltype}
+                        detail={`(${count.toLocaleString()}) (${pct.toFixed(1)}%)`}
+                        widthPct={pct}
+                        color={color}
+                        dimmed={!isVisible}
+                      />
                     </Box>
                   );
                 };

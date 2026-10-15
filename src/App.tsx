@@ -467,6 +467,7 @@ const App: React.FC = () => {
     renderControls: renderTranscriptControls,
     renderSettings: renderTranscriptSettings,
     selection: transcriptSelection,
+    transcriptsData,
     viewType: transcriptsViewType,
     countRange: transcriptHeatmapCountRange,
     pairedTranscripts,
@@ -527,6 +528,13 @@ const App: React.FC = () => {
     loadBarcodes,
     tissueLabel:
       tissueManifestEntry?.majorLabel || tissueManifestEntry?.tissueID || selectedDatasetUUID || '',
+    cellsDataState: cells.cellsDataState,
+    cellAnnotationsColorMap: cells.cellAnnotationsColorMap,
+    cellColorOverrides: cells.cellColorOverrides,
+    transcriptsAvailable,
+    transcriptSelection,
+    transcriptsData,
+    transcriptColors,
   });
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a

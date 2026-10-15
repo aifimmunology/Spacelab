@@ -41,11 +41,12 @@ deliberately excluded to keep results clean.
 ## Selecting cells with the lasso
 
 The lasso icon at the bottom of the sidebar rail (below the divider that separates
-it from the three data layers) opens the **Lasso Select** panel and arms the tool.
-Drag on the tissue to draw a region; on release, every cell whose center falls
-inside it is selected and the outline stays on the tissue so you can pan and zoom
-around it. Press `Esc` mid-drag to abandon a lasso, or **Draw lasso** to draw
-another (a new lasso replaces the previous selection).
+it from the three data layers) opens the **Lasso Select** panel. Click **Draw lasso**
+to arm the tool, then drag on the tissue to draw a region; on release, every cell
+whose center falls inside it is selected and the outline stays on the tissue so you
+can pan and zoom around it. Press `Esc` mid-drag to abandon a lasso. Drawing turns
+off after each lasso, so click **Draw lasso** again to draw another (a new lasso
+replaces the previous selection).
 
 The panel reports how many cells were selected and can **copy** their barcodes to
 the clipboard or **download** them as a `.csv` (one `cell_id` per row, in table
@@ -55,6 +56,19 @@ so it is disabled for tissues without cell outlines. Barcodes are only offered w
 the table has one row per drawn outline, which an
 [alternative segmentation](manifest.md#alternative-segmentations) with a different
 cell count does not.
+
+Under the count, two tabs, **Cells** and **Transcripts**, chart what the lasso caught,
+following what is selected in the other layers:
+
+- **Cells:** with a categorical annotation chosen in the Cells layer, one bar per
+  category present in the selection (titled with the annotation), sorted largest
+  first, each showing its count and its share of the selected cells. Bars use the Cells layer's colors.
+  Continuous annotations are not charted yet.
+- **Transcripts:** with genes chosen in the Transcripts layer, one bar per gene with
+  the number of its transcripts inside the lasso, in the gene's color. Counts use
+  the points the layer has loaded, so they follow its quality-score cutoff. A gene
+  with more points than the layer's point cap is shown with a `~`: its count is
+  scaled up from the points loaded.
 
 ## URL query parameters
 

@@ -16,6 +16,8 @@ See the <a href="https://aifimmunology.github.io/Spacelab/" target="_blank" rel=
 
 - [Installation](#installation)
 - [Quick start](#quick-start)
+  - [Prepare a SpatialData Zarr](#prepare-a-spatialdata-zarr)
+  - [Run the app](#run-the-app)
 - [Developers](#Developers)
   - [Repository layout](#repository-layout)
   - [Local development (hot reload)](#local-development-hot-reload)
@@ -36,7 +38,7 @@ pip install spacelab
 
 ## Quick start 
 
-## Prepare a `SpatialData` Zarr
+### Prepare a `SpatialData` Zarr
 
 The app can read <a href="https://spatialdata.scverse.org" target="_blank" rel="noopener noreferrer">SpatialData</a> 
 Zarr stores without additional processing but this is not recommended as performance will 
@@ -57,7 +59,7 @@ See the <a href="https://aifimmunology.github.io/Spacelab/" target="_blank" rel=
 
 Point `spacelab` to a directory with data and `tissue-set-manifest.json`, or run it from inside one:
 
-## Run the app with data
+### Run the app
 ```bash
 spacelab /path/to/data
 ```

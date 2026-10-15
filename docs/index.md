@@ -8,13 +8,13 @@ from Xenium, Atera, and CellDIVE runs. View <a href="https://spatialdata.scverse
 objects simply with `spacelab prep`. 
 
 ## Multi-Tissue Gallery Page
-```{image} images/multi-tissue-page.jpg
-:alt: Multi-tissue page
+```{image} images/spacelab-gallery-page.png
+:alt: SpaceLab gallery page
 ```
 
 ## Tissue Explorer
-```{image} images/single-tissue-page.jpg
-:alt: Single-tissue page
+```{image} images/spacelab-tissue-explorer.png
+:alt: SpaceLab tissue explorer
 ```
 
 ```{toctree}

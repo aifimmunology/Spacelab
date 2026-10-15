@@ -8,8 +8,8 @@ A high-performance web application for visualizing large-scale, multi-tissue, an
 
 See the <a href="https://aifimmunology.github.io/Spacelab/" target="_blank" rel="noopener noreferrer">documentation</a> for guides on converting data, the manifest, and using the app.
 <p align="center">
-  <img src="./docs/images/multi-tissue-page.jpg" alt="Multi-tissue page" width="49%" />
-  <img src="./docs/images/single-tissue-page.jpg" alt="Single-tissue page" width="49%" />
+  <img src="./docs/images/spacelab-gallery-page.png" alt="SpaceLab gallery page" width="49%" />
+  <img src="./docs/images/spacelab-tissue-explorer.png" alt="SpaceLab tissue explorer" width="49%" />
 </p>
 
 ## Contents
@@ -72,6 +72,10 @@ See the <a href="https://aifimmunology.github.io/Spacelab/" target="_blank" rel=
 
 ## Developers 
 
+```bash
+git clone https://github.com/aifimmunology/Spacelab.git
+```
+
 ### Repository layout
 
 ```
@@ -80,11 +84,11 @@ spatial-data-explorer/
 ├── public/              # static assets bundled into the app
 ├── index.html           # app entry point
 ├── server.js            # production Express server (serves dist/ + DATA_DIR)
-├── Dockerfile           # production image (typecheck + vite build + server)
-├── py/                  # the `spacelab` PyPI package (CLI + server; bundles the built app)
-├── scripts/             # repo maintenance scripts (e.g. bundled-icon generation)
-├── data/                # Python data-prep scripts (Xenium, Atera, CellDIVE)
-├── batch_pipeline/      # tissue conversion + post-Xenium alignment, single or batch
+├── Dockerfile           # for production deploy image (typecheck + vite build + server)
+├── py/                  # the `Spacelab` PyPI package (CLI + server; bundles the built app)
+├── scripts/             # Various scripts
+├── data/                # Python data-prep scripts (Xenium, Atera, CellDIVE) used in CLI
+├── batch_pipeline/      # tissue conversion + post-Xenium alignment, single or batch. Mainly internal use.
 ├── tests/               # server tests, e2e suite, Python tests, synthetic fixture
 ├── dev/                 # dev utilities (iframe harness)
 └── docs/                # images and docs assets
@@ -94,20 +98,24 @@ Unit tests are colocated with the code (`src/**/*.test.ts`).
 
 ### Local development (hot reload)
 
-For day-to-day development, run the Vite dev server instead of rebuilding the
-Docker image on every change. It serves the app with hot module reload **and**
-serves your local data directory at the same origin (mirroring `server.js` in
-production).
-
-From the repo root (`bun install` first if you haven't already):
-
+Install `bun`
 ```bash
-DATA_DIR=/path/to/data bun run dev
+curl -fsSL https://bun.com/install | bash 
 ```
 
-The app opens at `http://localhost:3000/` and reloads on save. `DATA_DIR` must
-point to a directory with data (the same thing you mount into the container).
-If `DATA_DIR` is omitted the app still runs but shows no tissues.
+Install dependencies 
+```bash
+cd Spacelab
+bun install
+```
+
+Run with synthetic data in this repo (or replace with your data)
+```bash
+DATA_DIR=tests/fixtures/synthetic-data bun run dev
+```
+
+The app opens at `http://localhost:3000/`. If `DATA_DIR` is omitted the app still 
+runs but shows no tissues.
 
 > The data directory is served by a small dev-only Vite plugin (`serveDataDir`
 > in `vite.config.ts`).
@@ -135,7 +143,7 @@ If a public-facing app is served in an iframe with a proxy URL:
 ### Testing
 
 Every PR runs lint, typecheck, unit tests, Python tests, and a Docker build +
-Playwright e2e suite in CI (`.github/workflows/ci.yml`) — all jobs must pass
+Playwright e2e suite in CI (`.github/workflows/ci.yml`). All jobs must pass
 before merge. Locally:
 
 | Layer | Command |
@@ -154,12 +162,10 @@ bun run lint && bun run typecheck && bun run test
 ```
 
 The e2e suite runs against a deterministic synthetic dataset in
-`tests/fixtures/synthetic-data/`: one standard tissue and one scverse
-SpatialData tissue, each with an alternative segmentation. It isn't committed —
-generate it first, then build and run the suite:
+`tests/fixtures/synthetic-data/`: one legacy tissue and one scverse
+SpatialData tissue, each with an alternative segmentation.
 
 ```bash
-bun run fixture        # tests/fixtures/generate_fixture.py; needs uv
 bun run build
 bun run test:e2e       # first time: bunx playwright install chromium
 ```
@@ -169,7 +175,7 @@ Its on-disk contract is documented in `tests/fixtures/FIXTURE_CONTRACT.md`. See
 
 ## Contributing
 
-Contributions are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) for the
+Contributions are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for the
 development setup, test layers, and PR expectations. Please also read the
 [Code of Conduct](./CODE_OF_CONDUCT.md). To report a security issue privately,
 see [SECURITY.md](./SECURITY.md).

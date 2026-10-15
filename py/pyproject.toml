@@ -1,7 +1,7 @@
 [project]
-name = "spacelab"
+name = "Spacelab"
 version = "0.26.0"
-description = "Browser-based viewer for spatial transcriptomics data (Xenium, Atera, CellDIVE)"
+description = "Browser-based viewer for bioimaging data (spatial transcriptomics, multiplexed immunofluorescence)."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"

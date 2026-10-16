@@ -75,6 +75,14 @@ export default function SideBarMenu({
     settingsOpen &&
     (activeSection === 'cells' || activeSection === 'transcripts' || activeSection === 'lasso');
 
+  // The data layers can be switched off (the toggle in the panel header); say so in
+  // the title, since the panel's own controls still work on a hidden layer.
+  const layerHidden =
+    (displaySection === 'tissue' ||
+      displaySection === 'cells' ||
+      displaySection === 'transcripts') &&
+    !dataVisibility[displaySection];
+
   return (
     <>
       {/* ICON RAIL */}
@@ -369,6 +377,17 @@ export default function SideBarMenu({
                     {displaySection === 'cells' && 'Cells Layer'}
                     {displaySection === 'transcripts' && 'Transcripts Layer'}
                     {displaySection === 'lasso' && 'Lasso Select'}
+                    {layerHidden && (
+                      <>
+                        {' '}
+                        <Box
+                          component="span"
+                          sx={{ fontSize: '0.75em', fontWeight: 400, color: 'text.secondary' }}
+                        >
+                          (hidden)
+                        </Box>
+                      </>
+                    )}
                   </Typography>
                 </Box>
 
@@ -417,8 +436,8 @@ export default function SideBarMenu({
                           <Icon
                             icon={
                               dataVisibility[displaySection]
-                                ? 'material-symbols-light:visibility-outline'
-                                : 'material-symbols-light:visibility-off-outline'
+                                ? 'material-symbols-light:layers-clear-outline-rounded'
+                                : 'material-symbols-light:layers-outline'
                             }
                             width={ICON_WIDTH}
                             height={ICON_HEIGHT}

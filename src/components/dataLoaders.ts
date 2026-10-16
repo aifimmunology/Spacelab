@@ -24,6 +24,36 @@ import {
   CELLS_ZARR_MAJOR_VERSION,
 } from '../config/supportedXeniumVersions';
 
+// Cells actually in the dataset: the rows of the obs index (polygons and obs rows
+// are in lockstep). The cells/ `number_cells` attr is NOT reliable: it is the source
+// run's count, and older prep runs kept it after dropping the cells that had no
+// label (e.g. 84,665 recorded against 67,778 real). A metadata-only read; null if
+// the obs index can't be read, so the caller falls back to the attr.
+export const loadCellRowCount = async (rootUrl: string, uuid: string): Promise<number | null> => {
+  try {
+    const obsUrl = `${rootUrl}/${uuid}-spatial-viz.zarr/cells/obs`;
+    const obs = await zarr.open(new zarr.FetchStore(`${obsUrl}/`), { kind: 'group' });
+    const indexKey = String((obs.attrs as Record<string, any>)._index ?? '_index');
+    const index = await zarr.open(new zarr.FetchStore(`${obsUrl}/${indexKey}/`), {
+      kind: 'array',
+    });
+    const rows = index.shape[0];
+    return Number.isFinite(rows) && rows > 0 ? rows : null;
+  } catch {
+    return null;
+  }
+};
+
+// The cells/ group's attrs, with `number_cells` corrected to the real cell count.
+export const loadCellsInfo = async (rootUrl: string, uuid: string): Promise<DataSetInfo> => {
+  const group = await zarr.open(new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`), {
+    kind: 'group',
+  });
+  const attrs = group.attrs as unknown as DataSetInfo;
+  const rows = await loadCellRowCount(rootUrl, uuid);
+  return rows === null ? attrs : { ...attrs, number_cells: rows };
+};
+
 export const useDatssetInfo = (uuid: string | null, rootUrl: string) => {
   const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({
     major_version: 0,
@@ -58,10 +88,7 @@ export const useDatssetInfo = (uuid: string | null, rootUrl: string) => {
 
     // get cells.zarr attrs
     const fetchCellAttrs = async () => {
-      const store = new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`);
-      const attrsGroup = await zarr.open(store, { kind: 'group' });
-      const attrs = attrsGroup.attrs;
-      setDatasetInfo(attrs as unknown as DataSetInfo);
+      setDatasetInfo(await loadCellsInfo(rootUrl, uuid));
       setCellsAvailable(true);
     };
 
@@ -366,11 +393,8 @@ export const loadCellAnnotationColumn = async (
 };
 
 // Cell count for the "None" (all cells) annotation.
-export const loadCellCount = async (rootUrl: string, uuid: string): Promise<number> => {
-  const store = new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`);
-  const group = await zarr.open(store, { kind: 'group' });
-  return (group.attrs as Record<string, any>).number_cells;
-};
+export const loadCellCount = async (rootUrl: string, uuid: string): Promise<number> =>
+  (await loadCellsInfo(rootUrl, uuid)).number_cells;
 
 // Cell barcodes: the obs index (cells/obs/cell_id), one per polygon, in the
 // same order as the vertex array.

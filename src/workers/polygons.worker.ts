@@ -15,12 +15,17 @@
 //   BUILD      { uuid, slot, requestId, resolutionLevel, viewBounds }
 //              → replies SUCCESS { slot, requestId, payload }
 //                viewBounds null = no culling (render every cell)
+//   SELECT     { uuid, requestId, ring }   ring: flat world-space [x, y, ...] lasso
+//              → replies SELECT_DONE { requestId, payload } with the ascending
+//                indices of cells whose center is inside (transferred), or a null
+//                payload when `uuid` is no longer the active geometry
 
 import {
   initGeometry,
   buildCellGroup,
   buildBinary,
   evictGeometries,
+  selectCellsInRing,
   type GeomCache,
   type GroupsCache,
 } from './polygonsProcessing';
@@ -68,6 +73,15 @@ ctx.onmessage = (e: MessageEvent) => {
     if (type === 'INIT') {
       activate(uuid, initGeometry(uuid, msg.polygonCoords, msg.polygonOffset));
       evictGeometries(geoms, uuid, GEOMETRY_CACHE_BYTES);
+      return;
+    }
+
+    if (type === 'SELECT') {
+      const hits = geom && geom.uuid === uuid ? selectCellsInRing(geom, msg.ring) : null;
+      ctx.postMessage(
+        { type: 'SELECT_DONE', uuid, requestId: msg.requestId, payload: hits },
+        hits ? { transfer: [hits.buffer] } : undefined,
+      );
       return;
     }
 

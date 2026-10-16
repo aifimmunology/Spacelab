@@ -8,11 +8,11 @@ import {
   Autocomplete,
   TextField,
   Checkbox,
-  Button,
   IconButton,
   ToggleButtonGroup,
   ToggleButton,
   MenuItem,
+  Tooltip,
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
@@ -27,6 +27,7 @@ import type {
 import { sumCellCountsOfVisibleGroups } from '../utils/functions';
 import CustomLoadingCircle from './Loading';
 import ContinuousColorBar from '../components/ContinuousColorBar';
+import ProportionBarRow from '../components/ProportionBarRow';
 import ValueHistogram from '../components/ValueHistogram';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 
@@ -97,7 +98,7 @@ interface CellsLayerMenuProps {
   categoryLimitAlert: string | null;
   onDismissCategoryLimitAlert: () => void;
   segmentations: SegmentationOption[];
-  selectedSegmentationPath: string | null; // null = the default segmentation
+  selectedSegmentationPath: string | null; // null = the tissue's own (Xenium) outlines
   onSegmentationChange: (path: string | null) => void;
   segmentationAlert: { severity: 'error' | 'warning'; message: string } | null;
 }
@@ -139,6 +140,8 @@ export function CellsLayerMenu({
   onSegmentationChange,
   segmentationAlert,
 }: CellsLayerMenuProps) {
+  const allLayersVisible = Object.values(layerVisibility).every((v) => v);
+
   return (
     <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {segmentations.length > 0 && (
@@ -153,12 +156,13 @@ export function CellsLayerMenu({
               onSegmentationChange(e.target.value === DEFAULT_SEGMENTATION ? null : e.target.value)
             }
           >
-            <MenuItem value={DEFAULT_SEGMENTATION}>{DEFAULT_SEGMENTATION_LABEL}</MenuItem>
+            {/* the manifest's segmentations in the manifest's order, the tissue's own last */}
             {segmentations.map((s) => (
               <MenuItem key={s.path} value={s.path}>
                 {s.label}
               </MenuItem>
             ))}
+            <MenuItem value={DEFAULT_SEGMENTATION}>{DEFAULT_SEGMENTATION_LABEL}</MenuItem>
           </TextField>
         </Box>
       )}
@@ -290,61 +294,55 @@ export function CellsLayerMenu({
       {cellsDataState.annotationType !== 'continuous' &&
         cellsDataState.cellAnnotationsCats.length > 0 && (
           <Box sx={{ mb: 2, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-            <Box
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 1,
-                mb: 2,
-                flexShrink: 0,
-                flexWrap: 'wrap',
-              }}
-            >
-              <Button
-                variant="outlined"
-                size="small"
-                sx={{ cursor: 'pointer' }}
-                onClick={handleToggleAllCellLayers}
-                startIcon={
-                  <Icon
-                    icon={
-                      Object.values(layerVisibility).every((v) => v)
-                        ? 'material-symbols-light:visibility-off-outline'
-                        : 'material-symbols-light:visibility-outline'
-                    }
-                    width={20}
-                    height={20}
-                  />
-                }
-              >
-                {Object.values(layerVisibility).every((v) => v) ? 'Hide all' : 'Show all'}
-              </Button>
-              {hasCellGroups && (
-                <Button
-                  variant="outlined"
-                  size="small"
-                  sx={{ cursor: 'pointer' }}
-                  onClick={handleToggleAllCellGroups}
-                  startIcon={
+            {/* check/uncheck all and expand/collapse all on the left, in line with the
+                row checkboxes below; the total cell count right-justified */}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexShrink: 0 }}>
+              <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0 }}>
+                <Tooltip title={allLayersVisible ? 'Uncheck all' : 'Check all'}>
+                  <IconButton
+                    size="small"
+                    // same padding as the row checkboxes, so the icons line up above them
+                    sx={{ p: 0.25 }}
+                    aria-label={allLayersVisible ? 'Uncheck all' : 'Check all'}
+                    onClick={handleToggleAllCellLayers}
+                  >
                     <Icon
                       icon={
-                        allCellGroupsCollapsed
-                          ? 'material-symbols-light:unfold-more'
-                          : 'material-symbols-light:unfold-less'
+                        allLayersVisible
+                          ? 'material-symbols-light:indeterminate-check-box-outline'
+                          : 'material-symbols-light:check-box-outline-rounded'
                       }
                       width={20}
                       height={20}
                     />
-                  }
-                >
-                  {allCellGroupsCollapsed ? 'Expand all' : 'Collapse all'}
-                </Button>
-              )}
-            </Box>
-
-            {/* total cell count*/}
-            <Box sx={{ display: 'flex', alignItems: 'center', mt: 1, mb: 1, flexShrink: 0 }}>
-              <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                  </IconButton>
+                </Tooltip>
+                {hasCellGroups && (
+                  <Tooltip title={allCellGroupsCollapsed ? 'Expand all' : 'Collapse all'}>
+                    <IconButton
+                      size="small"
+                      sx={{ p: 0.25 }}
+                      aria-label={allCellGroupsCollapsed ? 'Expand all' : 'Collapse all'}
+                      onClick={handleToggleAllCellGroups}
+                    >
+                      <Icon
+                        icon={
+                          allCellGroupsCollapsed
+                            ? 'material-symbols-light:unfold-more'
+                            : 'material-symbols-light:unfold-less'
+                        }
+                        width={20}
+                        height={20}
+                      />
+                    </IconButton>
+                  </Tooltip>
+                )}
+              </Box>
+              <Typography
+                variant="body2"
+                noWrap
+                sx={{ fontWeight: 'bold', minWidth: 0, ml: 'auto', textAlign: 'right' }}
+              >
                 Total cell polygons:{' '}
                 {sumCellCountsOfVisibleGroups(
                   cellsDataState.cellAnnotationsCodes,
@@ -389,7 +387,6 @@ export function CellsLayerMenu({
                   const count = positions ? positions.length : 0;
                   const isVisible = layerVisibility[idx] !== false;
                   const pct = totalCells > 0 ? (count / totalCells) * 100 : 0;
-                  const [r, g, b] = color;
 
                   return (
                     <Box
@@ -422,63 +419,13 @@ export function CellsLayerMenu({
                       />
 
                       {/* proportion bar — fills the remaining width to the right */}
-                      <Box
-                        sx={{
-                          position: 'relative',
-                          flexGrow: 1,
-                          height: '100%',
-                          ml: 0.5,
-                          borderRadius: 1,
-                          overflow: 'hidden',
-                          display: 'flex',
-                          alignItems: 'center',
-                        }}
-                      >
-                        {/* full-width transparent grey track */}
-                        <Box
-                          sx={{
-                            position: 'absolute',
-                            inset: 0,
-                            backgroundColor: 'rgba(128,128,128,0.15)',
-                          }}
-                        />
-                        {/* proportion bar growing from the left */}
-                        <Box
-                          sx={{
-                            position: 'absolute',
-                            left: 0,
-                            top: 0,
-                            bottom: 0,
-                            width: `${pct}%`,
-                            border: `2px solid rgba(${r}, ${g}, ${b}, ${isVisible ? 0.6 : 0.2})`,
-                            backgroundColor: `rgba(${r}, ${g}, ${b}, ${isVisible ? 0.6 : 0.2})`,
-                          }}
-                        />
-
-                        {/* right-justified label overlaid on the bar */}
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            position: 'relative',
-                            width: '100%',
-                            opacity: isVisible ? 1 : 0.5,
-                            textAlign: 'right',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            px: 0.75,
-                            fontSize: '0.75rem',
-                            lineHeight: 1.2,
-                          }}
-                        >
-                          <Box component="span" sx={{ fontWeight: 'bold' }}>
-                            {celltype}
-                          </Box>{' '}
-                          <Box component="span" sx={{ fontSize: '0.9em' }}>
-                            ({count.toLocaleString()}) ({pct.toFixed(1)}%)
-                          </Box>
-                        </Typography>
-                      </Box>
+                      <ProportionBarRow
+                        label={celltype}
+                        detail={`(${count.toLocaleString()}) (${pct.toFixed(1)}%)`}
+                        widthPct={pct}
+                        color={color}
+                        dimmed={!isVisible}
+                      />
                     </Box>
                   );
                 };

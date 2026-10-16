@@ -125,6 +125,22 @@ export const viridisColor = (t: number): [number, number, number] =>
   interpolateStops(t, VIRIDIS_STOPS);
 
 /**
+ * Which of `bins` equal-width bins over [min, max] a value falls in (clamped to the
+ * ends). The tiny tolerance keeps a value that sits exactly on a bin edge, such as a
+ * whole-number count against whole-number bin widths, from dropping into the lower
+ * bin through floating-point error in (v - min) / span * bins.
+ */
+export const histogramBinIndex = (
+  value: number,
+  min: number,
+  max: number,
+  bins: number,
+): number => {
+  const b = Math.floor(((value - min) / (max - min)) * bins + 1e-9);
+  return b < 0 ? 0 : b >= bins ? bins - 1 : b;
+};
+
+/**
  * Map a continuous value to a color over [min, max] using the given stops
  * (viridis by default). Returns gray for NaN/non-finite values; uses the mid
  * color when min === max.

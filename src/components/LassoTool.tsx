@@ -6,7 +6,12 @@ import type {
   TranscriptsData,
   TranscriptsDropdownSelectionType,
 } from '../config/types';
-import { countPointsInRing, countSelectedByCategory, scaleToTotal } from '../utils/lassoStats';
+import {
+  countPointsInRing,
+  countSelectedByCategory,
+  gatherFiniteValues,
+  scaleToTotal,
+} from '../utils/lassoStats';
 import LassoSettings from '../ui/LassoSettings';
 import LassoMenu, { type LassoBar, type LassoChart } from '../ui/LassoMenu';
 
@@ -34,6 +39,8 @@ interface UseLassoToolArgs {
   cellsDataState: CellsDataStateType;
   cellAnnotationsColorMap: Record<string, RGB>;
   cellColorOverrides: Record<string, RGB>;
+  // The gradient the Cells layer colours a continuous annotation with.
+  continuousScale: RGB[];
   // What the Transcripts layer has loaded, for the gene-count chart.
   transcriptsAvailable: boolean;
   transcriptSelection: TranscriptsDropdownSelectionType;
@@ -64,6 +71,7 @@ export const useLassoTool = ({
   cellsDataState,
   cellAnnotationsColorMap,
   cellColorOverrides,
+  continuousScale,
   transcriptsAvailable,
   transcriptSelection,
   transcriptsData,
@@ -193,7 +201,26 @@ export const useLassoTool = ({
       };
     }
     if (cellsDataState.annotationType === 'continuous') {
-      return { kind: 'hint', text: 'Continuous annotations are not charted yet.' };
+      const values = cellsDataState.continuousValues;
+      const range = cellsDataState.continuousRange;
+      if (!values || !range) return { kind: 'hint', text: 'Loading cell annotations…' };
+      // One value per cell outline, or the values do not index these cells.
+      if (values.length !== nCells) {
+        return { kind: 'hint', text: 'These annotations do not match the current segmentation.' };
+      }
+      const picked = gatherFiniteValues(values, resolved);
+      if (picked.length === 0) {
+        return { kind: 'hint', text: 'None of the selected cells have a value.' };
+      }
+      const missing = resolved.length - picked.length;
+      return {
+        kind: 'histogram',
+        title: annotation.label,
+        values: picked,
+        range,
+        stops: continuousScale,
+        note: missing > 0 ? `${missing.toLocaleString()} selected cells have no value.` : undefined,
+      };
     }
     const cats = cellsDataState.cellAnnotationsCats;
     if (cats.length === 0) return { kind: 'hint', text: 'Loading cell annotations…' };
@@ -229,7 +256,14 @@ export const useLassoTool = ({
       note:
         unlabeled > 0 ? `${unlabeled.toLocaleString()} selected cells have no label.` : undefined,
     };
-  }, [resolved, nCells, cellsDataState, cellAnnotationsColorMap, cellColorOverrides]);
+  }, [
+    resolved,
+    nCells,
+    cellsDataState,
+    cellAnnotationsColorMap,
+    cellColorOverrides,
+    continuousScale,
+  ]);
 
   // Per-gene counts already taken for the current lasso, so picking one more
   // gene doesn't re-scan the others (up to ~800k points each). Valid only while

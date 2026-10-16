@@ -14,7 +14,9 @@ import {
 import { Icon } from '@iconify/react';
 import { saveAs } from 'file-saver';
 
+import ContinuousColorBar from '../components/ContinuousColorBar';
 import ProportionBarRow from '../components/ProportionBarRow';
+import ValueHistogram from '../components/ValueHistogram';
 import { ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
 
 export interface LassoBar {
@@ -27,7 +29,8 @@ export interface LassoBar {
   loading?: boolean;
 }
 
-// A chart under the selection summary: bars, or a hint about what to select to get one.
+// A chart under the selection summary: bars, a histogram, or a hint about what to
+// select to get one.
 export type LassoChart =
   | {
     kind: 'bars';
@@ -35,6 +38,17 @@ export type LassoChart =
     // proportion: each bar is its share of the total; count: scaled to the largest.
     mode: 'proportion' | 'count';
     bars: LassoBar[];
+    note?: string;
+  }
+  | {
+    kind: 'histogram';
+    title: string;
+    // The selected cells' finite values, binned over the GLOBAL range and coloured
+    // with the global stops: the shape is the selection's, the colours are the
+    // whole tissue's.
+    values: Float32Array;
+    range: [number, number];
+    stops: [number, number, number][];
     note?: string;
   }
   | { kind: 'hint'; text: string };
@@ -45,6 +59,23 @@ const BarChart = ({ chart }: { chart: LassoChart }) => {
       <Typography variant="body2" color="text.secondary">
         {chart.text}
       </Typography>
+    );
+  }
+  if (chart.kind === 'histogram') {
+    return (
+      <Box sx={{ flexShrink: 0 }}>
+        <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
+          {chart.title}
+        </Typography>
+        <Divider sx={{ mb: 1 }} />
+        <ValueHistogram values={chart.values} range={chart.range} stops={chart.stops} height={80} />
+        <ContinuousColorBar range={chart.range} stops={chart.stops} />
+        {chart.note && (
+          <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+            {chart.note}
+          </Typography>
+        )}
+      </Box>
     );
   }
   const total = chart.bars.reduce((sum, b) => sum + b.count, 0);

@@ -64,7 +64,10 @@ following what is selected in the other layers:
 - **Cells:** with a categorical annotation chosen in the Cells layer, one bar per
   category present in the selection (titled with the annotation), sorted largest
   first, each showing its count and its share of the selected cells. Bars use the Cells layer's colors.
-  Continuous annotations are not charted yet.
+  With a continuous annotation, the tab instead shows a histogram of the selected
+  cells' values. It is binned over the whole tissue's range and coloured with the
+  Cells layer's own colour scale (shown beneath it), so you see where the selection
+  sits on the global scale.
 - **Transcripts:** with genes chosen in the Transcripts layer, one bar per gene with
   the number of its transcripts inside the lasso, in the gene's color. Counts use
   the points the layer has loaded, so they follow its quality-score cutoff. A gene

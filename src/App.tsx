@@ -531,6 +531,7 @@ const App: React.FC = () => {
     cellsDataState: cells.cellsDataState,
     cellAnnotationsColorMap: cells.cellAnnotationsColorMap,
     cellColorOverrides: cells.cellColorOverrides,
+    continuousScale: cells.continuousScale,
     transcriptsAvailable,
     transcriptSelection,
     transcriptsData,

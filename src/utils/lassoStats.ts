@@ -67,3 +67,21 @@ export const countPointsInRing = (
 // kept points understates a downsampled gene by total / kept.
 export const scaleToTotal = (count: number, kept: number, total: number): number =>
   kept > 0 && total > kept ? Math.round((count * total) / kept) : count;
+
+// The per-cell values of the selected cells, minus any that are missing (NaN or
+// infinite), as a tight array. A continuous annotation indexes by cell, like the
+// lasso's cell indices, so this is the sample the selection histogram bins.
+export const gatherFiniteValues = (
+  values: ArrayLike<number>,
+  selected: ArrayLike<number>,
+): Float32Array => {
+  const out = new Float32Array(selected.length);
+  let n = 0;
+  for (let i = 0; i < selected.length; i++) {
+    const v = values[selected[i]];
+    if (Number.isFinite(v)) out[n++] = v;
+  }
+  // slice, not subarray: the result is held in state and should not pin the
+  // oversized buffer
+  return out.slice(0, n);
+};

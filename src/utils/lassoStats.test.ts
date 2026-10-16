@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { countPointsInRing, countSelectedByCategory, scaleToTotal } from './lassoStats';
+import {
+  countPointsInRing,
+  countSelectedByCategory,
+  gatherFiniteValues,
+  scaleToTotal,
+} from './lassoStats';
 
 describe('countSelectedByCategory', () => {
   // 10 cells: category 0 = {0,1,2,3}, category 1 = {4,5,6}, cells 7-9 unlabeled.
@@ -58,5 +63,27 @@ describe('scaleToTotal', () => {
   });
   it('does not divide by zero when nothing was kept', () => {
     expect(scaleToTotal(0, 0, 0)).toBe(0);
+  });
+});
+
+describe('gatherFiniteValues', () => {
+  const values = Float32Array.of(10, 20, Number.NaN, 40, Number.POSITIVE_INFINITY, 60);
+
+  it('picks the values at the selected cells, in selection order', () => {
+    expect(Array.from(gatherFiniteValues(values, Uint32Array.of(0, 1, 5)))).toEqual([10, 20, 60]);
+  });
+
+  it('drops missing values instead of binning them', () => {
+    expect(Array.from(gatherFiniteValues(values, Uint32Array.of(1, 2, 3, 4)))).toEqual([20, 40]);
+  });
+
+  it('is empty for an empty selection or a selection of only missing values', () => {
+    expect(gatherFiniteValues(values, new Uint32Array(0)).length).toBe(0);
+    expect(gatherFiniteValues(values, Uint32Array.of(2, 4)).length).toBe(0);
+  });
+
+  it('returns a tight buffer, not one sized for the whole selection', () => {
+    const out = gatherFiniteValues(values, Uint32Array.of(0, 2, 4));
+    expect(out.buffer.byteLength).toBe(out.byteLength);
   });
 });

@@ -953,6 +953,7 @@ const App: React.FC = () => {
                 renderCellsSettings={cells.renderSettings}
                 renderTranscriptControls={renderTranscriptControls}
                 renderTranscriptSettings={renderTranscriptSettings}
+                renderLassoSettings={lasso.renderSettings}
                 renderLassoControls={lasso.renderControls}
               />
             )}

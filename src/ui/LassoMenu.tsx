@@ -14,7 +14,6 @@ import {
 import { Icon } from '@iconify/react';
 import { saveAs } from 'file-saver';
 
-import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 import ProportionBarRow from '../components/ProportionBarRow';
 import { ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
 
@@ -31,13 +30,13 @@ export interface LassoBar {
 // A chart under the selection summary: bars, or a hint about what to select to get one.
 export type LassoChart =
   | {
-      kind: 'bars';
-      title: string;
-      // proportion: each bar is its share of the total; count: scaled to the largest.
-      mode: 'proportion' | 'count';
-      bars: LassoBar[];
-      note?: string;
-    }
+    kind: 'bars';
+    title: string;
+    // proportion: each bar is its share of the total; count: scaled to the largest.
+    mode: 'proportion' | 'count';
+    bars: LassoBar[];
+    note?: string;
+  }
   | { kind: 'hint'; text: string };
 
 const BarChart = ({ chart }: { chart: LassoChart }) => {
@@ -94,12 +93,52 @@ const BarChart = ({ chart }: { chart: LassoChart }) => {
   );
 };
 
+const COMPACT_QUERY = '@container (max-width: 255px)';
+const STAT_TEXT_SX = { fontSize: '0.8rem', color: 'text.secondary' } as const;
+
+// "X cells selected of Y" on one line, sitting level with the action icons. Plain
+// text: the bold number is all the emphasis it needs.
+const SelectionStat = ({ count, total }: { count: number; total: number }) => (
+  <Box
+    title={`${count.toLocaleString()} ${count === 1 ? 'cell' : 'cells'} selected${total > 0 ? ` of ${total.toLocaleString()}` : ''
+      }`}
+    sx={{
+      // The width available decides the wording (container query): the panel can
+      // be as narrow as 330px with six-digit counts.
+      containerType: 'inline-size',
+      flex: 1,
+      minWidth: 0,
+      minHeight: 35,
+      display: 'flex',
+      alignItems: 'center',
+    }}
+  >
+    <Typography component="span" noWrap sx={{ minWidth: 0 }}>
+      <Box
+        component="span"
+        sx={{ fontSize: '1.2rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+      >
+        {count.toLocaleString()}
+      </Box>{' '}
+      <Box component="span" sx={{ ...STAT_TEXT_SX, [COMPACT_QUERY]: { display: 'none' } }}>
+        {count === 1 ? 'cell' : 'cells'} selected
+        {total > 0 && ` of ${total.toLocaleString()}`}
+      </Box>
+      <Box
+        component="span"
+        aria-hidden
+        sx={{ ...STAT_TEXT_SX, display: 'none', [COMPACT_QUERY]: { display: 'inline' } }}
+      >
+        {total > 0 ? `of ${total.toLocaleString()}` : 'selected'}
+      </Box>
+    </Typography>
+  </Box>
+);
+
 interface LassoMenuProps {
   drawing: boolean;
   cellsReady: boolean;
   onToggleDrawing: () => void;
-  color: [number, number, number];
-  onColorChange: (color: [number, number, number]) => void;
   computing: boolean;
   error: string | null;
   // null until a lasso has been drawn and resolved.
@@ -118,6 +157,8 @@ type ChartTab = 'cells' | 'transcripts';
 // Compact tabs: the panel is narrow, and icon + label must fit side by side.
 const TAB_SX = { minHeight: 40, textTransform: 'none', gap: 0.5, px: 1 } as const;
 
+const SUCCESS_FEEDBACK_MS = 5000;
+
 type Feedback = { severity: 'success' | 'error'; text: string } | null;
 
 const safeFileName = (stem: string) => stem.replace(/[^\w.-]+/g, '_');
@@ -128,8 +169,6 @@ const LassoMenu = ({
   drawing,
   cellsReady,
   onToggleDrawing,
-  color,
-  onColorChange,
   computing,
   error,
   selectedCount,
@@ -149,6 +188,14 @@ const LassoMenu = ({
   React.useEffect(() => {
     setFeedback(null);
   }, [selectedCount, computing]);
+
+  // A success message is a receipt, not something to act on: let it go. Errors
+  // stay until the next action or selection. A new message restarts the timer.
+  React.useEffect(() => {
+    if (feedback?.severity !== 'success') return;
+    const timer = window.setTimeout(() => setFeedback(null), SUCCESS_FEEDBACK_MS);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
 
   const run = async (kind: 'copy' | 'download') => {
     if (busy) return;
@@ -194,7 +241,8 @@ const LassoMenu = ({
       }}
     >
       <Typography variant="body2" color="text.secondary">
-        Click Draw lasso, then click, hold, and drag on the tissue to draw a region.
+        Click "Draw lasso" below, then click, hold, and drag on the tissue to draw a region.
+        Lasso selections are not sharable via link.
       </Typography>
 
       {!cellsReady && (
@@ -203,24 +251,20 @@ const LassoMenu = ({
         </Alert>
       )}
 
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        <ColorSwatchPicker color={color} onColorChange={onColorChange} label="Change lasso color" />
-        <Button
-          variant={drawing ? 'contained' : 'outlined'}
-          disabled={!cellsReady}
-          onClick={onToggleDrawing}
-          sx={{ flex: 1, minWidth: 0 }}
-          startIcon={
-            <Icon
-              icon="material-symbols-light:lasso-select-rounded"
-              width={ICON_WIDTH}
-              height={ICON_HEIGHT}
-            />
-          }
-        >
-          {drawing ? 'Drawing… (click here to cancel)' : 'Draw lasso'}
-        </Button>
-      </Box>
+      <Button
+        variant={drawing ? 'contained' : 'outlined'}
+        disabled={!cellsReady}
+        onClick={onToggleDrawing}
+        startIcon={
+          <Icon
+            icon="material-symbols-light:lasso-select-rounded"
+            width={ICON_WIDTH}
+            height={ICON_HEIGHT}
+          />
+        }
+      >
+        {drawing ? 'Drawing… (click here to cancel)' : 'Draw lasso'}
+      </Button>
 
       {computing && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -233,17 +277,7 @@ const LassoMenu = ({
 
       {(selectedCount !== null || error) && (
         <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 1 }}>
-          {selectedCount !== null && (
-            <Box>
-              <Typography variant="h5" component="p" sx={{ fontWeight: 600 }}>
-                {selectedCount.toLocaleString()}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {selectedCount === 1 ? 'cell' : 'cells'} selected
-                {totalCells > 0 && ` of ${totalCells.toLocaleString()}`}
-              </Typography>
-            </Box>
-          )}
+          {selectedCount !== null && <SelectionStat count={selectedCount} total={totalCells} />}
 
           <Box sx={{ display: 'flex', gap: 0.5, ml: 'auto' }}>
             {hasSelection && (

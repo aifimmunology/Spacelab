@@ -7,6 +7,7 @@ import type {
   TranscriptsDropdownSelectionType,
 } from '../config/types';
 import { countPointsInRing, countSelectedByCategory, scaleToTotal } from '../utils/lassoStats';
+import LassoSettings from '../ui/LassoSettings';
 import LassoMenu, { type LassoBar, type LassoChart } from '../ui/LassoMenu';
 
 interface LassoSelection {
@@ -46,7 +47,7 @@ const toRgb = (c: number[] | undefined): RGB =>
   c && c.length >= 3 ? [c[0], c[1], c[2]] : FALLBACK_COLOR;
 
 export type LassoColor = [number, number, number];
-const DEFAULT_LASSO_COLOR: LassoColor = [255, 235, 59];
+const DEFAULT_LASSO_COLOR: LassoColor = [255, 255, 255];
 const LASSO_FILL_ALPHA = 40;
 
 // Lasso selection: draw a region, find the cells inside it, hand out their
@@ -296,8 +297,6 @@ export const useLassoTool = ({
       drawing={drawing}
       cellsReady={cellsReady}
       onToggleDrawing={() => setDrawing((d) => !d)}
-      color={color}
-      onColorChange={setColor}
       computing={!!selection && !selection.indices && !selection.error}
       error={selection?.error ?? null}
       selectedCount={selection?.indices?.length ?? null}
@@ -310,9 +309,12 @@ export const useLassoTool = ({
     />
   );
 
+  const renderSettings = () => <LassoSettings color={color} onColorChange={setColor} />;
+
   return {
     layers,
     renderControls,
+    renderSettings,
     drawing: drawing && cellsReady,
     color,
     complete,

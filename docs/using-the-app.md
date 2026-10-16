@@ -46,7 +46,8 @@ to arm the tool, then drag on the tissue to draw a region; on release, every cel
 whose center falls inside it is selected and the outline stays on the tissue so you
 can pan and zoom around it. Press `Esc` mid-drag to abandon a lasso. Drawing turns
 off after each lasso, so click **Draw lasso** again to draw another (a new lasso
-replaces the previous selection).
+replaces the previous selection). The settings icon at the top of the panel opens a second sidebar,
+like the other layers, where you can change the lasso's color (white by default).
 
 The panel reports how many cells were selected and can **copy** their barcodes to
 the clipboard or **download** them as a `.csv` (one `cell_id` per row, in table

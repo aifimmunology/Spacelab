@@ -4,6 +4,7 @@ import { Icon } from '@iconify/react';
 
 import { APP_VERSION, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
 import type { ActiveSelectionType } from '../config/types';
+import { frostedPaper } from './frostedPanel';
 
 interface SideBarMenuProps {
   theme: any;
@@ -29,6 +30,7 @@ interface SideBarMenuProps {
   renderCellsSettings: () => React.ReactNode;
   renderTranscriptControls: () => React.ReactNode;
   renderTranscriptSettings: () => React.ReactNode;
+  renderLassoSettings: () => React.ReactNode;
   renderLassoControls: () => React.ReactNode;
 }
 
@@ -56,6 +58,7 @@ export default function SideBarMenu({
   renderCellsSettings,
   renderTranscriptControls,
   renderTranscriptSettings,
+  renderLassoSettings,
   renderLassoControls,
 }: SideBarMenuProps) {
   // The section whose content is currently displayed. It lags activeSection by
@@ -69,7 +72,8 @@ export default function SideBarMenu({
   // Same idea for the settings panel: keep rendering the last section's settings
   // while it collapses.
   const settingsVisible =
-    settingsOpen && (activeSection === 'cells' || activeSection === 'transcripts');
+    settingsOpen &&
+    (activeSection === 'cells' || activeSection === 'transcripts' || activeSection === 'lasso');
 
   return (
     <>
@@ -335,7 +339,7 @@ export default function SideBarMenu({
           >
             <Box
               sx={{
-                backgroundColor: theme.palette.background.paper,
+                ...frostedPaper(theme),
                 borderRadius: 0,
                 borderRight: `1px solid ${theme.palette.divider}`,
                 boxShadow: 3,
@@ -369,7 +373,9 @@ export default function SideBarMenu({
                 </Box>
 
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                  {(displaySection === 'cells' || displaySection === 'transcripts') && (
+                  {(displaySection === 'cells' ||
+                    displaySection === 'transcripts' ||
+                    displaySection === 'lasso') && (
                     <Tooltip enterDelay={250} title="Settings" placement="bottom" arrow>
                       <IconButton
                         onClick={() => setSettingsOpen((prev) => !prev)}
@@ -510,7 +516,7 @@ export default function SideBarMenu({
           >
             <Box
               sx={{
-                backgroundColor: theme.palette.background.paper,
+                ...frostedPaper(theme),
                 // Outline the outer (right) edge; the seam against the main panel
                 // is already drawn by that panel's borderRight.
                 borderRight: `1px solid ${theme.palette.divider}`,
@@ -552,6 +558,8 @@ export default function SideBarMenu({
                 {displaySection === 'cells' && renderCellsSettings()}
 
                 {displaySection === 'transcripts' && renderTranscriptSettings()}
+
+                {displaySection === 'lasso' && renderLassoSettings()}
               </Box>
             </Box>
           </Collapse>

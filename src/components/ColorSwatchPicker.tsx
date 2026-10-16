@@ -51,7 +51,7 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
 
       {/* 2. The explicit edit icon */}
       {!disabled && (
-        <Tooltip enterDelay={250} title={label} placement="top" arrow>
+        <Tooltip title={label} placement="top" arrow>
           <IconButton
             size="small"
             onClick={handleIconClick}

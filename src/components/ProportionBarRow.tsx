@@ -1,5 +1,5 @@
 import type React from 'react';
-import { Box, Typography } from '@mui/material';
+import { Box, Tooltip, Typography } from '@mui/material';
 
 interface ProportionBarRowProps {
   label: string;
@@ -10,6 +10,7 @@ interface ProportionBarRowProps {
   color: [number, number, number];
   // A hidden / inactive row: the bar and text fade.
   dimmed?: boolean;
+  tooltip?: string;
 }
 
 // One legend row's bar: a faint full-width track, a colored bar growing from the
@@ -21,10 +22,11 @@ const ProportionBarRow: React.FC<ProportionBarRowProps> = ({
   widthPct,
   color,
   dimmed = false,
+  tooltip,
 }) => {
   const [r, g, b] = color;
   const fill = `rgba(${r}, ${g}, ${b}, ${dimmed ? 0.2 : 0.6})`;
-  return (
+  const row = (
     <Box
       sx={{
         position: 'relative',
@@ -77,6 +79,7 @@ const ProportionBarRow: React.FC<ProportionBarRowProps> = ({
       </Typography>
     </Box>
   );
+  return tooltip ? <Tooltip title={tooltip}>{row}</Tooltip> : row;
 };
 
 export default ProportionBarRow;

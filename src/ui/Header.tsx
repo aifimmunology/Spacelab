@@ -452,7 +452,7 @@ export default function HeaderBar({
           )}
 
           {isTissueSelected && onResetViewport && (
-            <Tooltip enterDelay={250} title="Reset view to full tissue" arrow>
+            <Tooltip title="Reset view to full tissue" arrow>
               <IconButton
                 onClick={onResetViewport}
                 aria-label="Reset view to full tissue"
@@ -465,7 +465,7 @@ export default function HeaderBar({
 
           {/* Hide UI (clean view) */}
           {isTissueSelected && onHideUI && (
-            <Tooltip enterDelay={250} title="Hide interface" arrow>
+            <Tooltip title="Hide interface" arrow>
               <IconButton onClick={onHideUI} aria-label="Hide interface" sx={{ color: 'white' }}>
                 <Icon icon="material-symbols-light:fullscreen-rounded" height={ICON_HEIGHT} />
               </IconButton>
@@ -474,7 +474,7 @@ export default function HeaderBar({
 
           {/* Connect a data source (switch/reconnect a bucket) */}
           {onConnectDataSource && (
-            <Tooltip enterDelay={250} title="Connect a data source" arrow>
+            <Tooltip title="Connect a data source" arrow>
               <IconButton
                 onClick={onConnectDataSource}
                 aria-label="Connect a data source"

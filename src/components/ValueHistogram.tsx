@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box } from '@mui/material';
+import { Box, Tooltip } from '@mui/material';
 import {
   histogramBinIndex,
   interpolateStops,
@@ -52,16 +52,19 @@ const ValueHistogram: React.FC<ValueHistogramProps> = ({
         const binLo = min + (i / bins) * (max - min);
         const binHi = min + ((i + 1) / bins) * (max - min);
         return (
-          <Box
+          <Tooltip
             key={i}
             title={`${formatContinuousValue(binLo)}–${formatContinuousValue(binHi)}: ${c.toLocaleString()}`}
-            sx={{
-              flex: 1,
-              height: `${(c / maxCount) * 100}%`,
-              minHeight: c > 0 ? '1px' : 0,
-              backgroundColor: `rgb(${r}, ${g}, ${b})`,
-            }}
-          />
+          >
+            <Box
+              sx={{
+                flex: 1,
+                height: `${(c / maxCount) * 100}%`,
+                minHeight: c > 0 ? '1px' : 0,
+                backgroundColor: `rgb(${r}, ${g}, ${b})`,
+              }}
+            />
+          </Tooltip>
         );
       })}
     </Box>

@@ -142,41 +142,44 @@ const STAT_TEXT_SX = { fontSize: '0.8rem', color: 'text.secondary' } as const;
 // "X cells selected of Y" on one line, sitting level with the action icons. Plain
 // text: the bold number is all the emphasis it needs.
 const SelectionStat = ({ count, total }: { count: number; total: number }) => (
-  <Box
+  <Tooltip
     title={`${count.toLocaleString()} ${count === 1 ? 'cell' : 'cells'} selected${
       total > 0 ? ` of ${total.toLocaleString()}` : ''
     }`}
-    sx={{
-      // The width available decides the wording (container query): the panel can
-      // be as narrow as 330px with six-digit counts.
-      containerType: 'inline-size',
-      flex: 1,
-      minWidth: 0,
-      minHeight: 35,
-      display: 'flex',
-      alignItems: 'center',
-    }}
   >
-    <Typography component="span" noWrap sx={{ minWidth: 0 }}>
-      <Box
-        component="span"
-        sx={{ fontSize: '1.2rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
-      >
-        {count.toLocaleString()}
-      </Box>{' '}
-      <Box component="span" sx={{ ...STAT_TEXT_SX, [COMPACT_QUERY]: { display: 'none' } }}>
-        {count === 1 ? 'cell' : 'cells'} selected
-        {total > 0 && ` of ${total.toLocaleString()}`}
-      </Box>
-      <Box
-        component="span"
-        aria-hidden
-        sx={{ ...STAT_TEXT_SX, display: 'none', [COMPACT_QUERY]: { display: 'inline' } }}
-      >
-        {total > 0 ? `of ${total.toLocaleString()}` : 'selected'}
-      </Box>
-    </Typography>
-  </Box>
+    <Box
+      sx={{
+        // The width available decides the wording (container query): the panel can
+        // be as narrow as 330px with six-digit counts.
+        containerType: 'inline-size',
+        flex: 1,
+        minWidth: 0,
+        minHeight: 35,
+        display: 'flex',
+        alignItems: 'center',
+      }}
+    >
+      <Typography component="span" noWrap sx={{ minWidth: 0 }}>
+        <Box
+          component="span"
+          sx={{ fontSize: '1.2rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+        >
+          {count.toLocaleString()}
+        </Box>{' '}
+        <Box component="span" sx={{ ...STAT_TEXT_SX, [COMPACT_QUERY]: { display: 'none' } }}>
+          {count === 1 ? 'cell' : 'cells'} selected
+          {total > 0 && ` of ${total.toLocaleString()}`}
+        </Box>
+        <Box
+          component="span"
+          aria-hidden
+          sx={{ ...STAT_TEXT_SX, display: 'none', [COMPACT_QUERY]: { display: 'inline' } }}
+        >
+          {total > 0 ? `of ${total.toLocaleString()}` : 'selected'}
+        </Box>
+      </Typography>
+    </Box>
+  </Tooltip>
 );
 
 interface LassoMenuProps {

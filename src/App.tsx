@@ -164,9 +164,10 @@ const App: React.FC = () => {
           button: { textTransform: 'none', fontWeight: 600 },
         },
         components: {
-          // A single consistent tooltip delay app-wide (was repeated inline everywhere).
+          // One tooltip delay app-wide. enterNextDelay too, or moving between neighbouring
+          // icons would show the next tooltip at once (MUI's default).
           MuiTooltip: {
-            defaultProps: { arrow: true, enterDelay: 250 },
+            defaultProps: { arrow: true, enterDelay: 500, enterNextDelay: 500 },
           },
           // Slightly calmer default elevation for the many paper surfaces (panels,
           // menus, cards) — consistent instead of ad-hoc boxShadow values.
@@ -874,7 +875,7 @@ const App: React.FC = () => {
           >
             {/* Restore-UI button — only shown in the clean/hidden view. */}
             {uiHidden && (
-              <Tooltip enterDelay={250} title="Show interface" arrow>
+              <Tooltip title="Show interface" arrow>
                 <IconButton
                   onClick={() => setUiHidden(false)}
                   aria-label="Show interface"

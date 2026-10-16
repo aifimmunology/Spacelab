@@ -391,7 +391,7 @@ export function CellsLayerMenu({
                   return (
                     <Box
                       key={celltype}
-                      title={`${celltype} (${count.toLocaleString()} | ${pct.toFixed(1)}%)`}
+                      data-celltype={celltype}
                       sx={{
                         height: 22,
                         mb: 0.25,
@@ -425,6 +425,7 @@ export function CellsLayerMenu({
                         widthPct={pct}
                         color={color}
                         dimmed={!isVisible}
+                        tooltip={`${celltype} (${count.toLocaleString()} | ${pct.toFixed(1)}%)`}
                       />
                     </Box>
                   );

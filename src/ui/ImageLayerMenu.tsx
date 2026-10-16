@@ -197,7 +197,7 @@ export default function ImageLayerMenu({
                   }}
                 />
 
-                <Tooltip title={channel.channel_name} enterDelay={1000} enterNextDelay={1000}>
+                <Tooltip title={channel.channel_name}>
                   <Typography
                     variant="body1"
                     noWrap
@@ -207,10 +207,7 @@ export default function ImageLayerMenu({
                   </Typography>
                 </Tooltip>
 
-                <Tooltip
-                  enterDelay={250}
-                  title={isIsolated ? 'Show all markers' : 'Isolate marker'}
-                >
+                <Tooltip title={isIsolated ? 'Show all markers' : 'Isolate marker'}>
                   <IconButton
                     size="small"
                     aria-label={isIsolated ? `Show all markers` : `Isolate ${channel.channel_name}`}
@@ -229,7 +226,7 @@ export default function ImageLayerMenu({
                   </IconButton>
                 </Tooltip>
 
-                <Tooltip enterDelay={250} title="Adjust contrast & gamma">
+                <Tooltip title="Adjust contrast & gamma">
                   <IconButton
                     size="small"
                     aria-label={`Adjust contrast and gamma for ${channel.channel_name}`}
@@ -253,7 +250,7 @@ export default function ImageLayerMenu({
                   </IconButton>
                 </Tooltip>
 
-                <Tooltip enterDelay={250} title="Remove marker">
+                <Tooltip title="Remove marker">
                   <IconButton
                     size="small"
                     aria-label={`Remove ${channel.channel_name}`}

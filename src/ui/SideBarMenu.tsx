@@ -104,7 +104,7 @@ export default function SideBarMenu({
           gap: 0,
         }}
       >
-        <Tooltip enterDelay={250} title="Data info" placement="right" arrow>
+        <Tooltip title="Data info" placement="right" arrow>
           <IconButton
             onClick={() =>
               setActiveSection(activeSection === 'dataset-info' ? null : 'dataset-info')
@@ -136,7 +136,7 @@ export default function SideBarMenu({
           {' '}
         </Box>
 
-        <Tooltip enterDelay={250} title="Tissue image layer" placement="right" arrow>
+        <Tooltip title="Tissue image layer" placement="right" arrow>
           <IconButton
             onClick={() => setActiveSection(activeSection === 'tissue' ? null : 'tissue')}
             aria-label="Tissue image layer"
@@ -165,7 +165,6 @@ export default function SideBarMenu({
         </Tooltip>
 
         <Tooltip
-          enterDelay={250}
           title={
             cellsAvailable
               ? 'Cells layer'
@@ -209,7 +208,6 @@ export default function SideBarMenu({
         </Tooltip>
 
         <Tooltip
-          enterDelay={250}
           title={
             transcriptsAvailable
               ? 'Transcripts layer'
@@ -262,7 +260,6 @@ export default function SideBarMenu({
         </Box>
 
         <Tooltip
-          enterDelay={250}
           title={
             cellsAvailable
               ? 'Lasso select'
@@ -395,7 +392,7 @@ export default function SideBarMenu({
                   {(displaySection === 'cells' ||
                     displaySection === 'transcripts' ||
                     displaySection === 'lasso') && (
-                    <Tooltip enterDelay={250} title="Settings" placement="bottom" arrow>
+                    <Tooltip title="Settings" placement="bottom" arrow>
                       <IconButton
                         onClick={() => setSettingsOpen((prev) => !prev)}
                         size="small"
@@ -420,7 +417,6 @@ export default function SideBarMenu({
                     displaySection !== 'dataset-info' &&
                     displaySection !== 'lasso' && (
                       <Tooltip
-                        enterDelay={250}
                         title={dataVisibility[displaySection] ? 'Hide layer' : 'Show layer'}
                         placement="bottom"
                         arrow
@@ -446,7 +442,7 @@ export default function SideBarMenu({
                       </Tooltip>
                     )}
 
-                  <Tooltip enterDelay={250} title="Hide sidebar" placement="bottom" arrow>
+                  <Tooltip title="Hide sidebar" placement="bottom" arrow>
                     <IconButton
                       onClick={() => setActiveSection(null)}
                       size="small"
@@ -558,7 +554,7 @@ export default function SideBarMenu({
                 }}
               >
                 <Typography variant="h6">Settings</Typography>
-                <Tooltip enterDelay={250} title="Close settings" placement="bottom" arrow>
+                <Tooltip title="Close settings" placement="bottom" arrow>
                   <IconButton
                     onClick={() => setSettingsOpen(false)}
                     size="small"

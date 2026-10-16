@@ -77,7 +77,7 @@ function TissueViewerHelp({
           </LayerSection>
         )}
 
-        <ConnectDataSourceHelp />
+        {/* <ConnectDataSourceHelp /> */}
       </Stack>
     </>
   );
@@ -107,7 +107,7 @@ function TissueGalleryHelp() {
       </Typography>
 
       <Stack spacing={2.5} sx={{ mt: 2, flexGrow: 1 }}>
-        <LayerSection icon="material-symbols-light:left-panel-open" title="Filter Tissues">
+        <LayerSection icon="material-symbols-light:filter-list-rounded" title="Filter Tissues">
           Use the metadata chips to the left of the page to narrow the gallery. Click a chip to
           apply a filter and click it again to clear it.
         </LayerSection>
@@ -122,13 +122,13 @@ function TissueGalleryHelp() {
           available data for the selected tissue.
         </LayerSection>
 
-        <LayerSection icon="material-symbols-light:right-panel-open" title="Saved views">
+        <LayerSection icon="material-symbols-light:bookmarks-outline" title="Saved views">
           Views you saved with the bookmark button in the viewer appear in a panel on the right,
           each with a thumbnail. Click a saved view (or its load icon) to reopen it exactly as you
           left it, or the trash icon to delete it.
         </LayerSection>
 
-        <ConnectDataSourceHelp />
+        {/* <ConnectDataSourceHelp /> */}
       </Stack>
     </>
   );

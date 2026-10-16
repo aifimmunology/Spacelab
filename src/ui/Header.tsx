@@ -478,7 +478,7 @@ export default function HeaderBar({
               <IconButton
                 onClick={onConnectDataSource}
                 aria-label="Connect a data source"
-                sx={{ color: 'white' }}
+                sx={{ color: 'white', display: 'none' }}
               >
                 <Icon icon="material-symbols-light:database-outline" height={ICON_HEIGHT} />
               </IconButton>

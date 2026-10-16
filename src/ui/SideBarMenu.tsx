@@ -257,7 +257,13 @@ export default function SideBarMenu({
           </span>
         </Tooltip>
 
-        <Box sx={{ width: HEADER_HEIGHT, borderBottom: `1px solid ${theme.palette.divider}` }}>
+        <Box
+          sx={{
+            width: HEADER_HEIGHT,
+            borderBottom: `1px solid ${theme.palette.divider}`,
+            display: 'none',
+          }}
+        >
           {' '}
         </Box>
 
@@ -279,6 +285,7 @@ export default function SideBarMenu({
               aria-label="Lasso select"
               aria-pressed={activeSection === 'lasso'}
               sx={{
+                display: 'none',
                 width: HEADER_HEIGHT,
                 height: 48,
                 borderRadius: 0,

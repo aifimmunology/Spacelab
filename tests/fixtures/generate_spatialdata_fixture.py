@@ -143,6 +143,11 @@ def main() -> None:
     ap.add_argument("--cells", type=int, default=250)
     args = ap.parse_args()
 
+    # Hold cell density constant: grow the tissue with the cell count and keep the
+    # image at IMG_PX, so a larger tissue means a coarser um/px (unchanged at 250).
+    fx.EXTENT_UM = fx.IMG_PX * fx.UM_PER_PX * max(1.0, (args.cells / 250) ** 0.5)
+    fx.UM_PER_PX = fx.EXTENT_UM / fx.IMG_PX
+
     rng = np.random.default_rng(args.seed)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # spatialdata/xarray deprecation chatter

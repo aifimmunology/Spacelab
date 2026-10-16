@@ -8,11 +8,11 @@ import {
   Autocomplete,
   TextField,
   Checkbox,
-  Button,
   IconButton,
   ToggleButtonGroup,
   ToggleButton,
   MenuItem,
+  Tooltip,
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
@@ -140,6 +140,8 @@ export function CellsLayerMenu({
   onSegmentationChange,
   segmentationAlert,
 }: CellsLayerMenuProps) {
+  const allLayersVisible = Object.values(layerVisibility).every((v) => v);
+
   return (
     <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {segmentations.length > 0 && (
@@ -291,61 +293,55 @@ export function CellsLayerMenu({
       {cellsDataState.annotationType !== 'continuous' &&
         cellsDataState.cellAnnotationsCats.length > 0 && (
           <Box sx={{ mb: 2, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-            <Box
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 1,
-                mb: 2,
-                flexShrink: 0,
-                flexWrap: 'wrap',
-              }}
-            >
-              <Button
-                variant="outlined"
-                size="small"
-                sx={{ cursor: 'pointer' }}
-                onClick={handleToggleAllCellLayers}
-                startIcon={
-                  <Icon
-                    icon={
-                      Object.values(layerVisibility).every((v) => v)
-                        ? 'material-symbols-light:visibility-off-outline'
-                        : 'material-symbols-light:visibility-outline'
-                    }
-                    width={20}
-                    height={20}
-                  />
-                }
-              >
-                {Object.values(layerVisibility).every((v) => v) ? 'Hide all' : 'Show all'}
-              </Button>
-              {hasCellGroups && (
-                <Button
-                  variant="outlined"
-                  size="small"
-                  sx={{ cursor: 'pointer' }}
-                  onClick={handleToggleAllCellGroups}
-                  startIcon={
+            {/* check/uncheck all and expand/collapse all on the left, in line with the
+                row checkboxes below; the total cell count right-justified */}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexShrink: 0 }}>
+              <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0 }}>
+                <Tooltip title={allLayersVisible ? 'Uncheck all' : 'Check all'}>
+                  <IconButton
+                    size="small"
+                    // same padding as the row checkboxes, so the icons line up above them
+                    sx={{ p: 0.25 }}
+                    aria-label={allLayersVisible ? 'Uncheck all' : 'Check all'}
+                    onClick={handleToggleAllCellLayers}
+                  >
                     <Icon
                       icon={
-                        allCellGroupsCollapsed
-                          ? 'material-symbols-light:unfold-more'
-                          : 'material-symbols-light:unfold-less'
+                        allLayersVisible
+                          ? 'material-symbols-light:indeterminate-check-box-outline'
+                          : 'material-symbols-light:check-box-outline-rounded'
                       }
                       width={20}
                       height={20}
                     />
-                  }
-                >
-                  {allCellGroupsCollapsed ? 'Expand all' : 'Collapse all'}
-                </Button>
-              )}
-            </Box>
-
-            {/* total cell count*/}
-            <Box sx={{ display: 'flex', alignItems: 'center', mt: 1, mb: 1, flexShrink: 0 }}>
-              <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                  </IconButton>
+                </Tooltip>
+                {hasCellGroups && (
+                  <Tooltip title={allCellGroupsCollapsed ? 'Expand all' : 'Collapse all'}>
+                    <IconButton
+                      size="small"
+                      sx={{ p: 0.25 }}
+                      aria-label={allCellGroupsCollapsed ? 'Expand all' : 'Collapse all'}
+                      onClick={handleToggleAllCellGroups}
+                    >
+                      <Icon
+                        icon={
+                          allCellGroupsCollapsed
+                            ? 'material-symbols-light:unfold-more'
+                            : 'material-symbols-light:unfold-less'
+                        }
+                        width={20}
+                        height={20}
+                      />
+                    </IconButton>
+                  </Tooltip>
+                )}
+              </Box>
+              <Typography
+                variant="body2"
+                noWrap
+                sx={{ fontWeight: 'bold', minWidth: 0, ml: 'auto', textAlign: 'right' }}
+              >
                 Total cell polygons:{' '}
                 {sumCellCountsOfVisibleGroups(
                   cellsDataState.cellAnnotationsCodes,

@@ -316,7 +316,6 @@ const LassoMenu = ({
                 <Tooltip title="Copy cell barcodes to the clipboard">
                   <IconButton
                     size="small"
-                    color="primary"
                     aria-label="Copy cell barcodes"
                     onClick={() => run('copy')}
                   >
@@ -334,7 +333,6 @@ const LassoMenu = ({
                 <Tooltip title="Download cell barcodes as a .csv">
                   <IconButton
                     size="small"
-                    color="primary"
                     aria-label="Download cell barcodes"
                     onClick={() => run('download')}
                   >

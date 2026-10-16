@@ -125,13 +125,15 @@ for (const tissue of TISSUES) {
 
     // ---------------------------------------------------------------- cells
     test.describe('cells layer', () => {
-      test('lists the tissue outlines and the alternative segmentation', async ({ page }) => {
+      test('opens on the manifest segmentation, with the tissue outlines listed last', async ({
+        page,
+      }) => {
         await openTissue(page, tissue.name);
         await openCells(page);
-        await expect(segmentationSelect(page)).toHaveText(DEFAULT_SEGMENTATION);
+        await expect(segmentationSelect(page)).toHaveText(ALT_SEGMENTATION);
         await segmentationSelect(page).click();
         const options = page.getByRole('option');
-        await expect(options).toHaveText([DEFAULT_SEGMENTATION, ALT_SEGMENTATION]);
+        await expect(options).toHaveText([ALT_SEGMENTATION, DEFAULT_SEGMENTATION]);
         await page.keyboard.press('Escape');
       });
 

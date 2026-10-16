@@ -58,7 +58,7 @@ the table has one row per drawn outline, which an
 [alternative segmentation](manifest.md#alternative-segmentations) with a different
 cell count does not.
 
-Under the count, two tabs, **Cells** and **Transcripts**, chart what the lasso caught,
+Under the count, three tabs, **Cells**, **Transcripts** and **Expression**, chart what the lasso caught,
 following what is selected in the other layers:
 
 - **Cells:** with a categorical annotation chosen in the Cells layer, one bar per
@@ -73,6 +73,19 @@ following what is selected in the other layers:
   the points the layer has loaded, so they follow its quality-score cutoff. A gene
   with more points than the layer's point cap is shown with a `~`: its count is
   scaled up from the points loaded.
+
+- **Expression:** a localized heatmap of one gene inside the lasso, for any gene chosen
+  in the Transcripts layer (pick which one from the selector; with none chosen the tab
+  asks you to add some first). A grid of squares is laid over the lasso, and each square
+  is coloured, in viridis, by how many of the gene's transcripts fall in it, fully
+  opaque; squares with none take the darkest purple, so a lowly expressed gene still
+  reads against its empty surroundings. The scale is the lasso's own,
+  from its quietest to its busiest square, so it shows what is happening *locally*. The
+  histogram is the distribution of those same squares ("Transcripts per square"), in the
+  same colours. These are counted from the transcript points themselves, not read from
+  the cell table's expression, which is normalised across the whole tissue. As with the
+  Transcripts tab, a gene over the point cap is scaled up from the points loaded and
+  shown with a `~`. The heatmap is drawn only while the Lasso panel is open on this tab.
 
 ## URL query parameters
 

@@ -4,10 +4,11 @@ import {
   Box,
   Button,
   CircularProgress,
-  Divider,
   IconButton,
+  MenuItem,
   Tab,
   Tabs,
+  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -33,24 +34,31 @@ export interface LassoBar {
 // select to get one.
 export type LassoChart =
   | {
-    kind: 'bars';
-    title: string;
-    // proportion: each bar is its share of the total; count: scaled to the largest.
-    mode: 'proportion' | 'count';
-    bars: LassoBar[];
-    note?: string;
-  }
+      kind: 'bars';
+      title: string;
+      // proportion: each bar is its share of the total; count: scaled to the largest.
+      mode: 'proportion' | 'count';
+      bars: LassoBar[];
+      note?: string;
+    }
   | {
-    kind: 'histogram';
-    title: string;
-    // The selected cells' finite values, binned over the GLOBAL range and coloured
-    // with the global stops: the shape is the selection's, the colours are the
-    // whole tissue's.
-    values: Float32Array;
-    range: [number, number];
-    stops: [number, number, number][];
-    note?: string;
-  }
+      kind: 'histogram';
+      title: string;
+      // The selected cells' values, binned over `range` and coloured along `stops`.
+      // The Cells tab passes the whole tissue's range and scale (the shape is the
+      // selection's, the colours are the tissue's); the Expression tab passes the
+      // selection's own.
+      values: Float32Array;
+      range: [number, number];
+      stops: [number, number, number][];
+      // Bin count; the default (40) when absent.
+      bins?: number;
+      // The range the bins span when it differs from `range` (whole-number counts use
+      // bins a whole number of levels wide, which can run slightly past the maximum);
+      // `range` still labels the colour bar.
+      binRange?: [number, number];
+      note?: string;
+    }
   | { kind: 'hint'; text: string };
 
 const BarChart = ({ chart }: { chart: LassoChart }) => {
@@ -64,11 +72,16 @@ const BarChart = ({ chart }: { chart: LassoChart }) => {
   if (chart.kind === 'histogram') {
     return (
       <Box sx={{ flexShrink: 0 }}>
-        <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
+        <Typography variant="subtitle2" sx={{ fontWeight: 'bold', mb: 1 }}>
           {chart.title}
         </Typography>
-        <Divider sx={{ mb: 1 }} />
-        <ValueHistogram values={chart.values} range={chart.range} stops={chart.stops} height={80} />
+        <ValueHistogram
+          values={chart.values}
+          range={chart.binRange ?? chart.range}
+          stops={chart.stops}
+          bins={chart.bins}
+          height={80}
+        />
         <ContinuousColorBar range={chart.range} stops={chart.stops} />
         {chart.note && (
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
@@ -82,10 +95,9 @@ const BarChart = ({ chart }: { chart: LassoChart }) => {
   const max = chart.bars.reduce((m, b) => Math.max(m, b.count), 0);
   return (
     <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <Typography variant="subtitle2" sx={{ fontWeight: 'bold', flexShrink: 0 }}>
+      <Typography variant="subtitle2" sx={{ fontWeight: 'bold', flexShrink: 0, mb: 1 }}>
         {chart.title}
       </Typography>
-      <Divider sx={{ mb: 1, flexShrink: 0 }} />
       {/* only the bars scroll; the title above and the note below stay put */}
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 1 }}>
         {chart.bars.map((bar) => {
@@ -131,8 +143,9 @@ const STAT_TEXT_SX = { fontSize: '0.8rem', color: 'text.secondary' } as const;
 // text: the bold number is all the emphasis it needs.
 const SelectionStat = ({ count, total }: { count: number; total: number }) => (
   <Box
-    title={`${count.toLocaleString()} ${count === 1 ? 'cell' : 'cells'} selected${total > 0 ? ` of ${total.toLocaleString()}` : ''
-      }`}
+    title={`${count.toLocaleString()} ${count === 1 ? 'cell' : 'cells'} selected${
+      total > 0 ? ` of ${total.toLocaleString()}` : ''
+    }`}
     sx={{
       // The width available decides the wording (container query): the panel can
       // be as narrow as 330px with six-digit counts.
@@ -179,14 +192,41 @@ interface LassoMenuProps {
   // Null until a lasso has resolved to at least one cell.
   cellChart: LassoChart | null;
   transcriptChart: LassoChart | null;
+  // The Expression tab: null when transcripts are unavailable (no tab then).
+  expressionChart: LassoChart | null;
+  expressionGenes: string[];
+  expressionGene: string | null;
+  onExpressionGeneChange: (gene: string) => void;
+  tab: ChartTab;
+  onTabChange: (tab: ChartTab) => void;
   onClear: () => void;
   fileStem: string;
 }
 
-type ChartTab = 'cells' | 'transcripts';
+export type ChartTab = 'cells' | 'transcripts' | 'expression';
 
-// Compact tabs: the panel is narrow, and icon + label must fit side by side.
-const TAB_SX = { minHeight: 40, textTransform: 'none', gap: 0.5, px: 1 } as const;
+// Three tabs, each an icon and a label, share a panel that can be as narrow as 330px.
+// They take width in proportion to their content (flex: 1 1 auto) rather than equal
+// thirds, which would clip the longer labels; and the tab bar goes compact when its OWN
+// width is small (a container query, since the panel's width is not the tab bar's).
+// Below even that, a label ends in an ellipsis instead of being cut mid-letter.
+const TAB_COMPACT_QUERY = '@container (max-width: 365px)';
+const TAB_SX = {
+  minHeight: 40,
+  minWidth: 0,
+  flex: '1 1 auto',
+  textTransform: 'none',
+  whiteSpace: 'nowrap',
+  gap: 0.5,
+  px: 1,
+  [TAB_COMPACT_QUERY]: { fontSize: '0.75rem', gap: 0.25, px: 0.375 },
+} as const;
+
+const TabLabel = ({ children }: { children: string }) => (
+  <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+    {children}
+  </Box>
+);
 
 const SUCCESS_FEEDBACK_MS = 5000;
 
@@ -207,11 +247,28 @@ const LassoMenu = ({
   getBarcodes,
   cellChart,
   transcriptChart,
+  expressionChart,
+  expressionGenes,
+  expressionGene,
+  onExpressionGeneChange,
+  tab,
+  onTabChange,
   onClear,
   fileStem,
 }: LassoMenuProps) => {
-  const [tab, setTab] = React.useState<ChartTab>('cells');
-  const activeTab: ChartTab = tab === 'transcripts' && transcriptChart ? 'transcripts' : 'cells';
+  // A tab whose chart is not available (no transcripts for this tissue) falls back to Cells.
+  const activeTab: ChartTab =
+    tab === 'expression' && expressionChart
+      ? 'expression'
+      : tab === 'transcripts' && transcriptChart
+        ? 'transcripts'
+        : 'cells';
+  const activeChart =
+    activeTab === 'expression' && expressionChart
+      ? expressionChart
+      : activeTab === 'transcripts' && transcriptChart
+        ? transcriptChart
+        : cellChart;
   const [busy, setBusy] = React.useState<'copy' | 'download' | null>(null);
   const [feedback, setFeedback] = React.useState<Feedback>(null);
 
@@ -272,8 +329,8 @@ const LassoMenu = ({
       }}
     >
       <Typography variant="body2" color="text.secondary">
-        Click "Draw lasso" below, then click, hold, and drag on the tissue to draw a region.
-        Lasso selections are not sharable via link.
+        Click "Draw lasso" below, then click, hold, and drag on the tissue to draw a region. Lasso
+        selections are not sharable via link.
       </Typography>
 
       {!cellsReady && (
@@ -374,14 +431,21 @@ const LassoMenu = ({
         <Box sx={{ flex: 1, minHeight: 120, display: 'flex', flexDirection: 'column' }}>
           <Tabs
             value={activeTab}
-            onChange={(_event, value: ChartTab) => setTab(value)}
+            onChange={(_event, value: ChartTab) => onTabChange(value)}
             variant="fullWidth"
             aria-label="Selection contents"
-            sx={{ minHeight: 40, mb: 1.5, borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}
+            sx={{
+              minHeight: 40,
+              mb: 1.5,
+              borderBottom: 1,
+              borderColor: 'divider',
+              flexShrink: 0,
+              containerType: 'inline-size',
+            }}
           >
             <Tab
               value="cells"
-              label="Cells"
+              label={<TabLabel>Cells</TabLabel>}
               icon={
                 <Icon
                   icon="material-symbols-light:scatter-plot-outline"
@@ -395,7 +459,7 @@ const LassoMenu = ({
             {transcriptChart && (
               <Tab
                 value="transcripts"
-                label="Transcripts"
+                label={<TabLabel>Transcripts</TabLabel>}
                 icon={
                   <Icon
                     icon="material-symbols-light:genetics"
@@ -407,10 +471,40 @@ const LassoMenu = ({
                 sx={TAB_SX}
               />
             )}
+            {expressionChart && (
+              <Tab
+                value="expression"
+                label={<TabLabel>Expression</TabLabel>}
+                icon={
+                  <Icon
+                    icon="material-symbols-light:insert-chart-outline-rounded"
+                    width={ICON_WIDTH}
+                    height={ICON_HEIGHT}
+                  />
+                }
+                iconPosition="start"
+                sx={TAB_SX}
+              />
+            )}
           </Tabs>
-          <BarChart
-            chart={activeTab === 'transcripts' && transcriptChart ? transcriptChart : cellChart}
-          />
+          {activeTab === 'expression' && expressionGenes.length > 0 && (
+            <TextField
+              select
+              size="small"
+              label="Gene"
+              fullWidth
+              value={expressionGene ?? ''}
+              onChange={(e) => onExpressionGeneChange(e.target.value)}
+              sx={{ mb: 1.5, flexShrink: 0 }}
+            >
+              {expressionGenes.map((gene) => (
+                <MenuItem key={gene} value={gene}>
+                  {gene}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+          <BarChart chart={activeChart ?? cellChart} />
         </Box>
       )}
     </Box>

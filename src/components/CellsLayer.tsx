@@ -67,12 +67,17 @@ const SINGLE_SEGMENTATION_COLOR = ANNOTATION_COLORS[0];
 const parseSegmentations = (raw: unknown): SegmentationOption[] =>
   Array.isArray(raw)
     ? raw
-      .filter(
-        (s): s is SegmentationOption =>
-          !!s && typeof s.path === 'string' && s.path.length > 0 && typeof s.label === 'string',
-      )
-      .map((s) => ({ label: s.label, path: s.path.replace(/^\/+|\/+$/g, '') }))
+        .filter(
+          (s): s is SegmentationOption =>
+            !!s && typeof s.path === 'string' && s.path.length > 0 && typeof s.label === 'string',
+        )
+        .map((s) => ({ label: s.label, path: s.path.replace(/^\/+|\/+$/g, '') }))
     : [];
+
+// Stored as the segmentation choice when the user picks the Xenium outlines. null means
+// "no choice yet", which resolves to the manifest's first segmentation when it lists any,
+// so the explicit Xenium choice needs a value of its own (also what a share link records).
+const XENIUM_SEGMENTATION = '__xenium__';
 
 // Per-cell viridis RGB lookup (packed) for expression values over [min, max].
 const computeExpressionColors = (
@@ -149,17 +154,17 @@ export const useCellsLayer = (
   // The obs reads behind the annotation dropdown, for this tissue's format.
   const annotationLoaders = isSpatialData
     ? {
-      options: (uuid: string) =>
-        loadSpatialDataCellAnnotationOptions(rootUrl, uuid, spatialDataElements),
-      column: (uuid: string, key: string) =>
-        loadSpatialDataCellAnnotationColumn(rootUrl, uuid, key, spatialDataElements),
-      cellCount: (uuid: string) => loadSpatialDataCellCount(rootUrl, uuid, spatialDataElements),
-    }
+        options: (uuid: string) =>
+          loadSpatialDataCellAnnotationOptions(rootUrl, uuid, spatialDataElements),
+        column: (uuid: string, key: string) =>
+          loadSpatialDataCellAnnotationColumn(rootUrl, uuid, key, spatialDataElements),
+        cellCount: (uuid: string) => loadSpatialDataCellCount(rootUrl, uuid, spatialDataElements),
+      }
     : {
-      options: (uuid: string) => loadCellAnnotationOptions(rootUrl, uuid),
-      column: (uuid: string, key: string) => loadCellAnnotationColumn(rootUrl, uuid, key),
-      cellCount: (uuid: string) => loadCellCount(rootUrl, uuid),
-    };
+        options: (uuid: string) => loadCellAnnotationOptions(rootUrl, uuid),
+        column: (uuid: string, key: string) => loadCellAnnotationColumn(rootUrl, uuid, key),
+        cellCount: (uuid: string) => loadCellCount(rootUrl, uuid),
+      };
   const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
   const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
@@ -227,10 +232,11 @@ export const useCellsLayer = (
   const usesShapesParquet = isSpatialData && !sidecars.cells;
 
   // --- Segmentation choice ---
-  // The manifest's "segmentations" (set by the manifest read below) are
-  // alternatives to the default outlines: zarr groups holding a flat vertex
-  // array (see scripts/geojson_to_flat_zarr.py), drawn through the same polygon
-  // worker. null = default.
+  // The manifest's "segmentations" (set by the manifest read below): zarr groups
+  // holding a flat vertex array (see scripts/geojson_to_flat_zarr.py), drawn through the
+  // same polygon worker. When the manifest lists any, the FIRST is what a tissue opens
+  // with and the tissue's own Xenium outlines come last in the dropdown; with none
+  // listed, the Xenium outlines are the only (and default) choice. null = Xenium.
   const [segmentations, setSegmentations] = useState<SegmentationOption[]>([]);
   // Which tissue `segmentations` was read for. Polygon downloads wait on it, so a
   // shared view naming an alternative segmentation never first fetches the
@@ -241,7 +247,17 @@ export const useCellsLayer = (
     selectedDatasetUUID,
     null,
   );
-  const selectedSegmentation = segmentations.find((s) => s.path === segmentationPath) ?? null;
+  // What is actually drawn: the user's choice if there is one, else the manifest's first
+  // segmentation, else (none listed, or Xenium chosen) the Xenium outlines.
+  const selectedSegmentation =
+    segmentationPath === XENIUM_SEGMENTATION
+      ? null
+      : (segmentations.find((s) => s.path === segmentationPath) ?? segmentations[0] ?? null);
+  // The dropdown reports null for Xenium; that is a choice to remember, not "no choice".
+  const handleSegmentationChange = useCallback(
+    (path: string | null) => setSegmentationPath(path ?? XENIUM_SEGMENTATION),
+    [setSegmentationPath],
+  );
 
   // Where alternative segmentations live, and their transform to image pixels:
   // cells/uns/ for allen, the cells' shapes element for SpatialData.
@@ -276,9 +292,9 @@ export const useCellsLayer = (
     () =>
       selectedSegmentation && segmentationsBase
         ? {
-          url: `${segmentationsBase.url}/${selectedSegmentation.path}`,
-          toWorld: segmentationsBase.toWorld,
-        }
+            url: `${segmentationsBase.url}/${selectedSegmentation.path}`,
+            toWorld: segmentationsBase.toWorld,
+          }
         : null,
     [selectedSegmentation, segmentationsBase],
   );
@@ -322,10 +338,10 @@ export const useCellsLayer = (
     loading: polygonFetching,
     error: polygonError,
   } = selectedSegmentation
-      ? flatSegmentationPolygons
-      : usesShapesParquet
-        ? parquetPolygons
-        : zarrPolygons;
+    ? flatSegmentationPolygons
+    : usesShapesParquet
+      ? parquetPolygons
+      : zarrPolygons;
 
   const [cellAnnotationDropdownOptions, setCellAnnotationDropdownOptions] = useState<
     CellAnnotationOptionType[]
@@ -896,18 +912,20 @@ export const useCellsLayer = (
 
   // Shared-view restore: the selected segmentation. Set as soon as the tissue is
   // known, before the manifest's list arrives, so the first geometry fetch is
-  // already the shared one; a path the manifest no longer lists is dropped.
+  // already the shared one; a path the manifest no longer lists is dropped. A link with
+  // no segmentation predates the manifest's segmentations being the default, when no
+  // choice meant the Xenium outlines, so it restores as Xenium.
   const segmentationRestoredRef = useRef(false);
   const segmentationCheckedRef = useRef(false);
   useEffect(() => {
-    if (!parsedCellsShare?.segmentation || segmentationRestoredRef.current || !selectedDatasetUUID)
-      return;
+    if (!parsedCellsShare || segmentationRestoredRef.current || !selectedDatasetUUID) return;
     segmentationRestoredRef.current = true;
-    setSegmentationPath(parsedCellsShare.segmentation);
+    setSegmentationPath(parsedCellsShare.segmentation ?? XENIUM_SEGMENTATION);
   }, [parsedCellsShare, selectedDatasetUUID, setSegmentationPath]);
   useEffect(() => {
     const path = parsedCellsShare?.segmentation;
-    if (!path || segmentationCheckedRef.current || !segmentationsResolved) return;
+    if (!path || path === XENIUM_SEGMENTATION) return;
+    if (segmentationCheckedRef.current || !segmentationsResolved) return;
     segmentationCheckedRef.current = true;
     if (segmentations.some((s) => s.path === path)) return;
     setSegmentationPath(null);
@@ -954,7 +972,11 @@ export const useCellsLayer = (
       renderAs: cellsMenuAlignment,
       resolution: polygonResolutionMode,
       ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
-      ...(selectedSegmentation ? { segmentation: selectedSegmentation.path } : {}),
+      // Recorded whenever the manifest lists segmentations (Xenium included), because
+      // then an absent value would be ambiguous; with none listed it is left out.
+      ...(segmentations.length > 0
+        ? { segmentation: selectedSegmentation?.path ?? XENIUM_SEGMENTATION }
+        : {}),
     }),
     [
       cellsDataState.cellAnnotationsSelection,
@@ -966,6 +988,7 @@ export const useCellsLayer = (
       polygonResolutionMode,
       cellColorOverrides,
       selectedSegmentation,
+      segmentations,
     ],
   );
   const shareSlice: ShareSlice = useMemo(
@@ -1145,12 +1168,12 @@ export const useCellsLayer = (
         zoom === null
           ? 'low'
           : autoPolygonResolution(
-            cellSizeWorld,
-            zoom,
-            POLYGON_AUTO_RESOLUTION_PX,
-            autoLevelRef.current,
-            POLYGON_AUTO_RESOLUTION_HYSTERESIS,
-          );
+              cellSizeWorld,
+              zoom,
+              POLYGON_AUTO_RESOLUTION_PX,
+              autoLevelRef.current,
+              POLYGON_AUTO_RESOLUTION_HYSTERESIS,
+            );
       autoLevelRef.current = level;
 
       const viewBounds = viewportWorldBounds(
@@ -1317,9 +1340,9 @@ export const useCellsLayer = (
     () =>
       expressionActive
         ? computeExpressionColors(
-          expressionOverride?.values ?? null,
-          expressionOverride?.range ?? null,
-        )
+            expressionOverride?.values ?? null,
+            expressionOverride?.range ?? null,
+          )
         : null,
     [expressionActive, expressionOverride?.values, expressionOverride?.range],
   );
@@ -1340,19 +1363,19 @@ export const useCellsLayer = (
   const segmentationAlert: { severity: 'error' | 'warning'; message: string } | null =
     selectedSegmentation && polygonError
       ? {
-        severity: 'error',
-        message: `Could not load segmentation "${selectedSegmentation.label}": ${polygonError}`,
-      }
+          severity: 'error',
+          message: `Could not load segmentation "${selectedSegmentation.label}": ${polygonError}`,
+        }
       : flatPolygonsMismatch
         ? {
-          severity: 'warning',
-          message:
-            `The cell labels (obs) have ${annotationLength?.toLocaleString()} rows, but ` +
-            `${segmentationName} has ${nCells.toLocaleString()} polygons. ` +
-            'Labels can only be matched to polygons when both have the same length and ' +
-            'order, so the cells are shown in a single color. Correct the data so the ' +
-            'labels and polygons line up.',
-        }
+            severity: 'warning',
+            message:
+              `The cell labels (obs) have ${annotationLength?.toLocaleString()} rows, but ` +
+              `${segmentationName} has ${nCells.toLocaleString()} polygons. ` +
+              'Labels can only be matched to polygons when both have the same length and ' +
+              'order, so the cells are shown in a single color. Correct the data so the ' +
+              'labels and polygons line up.',
+          }
         : null;
 
   const polygonLayers = useMemo(() => {
@@ -1365,38 +1388,38 @@ export const useCellsLayer = (
       return [
         drawFilled
           ? new SolidPolygonLayer({
-            id: 'cells-unmatched',
-            data: {
-              length,
-              startIndices,
-              attributes: { getPolygon: { value: positions, size: 2 } },
-            },
-            visible: cellsLayerVisible,
-            getFillColor: SINGLE_SEGMENTATION_COLOR,
-            opacity: polygonOpacity,
-            filled: true,
-            positionFormat: 'XY',
-            _normalize: false,
-            useDevicePixels: false,
-          })
+              id: 'cells-unmatched',
+              data: {
+                length,
+                startIndices,
+                attributes: { getPolygon: { value: positions, size: 2 } },
+              },
+              visible: cellsLayerVisible,
+              getFillColor: SINGLE_SEGMENTATION_COLOR,
+              opacity: polygonOpacity,
+              filled: true,
+              positionFormat: 'XY',
+              _normalize: false,
+              useDevicePixels: false,
+            })
           : new PathLayer({
-            id: 'cells-unmatched-outline',
-            data: {
-              length,
-              startIndices,
-              attributes: { getPath: { value: positions, size: 2 } },
-            },
-            _pathType: 'open',
-            visible: cellsLayerVisible,
-            getColor: SINGLE_SEGMENTATION_COLOR,
-            widthUnits: 'pixels',
-            widthMinPixels: 0.5,
-            widthMaxPixels: 20,
-            getWidth: polygonLineWidth,
-            opacity: polygonOpacity,
-            jointRounded: false,
-            miterLimit: 0,
-          }),
+              id: 'cells-unmatched-outline',
+              data: {
+                length,
+                startIndices,
+                attributes: { getPath: { value: positions, size: 2 } },
+              },
+              _pathType: 'open',
+              visible: cellsLayerVisible,
+              getColor: SINGLE_SEGMENTATION_COLOR,
+              widthUnits: 'pixels',
+              widthMinPixels: 0.5,
+              widthMaxPixels: 20,
+              getWidth: polygonLineWidth,
+              opacity: polygonOpacity,
+              jointRounded: false,
+              miterLimit: 0,
+            }),
       ];
     }
 
@@ -1722,7 +1745,7 @@ export const useCellsLayer = (
       cellsGeometryLoading={cellsGeometryLoading}
       segmentations={segmentations}
       selectedSegmentationPath={selectedSegmentation?.path ?? null}
-      onSegmentationChange={setSegmentationPath}
+      onSegmentationChange={handleSegmentationChange}
       segmentationAlert={segmentationAlert}
       isLoadingPolygonAnnotations={isLoadingPolygonAnnotations}
       continuousScale={continuousScale}

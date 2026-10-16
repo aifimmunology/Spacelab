@@ -98,7 +98,7 @@ interface CellsLayerMenuProps {
   categoryLimitAlert: string | null;
   onDismissCategoryLimitAlert: () => void;
   segmentations: SegmentationOption[];
-  selectedSegmentationPath: string | null; // null = the default segmentation
+  selectedSegmentationPath: string | null; // null = the tissue's own (Xenium) outlines
   onSegmentationChange: (path: string | null) => void;
   segmentationAlert: { severity: 'error' | 'warning'; message: string } | null;
 }
@@ -156,12 +156,13 @@ export function CellsLayerMenu({
               onSegmentationChange(e.target.value === DEFAULT_SEGMENTATION ? null : e.target.value)
             }
           >
-            <MenuItem value={DEFAULT_SEGMENTATION}>{DEFAULT_SEGMENTATION_LABEL}</MenuItem>
+            {/* the manifest's segmentations in the manifest's order, the tissue's own last */}
             {segmentations.map((s) => (
               <MenuItem key={s.path} value={s.path}>
                 {s.label}
               </MenuItem>
             ))}
+            <MenuItem value={DEFAULT_SEGMENTATION}>{DEFAULT_SEGMENTATION_LABEL}</MenuItem>
           </TextField>
         </Box>
       )}

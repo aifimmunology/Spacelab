@@ -53,11 +53,12 @@ rendered in the app:
   entirely to show every available column.
 
 `segmentations`
-: Alternative cell outlines, as a list of `{ "label", "path" }` entries. They are
+: Additional cell outlines, as a list of `{ "label", "path" }` entries. They are
   offered in a **Segmentation** dropdown at the top of the Cells layer menu, above
-  the cell annotations. The tissue's normal outlines stay available as "Xenium
-  segmentations", and the dropdown only appears when the list is non-empty. Entries without a
-  string `label` or a non-empty `path` are skipped. See
+  the cell annotations, in the order listed here. The **first entry is what the tissue
+  opens with**; the tissue's own outlines come last, as "Xenium segmentations", and are
+  what the tissue opens with when the list is empty. The dropdown only appears when the
+  list is non-empty. Entries without a string `label` or a non-empty `path` are skipped. See
   [Alternative segmentations](#alternative-segmentations) for where the files go
   and how they must be structured.
 
@@ -141,7 +142,9 @@ Each `segmentations` entry's `path` names a flat polygon zarr group inside the
 tissue's `cells/uns/` directory. The group holds a `polygon_vertices` float32
 array with the same number of vertices for every cell, and a `.zattrs` with
 `polygon_offset` (2 × vertices per cell). Cell *i* of the group must be row *i*
-of the tissue's obs table.
+of the tissue's obs table. Because the first entry is shown by default, its cell
+count should match the obs table: with a different count the cells cannot be
+coloured by annotation, and a lasso cannot name their barcodes.
 
 To make one from a GeoJSON file (for example Baysor output), run
 `scripts/geojson_to_flat_zarr.py` on it and use the output directory name as

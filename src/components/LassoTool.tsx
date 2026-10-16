@@ -1,19 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PolygonLayer } from '@deck.gl/layers';
+import { PolygonLayer, SolidPolygonLayer } from '@deck.gl/layers';
 
 import type {
   CellsDataStateType,
   TranscriptsData,
   TranscriptsDropdownSelectionType,
 } from '../config/types';
+import { VIRIDIS_STOPS } from '../utils/functions';
 import {
+  binPointsInRing,
+  countHistogramSetup,
   countPointsInRing,
   countSelectedByCategory,
   gatherFiniteValues,
+  heatmapSquares,
   scaleToTotal,
+  summarizeDensity,
 } from '../utils/lassoStats';
 import LassoSettings from '../ui/LassoSettings';
-import LassoMenu, { type LassoBar, type LassoChart } from '../ui/LassoMenu';
+import LassoMenu, { type ChartTab, type LassoBar, type LassoChart } from '../ui/LassoMenu';
 
 interface LassoSelection {
   uuid: string;
@@ -80,6 +85,10 @@ export const useLassoTool = ({
   const [drawing, setDrawing] = useState(false);
   const [selection, setSelection] = useState<LassoSelection | null>(null);
   const [color, setColor] = useState<LassoColor>(DEFAULT_LASSO_COLOR);
+  const [tab, setTab] = useState<ChartTab>('cells');
+  // The gene the Expression tab shows; falls back to the first selected gene when
+  // this one is no longer selected in the Transcripts layer.
+  const [expressionGeneChoice, setExpressionGeneChoice] = useState<string | null>(null);
 
   // Drawing is armed only by the Draw button. Closing the panel disarms it, and
   // so does a finished lasso (see complete), so the view can be panned to look
@@ -163,28 +172,6 @@ export const useLassoTool = ({
     }
     return Array.from(indices, (i) => all[i]);
   }, [selection, loadBarcodes]);
-
-  const layers = useMemo(() => {
-    if (!selection || selection.ring.length < 6) return [];
-    const polygon: [number, number][] = [];
-    for (let i = 0; i < selection.ring.length; i += 2) {
-      polygon.push([selection.ring[i], selection.ring[i + 1]]);
-    }
-    return [
-      new PolygonLayer({
-        id: 'lasso-selection',
-        data: [polygon],
-        getPolygon: (d: [number, number][]) => d,
-        filled: true,
-        stroked: true,
-        getFillColor: [...color, LASSO_FILL_ALPHA],
-        getLineColor: [...color, 255],
-        getLineWidth: 2,
-        lineWidthUnits: 'pixels',
-        pickable: false,
-      }),
-    ];
-  }, [selection, color]);
 
   const resolved = selection?.indices ?? null;
   const ring = selection?.ring ?? null;
@@ -326,6 +313,132 @@ export const useLassoTool = ({
     transcriptColors,
   ]);
 
+  // --- Expression tab ---
+  // A localized heatmap of one gene's transcript points inside the lasso: a grid of
+  // squares over the lasso, each coloured by how many of the gene's points fall in it.
+  // It is built from the points themselves rather than read from the cell table's
+  // expression matrix, which is normalised across the whole tissue; this tab is about
+  // what is happening locally, so its colour scale is the lasso's own (min to max over
+  // its squares). The histogram is the distribution of those same squares, so its
+  // colours are the heatmap's.
+  const geneLabels = useMemo(() => transcriptSelection.map((g) => g.label), [transcriptSelection]);
+  const expressionGene =
+    expressionGeneChoice && geneLabels.includes(expressionGeneChoice)
+      ? expressionGeneChoice
+      : (geneLabels[0] ?? null);
+  const expressionActive = open && tab === 'expression' && transcriptsAvailable;
+  const geneInfo = expressionGene ? transcriptsData[expressionGene] : undefined;
+
+  const density = useMemo(() => {
+    if (!expressionActive || !geneInfo || !ring || !resolved || resolved.length === 0) return null;
+    const grid = binPointsInRing(geneInfo.transcriptPositions, ring);
+    if (!grid) return null;
+    // A gene the Transcripts layer downsampled for display is scaled back up to the
+    // whole gene, so its squares read in real transcripts (marked as estimates).
+    const kept = geneInfo.nDownsampledTranscripts;
+    const scale = geneInfo.isDownsampled && kept > 0 ? geneInfo.nTotalTranscripts / kept : 1;
+    return { grid, summary: summarizeDensity(grid, scale), scale };
+  }, [expressionActive, geneInfo, ring, resolved]);
+
+  const expressionChart = useMemo<LassoChart | null>(() => {
+    if (!transcriptsAvailable || !resolved || resolved.length === 0) return null;
+    if (geneLabels.length === 0 || !expressionGene) {
+      return {
+        kind: 'hint',
+        text: 'Add genes in the Transcripts layer first to see their expression in this selection.',
+      };
+    }
+    if (!geneInfo) return { kind: 'hint', text: `Loading ${expressionGene} transcripts…` };
+    // The heatmap is only built while this tab is up, but the tab itself has to be
+    // offered before then, so "not built yet" is a placeholder, not an absence.
+    if (!density) {
+      return {
+        kind: 'hint',
+        text: expressionActive
+          ? 'The selected area is too small to map.'
+          : 'Mapping the selected area…',
+      };
+    }
+    const { summary, scale } = density;
+    if (summary.max <= 0) {
+      return { kind: 'hint', text: `No ${expressionGene} transcripts in the selected area.` };
+    }
+    if (summary.max === summary.min) {
+      return {
+        kind: 'hint',
+        text: `${expressionGene} is spread evenly across the selected area (${summary.max} per square).`,
+      };
+    }
+    const estimated = scale !== 1;
+    const { bins, range: binRange } = countHistogramSetup(summary.min, summary.max, !estimated);
+    return {
+      kind: 'histogram',
+      title: 'Transcripts per square',
+      values: summary.values,
+      range: [summary.min, summary.max],
+      binRange,
+      stops: VIRIDIS_STOPS,
+      bins,
+      note:
+        `${summary.nonEmpty.toLocaleString()} of ${summary.squares.length.toLocaleString()} squares in the selected area contain ${expressionGene}.` +
+        (estimated ? ' Counts are scaled up from the points loaded (over the point cap).' : ''),
+    };
+  }, [
+    transcriptsAvailable,
+    resolved,
+    geneLabels,
+    expressionGene,
+    geneInfo,
+    density,
+    expressionActive,
+  ]);
+
+  // The heatmap itself, over the lasso: every square, fully opaque, empty ones in the
+  // scale's darkest colour.
+  const heatmapLayers = useMemo(() => {
+    if (!density || density.summary.max <= density.summary.min) return [];
+    return [
+      new SolidPolygonLayer({
+        id: 'lasso-expression',
+        data: heatmapSquares(density.grid, density.summary, VIRIDIS_STOPS),
+        getPolygon: (d: { polygon: [number, number][] }) => d.polygon,
+        getFillColor: (d: { color: [number, number, number, number] }) => d.color,
+        filled: true,
+        pickable: false,
+      }),
+    ];
+  }, [density]);
+
+  // The outline of the lasso. Over the Expression heatmap it keeps only its edge: its
+  // faint fill would wash out the colours being read.
+  const outlineLayers = useMemo(() => {
+    if (!selection || selection.ring.length < 6) return [];
+    const polygon: [number, number][] = [];
+    for (let i = 0; i < selection.ring.length; i += 2) {
+      polygon.push([selection.ring[i], selection.ring[i + 1]]);
+    }
+    return [
+      new PolygonLayer({
+        id: 'lasso-selection',
+        data: [polygon],
+        getPolygon: (d: [number, number][]) => d,
+        filled: true,
+        stroked: true,
+        getFillColor: [...color, heatmapLayers.length > 0 ? 0 : LASSO_FILL_ALPHA],
+        getLineColor: [...color, 255],
+        getLineWidth: 2,
+        lineWidthUnits: 'pixels',
+        pickable: false,
+      }),
+    ];
+  }, [selection, color, heatmapLayers]);
+
+  // Heatmap beneath, outline on top.
+  const layers = useMemo(
+    () => [...heatmapLayers, ...outlineLayers],
+    [heatmapLayers, outlineLayers],
+  );
+
   const renderControls = () => (
     <LassoMenu
       drawing={drawing}
@@ -338,6 +451,12 @@ export const useLassoTool = ({
       getBarcodes={getBarcodes}
       cellChart={cellChart}
       transcriptChart={transcriptChart}
+      expressionChart={expressionChart}
+      expressionGenes={geneLabels}
+      expressionGene={expressionGene}
+      onExpressionGeneChange={setExpressionGeneChoice}
+      tab={tab}
+      onTabChange={setTab}
       onClear={clear}
       fileStem={`${tissueLabel}_lasso`}
     />

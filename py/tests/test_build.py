@@ -24,7 +24,7 @@ def test_attrs_and_layout(store_path, section):
     a = s.attrs
     assert a["format"] == "hilbert-lod-points" and a["format_version"] == 1
     assert a["genes"] == sorted(a["genes"]) == ["BIG", "DUP", "MID", "SMALL"]
-    assert a["Dmax"] == choose_dmax(np.array(list(SIZES.values())), a["P"]) == 3
+    assert a["Dmax"] == choose_dmax(np.array(list(SIZES.values())), a["P"]) == 5
     assert a["columns"] == ["qv", "cell_id"] and a["categories"] == {"cell_id": "cell_id_categories"}
     assert s.n_rows == section.num_rows
     meta = json.load(open(os.path.join(store_path, "coords", "zarr.json")))

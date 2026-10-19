@@ -29,7 +29,7 @@ FORMAT_VERSION = 1
 MAX_DMAX = 6
 RESERVED = {"coords", "index", "original_index"}
 
-DEFAULTS = dict(P=200_000, K=16, g=1, seed=42, chunk=16_384, shard=4_194_304,
+DEFAULTS = dict(P=10_000, K=16, g=1, seed=42, chunk=16_384, shard=4_194_304,
                 index_location="end")
 
 

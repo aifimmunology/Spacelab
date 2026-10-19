@@ -10,7 +10,7 @@ Every transcript is stored once, sorted by `(gene, level, h)`:
 
 - **level d** is a disjoint random subset of a gene's transcripts. Levels `0..d`
   together are a uniform random sample of fraction `F[d] = min(1, P·4^d / N_gene)`
-  (`P` = 200,000 by default), so level 0 is the same unbiased subsample whatever the
+  (`P` = 10,000 by default), so level 0 is the same unbiased subsample whatever the
   zoom.
 - **h** is the transcript's Hilbert index on a 2^16 × 2^16 grid over the square
   extent. Within a level, every quadtree cell at depth `d + g` is one contiguous

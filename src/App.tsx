@@ -471,12 +471,14 @@ const App: React.FC = () => {
     expressionValues,
     expressionRange,
     exitCountsMode,
+    flushViewport: flushTranscripts,
   } = useTranscriptsLayer(
     dataVisibility.transcripts,
     loadingUUID,
     sliceValue('transcripts'),
     rootUrl,
     layerDataSource,
+    image.viewState?.detail,
   );
 
   // Cells layer (state, polygon worker, layer construction, sidebar UI) lives in
@@ -923,6 +925,7 @@ const App: React.FC = () => {
               image={image}
               cellsLayers={cells.layers}
               transcriptLayers={transcriptLayers}
+              onInteractionEnd={flushTranscripts}
               showMinimap={!uiHidden}
             />
           </Box>

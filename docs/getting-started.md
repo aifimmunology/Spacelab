@@ -47,8 +47,8 @@ This command does four things:
   lightweight image to display in the gallery page. 
 - Adds `shapes.zarr` to `shapes/cell_boundaries`. This is simply another representation of `shapes.parquet`
   that is optimized for this app. 
-- Adds `points.zarr` to `points/transcripts`. This is simply another representation of `points.parquet`
-  that is optimized for this app.
+- Adds `points.zarr` to `points/transcripts`. This holds the same transcripts as `points.parquet`, sorted
+  so the app can stream just the ones in view. See {doc}`transcript-lod`.
 - Creates `tissue-set-manifest.json` in the same directory as `SpatialData.zarr`. This file serves 
   as the manifest which tells that app what tisssues belong in the gallery view and also allows users 
   to make per-tissue customizations to the app. See the {doc}`manifest` section for more info. 

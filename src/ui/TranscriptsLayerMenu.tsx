@@ -54,6 +54,9 @@ interface ViewTranscriptsAsToggleProps {
     value: number | number[],
   ) => void;
   pairedTranscripts: string[];
+  // Points stream by viewport from a Hilbert LOD store: the max-points slider
+  // is the on-screen budget across genes, and there is no Q-score filtering.
+  viewportStreaming?: boolean;
 }
 
 interface TranscriptHeatmapColorBarProps {
@@ -243,6 +246,7 @@ function ViewTranscriptsAsToggle({
   setTranscriptQualityScoreThreshold,
   blendedHeatmapUpperBound,
   handleBlendedHeatmapUpperBoundChange,
+  viewportStreaming = false,
 }: ViewTranscriptsAsToggleProps) {
   const handleOpacityChange = React.useCallback(
     (_event: Event, newValue: number | number[]) => {
@@ -287,32 +291,42 @@ function ViewTranscriptsAsToggle({
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-          Transcript Q-score threshold
-        </Typography>
-        <TextField
-          type="number"
-          label=""
-          value={transcriptQualityScoreThreshold}
-          onChange={handleTranscriptQualityScoreThresholdChange}
-          size="small"
-          sx={{ width: 75 }}
-        />
-      </Box>
+      {!viewportStreaming && (
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+            Transcript Q-score threshold
+          </Typography>
+          <TextField
+            type="number"
+            label=""
+            value={transcriptQualityScoreThreshold}
+            onChange={handleTranscriptQualityScoreThresholdChange}
+            size="small"
+            sx={{ width: 75 }}
+          />
+        </Box>
+      )}
 
       {transcriptsMenuAlignment === 'points' ? (
-        <Box sx={{ mt: 2, justifyContent: 'space-between' }}>
+        <Box
+          // As the first row (no Q-score field above), leave room for the
+          // slider's value label, which the scrolling settings panel would clip.
+          sx={{ mt: 2, pt: viewportStreaming ? 2 : 0, justifyContent: 'space-between' }}
+        >
           <Box
             sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}
           >
             <Tooltip
-              title="Down sample transcripts that have more counts than this threshold for better performance"
+              title={
+                viewportStreaming
+                  ? 'Points drawn in view, shared by the selected genes. Zooming in loads finer levels until this budget is reached.'
+                  : 'Down sample transcripts that have more counts than this threshold for better performance'
+              }
               placement="top"
               arrow
             >
               <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-                Max points per transcript
+                {viewportStreaming ? 'Max points on screen' : 'Max points per transcript'}
               </Typography>
             </Tooltip>
             <Slider
@@ -453,6 +467,8 @@ interface TranscriptsLayerMenuProps {
   setPasteWeightsText: React.Dispatch<React.SetStateAction<string>>;
   applyPastedWeights: (text: string) => void;
   heatmapCountRange: [number, number];
+  // Genes stream by viewport (Hilbert LOD store): show whole-gene counts.
+  viewportStreaming?: boolean;
 }
 
 // ---- Transcripts sidebar panel (gene picker, view-as modes, gene legend) ----
@@ -502,6 +518,7 @@ export function TranscriptsLayerMenu({
   setPasteWeightsText,
   applyPastedWeights,
   heatmapCountRange,
+  viewportStreaming = false,
 }: TranscriptsLayerMenuProps) {
   if (!isAvailable) return null;
 
@@ -683,7 +700,10 @@ export function TranscriptsLayerMenu({
               {selection
                 .reduce((sum, sel) => {
                   const info = transcriptsData?.[sel.label];
-                  return sum + (info ? info.transcriptPositions.length / 2 : 0);
+                  if (!info) return sum;
+                  // Viewport-streamed genes report the whole gene, not what's drawn.
+                  if (viewportStreaming) return sum + info.nTotalTranscripts;
+                  return sum + info.transcriptPositions.length / 2;
                 }, 0)
                 .toLocaleString()}
             </Typography>
@@ -1061,7 +1081,6 @@ export function TranscriptsLayerMenu({
 
 interface TranscriptsLayerSettingsProps {
   isAvailable: boolean;
-  selection: TranscriptsDropdownSelectionType;
   isCountsMode: boolean;
   isScoresMode: boolean;
   dismissedAlerts: Record<string, boolean>;
@@ -1086,12 +1105,12 @@ interface TranscriptsLayerSettingsProps {
     value: number | number[],
   ) => void;
   pairedTranscripts: string[];
+  viewportStreaming?: boolean;
 }
 
 // Settings (sliders + button groups) rendered in the separate settings panel.
 export function TranscriptsLayerSettings({
   isAvailable,
-  selection,
   isCountsMode,
   isScoresMode,
   dismissedAlerts,
@@ -1113,8 +1132,10 @@ export function TranscriptsLayerSettings({
   blendedHeatmapUpperBound,
   handleBlendedHeatmapUpperBoundChange,
   pairedTranscripts,
+  viewportStreaming,
 }: TranscriptsLayerSettingsProps) {
-  if (!isAvailable || selection.length === 0) return null;
+  // Shown with no gene selected too, so the budget/size can be set up front.
+  if (!isAvailable) return null;
   // Counts mode has no transcript-specific settings — the relevant controls
   // (polygon opacity / outline / resolution) live in the Cells layer settings.
   if (isCountsMode || isScoresMode) {
@@ -1148,6 +1169,7 @@ export function TranscriptsLayerSettings({
         blendedHeatmapUpperBound={blendedHeatmapUpperBound}
         handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
         pairedTranscripts={pairedTranscripts}
+        viewportStreaming={viewportStreaming}
       />
     </Box>
   );

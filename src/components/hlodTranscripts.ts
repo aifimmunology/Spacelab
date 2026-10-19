@@ -1,0 +1,316 @@
+// Transcripts from a Hilbert LOD points.zarr (src/hlod): the deck.gl-side
+// adapter. One GeneScheduler per selected gene streams that gene's levels for
+// the current view; this hook feeds them the view box (world -> the points'
+// own units), splits the on-screen point budget across genes, and hands
+// TranscriptsLayer one stable Float32Array per gene and level. Deselected genes
+// are parked (fetching stopped, cache kept) in an LRU of PARKED_GENES so
+// switching back is free. Heatmap and Paired read whole-gene data through
+// hlodTranscripts.worker instead.
+
+import { OrthographicViewport } from '@deck.gl/core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import type { TranscriptsData, TranscriptsDropdownSelectionType } from '../config/types';
+import { HlodStore } from '../hlod/store';
+import { GeneScheduler } from '../hlod/scheduler';
+import type { Box } from '../hlod/types';
+import type { HlodSource } from '../spatialdata/sidecars';
+import { invert } from '../spatialdata/transforms';
+import type { Affine2D } from '../utils/affine';
+
+const PARKED_GENES = 3;
+// Xenium's non-gene codewords; the store keeps them, the gene picker doesn't.
+const CONTROL_PREFIXES = ['negcontrol', 'unassignedcodeword', 'deprecatedcodeword', 'intergenic'];
+
+export interface HlodLevel {
+  gene: string;
+  level: number;
+  positions: Float32Array; // [x, y, ...] in the points' units; see modelMatrix
+  visible: boolean;
+}
+
+// The view's bounding box in the points' units.
+const viewBox = (detail: any, toPoints: Affine2D): Box | null => {
+  if (!detail || typeof window === 'undefined') return null;
+  const viewport = new OrthographicViewport({
+    ...detail,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
+  const [minX, minY, maxX, maxY] = viewport.getBounds();
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const [x, y] of [
+    [minX, minY],
+    [maxX, minY],
+    [minX, maxY],
+    [maxX, maxY],
+  ]) {
+    xs.push(toPoints.a * x + toPoints.b * y + toPoints.tx);
+    ys.push(toPoints.c * x + toPoints.d * y + toPoints.ty);
+  }
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+};
+
+// Column-major 4x4 for deck.gl's modelMatrix: points' units -> world pixels.
+export const affineModelMatrix = (t: Affine2D): Float64Array =>
+  // biome-ignore format: matrix layout
+  new Float64Array([
+    t.a, t.c, 0, 0,
+    t.b, t.d, 0, 0,
+    0, 0, 1, 0,
+    t.tx, t.ty, 0, 1,
+  ]);
+
+const EMPTY_POSITIONS = new Float32Array(0);
+const EMPTY_Q = new Uint8Array(0);
+
+export const useHlodTranscripts = (
+  source: HlodSource | null,
+  uuid: string | null,
+  selection: TranscriptsDropdownSelectionType,
+  maxPoints: number,
+  viewDetail: any,
+  heatmapGene: string | null, // the gene Heatmap mode draws, else null
+) => {
+  const [store, setStore] = useState<HlodStore | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [prefixes, setPrefixes] = useState<Record<string, Float32Array>>({});
+  const active = useRef(new Map<string, GeneScheduler>());
+  const parked = useRef(new Map<string, GeneScheduler>()); // insertion order = LRU
+  const lastBox = useRef<Box | null>(null);
+  const frame = useRef<number | null>(null);
+  const workerRef = useRef<Worker | null>(null);
+  const requests = useRef(
+    new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>(),
+  );
+  const nextRequest = useRef(0);
+  const storeRef = useRef<HlodStore | null>(null);
+  const wanted = useRef(new Set<string>());
+  const opening = useRef(new Set<string>()); // genes whose cell index is in flight
+  storeRef.current = store;
+
+  const url = uuid ? (source?.url ?? null) : null;
+  const toWorld = source?.toWorld;
+  const toPoints = useMemo(() => (toWorld ? invert(toWorld) : null), [toWorld]);
+
+  // One re-render per frame however many fetches land in it.
+  const bump = useCallback(() => {
+    if (frame.current !== null) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      setVersion((v) => v + 1);
+    });
+  }, []);
+
+  useEffect(() => {
+    setStore(null);
+    setError(null);
+    setPrefixes({});
+    if (!url || !source) return;
+    let cancelled = false;
+    HlodStore.open(url, source.root)
+      .then((s) => !cancelled && setStore(s))
+      .catch((err) => {
+        console.warn('hlod: could not open', url, err);
+        if (!cancelled) setError('Failed to load transcripts');
+      });
+
+    const worker = new Worker(new URL('../workers/hlodTranscripts.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    worker.postMessage({ type: 'OPEN', url, root: source.root, toWorld: source.toWorld });
+    worker.onmessage = (e) => {
+      const waiter = requests.current.get(e.data.requestId);
+      if (!waiter) return;
+      requests.current.delete(e.data.requestId);
+      if (e.data.type === 'ERROR') waiter.reject(new Error(e.data.payload));
+      else waiter.resolve(e.data);
+    };
+    workerRef.current = worker;
+
+    const activeGenes = active.current;
+    const parkedGenes = parked.current;
+    const pending = requests.current;
+    const openingGenes = opening.current;
+    return () => {
+      openingGenes.clear();
+      cancelled = true;
+      worker.terminate();
+      workerRef.current = null;
+      for (const w of pending.values()) w.reject(new Error('transcript store closed'));
+      pending.clear();
+      for (const s of [...activeGenes.values(), ...parkedGenes.values()]) s.dispose();
+      activeGenes.clear();
+      parkedGenes.clear();
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+    };
+  }, [url, source]);
+
+  const ask = useCallback((msg: Record<string, unknown>): Promise<any> => {
+    const worker = workerRef.current;
+    if (!worker) return Promise.reject(new Error('Transcripts are not loaded'));
+    const requestId = nextRequest.current++;
+    return new Promise((resolve, reject) => {
+      requests.current.set(requestId, { resolve, reject });
+      worker.postMessage({ ...msg, requestId });
+    });
+  }, []);
+
+  const geneId = useMemo(
+    () => new Map<string, number>((store?.genes ?? []).map((g, i) => [g, i])),
+    [store],
+  );
+
+  const perGenePmax = Math.max(1, Math.floor(maxPoints / Math.max(1, selection.length)));
+
+  // Start, resume or park schedulers to match the selection.
+  useEffect(() => {
+    if (!store) return;
+    const want = new Set(selection.map((s) => s.label).filter((g) => geneId.has(g)));
+    wanted.current = want;
+    for (const [gene, s] of active.current) {
+      if (want.has(gene)) continue;
+      s.suspend();
+      active.current.delete(gene);
+      parked.current.set(gene, s);
+      while (parked.current.size > PARKED_GENES) {
+        const [oldest, old] = parked.current.entries().next().value as [string, GeneScheduler];
+        old.dispose();
+        parked.current.delete(oldest);
+      }
+    }
+    for (const gene of want) {
+      if (active.current.has(gene) || opening.current.has(gene)) continue;
+      const resumed = parked.current.get(gene);
+      if (resumed) {
+        parked.current.delete(gene);
+        active.current.set(gene, resumed);
+        resumed.setPmax(perGenePmax);
+        if (lastBox.current) resumed.update(lastBox.current);
+        continue;
+      }
+      opening.current.add(gene);
+      store
+        .geneIndex(geneId.get(gene)!)
+        .then((index) => {
+          // Deselected, or another tissue opened, while the index was in flight.
+          if (storeRef.current !== store || !wanted.current.has(gene)) return;
+          const s = new GeneScheduler(store, index, store.extent, { Pmax: perGenePmax }, bump);
+          active.current.set(gene, s);
+          if (lastBox.current) s.update(lastBox.current);
+          s.start().catch((err) => console.warn(`hlod: level 0 of ${gene} failed`, err));
+        })
+        .catch((err) => console.warn(`hlod: index of ${gene} failed`, err))
+        .finally(() => {
+          if (storeRef.current === store) opening.current.delete(gene);
+        });
+    }
+    bump();
+  }, [store, selection, geneId, perGenePmax, bump]);
+
+  useEffect(() => {
+    for (const s of active.current.values()) s.setPmax(perGenePmax);
+  }, [perGenePmax]);
+
+  useEffect(() => {
+    if (!store || !toPoints) return;
+    const box = viewBox(viewDetail, toPoints);
+    if (!box) return;
+    lastBox.current = box;
+    for (const s of active.current.values()) s.update(box);
+  }, [store, viewDetail, toPoints]);
+
+  // Pan-end / zoom-end: skip the debounce.
+  const flush = useCallback(() => {
+    for (const s of active.current.values()) s.flush();
+  }, []);
+
+  // Heatmap draws one gene from a uniform level prefix of at most maxPoints.
+  useEffect(() => {
+    if (!store || !heatmapGene || !geneId.has(heatmapGene)) return;
+    let cancelled = false;
+    ask({ type: 'PREFIX', gene: geneId.get(heatmapGene), maxPoints })
+      .then((r) => !cancelled && setPrefixes({ [heatmapGene]: r.positions }))
+      .catch((err) => console.warn(`hlod: heatmap points of ${heatmapGene} failed`, err));
+    return () => {
+      cancelled = true;
+    };
+  }, [store, heatmapGene, maxPoints, geneId, ask]);
+
+  const loadPairedDensity = useCallback(
+    async (gene: string, gridSize: number, capMax: number, targetMax: number) => {
+      const id = geneId.get(gene);
+      if (id === undefined) throw new Error(`${gene} is not in the transcript store`);
+      const r = await ask({ type: 'DENSITY', gene: id, gridSize, capMax, targetMax });
+      return { polygons: r.polygons as Uint32Array, counts: r.counts as Uint8Array };
+    },
+    [geneId, ask],
+  );
+
+  // `version` is the change signal: the schedulers mutate in place.
+  const levels = useMemo<HlodLevel[]>(() => {
+    void version;
+    const out: HlodLevel[] = [];
+    for (const { label } of selection) {
+      const s = active.current.get(label);
+      if (!s) continue;
+      for (let d = 0; d <= s.index.Dmax; d++) {
+        const positions = s.levelData(d);
+        if (positions.length) {
+          out.push({ gene: label, level: d, positions, visible: d <= s.currentDepth });
+        }
+      }
+    }
+    return out;
+  }, [selection, version]);
+
+  // The menu shows each gene's full count from the store, fixed however much
+  // of it is drawn; an entry appears once the gene's level 0 has landed (until
+  // then the menu shows it loading). Keyed on which genes are ready, not on
+  // `version`, so it doesn't change with every fetch.
+  const ready = selection
+    .filter(({ label }) => active.current.get(label)?.level0)
+    .map(({ label }) => label)
+    .join('\n');
+  const transcriptsData = useMemo<TranscriptsData>(() => {
+    const out: TranscriptsData = {};
+    if (!store) return out;
+    const readyGenes = new Set(ready.split('\n'));
+    for (const { label, value } of selection) {
+      const id = geneId.get(label);
+      if (id === undefined || !readyGenes.has(label)) continue;
+      const [start, end] = store.geneRows(id);
+      out[label] = {
+        transcriptPositions: prefixes[label] ?? EMPTY_POSITIONS,
+        transcriptQScores: EMPTY_Q,
+        transcriptIndex: value,
+        nTotalTranscripts: end - start,
+        nDownsampledTranscripts: end - start,
+        isDownsampled: false,
+      };
+    }
+    return out;
+  }, [store, geneId, selection, ready, prefixes]);
+
+  const names = useMemo(
+    () =>
+      (store?.genes ?? []).filter(
+        (g) => !CONTROL_PREFIXES.some((p) => g.toLowerCase().startsWith(p)),
+      ),
+    [store],
+  );
+
+  return {
+    names,
+    isAvailable: !!store,
+    loading: !!url && !store && !error,
+    error,
+    levels,
+    transcriptsData,
+    loadPairedDensity,
+    flush,
+  };
+};

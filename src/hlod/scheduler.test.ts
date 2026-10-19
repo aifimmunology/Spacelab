@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import { cellBox, expand, intersects } from './cells';
+import { GeneScheduler, type LevelChange } from './scheduler';
+import { FakeStore, fakeGene, settle } from './testing';
+import type { Box } from './types';
+
+const setup = (opts = {}, n = 400_000, P = 2_000) => {
+  const gene = fakeGene(n, P);
+  const store = new FakeStore(gene.coords);
+  const changes: LevelChange[] = [];
+  const s = new GeneScheduler(store, gene.index, gene.extent, { debounceMs: 0, ...opts }, (c) =>
+    changes.push(c),
+  );
+  return { gene, store, s, changes };
+};
+
+const box = (cx: number, cy: number, half: number): Box => [
+  cx - half,
+  cy - half,
+  cx + half,
+  cy + half,
+];
+
+const loadAll = async (s: GeneScheduler, view: Box) => {
+  s.update(view);
+  s.flush();
+  for (let i = 0; i < 50 && s.inflightCount > 0; i++) await settle();
+  await settle();
+};
+
+describe('GeneScheduler', () => {
+  it('loads level 0 in one request, then only the in-view cells of deeper levels', async () => {
+    const { s, store, gene } = setup({ Pmax: 60_000 });
+    s.update(box(700, 300, 60));
+    await s.start();
+    expect(store.requests[0]).toMatchObject({ start: 0, end: gene.index.levelEnd(0) });
+    await loadAll(s, box(700, 300, 60));
+    expect(s.currentDepth).toBeGreaterThan(1);
+    const fetched = store.requests.slice(1).reduce((a, r) => a + r.end - r.start, 0);
+    expect(fetched).toBeLessThan(gene.index.end * 0.15);
+    expect(s.visibleRows()).toBeGreaterThan(s.levelData(0).length / 2);
+  });
+
+  it('a half-view pan at fixed depth issues <= 2 coalesced requests per level', async () => {
+    const { s, store } = setup({ Pmax: 60_000 });
+    const view = box(700, 300, 60);
+    s.update(view);
+    await s.start();
+    await loadAll(s, view);
+    const D = s.currentDepth;
+    store.requests = [];
+    await loadAll(s, box(760, 300, 60));
+    expect(s.currentDepth).toBe(D);
+    const perLevel = new Map<number, number>();
+    for (const r of store.requests) {
+      const d = [...Array(D + 1).keys()].find(
+        (l) => r.start >= s.index.levelStart(l) && r.start < s.index.levelEnd(l),
+      )!;
+      perLevel.set(d, (perLevel.get(d) ?? 0) + 1);
+    }
+    for (const n of perLevel.values()) expect(n).toBeLessThanOrEqual(2);
+  });
+
+  it('a far jump cancels stale in-flight requests', async () => {
+    const { s, store } = setup({ Pmax: 60_000, maxInflight: 100 });
+    await s.start();
+    store.manual = true;
+    s.update(box(700, 300, 40));
+    s.flush();
+    const stale = [...store.requests.slice(1)];
+    expect(stale.length).toBeGreaterThan(0);
+    s.update(box(100, 900, 40));
+    s.flush();
+    expect(stale.every((r) => r.signal?.aborted)).toBe(true);
+    const fresh = store.requests.slice(1 + stale.length);
+    expect(fresh.length).toBeGreaterThan(0);
+    expect(fresh.some((r) => r.signal?.aborted)).toBe(false);
+  });
+
+  it('never evicts level 0 or cells within 2 views, and stays within budget', async () => {
+    const { s, gene } = setup({ Pmax: 60_000, budgetBytes: 200_000 });
+    await s.start();
+    const level0 = s.level0;
+    for (const [cx, cy] of [
+      [100, 100],
+      [300, 100],
+      [500, 100],
+      [700, 100],
+      [900, 100],
+      [900, 400],
+      [600, 700],
+    ]) {
+      const view = box(cx, cy, 50);
+      const before = new Map([...s.loaded].map(([d, m]) => [d, new Set(m.keys())]));
+      await loadAll(s, view);
+      const keep = expand(view, 2);
+      for (const [d, cells] of before) {
+        for (const c of cells) {
+          if (intersects(cellBox(c, d + gene.index.g, gene.extent), keep)) {
+            expect(s.loaded.get(d)!.has(c)).toBe(true);
+          }
+        }
+      }
+      expect(s.level0).toBe(level0);
+    }
+    const keepLast = expand(box(600, 700, 50), 2);
+    const outside = [...s.loaded].flatMap(([d, m]) =>
+      [...m.keys()].filter((c) => !intersects(cellBox(c, d + gene.index.g, gene.extent), keepLast)),
+    );
+    // Over budget only by cells that eviction may not touch.
+    if (s.bytes > 200_000) expect(outside).toHaveLength(0);
+  });
+
+  it('fires levelChanged once per arrival', async () => {
+    const { s, store, changes } = setup({ Pmax: 60_000, maxInflight: 100 });
+    await s.start();
+    store.manual = true;
+    s.update(box(700, 300, 60));
+    s.flush();
+    const pending = store.requests.slice(1);
+    expect(pending.length).toBeGreaterThan(1);
+    const before = changes.length;
+    for (const [i, r] of pending.entries()) {
+      r.resolve();
+      await settle();
+      expect(changes.length).toBe(before + i + 1);
+      expect(changes[changes.length - 1].levels).toHaveLength(1);
+    }
+  });
+
+  it('zooming back out fetches nothing and hides the deeper levels', async () => {
+    const { s, store, changes } = setup({ Pmax: 60_000 });
+    const wide = box(500, 500, 600);
+    await s.start();
+    await loadAll(s, wide);
+    const shallow = s.currentDepth;
+    await loadAll(s, box(700, 300, 40));
+    expect(s.currentDepth).toBeGreaterThan(shallow);
+    store.requests = [];
+    const seen = changes.length;
+    await loadAll(s, wide);
+    expect(s.currentDepth).toBe(shallow);
+    expect(changes.slice(seen).some((c) => c.depthChanged)).toBe(true);
+    expect(store.requests).toHaveLength(0);
+  });
+
+  it('dispose aborts everything in flight', async () => {
+    const { s, store } = setup({ Pmax: 60_000 });
+    await s.start();
+    store.manual = true;
+    s.update(box(700, 300, 60));
+    s.flush();
+    s.dispose();
+    expect(store.requests.slice(1).every((r) => r.signal?.aborted)).toBe(true);
+  });
+});

@@ -7,9 +7,9 @@
 //   annotations tables/<table>/obs — anndata 0.2.0 encodings
 //   expression  tables/<table>/X — dense or CSC (CSR is refused)
 //   transcripts points/<name>/points.parquet — one unsorted table of all genes
-// A store run through data/prep_spatialdata.py also has shapes.zarr and
-// points.zarr sidecars in the allen layouts (useSpatialDataSidecars); layers
-// then read those with the allen hooks, and the parquet hooks here sit idle.
+// A store run through data/prep_spatialdata.py also has a shapes.zarr sidecar
+// in the allen layout and a points.zarr Hilbert LOD store (useSpatialDataSidecars);
+// layers then read those, and the parquet hooks here sit idle.
 // Heavy reads (polygons, transcript scans, the expression matrix) run in
 // workers; see the spatialdata*.worker.ts files. Cells are in TABLE order
 // everywhere (see spatialdata/cells).
@@ -68,8 +68,13 @@ const parseVersion = (v: unknown): [number, number] => {
 };
 
 type SidecarsState = SpatialDataSidecars & { resolved: boolean };
-const UNRESOLVED_SIDECARS: SidecarsState = { resolved: false, cells: null, transcripts: null };
-const NO_SIDECARS: SpatialDataSidecars = { cells: null, transcripts: null };
+const UNRESOLVED_SIDECARS: SidecarsState = {
+  resolved: false,
+  cells: null,
+  transcripts: null,
+  hlod: null,
+};
+const NO_SIDECARS: SpatialDataSidecars = { cells: null, transcripts: null, hlod: null };
 
 // Which prep sidecars this store has. Until `resolved`, a layer should start
 // neither reader — the parquet fallback is the expensive one to start by mistake.
@@ -178,7 +183,8 @@ export const useSpatialDataDatasetInfo = (
       const transcripts = (async () => {
         if (!pointsName) return;
         // points.zarr records the count; otherwise sum every part's footer.
-        let numberRnas = (await resolveSidecars(store, elements)).transcripts?.numberRnas;
+        const sidecars = await resolveSidecars(store, elements);
+        let numberRnas = sidecars.transcripts?.numberRnas || sidecars.hlod?.numberRnas;
         if (!numberRnas) {
           const files = await resolveParquetFiles(
             `${store.url}/points/${pointsName}/points.parquet`,

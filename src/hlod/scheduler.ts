@@ -1,0 +1,314 @@
+// Per-gene fetch and cache manager. Panning and zooming are the same
+// operation: compute the wanted cells per level for the view (plus a halo),
+// diff against what is loaded or in flight, fetch the difference as coalesced
+// row ranges, coarse levels first. Nothing is fetched or concatenated per
+// frame: update() is debounced, and a level's buffer is rebuilt only when a
+// fetch lands or the set of wanted cells changes.
+//
+// A level's buffer holds the loaded cells inside the halo, not every cached
+// cell, so GPU memory tracks the view (~(1 + 2·halo)^2 · Pmax rows) while the
+// cache (up to budgetBytes) keeps cells around for panning or zooming back.
+
+import { cellBox, cellsInBox, coalesce, expand, intersects, rangesFor } from './cells';
+import { chooseDepth } from './depth';
+import type { Box, Extent, GeneIndex, RowRange } from './types';
+
+export interface CoordsSource {
+  readCoords(start: number, end: number, signal?: AbortSignal): Promise<Float32Array>;
+}
+
+export interface SchedulerOptions {
+  Pmax: number; // in-view rows across the drawn levels
+  halo: number; // fraction of the view fetched on each side, not counted toward Pmax
+  debounceMs: number;
+  maxInflight: number;
+  maxGapRows: number;
+  budgetBytes: number; // cached cell bytes (levels >= 1) before eviction
+  keepMargin: number; // cells within this many view sizes of the view are never evicted
+  cancelViews: number; // in-flight ranges this many view widths away are aborted
+}
+
+export const DEFAULT_SCHEDULER_OPTIONS: SchedulerOptions = {
+  Pmax: 100_000,
+  halo: 0.25,
+  debounceMs: 100,
+  maxInflight: 6,
+  maxGapRows: 32_768,
+  budgetBytes: 256 * 1024 * 1024,
+  keepMargin: 2.0,
+  cancelViews: 2,
+};
+
+export interface LevelChange {
+  levels: number[]; // levels whose buffer was replaced
+  depthChanged: boolean;
+}
+
+interface CachedCell {
+  data: Float32Array;
+  lastUsed: number;
+}
+
+interface Inflight {
+  d: number;
+  range: RowRange;
+  ctrl: AbortController;
+}
+
+const EMPTY = new Float32Array(0);
+
+const center = (b: Box): [number, number] => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+
+export class GeneScheduler {
+  level0: Float32Array | null = null;
+  readonly loaded = new Map<number, Map<number, CachedCell>>();
+  bytes = 0;
+  currentDepth = 0;
+  private opts: SchedulerOptions;
+  private view: Box | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private inflight = new Map<string, Inflight>();
+  private inflightCells = new Map<number, Set<number>>();
+  private queue: { d: number; range: RowRange }[] = [];
+  private wanted = new Map<number, number[]>();
+  private composed = new Map<number, { key: string; data: Float32Array }>();
+  private clock = 0;
+  private disposed = false;
+  private started: Promise<void> | null = null;
+
+  constructor(
+    private store: CoordsSource,
+    readonly index: GeneIndex,
+    private extent: Extent,
+    opts: Partial<SchedulerOptions>,
+    private onChange: (change: LevelChange) => void,
+  ) {
+    this.opts = { ...DEFAULT_SCHEDULER_OPTIONS, ...opts };
+  }
+
+  get Pmax(): number {
+    return this.opts.Pmax;
+  }
+
+  // Loads the whole of level 0 (one request), then runs update for the view.
+  start(): Promise<void> {
+    if (!this.started) {
+      const { index } = this;
+      this.started = this.store.readCoords(index.levelStart(0), index.levelEnd(0)).then((data) => {
+        if (this.disposed) return;
+        this.level0 = data;
+        this.onChange({ levels: [0], depthChanged: false });
+        this.flush();
+      });
+    }
+    return this.started;
+  }
+
+  setPmax(Pmax: number) {
+    if (Pmax === this.opts.Pmax) return;
+    this.opts.Pmax = Pmax;
+    if (this.view) this.update(this.view);
+  }
+
+  update(view: Box) {
+    this.view = view;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), this.opts.debounceMs);
+  }
+
+  flush() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    if (this.view && this.level0 && !this.disposed) this.run(this.view);
+  }
+
+  levelData(d: number): Float32Array {
+    if (d === 0) return this.level0 ?? EMPTY;
+    return this.composed.get(d)?.data ?? EMPTY;
+  }
+
+  // Rows in the buffers of the visible levels.
+  visibleRows(): number {
+    let n = 0;
+    for (let d = 0; d <= this.currentDepth; d++) n += this.levelData(d).length / 2;
+    return n;
+  }
+
+  get inflightCount(): number {
+    return this.inflight.size;
+  }
+
+  // Stops fetching but keeps every cached cell, for a gene parked off screen;
+  // the next update() resumes it.
+  suspend() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    for (const f of this.inflight.values()) f.ctrl.abort();
+    this.inflight.clear();
+    this.inflightCells.clear();
+    this.queue = [];
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.suspend();
+  }
+
+  private run(view: Box) {
+    const { index, extent, opts } = this;
+    const { D } = chooseDepth(view, index, extent, opts.Pmax);
+    const depthChanged = D !== this.currentDepth;
+    this.currentDepth = D;
+    const halo = expand(view, opts.halo);
+    const [cx, cy] = center(view);
+    const now = ++this.clock;
+    const changed: number[] = [];
+    this.queue = [];
+    for (let d = 1; d <= D; d++) {
+      const depth = d + index.g;
+      const wanted = cellsInBox(halo, depth, extent).filter((c) => index.cellCount(d, c) > 0);
+      this.wanted.set(d, wanted);
+      const cached = this.loaded.get(d);
+      const pending = this.inflightCells.get(d);
+      const missing: number[] = [];
+      for (const c of wanted) {
+        const hit = cached?.get(c);
+        if (hit) hit.lastUsed = now;
+        else if (!pending?.has(c)) missing.push(c);
+      }
+      const dist = (c: number) => {
+        const [x, y] = center(cellBox(c, depth, extent));
+        return Math.hypot(x - cx, y - cy);
+      };
+      const ranges = coalesce(rangesFor(index, d, missing), opts.maxGapRows)
+        .map((range) => ({ range, dist: Math.min(...range.cells.map(dist)) }))
+        .sort((a, b) => a.dist - b.dist);
+      for (const { range } of ranges) this.queue.push({ d, range });
+      if (this.recompose(d)) changed.push(d);
+    }
+    this.cancelFar(view);
+    this.pump();
+    for (const d of this.evict(view)) if (!changed.includes(d)) changed.push(d);
+    if (changed.length || depthChanged) this.onChange({ levels: changed, depthChanged });
+  }
+
+  // Rebuilds level d's buffer from the cached cells it wants; false if unchanged.
+  private recompose(d: number): boolean {
+    const cached = this.loaded.get(d);
+    const cells = (this.wanted.get(d) ?? []).filter((c) => cached?.has(c));
+    const key = cells.join(',');
+    if (this.composed.get(d)?.key === key) return false;
+    let n = 0;
+    for (const c of cells) n += (cached as Map<number, CachedCell>).get(c)!.data.length;
+    const data = new Float32Array(n);
+    let o = 0;
+    for (const c of cells) {
+      const cell = (cached as Map<number, CachedCell>).get(c)!.data;
+      data.set(cell, o);
+      o += cell.length;
+    }
+    this.composed.set(d, { key, data });
+    return true;
+  }
+
+  private pump() {
+    while (this.inflight.size < this.opts.maxInflight && this.queue.length) {
+      const { d, range } = this.queue.shift()!;
+      this.issue(d, range);
+    }
+  }
+
+  private issue(d: number, range: RowRange) {
+    const key = `${d}:${range.start}-${range.end}`;
+    const ctrl = new AbortController();
+    this.inflight.set(key, { d, range, ctrl });
+    const pending = this.inflightCells.get(d) ?? new Set<number>();
+    this.inflightCells.set(d, pending);
+    for (const c of range.cells) pending.add(c);
+    const settle = () => {
+      this.inflight.delete(key);
+      for (const c of range.cells) pending.delete(c);
+    };
+    this.store
+      .readCoords(range.start, range.end, ctrl.signal)
+      .then((buf) => {
+        if (ctrl.signal.aborted || this.disposed) return;
+        settle();
+        this.arrive(d, range, buf);
+      })
+      .catch((err) => {
+        if (ctrl.signal.aborted || this.disposed) return;
+        settle();
+        console.warn(`hlod: rows ${range.start}-${range.end} failed`, err);
+      })
+      .finally(() => {
+        if (!this.disposed) this.pump();
+      });
+  }
+
+  private arrive(d: number, range: RowRange, buf: Float32Array) {
+    const cached = this.loaded.get(d) ?? new Map<number, CachedCell>();
+    this.loaded.set(d, cached);
+    for (const c of range.cells) {
+      const [s, e] = this.index.cellRange(d, c);
+      // slice, not subarray: each cell owns its memory, so evicting one frees
+      // it and the coalesced response (gap rows included) can be collected.
+      const data = buf.slice(2 * (s - range.start), 2 * (e - range.start));
+      const prev = cached.get(c);
+      if (prev) this.bytes -= prev.data.byteLength;
+      cached.set(c, { data, lastUsed: this.clock });
+      this.bytes += data.byteLength;
+    }
+    const changed = new Set<number>();
+    if (this.recompose(d)) changed.add(d);
+    if (this.view) for (const e of this.evict(this.view)) changed.add(e);
+    if (changed.size) this.onChange({ levels: [...changed], depthChanged: false });
+  }
+
+  // Aborts in-flight ranges none of whose cells are wanted any more and that
+  // lie far from the view; nearer ones land and become cache.
+  private cancelFar(view: Box) {
+    const far = this.opts.cancelViews * Math.max(view[2] - view[0], view[3] - view[1]);
+    const [cx, cy] = center(view);
+    for (const [key, f] of this.inflight) {
+      const wanted = new Set(this.wanted.get(f.d) ?? []);
+      if (f.d <= this.currentDepth && f.range.cells.some((c) => wanted.has(c))) continue;
+      const depth = f.d + this.index.g;
+      const near = f.range.cells.some((c) => {
+        const [x, y] = center(cellBox(c, depth, this.extent));
+        return Math.hypot(x - cx, y - cy) <= far;
+      });
+      if (near) continue;
+      f.ctrl.abort();
+      this.inflight.delete(key);
+      const pending = this.inflightCells.get(f.d);
+      for (const c of f.range.cells) pending?.delete(c);
+    }
+  }
+
+  // Drops the least recently used cells outside keepMargin views of the view
+  // until the cache fits its budget. Returns the levels whose buffer changed.
+  private evict(view: Box): number[] {
+    if (this.bytes <= this.opts.budgetBytes) return [];
+    const keep = expand(view, this.opts.keepMargin);
+    const candidates: { d: number; c: number; lastUsed: number }[] = [];
+    for (const [d, cached] of this.loaded) {
+      const depth = d + this.index.g;
+      for (const [c, cell] of cached) {
+        if (!intersects(cellBox(c, depth, this.extent), keep)) {
+          candidates.push({ d, c, lastUsed: cell.lastUsed });
+        }
+      }
+    }
+    candidates.sort((a, b) => a.lastUsed - b.lastUsed);
+    const touched = new Set<number>();
+    for (const { d, c } of candidates) {
+      if (this.bytes <= this.opts.budgetBytes) break;
+      const cached = this.loaded.get(d)!;
+      this.bytes -= cached.get(c)!.data.byteLength;
+      cached.delete(c);
+      touched.add(d);
+    }
+    return [...touched].filter((d) => this.recompose(d));
+  }
+}

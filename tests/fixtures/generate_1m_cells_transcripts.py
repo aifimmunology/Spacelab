@@ -74,7 +74,9 @@ def main():
         f = b[:, 1] * bins + b[:, 0]
         s, e = bin_start[f], bin_start[f + 1]
         out = rng.integers(0, n_cells, len(pts))
-        has = e > s
+        # Blob points off the tissue go to a random cell; clamping them would pile
+        # them onto the edge cells.
+        has = (e > s) & ((pts >= lo) & (pts <= hi)).all(axis=1)
         out[has] = order[s[has] + (rng.random(has.sum()) * (e[has] - s[has])).astype(np.int64)]
         return out
 

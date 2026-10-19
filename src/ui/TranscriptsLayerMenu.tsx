@@ -18,6 +18,7 @@ import {
   FormLabel,
   Radio,
   RadioGroup,
+  createFilterOptions,
 } from '@mui/material';
 import { Icon as IconifyIcon } from '@iconify/react';
 
@@ -25,6 +26,12 @@ import type { TranscriptsDropdownSelectionType, TranscriptsData } from '../confi
 import CustomLoadingCircle from './Loading';
 import ContinuousColorBar from '../components/ContinuousColorBar';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
+
+// Type to narrow past the first GENE_OPTION_LIMIT matches.
+const GENE_OPTION_LIMIT = 200;
+const filterGeneOptions = createFilterOptions<{ label: string; value: number }>({
+  limit: GENE_OPTION_LIMIT,
+});
 
 // Setter shape returned by useTranscriptsLayer's per-dataset state hook.
 type SetState<T> = (action: T | ((prev: T) => T)) => void;
@@ -520,6 +527,12 @@ export function TranscriptsLayerMenu({
   heatmapCountRange,
   viewportStreaming = false,
 }: TranscriptsLayerMenuProps) {
+  // Panels can hold 10k+ genes: build the options once per gene list (this menu
+  // re-renders on every pan/zoom frame), and cap what the dropdown renders.
+  const geneOptions = React.useMemo(
+    () => transcriptNames.map((name, idx) => ({ label: name, value: idx })),
+    [transcriptNames],
+  );
   if (!isAvailable) return null;
 
   const isPairedMode = viewType === 'paired';
@@ -532,7 +545,8 @@ export function TranscriptsLayerMenu({
         <FormControl fullWidth size="small">
           <Autocomplete
             multiple
-            options={transcriptNames.map((name, idx) => ({ label: name, value: idx }))}
+            options={geneOptions}
+            filterOptions={filterGeneOptions}
             value={selection}
             onChange={(_, newValue) => setSelection(newValue)}
             getOptionLabel={(option) => option.label}

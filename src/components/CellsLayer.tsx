@@ -63,6 +63,43 @@ import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
 // match the cell table. Same as the "All cells" category.
 const SINGLE_SEGMENTATION_COLOR = ANNOTATION_COLORS[0];
 
+// deck.gl treats a new `data` object as new geometry and re-tessellates and
+// re-uploads all of it, so each built group maps to one data object for as long
+// as its buffers live; opacity, color or visibility changes then reuse it.
+type PolygonGroup = binaryPolygonDataType[string];
+type BinaryLayerData = {
+  length: number;
+  startIndices: Uint32Array;
+  attributes: Record<string, { value: Float32Array; size: number } | Uint32Array>;
+};
+const polygonDataCache = new WeakMap<Float32Array, BinaryLayerData>();
+const pathDataCache = new WeakMap<Float32Array, BinaryLayerData>();
+const polygonData = (g: PolygonGroup) => {
+  let d = polygonDataCache.get(g.positions);
+  if (!d) {
+    const getPolygon = { value: g.positions, size: 2 };
+    d = {
+      length: g.length,
+      startIndices: g.startIndices,
+      attributes: g.indices ? { getPolygon, indices: g.indices } : { getPolygon },
+    };
+    polygonDataCache.set(g.positions, d);
+  }
+  return d;
+};
+const pathData = (g: PolygonGroup) => {
+  let d = pathDataCache.get(g.positions);
+  if (!d) {
+    d = {
+      length: g.length,
+      startIndices: g.startIndices,
+      attributes: { getPath: { value: g.positions, size: 2 } },
+    };
+    pathDataCache.set(g.positions, d);
+  }
+  return d;
+};
+
 // Manifest "segmentations": [{ label, path }]; malformed entries are dropped.
 const parseSegmentations = (raw: unknown): SegmentationOption[] =>
   Array.isArray(raw)
@@ -1171,6 +1208,16 @@ export const useCellsLayer = (
     return codes && Object.keys(codes).length > 0 ? codes : null;
   }, [flatPolygonsMismatch, cellsDataState.annotationType, cellsDataState.cellAnnotationsCodes]);
 
+  // At the "low" auto level a cell covers only a couple of screen pixels, where its
+  // outline and its fill are the same handful of pixels — but PathLayer expands
+  // every segment into a lineWidth-wide quad, so outline mode costs ~2.4x the
+  // triangles and ~6x the alpha-blended fill of SolidPolygonLayer for an identical
+  // picture. Drawing outlines as fills at that zoom is the cheap half of an
+  // indistinguishable pair. Only in auto mode: a pinned level stays literal.
+  // Filled builds come with triangles from the worker (see polygonsProcessing).
+  const flattenOutlineToFill = polygonResolutionMode === 'auto' && cullState?.level === 'low';
+  const drawFilled = cellsMenuAlignment === 'solid' || flattenOutlineToFill;
+
   // --- Build the annotation-grouped geometry ---
   useEffect(() => {
     const worker = polygonWorkerRef.current;
@@ -1204,8 +1251,9 @@ export const useCellsLayer = (
       requestId,
       resolutionLevel: resolutionLevels[cullState.level],
       viewBounds: cullState.bounds,
+      triangulate: drawFilled,
     });
-  }, [groupsPayload, cullState, geomKey, geomReady, resolutionLevels]);
+  }, [groupsPayload, cullState, geomKey, geomReady, resolutionLevels, drawFilled]);
 
   // --- Build the base (annotation-agnostic) geometry ---
   // Only while the counts/gene-score overlay is actually drawing from it. It is
@@ -1241,8 +1289,9 @@ export const useCellsLayer = (
       requestId,
       resolutionLevel: resolutionLevels[cullState.level],
       viewBounds: cullState.bounds,
+      triangulate: drawFilled,
     });
-  }, [expressionActive, cullState, geomKey, geomReady, resolutionLevels]);
+  }, [expressionActive, cullState, geomKey, geomReady, resolutionLevels, drawFilled]);
 
   // Continuous color gradient for the CURRENTLY selected continuous annotation:
   // the manifest's per-column gradient if one is provided and valid, else viridis.
@@ -1293,15 +1342,6 @@ export const useCellsLayer = (
     [expressionActive, expressionOverride?.values, expressionOverride?.range],
   );
 
-  // At the "low" auto level a cell covers only a couple of screen pixels, where its
-  // outline and its fill are the same handful of pixels — but PathLayer expands
-  // every segment into a lineWidth-wide quad, so outline mode costs ~2.4x the
-  // triangles and ~6x the alpha-blended fill of SolidPolygonLayer for an identical
-  // picture. Drawing outlines as fills at that zoom is the cheap half of an
-  // indistinguishable pair. Only in auto mode: a pinned level stays literal.
-  const flattenOutlineToFill = polygonResolutionMode === 'auto' && cullState?.level === 'low';
-  const drawFilled = cellsMenuAlignment === 'solid' || flattenOutlineToFill;
-
   // The selected segmentation's load problems, for the menu.
   const segmentationName = selectedSegmentation
     ? `segmentation "${selectedSegmentation.label}"`
@@ -1330,16 +1370,11 @@ export const useCellsLayer = (
     if (flatPolygonsMismatch) {
       const all = binaryPolygonData?.['0'];
       if (!all) return [];
-      const { positions, startIndices, length } = all;
       return [
         drawFilled
           ? new SolidPolygonLayer({
               id: 'cells-unmatched',
-              data: {
-                length,
-                startIndices,
-                attributes: { getPolygon: { value: positions, size: 2 } },
-              },
+              data: polygonData(all),
               visible: cellsLayerVisible,
               getFillColor: SINGLE_SEGMENTATION_COLOR,
               opacity: polygonOpacity,
@@ -1350,11 +1385,7 @@ export const useCellsLayer = (
             })
           : new PathLayer({
               id: 'cells-unmatched-outline',
-              data: {
-                length,
-                startIndices,
-                attributes: { getPath: { value: positions, size: 2 } },
-              },
+              data: pathData(all),
               _pathType: 'open',
               visible: cellsLayerVisible,
               getColor: SINGLE_SEGMENTATION_COLOR,
@@ -1377,7 +1408,7 @@ export const useCellsLayer = (
       // counts or scores mode); render the base geometry in neutral grey until the
       // per-cell values arrive so polygons are visible immediately.
       const colors = expressionColors;
-      const { positions, startIndices, cellIndices, length } = baseBinaryPolygonData['0'];
+      const { cellIndices } = baseBinaryPolygonData['0'];
       // Polygon index is a position in THIS buffer, not a cell index — the view
       // cull drops cells — so every per-cell lookup goes through cellIndices.
       const getExpressionColor = (
@@ -1400,11 +1431,7 @@ export const useCellsLayer = (
         return [
           new SolidPolygonLayer({
             id: 'cells-expression',
-            data: {
-              length,
-              startIndices,
-              attributes: { getPolygon: { value: positions, size: 2 } },
-            },
+            data: polygonData(baseBinaryPolygonData['0']),
             visible: cellsLayerVisible,
             getLineColor: getExpressionColor,
             getFillColor: getExpressionColor,
@@ -1428,7 +1455,7 @@ export const useCellsLayer = (
       return [
         new PathLayer({
           id: 'cells-expression-outline',
-          data: { length, startIndices, attributes: { getPath: { value: positions, size: 2 } } },
+          data: pathData(baseBinaryPolygonData['0']),
           _pathType: 'open',
           visible: cellsLayerVisible,
           getColor: getExpressionColor,
@@ -1461,7 +1488,7 @@ export const useCellsLayer = (
       binaryPolygonData['0']
     ) {
       const colors = continuousCellColors;
-      const { positions, startIndices, cellIndices, length } = binaryPolygonData['0'];
+      const { cellIndices } = binaryPolygonData['0'];
       // See the expression path above: polygon index -> cell index via cellIndices.
       const getContinuousColor = (
         _: unknown,
@@ -1483,11 +1510,7 @@ export const useCellsLayer = (
         layers.push(
           new SolidPolygonLayer({
             id: 'cells-continuous',
-            data: {
-              length,
-              startIndices,
-              attributes: { getPolygon: { value: positions, size: 2 } },
-            },
+            data: polygonData(binaryPolygonData['0']),
             visible: cellsLayerVisible,
             getLineColor: getContinuousColor,
             getFillColor: getContinuousColor,
@@ -1511,7 +1534,7 @@ export const useCellsLayer = (
         layers.push(
           new PathLayer({
             id: 'cells-continuous-outline',
-            data: { length, startIndices, attributes: { getPath: { value: positions, size: 2 } } },
+            data: pathData(binaryPolygonData['0']),
             _pathType: 'open',
             visible: cellsLayerVisible,
             getColor: getContinuousColor,
@@ -1542,17 +1565,12 @@ export const useCellsLayer = (
       const fillColor = cellColorOverrides[annotationValue] ||
         cellAnnotationsColorMap[annotationValue] || [128, 128, 128];
       const dataKey = key as keyof typeof binaryPolygonData;
-      const { positions, startIndices, length } = binaryPolygonData[dataKey];
 
       if (drawFilled) {
         layers.push(
           new SolidPolygonLayer({
             id: annotationValue,
-            data: {
-              length: length,
-              startIndices: startIndices,
-              attributes: { getPolygon: { value: positions, size: 2 } },
-            },
+            data: polygonData(binaryPolygonData[dataKey]),
             visible: cellsLayerVisible,
             getLineColor: fillColor,
             getFillColor: fillColor,
@@ -1572,11 +1590,7 @@ export const useCellsLayer = (
         layers.push(
           new PathLayer({
             id: `${annotationValue}-outline`,
-            data: {
-              length: length,
-              startIndices: startIndices,
-              attributes: { getPath: { value: positions, size: 2 } },
-            },
+            data: pathData(binaryPolygonData[dataKey]),
             _pathType: 'open',
             visible: cellsLayerVisible,
             getColor: fillColor,

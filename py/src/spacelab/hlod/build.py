@@ -24,20 +24,48 @@ from .cells import block_offsets
 from .hashing import gene_xy_key, splitmix64
 from .hilbert import quantize, xy2d
 
+# Written to the root attrs. The browser reader (src/hlod/store.ts) refuses a
+# store with any other format or version, read.py checks the format, and
+# `hlod verify` the version; bump the version on any layout change.
 FORMAT = "hilbert-lod-points"
 FORMAT_VERSION = 1
+# Cap on the deepest level, Dmax. Each level is 4x the previous, so 6 levels past
+# level 0 reach P * 4^6 (~41M rows at the default P); a larger gene puts the rest
+# in its last level. Bounds the per-gene cell table, 4^(d+g) entries per level d.
 MAX_DMAX = 6
+# Array names the builder writes itself; an extra column with one of these names
+# would overwrite it.
 RESERVED = {"coords", "index", "original_index"}
 
-DEFAULTS = dict(P=10_000, K=16, g=1, seed=42, chunk=16_384, shard=4_194_304,
-                index_location="end")
+DEFAULTS = dict(
+    # Level-0 rows per gene: the subsample drawn when the whole tissue is in view.
+    # Smaller means sparser zoomed-out views and more levels.
+    P=10_000,
+    # Hilbert grid resolution: 2^K x 2^K over the square extent. 16 keeps h in uint32.
+    K=16,
+    # Extra quadtree depth for the cell index: level d is indexed at depth d + g,
+    # so level 0 already splits into 4^g cells for viewport queries.
+    g=1,
+    # Seed for the per-row hash that assigns rows to levels; fixed so rebuilds of
+    # the same input give the same store.
+    seed=42,
+    # Rows per zarr chunk, the unit of compression and of a byte-range read.
+    chunk=16_384,
+    # Rows per shard file (a multiple of chunk); fewer, larger files to serve.
+    shard=4_194_304,
+    # Where each shard file keeps its chunk index ("start" or "end", zarr's
+    # default); recorded in the array metadata, and the reader handles both.
+    index_location="end",
+)
 
 
 class BuildError(Exception):
-    pass
+    """Bad input or options; the message is meant for the user."""
 
 
 def choose_dmax(gene_counts: np.ndarray, P: int) -> int:
+    """Deepest level any gene needs for its last level to hold all its rows,
+    in 1..MAX_DMAX."""
     deepest = 0
     for n in gene_counts:
         if n > P:
@@ -56,6 +84,7 @@ def level_thresholds(n_gene: int, P: int, dmax: int) -> list[int]:
 
 
 def assign_levels(r: np.ndarray, n_gene: int, P: int, dmax: int) -> np.ndarray:
+    """Level (uint8) of each row of one gene, from its uint64 hash `r`."""
     t = level_thresholds(n_gene, P, dmax)
     level = np.searchsorted(np.array(t, dtype=np.uint64), r, side="right").astype(np.uint8)
     # A level whose cumulative fraction is 1 takes every remaining row, including
@@ -67,6 +96,7 @@ def assign_levels(r: np.ndarray, n_gene: int, P: int, dmax: int) -> np.ndarray:
 
 
 def _read_table(source, cols: list[str]) -> pa.Table:
+    """`cols` of a pyarrow Table or parquet file/directory; BuildError if any is missing."""
     if isinstance(source, pa.Table):
         missing = [c for c in cols if c not in source.column_names]
         if missing:
@@ -80,6 +110,7 @@ def _read_table(source, cols: list[str]) -> pa.Table:
 
 
 def _first_parquet(path: str) -> str:
+    """`path` itself if a file, else its first .parquet part (for reading the schema)."""
     if os.path.isfile(path):
         return path
     parts = sorted(f for f in os.listdir(path) if f.endswith(".parquet"))
@@ -112,6 +143,7 @@ def _dictionary(column: pa.ChunkedArray) -> tuple[np.ndarray, list[str]]:
 
 
 def _numeric(column: pa.ChunkedArray, dtype=None) -> np.ndarray:
+    """Column as a numpy array, float nulls as NaN, cast to `dtype` if given."""
     arr = column.combine_chunks()
     if arr.null_count and pa.types.is_floating(arr.type):
         arr = arr.fill_null(float("nan"))
@@ -120,6 +152,7 @@ def _numeric(column: pa.ChunkedArray, dtype=None) -> np.ndarray:
 
 
 def _is_categorical(t: pa.DataType) -> bool:
+    """String-like columns, stored as codes plus a `<column>_categories` array."""
     return pa.types.is_string(t) or pa.types.is_large_string(t) or pa.types.is_dictionary(t)
 
 
@@ -260,6 +293,8 @@ def build(source, output: str, *, gene_col: str, x_col: str, y_col: str,
 
 def _sharded(group, name, data: np.ndarray, chunk_rows: int, shard_rows: int,
              index_location: str, compress: bool):
+    """Write `data` as a sharded zarr array, chunked along rows. Chunk and shard
+    sizes are clamped to the array."""
     rows = data.shape[0]
     chunk_rows = max(1, min(chunk_rows, rows))
     # Whole multiple of the chunk; a shard larger than the array just holds every chunk.
@@ -282,6 +317,8 @@ def _sharded(group, name, data: np.ndarray, chunk_rows: int, shard_rows: int,
 
 def _write_store(output, attrs, tmp_root, coords, orig, extra, categories, gene_offsets,
                  level_offsets, cell_index, chunk, shard, index_location):
+    """Write every array and the attrs into `output`.tmp, consolidate the metadata,
+    then move it to `output`."""
     staging = output.rstrip("/") + ".tmp"
     shutil.rmtree(staging, ignore_errors=True)
     root = zarr.open_group(staging, mode="w", zarr_format=3)

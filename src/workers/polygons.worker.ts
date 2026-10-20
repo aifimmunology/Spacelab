@@ -12,9 +12,10 @@
 //                replies INIT_DONE { nCells, cellSizeWorld, polygonOffset }
 //   SET_GROUPS { uuid, slot, groups }   groups: Record<key, cellIndices[]> | 'all'
 //              → caches the cell→group mapping for that slot
-//   BUILD      { uuid, slot, requestId, resolutionLevel, viewBounds }
+//   BUILD      { uuid, slot, requestId, resolutionLevel, viewBounds, triangulate }
 //              → replies SUCCESS { slot, requestId, payload }
 //                viewBounds null = no culling (render every cell)
+//                triangulate: each group also carries triangle `indices`
 
 import {
   initGeometry,
@@ -88,6 +89,7 @@ ctx.onmessage = (e: MessageEvent) => {
         groups,
         msg.resolutionLevel,
         msg.viewBounds ?? null,
+        !!msg.triangulate,
       );
       ctx.postMessage(
         { type: 'SUCCESS', uuid, slot, requestId: msg.requestId, payload: result },

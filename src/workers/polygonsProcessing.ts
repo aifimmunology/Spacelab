@@ -12,6 +12,13 @@
 // never uploads the whole tissue's vertices to the GPU. Centers are derived
 // from the vertices already in hand rather than fetched from cells/obs
 // (x_centroid/y_centroid) — same information, no extra server trip.
+//
+// Filled builds also carry triangle indices, triangulated here once per cell
+// and resolution level and cached: deck.gl, handed `indices`, skips its own
+// tessellation, which otherwise re-runs earcut over every cell on the main
+// thread for each rebuild.
+
+import { earcut } from '@math.gl/polygon';
 
 export interface Grid {
   minX: number;
@@ -33,7 +40,17 @@ export interface GeomCache {
   centerY: Float32Array;
   cellSizeWorld: number; // mean polygon bbox extent, in world units
   grid: Grid;
+  tris: Map<number, TriCache>; // keyed by vertex floats per polygon (the level)
 }
+
+// One level's triangulations, filled in as cells are first built at it.
+export interface TriCache {
+  stride: number; // room per cell: (vertices - 2) * 3 indices
+  count: Uint16Array; // indices stored per cell; TRI_UNSET until triangulated
+  data: Uint8Array | Uint16Array; // cell-local vertex indices, `stride` per cell
+}
+
+export const TRI_UNSET = 0xffff;
 
 export interface GroupsCache {
   keys: string[];
@@ -50,6 +67,7 @@ export interface PolygonsGroupResult {
   // coloring/tooltips must go through this mapping.
   cellIndices: Uint32Array;
   length: number;
+  indices?: Uint32Array; // triangle vertex indices into positions, when triangulated
 }
 
 // Per-cell polygon bbox centers + the mean bbox extent (used by the caller to
@@ -204,6 +222,7 @@ export const initGeometry = (
     centerY,
     cellSizeWorld,
     grid: buildGrid(centerX, centerY, nCells),
+    tris: new Map(),
   };
 };
 
@@ -214,7 +233,54 @@ export const geomBytes = (g: GeomCache): number =>
   g.centerX.byteLength +
   g.centerY.byteLength +
   g.grid.binStart.byteLength +
-  g.grid.order.byteLength;
+  g.grid.order.byteLength +
+  [...g.tris.values()].reduce((n, t) => n + t.count.byteLength + t.data.byteLength, 0);
+
+const triCacheFor = (cache: GeomCache, nVerts: number): TriCache => {
+  let t = cache.tris.get(nVerts);
+  if (!t) {
+    const verts = nVerts / 2;
+    const stride = Math.max(0, (verts - 2) * 3);
+    const size = cache.nCells * stride;
+    t = {
+      stride,
+      count: new Uint16Array(cache.nCells).fill(TRI_UNSET),
+      data: verts <= 256 ? new Uint8Array(size) : new Uint16Array(size),
+    };
+    cache.tris.set(nVerts, t);
+  }
+  return t;
+};
+
+// Triangulates `cell` at this level unless it already is. `scratch` holds
+// nVerts floats; the polygon is written exactly as buildBinary writes it, so
+// the indices match the positions deck.gl draws.
+const ensureTris = (
+  cache: GeomCache,
+  t: TriCache,
+  cell: number,
+  nVerts: number,
+  step: number,
+  scratch: Float32Array,
+) => {
+  if (t.count[cell] !== TRI_UNSET) return;
+  writePolygon(
+    cache.polygonCoords,
+    cell * cache.polygonOffset,
+    cache.polygonOffset,
+    scratch,
+    0,
+    nVerts,
+    step,
+  );
+  const tri = earcut(scratch, undefined, 2);
+  // A simple ring of n vertices has n - 2 triangles; a self-intersecting one
+  // can't exceed that either, but never write past the cell's slot.
+  const n = Math.min(tri.length - (tri.length % 3), t.stride);
+  const base = cell * t.stride;
+  for (let i = 0; i < n; i++) t.data[base + i] = tri[i];
+  t.count[cell] = n;
+};
 
 // Drops least-recently-used geometries (Map insertion order, oldest first) until
 // the cache fits `budgetBytes`. `keep` (the active geometry) is never dropped, so
@@ -301,6 +367,7 @@ export const buildBinary = (
   groups: GroupsCache,
   resolutionLevel: [number, number],
   viewBounds: [number, number, number, number] | null,
+  triangulate = false,
 ): {
   result: Record<string, PolygonsGroupResult>;
   transferList: ArrayBuffer[];
@@ -319,10 +386,18 @@ export const buildBinary = (
 
   // Two passes so each group's buffers are allocated exactly once.
   const counts = new Uint32Array(nGroups);
+  const indexCounts = new Uint32Array(nGroups);
+  const tris = triangulate ? triCacheFor(cache, nVerts) : null;
+  const scratch = tris ? new Float32Array(nVerts) : null;
   for (let t = 0; t < nCandidates; t++) {
     const cell = candidates ? candidates[t] : t;
     const ord = cellGroup ? cellGroup[cell] : 0;
-    if (ord >= 0) counts[ord]++;
+    if (ord < 0) continue;
+    counts[ord]++;
+    if (tris) {
+      ensureTris(cache, tris, cell, nVerts, step, scratch as Float32Array);
+      indexCounts[ord] += tris.count[cell];
+    }
   }
 
   const result: Record<string, PolygonsGroupResult> = {};
@@ -339,8 +414,10 @@ export const buildBinary = (
       startIndices,
       cellIndices: new Uint32Array(n),
       length: n,
+      ...(tris ? { indices: new Uint32Array(indexCounts[ord]) } : {}),
     };
   }
+  const indexFilled = new Uint32Array(nGroups);
 
   for (let t = 0; t < nCandidates; t++) {
     const cell = candidates ? candidates[t] : t;
@@ -359,6 +436,15 @@ export const buildBinary = (
       nVerts,
       step,
     );
+    if (tris) {
+      const out = bucket.indices as Uint32Array;
+      const vertexStart = slotIndex * vertexCountPerPoly;
+      const base = cell * tris.stride;
+      const m = tris.count[cell];
+      let o = indexFilled[ord];
+      for (let i = 0; i < m; i++) out[o++] = tris.data[base + i] + vertexStart;
+      indexFilled[ord] = o;
+    }
   }
 
   for (const key in result) {
@@ -366,6 +452,8 @@ export const buildBinary = (
     transferList.push(result[key].positions.buffer as ArrayBuffer);
     transferList.push(result[key].startIndices.buffer as ArrayBuffer);
     transferList.push(result[key].cellIndices.buffer as ArrayBuffer);
+    const { indices } = result[key];
+    if (indices) transferList.push(indices.buffer as ArrayBuffer);
   }
 
   return { result, transferList };

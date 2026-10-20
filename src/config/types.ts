@@ -191,6 +191,8 @@ export type binaryPolygonDataType = {
     // per-cell coloring/tooltips must go through this mapping.
     cellIndices: Uint32Array;
     length: number;
+    // Triangle vertex indices, present when built for a filled layer.
+    indices?: Uint32Array;
   };
 };
 

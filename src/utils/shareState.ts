@@ -458,6 +458,7 @@ export interface TranscriptsShareValue {
   paired?: [string, string]; // only when viewType === 'paired'
   focused?: string; // gene shown as the single-gene heatmap
   pointSize?: number;
+  pointOpacity?: number;
   maxPoints?: number;
   qScore?: number; // transcript quality-score threshold
   heatmapOpacity?: number;
@@ -494,6 +495,8 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
   if (typeof focused === 'string') out.focused = focused;
   const pointSize = asFiniteNumber(value.pointSize);
   if (pointSize !== undefined) out.pointSize = pointSize;
+  const pointOpacity = asFiniteNumber(value.pointOpacity);
+  if (pointOpacity !== undefined) out.pointOpacity = pointOpacity;
   const maxPoints = asFiniteNumber(value.maxPoints);
   if (maxPoints !== undefined) out.maxPoints = maxPoints;
   const qScore = asFiniteNumber(value.qScore);

@@ -48,6 +48,16 @@ type HlodLayerData = {
   attributes: { getPosition: { value: Float32Array; size: number } };
 };
 const hlodDataCache = new WeakMap<Float32Array, HlodLayerData>();
+// Same for the per-gene paths, whose accessors read positions by index.
+const legacyDataCache = new WeakMap<ArrayLike<number>, { length: number }>();
+const legacyLayerData = (positions: ArrayLike<number>, length: number) => {
+  let d = legacyDataCache.get(positions);
+  if (!d || d.length !== length) {
+    d = { length };
+    legacyDataCache.set(positions, d);
+  }
+  return d;
+};
 const hlodLayerData = (positions: Float32Array): HlodLayerData => {
   let data = hlodDataCache.get(positions);
   if (!data) {
@@ -213,6 +223,7 @@ export const useTranscriptsLayer = (
     [],
   );
   const [pointSize, setPointSize] = usePerDatasetState<number>(selectedDatasetUUID, 1);
+  const [pointOpacity, setPointOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.75);
   const [maxPoints, setMaxPoints] = usePerDatasetState<number>(selectedDatasetUUID, 100000);
   const [viewType, setViewType] = usePerDatasetState<string>(selectedDatasetUUID, 'points');
   const [heatmapOpacity, setHeatmapOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.8);
@@ -506,6 +517,8 @@ export const useTranscriptsLayer = (
 
     if (parsedTranscriptsShare.pointSize !== undefined)
       setPointSize(parsedTranscriptsShare.pointSize);
+    if (parsedTranscriptsShare.pointOpacity !== undefined)
+      setPointOpacity(parsedTranscriptsShare.pointOpacity);
     if (parsedTranscriptsShare.maxPoints !== undefined)
       setMaxPoints(parsedTranscriptsShare.maxPoints);
     if (parsedTranscriptsShare.qScore !== undefined)
@@ -543,6 +556,7 @@ export const useTranscriptsLayer = (
     setPairedTranscripts,
     setFocusedTranscript,
     setPointSize,
+    setPointOpacity,
     setMaxPoints,
     setQScoreThreshold,
     setHeatmapOpacity,
@@ -560,6 +574,7 @@ export const useTranscriptsLayer = (
       genes: string[];
       viewType: string;
       pointSize: number;
+      pointOpacity: number;
       maxPoints: number;
       qScore: number;
       heatmapOpacity: number;
@@ -574,6 +589,7 @@ export const useTranscriptsLayer = (
       genes: selection.map((s) => s.label),
       viewType,
       pointSize,
+      pointOpacity,
       maxPoints,
       qScore: qScoreThreshold,
       heatmapOpacity,
@@ -592,6 +608,7 @@ export const useTranscriptsLayer = (
     selection,
     viewType,
     pointSize,
+    pointOpacity,
     maxPoints,
     qScoreThreshold,
     heatmapOpacity,
@@ -995,6 +1012,7 @@ export const useTranscriptsLayer = (
             id: `transcripts-${gene}-L${level}`,
             data: hlodLayerData(positions),
             visible: visible && shown,
+            opacity: pointOpacity,
             modelMatrix,
             getFillColor: color as [number, number, number],
             radiusUnits: 'common',
@@ -1024,8 +1042,9 @@ export const useTranscriptsLayer = (
 
           return new ScatterplotLayer({
             id: `scatterplot-${name}`,
-            data: { length: pointCount },
+            data: legacyLayerData(transcriptPositions, pointCount),
             visible: visible,
+            opacity: pointOpacity,
             getPosition: (_: any, { index }: { index: number }) => [
               transcriptPositions[index * 2],
               transcriptPositions[index * 2 + 1],
@@ -1055,6 +1074,7 @@ export const useTranscriptsLayer = (
     heatmapGridSize,
     heatmapOpacity,
     pointSize,
+    pointOpacity,
     colorMap,
     focusedTranscript,
     pairedTranscripts,
@@ -1135,6 +1155,8 @@ export const useTranscriptsLayer = (
       setHeatmapGridSize={setHeatmapGridSize}
       pointSize={pointSize}
       setPointSize={setPointSize}
+      pointOpacity={pointOpacity}
+      setPointOpacity={setPointOpacity}
       maxPoints={maxPoints}
       setMaxPoints={setMaxPoints}
       heatmapCountRange={heatmapCountRange}

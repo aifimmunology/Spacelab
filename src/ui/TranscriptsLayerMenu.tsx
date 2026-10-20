@@ -45,6 +45,8 @@ interface ViewTranscriptsAsToggleProps {
   setHeatmapGridSize?: React.Dispatch<React.SetStateAction<number>>;
   transcriptPointSize?: number;
   setTranscriptPointSize?: React.Dispatch<React.SetStateAction<number>>;
+  transcriptPointOpacity?: number;
+  setTranscriptPointOpacity?: React.Dispatch<React.SetStateAction<number>>;
   maxPointsPerTranscript: number;
   setMaxPointsPerTranscript: React.Dispatch<React.SetStateAction<number>>;
   transcriptHeatmapCountRange: [number, number];
@@ -246,6 +248,8 @@ function ViewTranscriptsAsToggle({
   setHeatmapGridSize = () => {},
   transcriptPointSize = 2,
   setTranscriptPointSize = () => {},
+  transcriptPointOpacity = 0.75,
+  setTranscriptPointOpacity = () => {},
   maxPointsPerTranscript,
   setMaxPointsPerTranscript,
   transcriptsMenuAlignment = 'points',
@@ -267,6 +271,13 @@ function ViewTranscriptsAsToggle({
       setTranscriptPointSize(Array.isArray(newValue) ? newValue[0] : newValue);
     },
     [setTranscriptPointSize],
+  );
+
+  const handlePointOpacityChange = React.useCallback(
+    (_event: Event, newValue: number | number[]) => {
+      setTranscriptPointOpacity(Array.isArray(newValue) ? newValue[0] : newValue);
+    },
+    [setTranscriptPointOpacity],
   );
 
   const handleMaxPointsPerTranscript = React.useCallback(
@@ -299,10 +310,8 @@ function ViewTranscriptsAsToggle({
   return (
     <Box>
       {!viewportStreaming && (
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-            Transcript Q-score threshold
-          </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
+          <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Q-score threshold</Typography>
           <TextField
             type="number"
             label=""
@@ -315,13 +324,11 @@ function ViewTranscriptsAsToggle({
       )}
 
       {transcriptsMenuAlignment === 'points' ? (
-        <Box
-          // As the first row (no Q-score field above), leave room for the
-          // slider's value label, which the scrolling settings panel would clip.
-          sx={{ mt: 2, pt: viewportStreaming ? 2 : 0, justifyContent: 'space-between' }}
-        >
+        <>
           <Box
-            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}
+            // As the first row (no Q-score field above), leave room for the
+            // slider's value label, which the scrolling settings panel would clip.
+            sx={{ display: 'flex', alignItems: 'center', mt: 2, pt: viewportStreaming ? 2 : 0 }}
           >
             <Tooltip
               title={
@@ -332,8 +339,8 @@ function ViewTranscriptsAsToggle({
               placement="top"
               arrow
             >
-              <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-                {viewportStreaming ? 'Max points on screen' : 'Max points per transcript'}
+              <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                {viewportStreaming ? 'Max points on screen' : 'Max points per gene'}
               </Typography>
             </Tooltip>
             <Slider
@@ -344,15 +351,11 @@ function ViewTranscriptsAsToggle({
               step={10000}
               min={10000}
               max={1000000}
-              sx={{ width: '100%' }}
+              sx={{ flexGrow: 1 }}
             />
           </Box>
-          <Box
-            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}
-          >
-            <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-              Transcript Point Size
-            </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+            <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Point size</Typography>
             <Slider
               value={transcriptPointSize}
               onChange={handlePointSizeChange}
@@ -361,55 +364,59 @@ function ViewTranscriptsAsToggle({
               step={0.1}
               min={0.1}
               max={5}
-              sx={{ width: '100%' }}
+              sx={{ flexGrow: 1 }}
             />
           </Box>
-        </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+            <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Opacity</Typography>
+            <Slider
+              value={transcriptPointOpacity}
+              onChange={handlePointOpacityChange}
+              aria-label="Transcript point opacity"
+              valueLabelDisplay="auto"
+              valueLabelFormat={formatOpacityValue}
+              step={0.05}
+              min={0.05}
+              max={1}
+              sx={{ flexGrow: 1 }}
+            />
+          </Box>
+        </>
       ) : (
-        <Box sx={{ mt: 2, width: 300, mb: 1 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb: 1 }}>
-            <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-              Heatmap Opacity
-            </Typography>
+        <>
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+            <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Opacity</Typography>
             <Slider
               value={heatmapOpacity}
               onChange={handleOpacityChange}
+              aria-label="Heatmap opacity"
               min={0.1}
               max={1}
               step={0.1}
               valueLabelDisplay="auto"
               valueLabelFormat={formatOpacityValue}
-              sx={{ width: '100%' }}
+              sx={{ flexGrow: 1 }}
             />
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb: 1 }}>
-            <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-              Heatmap bin size ({transcriptsMenuAlignment === 'paired' ? 'μm' : 'pixels'})
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+            <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+              Bin size ({transcriptsMenuAlignment === 'paired' ? 'μm' : 'pixels'})
             </Typography>
             <Slider
               value={heatmapGridSize}
               onChangeCommitted={handleGridSizeChange}
+              aria-label="Heatmap bin size"
               min={10}
               max={100}
               step={5}
               valueLabelDisplay="auto"
-              sx={{ width: '100%' }}
+              sx={{ flexGrow: 1 }}
             />
           </Box>
 
           {transcriptsMenuAlignment === 'paired' && (
-            <Box
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                mt: 0,
-                width: '100%',
-              }}
-            >
-              <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-                Blended Heatmap Upper Bound
-              </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+              <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Blend upper bound</Typography>
               <Slider
                 value={blendedHeatmapUpperBound}
                 onChangeCommitted={handleBlendedHeatmapUpperBoundChange}
@@ -418,11 +425,11 @@ function ViewTranscriptsAsToggle({
                 step={1}
                 min={1}
                 max={100}
-                sx={{ width: '100%' }}
+                sx={{ flexGrow: 1 }}
               />
             </Box>
           )}
-        </Box>
+        </>
       )}
     </Box>
   );
@@ -1106,6 +1113,8 @@ interface TranscriptsLayerSettingsProps {
   setHeatmapGridSize: SetState<number>;
   pointSize: number;
   setPointSize: SetState<number>;
+  pointOpacity: number;
+  setPointOpacity: SetState<number>;
   maxPoints: number;
   setMaxPoints: SetState<number>;
   heatmapCountRange: [number, number];
@@ -1136,6 +1145,8 @@ export function TranscriptsLayerSettings({
   setHeatmapGridSize,
   pointSize,
   setPointSize,
+  pointOpacity,
+  setPointOpacity,
   maxPoints,
   setMaxPoints,
   heatmapCountRange,
@@ -1173,6 +1184,8 @@ export function TranscriptsLayerSettings({
         setHeatmapGridSize={setHeatmapGridSize}
         transcriptPointSize={pointSize}
         setTranscriptPointSize={setPointSize}
+        transcriptPointOpacity={pointOpacity}
+        setTranscriptPointOpacity={setPointOpacity}
         maxPointsPerTranscript={maxPoints}
         setMaxPointsPerTranscript={setMaxPoints}
         transcriptHeatmapCountRange={heatmapCountRange}

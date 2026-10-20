@@ -111,6 +111,28 @@ describe('GeneScheduler', () => {
     if (s.bytes > 200_000) expect(outside).toHaveLength(0);
   });
 
+  it('evicts down to a lowered budget right away, without a view change', async () => {
+    const { s, gene } = setup({ Pmax: 60_000 });
+    await s.start();
+    for (const [cx, cy] of [
+      [100, 100],
+      [500, 100],
+      [900, 100],
+      [900, 500],
+    ]) {
+      await loadAll(s, box(cx, cy, 50));
+    }
+    const full = s.bytes;
+    expect(full).toBeGreaterThan(100_000);
+    s.setBudget(50_000);
+    expect(s.bytes).toBeLessThan(full);
+    const keep = expand(box(900, 500, 50), 2);
+    const outside = [...s.loaded].flatMap(([d, m]) =>
+      [...m.keys()].filter((c) => !intersects(cellBox(c, d + gene.index.g, gene.extent), keep)),
+    );
+    if (s.bytes > 50_000) expect(outside).toHaveLength(0);
+  });
+
   it('fires levelChanged once per arrival', async () => {
     const { s, store, changes } = setup({ Pmax: 60_000, maxInflight: 100 });
     await s.start();

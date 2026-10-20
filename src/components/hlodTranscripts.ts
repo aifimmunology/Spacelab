@@ -19,6 +19,8 @@ import { invert } from '../spatialdata/transforms';
 import type { Affine2D } from '../utils/affine';
 
 const PARKED_GENES = 3;
+// Cached cells across every active and parked gene, split evenly between them.
+const CACHE_BYTES = 256 * 1024 * 1024;
 // Xenium's non-gene codewords; the store keeps them, the gene picker doesn't.
 const CONTROL_PREFIXES = ['negcontrol', 'unassignedcodeword', 'deprecatedcodeword', 'intergenic'];
 
@@ -166,6 +168,11 @@ export const useHlodTranscripts = (
 
   const perGenePmax = Math.max(1, Math.floor(maxPoints / Math.max(1, selection.length)));
 
+  const rebalance = useCallback(() => {
+    const budget = Math.floor(CACHE_BYTES / Math.max(1, active.current.size + parked.current.size));
+    for (const s of [...active.current.values(), ...parked.current.values()]) s.setBudget(budget);
+  }, []);
+
   // Start, resume or park schedulers to match the selection.
   useEffect(() => {
     if (!store) return;
@@ -200,6 +207,7 @@ export const useHlodTranscripts = (
           if (storeRef.current !== store || !wanted.current.has(gene)) return;
           const s = new GeneScheduler(store, index, store.extent, { Pmax: perGenePmax }, bump);
           active.current.set(gene, s);
+          rebalance();
           if (lastBox.current) s.update(lastBox.current);
           s.start().catch((err) => console.warn(`hlod: level 0 of ${gene} failed`, err));
         })
@@ -208,8 +216,9 @@ export const useHlodTranscripts = (
           if (storeRef.current === store) opening.current.delete(gene);
         });
     }
+    rebalance();
     bump();
-  }, [store, selection, geneId, perGenePmax, bump]);
+  }, [store, selection, geneId, perGenePmax, bump, rebalance]);
 
   useEffect(() => {
     for (const s of active.current.values()) s.setPmax(perGenePmax);

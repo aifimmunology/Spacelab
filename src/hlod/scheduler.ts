@@ -110,6 +110,15 @@ export class GeneScheduler {
     if (this.view) this.update(this.view);
   }
 
+  // Cells within keepMargin of the view stay cached even over budget.
+  setBudget(bytes: number) {
+    if (bytes === this.opts.budgetBytes) return;
+    this.opts.budgetBytes = bytes;
+    if (!this.view) return;
+    const levels = this.evict(this.view);
+    if (levels.length) this.onChange({ levels, depthChanged: false });
+  }
+
   update(view: Box) {
     this.view = view;
     if (this.timer) clearTimeout(this.timer);

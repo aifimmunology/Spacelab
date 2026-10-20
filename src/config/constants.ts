@@ -30,6 +30,11 @@ export const HLOD_TRANSCRIPTS_ENABLED =
   typeof window === 'undefined' ||
   new URLSearchParams(window.location.search).get('hlod') !== 'off';
 
+// Decoded image tiles kept for panning back, per image layer; each tile is held
+// once in JS and again as GPU textures. deck.gl's default (5x the visible tiles,
+// no byte cap) reached several hundred MB on 4-channel 1024px tiles.
+export const IMAGE_TILE_CACHE_BYTES = 256 * 1024 * 1024;
+
 export const IMAGE_URL = 'http://localhost:8000/LuCa-7color_Scan.ome.tif';
 export const H5AD_PATH = 'xenium_TIS02790-001_adata_scvi_cellcharter.h5ad';
 

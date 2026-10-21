@@ -1192,6 +1192,9 @@ export const useTranscriptsLayer = (
     isLoading: namesLoading || dataLoading,
     // Pan/zoom end: fetch for the settled view now instead of after the debounce.
     flushViewport: hlodTranscripts.flush,
+    // Set for a Hilbert LOD store, whose drawn points are a sample: the lasso reads
+    // its region's transcripts from the store instead.
+    loadTranscriptsInBox: usesHlod ? hlodTranscripts.loadRegion : undefined,
     pairedTranscripts,
     shareSlice,
     // Expression overlay, consumed by App → useCellsLayer to color the cell

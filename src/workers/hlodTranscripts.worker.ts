@@ -13,9 +13,14 @@
 //           -> DENSITY_DONE { requestId, gene, polygons, counts }
 //           Every point of the gene binned on a grid over the store's extent,
 //           which all genes share, so Paired mode can walk two in lockstep.
+//   REGION  { requestId, gene, box }   box: [minX, minY, maxX, maxY] in world space
+//           -> REGION_DONE { requestId, gene, positions }   world space
+//           Every point of the gene inside the box, from every level, reading only
+//           the index cells the box overlaps (the lasso's counts and heatmap).
 //   any failure -> ERROR { requestId, payload }
 
 import { blendedHeatmapFromCounts, binPoints, densityGrid } from '../spatialdata/densityGrid';
+import { readRegion } from '../hlod/region';
 import { HlodStore } from '../hlod/store';
 import { type Affine2D, transformFlatInPlace } from '../utils/affine';
 import { unitScale } from '../spatialdata/transforms';
@@ -60,6 +65,15 @@ ctx.onmessage = async (e: MessageEvent) => {
           positions,
           total: end - start,
         },
+        [positions.buffer],
+      );
+      return;
+    }
+
+    if (msg.type === 'REGION') {
+      const positions = await readRegion(store, msg.gene, msg.box, toWorld);
+      ctx.postMessage(
+        { type: 'REGION_DONE', requestId: msg.requestId, gene: msg.gene, positions },
         [positions.buffer],
       );
       return;

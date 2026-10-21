@@ -259,6 +259,18 @@ export const useHlodTranscripts = (
     [geneId, ask],
   );
 
+  // Every transcript of `gene` inside a world-space box, read from the store
+  // (the drawn points are only a sample of it).
+  const loadRegion = useCallback(
+    async (gene: string, box: Box): Promise<Float32Array> => {
+      const id = geneId.get(gene);
+      if (id === undefined) throw new Error(`${gene} is not in the transcript store`);
+      const r = await ask({ type: 'REGION', gene: id, box });
+      return r.positions as Float32Array;
+    },
+    [geneId, ask],
+  );
+
   // `version` is the change signal: the schedulers mutate in place.
   const levels = useMemo<HlodLevel[]>(() => {
     void version;
@@ -320,6 +332,7 @@ export const useHlodTranscripts = (
     levels,
     transcriptsData,
     loadPairedDensity,
+    loadRegion,
     flush,
   };
 };

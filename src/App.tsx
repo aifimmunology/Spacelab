@@ -480,6 +480,7 @@ const App: React.FC = () => {
     expressionRange,
     exitCountsMode,
     flushViewport: flushTranscripts,
+    loadTranscriptsInBox,
   } = useTranscriptsLayer(
     dataVisibility.transcripts,
     loadingUUID,
@@ -539,6 +540,7 @@ const App: React.FC = () => {
     transcriptSelection,
     transcriptsData,
     transcriptColors,
+    loadTranscriptsInBox,
   });
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a

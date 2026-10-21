@@ -51,10 +51,30 @@ interface UseLassoToolArgs {
   transcriptSelection: TranscriptsDropdownSelectionType;
   transcriptsData: TranscriptsData;
   transcriptColors: Record<string, number[]>;
+  // Set when the transcripts come from a Hilbert LOD store, whose drawn points are
+  // only a sample: every transcript of a gene inside a world-space box.
+  loadTranscriptsInBox?: (
+    gene: string,
+    box: [number, number, number, number],
+  ) => Promise<Float32Array>;
 }
 
 type RGB = [number, number, number];
 const FALLBACK_COLOR: RGB = [128, 128, 128];
+const ringBounds = (ring: number[]): [number, number, number, number] => {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let k = 0; k + 1 < ring.length; k += 2) {
+    minX = Math.min(minX, ring[k]);
+    maxX = Math.max(maxX, ring[k]);
+    minY = Math.min(minY, ring[k + 1]);
+    maxY = Math.max(maxY, ring[k + 1]);
+  }
+  return [minX, minY, maxX, maxY];
+};
+
 const toRgb = (c: number[] | undefined): RGB =>
   c && c.length >= 3 ? [c[0], c[1], c[2]] : FALLBACK_COLOR;
 
@@ -81,6 +101,7 @@ export const useLassoTool = ({
   transcriptSelection,
   transcriptsData,
   transcriptColors,
+  loadTranscriptsInBox,
 }: UseLassoToolArgs) => {
   const [drawing, setDrawing] = useState(false);
   const [selection, setSelection] = useState<LassoSelection | null>(null);
@@ -175,6 +196,56 @@ export const useLassoTool = ({
 
   const resolved = selection?.indices ?? null;
   const ring = selection?.ring ?? null;
+
+  // With a Hilbert LOD store, each selected gene's transcripts inside the lasso's
+  // bounding box are read from the store once per lasso, and the charts below use
+  // them in place of the drawn points. A gene still loading has no entry.
+  const [regionPoints, setRegionPoints] = useState<{
+    ring: number[];
+    genes: Record<string, Float32Array>;
+  } | null>(null);
+  const regionRequestedRef = useRef<{
+    ring: number[] | null;
+    load: unknown;
+    genes: Set<string>;
+  }>({ ring: null, load: null, genes: new Set() });
+  useEffect(() => {
+    if (!loadTranscriptsInBox || !ring || ring.length < 6) return;
+    if (
+      regionRequestedRef.current.ring !== ring ||
+      regionRequestedRef.current.load !== loadTranscriptsInBox
+    ) {
+      regionRequestedRef.current = { ring, load: loadTranscriptsInBox, genes: new Set() };
+      setRegionPoints({ ring, genes: {} });
+    }
+    const requested = regionRequestedRef.current.genes;
+    const box = ringBounds(ring);
+    for (const { label } of transcriptSelection) {
+      if (requested.has(label)) continue;
+      requested.add(label);
+      loadTranscriptsInBox(label, box)
+        .then((positions) =>
+          setRegionPoints((prev) =>
+            prev?.ring === ring ? { ring, genes: { ...prev.genes, [label]: positions } } : prev,
+          ),
+        )
+        .catch((err) => {
+          console.warn(`lasso: transcripts of ${label} failed`, err);
+          requested.delete(label);
+        });
+    }
+  }, [loadTranscriptsInBox, ring, transcriptSelection]);
+
+  const lassoTranscriptsData = useMemo<TranscriptsData>(() => {
+    if (!loadTranscriptsInBox) return transcriptsData;
+    const genes = regionPoints && regionPoints.ring === ring ? regionPoints.genes : {};
+    const out: TranscriptsData = {};
+    for (const [label, info] of Object.entries(transcriptsData)) {
+      const positions = genes[label];
+      if (positions) out[label] = { ...info, transcriptPositions: positions, isDownsampled: false };
+    }
+    return out;
+  }, [loadTranscriptsInBox, transcriptsData, regionPoints, ring]);
 
   // Cell types inside the lasso. Categorical annotations only: continuous ones
   // have no categories to count.
@@ -280,7 +351,7 @@ export const useLassoTool = ({
     let anyEstimated = false;
     const bars: LassoBar[] = transcriptSelection.map(({ label }) => {
       const color = toRgb(transcriptColors[label]);
-      const info = transcriptsData[label];
+      const info = lassoTranscriptsData[label];
       if (!info) return { key: label, label, count: 0, color, loading: true };
       const positions = info.transcriptPositions;
       let hit = cache.get(label);
@@ -309,7 +380,7 @@ export const useLassoTool = ({
     resolved,
     ring,
     transcriptSelection,
-    transcriptsData,
+    lassoTranscriptsData,
     transcriptColors,
   ]);
 
@@ -327,7 +398,7 @@ export const useLassoTool = ({
       ? expressionGeneChoice
       : (geneLabels[0] ?? null);
   const expressionActive = open && tab === 'expression' && transcriptsAvailable;
-  const geneInfo = expressionGene ? transcriptsData[expressionGene] : undefined;
+  const geneInfo = expressionGene ? lassoTranscriptsData[expressionGene] : undefined;
 
   const density = useMemo(() => {
     if (!expressionActive || !geneInfo || !ring || !resolved || resolved.length === 0) return null;

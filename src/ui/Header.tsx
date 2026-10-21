@@ -25,6 +25,11 @@ import { HEADER_HEIGHT, ICON_WIDTH, ICON_HEIGHT, ALLEN_COLORS } from '../config/
 import InfoDrawer from './Drawer';
 import ShareLinkDialog from './ShareLinkDialog';
 
+// Dark mode keeps what MUI used to paint here (black plus its 9% white elevation
+// overlay = rgb(23, 23, 23)). Light mode is a step lighter: white text and icons
+// still sit at ~14:1 against it, so nothing on the header needs to change colour.
+const HEADER_BACKGROUND = { dark: '#171717', light: '#2a2a2a' } as const;
+
 interface HeaderBarProps {
   theme: any;
   mode: 'light' | 'dark';
@@ -188,11 +193,15 @@ export default function HeaderBar({
       position="static"
       sx={{
         height: HEADER_HEIGHT,
-        backgroundColor: '#000000',
+        // Pinned per mode, with MUI's dark-mode elevation overlay switched off so
+        // the colour is exactly what is set here (light mode has no overlay and
+        // would otherwise come out pure black).
+        backgroundColor: HEADER_BACKGROUND[mode],
+        backgroundImage: 'none',
         justifyContent: 'center',
-        // The header is always dark (black bg), so use a light divider for the
-        // thin outline — matches the sidebar's divider rule and stays visible in
-        // both light and dark mode. (theme.palette.header was undefined → no border.)
+        // The header is always dark, so use a light divider for the thin outline —
+        // matches the sidebar's divider rule and stays visible in both light and
+        // dark mode. (theme.palette.header was undefined → no border.)
         borderBottom: '1px solid rgba(255, 255, 255, 0.12)',
       }}
     >
@@ -443,7 +452,7 @@ export default function HeaderBar({
           )}
 
           {isTissueSelected && onResetViewport && (
-            <Tooltip enterDelay={250} title="Reset view to full tissue" arrow>
+            <Tooltip title="Reset view to full tissue" arrow>
               <IconButton
                 onClick={onResetViewport}
                 aria-label="Reset view to full tissue"
@@ -456,7 +465,7 @@ export default function HeaderBar({
 
           {/* Hide UI (clean view) */}
           {isTissueSelected && onHideUI && (
-            <Tooltip enterDelay={250} title="Hide interface" arrow>
+            <Tooltip title="Hide interface" arrow>
               <IconButton onClick={onHideUI} aria-label="Hide interface" sx={{ color: 'white' }}>
                 <Icon icon="material-symbols-light:fullscreen-rounded" height={ICON_HEIGHT} />
               </IconButton>
@@ -465,7 +474,7 @@ export default function HeaderBar({
 
           {/* Connect a data source (switch/reconnect a bucket) */}
           {onConnectDataSource && (
-            <Tooltip enterDelay={250} title="Connect a data source" arrow>
+            <Tooltip title="Connect a data source" arrow>
               <IconButton
                 onClick={onConnectDataSource}
                 aria-label="Connect a data source"

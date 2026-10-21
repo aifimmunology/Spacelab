@@ -324,6 +324,19 @@ export const loadSpatialDataCellAnnotationColumn = async (
   return readDataFrameColumn(tableLocation(store, layout.tableName).resolve('obs'), key);
 };
 
+// Cell barcodes: the joined table's obs index, in table order — the order the
+// polygon worker indexes cells in. A store with no joined table has none.
+export const loadSpatialDataCellBarcodes = async (
+  rootUrl: string,
+  uuid: string,
+  elements?: SpatialDataElementNames,
+): Promise<string[]> => {
+  const store = await openSpatialDataStore(rootUrl, uuid, elements);
+  const layout = await resolveCellsLayout(store, elements);
+  if (!layout?.tableName) throw new Error('This SpatialData store has no cell table');
+  return readDataFrameIndex(tableLocation(store, layout.tableName).resolve('obs'));
+};
+
 // The cells' shapes element (where alternative segmentations sit) and its
 // transform to image pixels; null when the store has no cells layout.
 export const loadSpatialDataShapesSource = async (

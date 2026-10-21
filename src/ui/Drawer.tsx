@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Drawer, IconButton, Box, Typography, Link, Divider, Stack } from '@mui/material';
 import { Icon } from '@iconify/react';
 import { DOCS_URL, ICON_HEIGHT } from '../config/constants';
+import { frostedPaper } from './frostedPanel';
 
 type LayerSectionProps = {
   icon: string;
@@ -154,7 +155,16 @@ export default function InfoDrawer({
         <Icon icon="material-symbols-light:help-outline" height={ICON_HEIGHT} />
       </IconButton>
 
-      <Drawer anchor="right" open={open} onClose={toggleDrawer(false)}>
+      <Drawer
+        anchor="right"
+        open={open}
+        onClose={toggleDrawer(false)}
+        slotProps={{
+          // Same frosted look as the layer panels; dark mode's elevation overlay
+          // would otherwise tint it differently.
+          paper: { sx: (theme) => ({ ...frostedPaper(theme), backgroundImage: 'none' }) },
+        }}
+      >
         <Box
           sx={{
             width: { xs: 300, sm: 360 },

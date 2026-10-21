@@ -546,7 +546,12 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
     try:
         z_out = zarr.open(out_zarr_path, mode='a')
         z_out.attrs.update(z_cells.attrs)
-        
+
+        # The line above copied the SOURCE run's number_cells, but cells without a
+        # label were dropped above (indices_to_drop), so it overshoots the cells
+        # actually written. The app and the fixture contract expect it to equal the
+        # obs rows / polygon count.
+        z_out.attrs['number_cells'] = int(adata.n_obs)
         z_out.attrs['polygon_offset'] = polygon_offset
         z_out.attrs['obs_groups'] = adata.obs.columns.tolist()
         z_out.attrs['n_unique_obs'] = n_unique_obs

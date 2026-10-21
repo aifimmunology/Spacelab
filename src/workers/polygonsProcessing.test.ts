@@ -8,6 +8,8 @@ import {
   queryGrid,
   geomBytes,
   evictGeometries,
+  pointInRing,
+  selectCellsInRing,
   type GeomCache,
 } from './polygonsProcessing';
 
@@ -314,5 +316,88 @@ describe('evictGeometries', () => {
     const dropped = evictGeometries(cache, 'active', geomBytes(cache.get('active')!));
     expect(dropped).toEqual(['b', 'c']);
     expect([...cache.keys()]).toEqual(['active']);
+  });
+});
+
+describe('pointInRing', () => {
+  const square = [0, 0, 10, 0, 10, 10, 0, 10];
+
+  it('separates inside from outside', () => {
+    expect(pointInRing(5, 5, square)).toBe(true);
+    expect(pointInRing(11, 5, square)).toBe(false);
+    expect(pointInRing(5, -1, square)).toBe(false);
+  });
+
+  it('gives the same answer whether or not the ring repeats its first vertex', () => {
+    const closed = [...square, 0, 0];
+    expect(pointInRing(5, 5, closed)).toBe(true);
+    expect(pointInRing(15, 5, closed)).toBe(false);
+  });
+
+  it('treats the notch of a concave lasso as outside', () => {
+    // A "C" opening to the right: the notch spans x 4..10, y 4..6.
+    const c = [0, 0, 10, 0, 10, 4, 4, 4, 4, 6, 10, 6, 10, 10, 0, 10];
+    expect(pointInRing(2, 5, c)).toBe(true); // spine
+    expect(pointInRing(7, 5, c)).toBe(false); // notch
+    expect(pointInRing(7, 2, c)).toBe(true); // lower arm
+  });
+});
+
+describe('selectCellsInRing', () => {
+  // A 20 x 20 lattice of cells, 10 world units apart, cell id = row * 20 + col.
+  const stride = 8;
+  const lattice = () => {
+    const coords = new Float32Array(400 * stride);
+    for (let r = 0; r < 20; r++) {
+      for (let c = 0; c < 20; c++) {
+        coords.set(squareAt(c * 10, r * 10), (r * 20 + c) * stride);
+      }
+    }
+    return initGeometry('lattice', coords, stride);
+  };
+
+  it('returns the cells whose center is inside, in ascending index order', () => {
+    // Centers at x, y in {20, 30} -> cells 2*20+2, 2*20+3, 3*20+2, 3*20+3.
+    const ring = [15, 15, 35, 15, 35, 35, 15, 35];
+    expect(Array.from(selectCellsInRing(lattice(), ring))).toEqual([42, 43, 62, 63]);
+  });
+
+  it('is independent of the ring winding direction', () => {
+    const cw = [15, 15, 35, 15, 35, 35, 15, 35];
+    const ccw = [...cw].reverse().flatMap((_, i, a) => (i % 2 ? [] : [a[i + 1], a[i]]));
+    const g = lattice();
+    expect(Array.from(selectCellsInRing(g, ccw))).toEqual(Array.from(selectCellsInRing(g, cw)));
+  });
+
+  it('matches a brute-force scan of every center', () => {
+    const g = lattice();
+    // An irregular, concave lasso that straddles several grid bins.
+    const ring = [-5, 40, 60, -5, 110, 50, 70, 70, 120, 150, 40, 195, 30, 100];
+    const expected: number[] = [];
+    for (let i = 0; i < g.nCells; i++) {
+      if (pointInRing(g.centerX[i], g.centerY[i], ring)) expected.push(i);
+    }
+    expect(expected.length).toBeGreaterThan(0);
+    expect(Array.from(selectCellsInRing(g, ring))).toEqual(expected);
+  });
+
+  it('selects nothing for a region with no cells, a degenerate ring, or non-finite input', () => {
+    const g = lattice();
+    expect(selectCellsInRing(g, [500, 500, 600, 500, 600, 600, 500, 600]).length).toBe(0);
+    expect(selectCellsInRing(g, [0, 0, 10, 10]).length).toBe(0);
+    expect(selectCellsInRing(g, [0, 0, 10, 0, Number.NaN, 10]).length).toBe(0);
+  });
+
+  it('skips a cell with no finite vertex instead of selecting it', () => {
+    const coords = new Float32Array(2 * stride);
+    coords.set(squareAt(5, 5), 0);
+    coords.fill(Number.NaN, stride);
+    const g = initGeometry('nan', coords, stride);
+    expect(Array.from(selectCellsInRing(g, [0, 0, 10, 0, 10, 10, 0, 10]))).toEqual([0]);
+  });
+
+  it('returns a tight buffer, safe to transfer', () => {
+    const hits = selectCellsInRing(lattice(), [15, 15, 35, 15, 35, 35, 15, 35]);
+    expect(hits.buffer.byteLength).toBe(hits.byteLength);
   });
 });

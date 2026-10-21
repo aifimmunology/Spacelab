@@ -12,11 +12,17 @@ import type { Deck } from '@deck.gl/core';
 
 // local imports
 import type { ActiveSelectionType, DataSource, TissueSet } from './config/types';
-import { useDatssetInfo } from './components/dataLoaders';
-import { resolveDataSourceType, useSpatialDataDatasetInfo } from './components/spatialDataLoaders';
+import { loadCellBarcodes, useDatssetInfo } from './components/dataLoaders';
+import {
+  loadSpatialDataCellBarcodes,
+  resolveDataSourceType,
+  useSpatialDataDatasetInfo,
+} from './components/spatialDataLoaders';
 import { useTranscriptsLayer } from './components/TranscriptsLayer';
 import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';
+import { useLassoTool } from './components/LassoTool';
+import LassoOverlay from './components/LassoOverlay';
 import { ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, LARGE_IMAGE_TILE_PX } from './config/constants';
 import HeaderBar from './ui/Header';
 import TissueLoadingScreen from './ui/TissueLoadingScreen';
@@ -158,9 +164,10 @@ const App: React.FC = () => {
           button: { textTransform: 'none', fontWeight: 600 },
         },
         components: {
-          // A single consistent tooltip delay app-wide (was repeated inline everywhere).
+          // One tooltip delay app-wide. enterNextDelay too, or moving between neighbouring
+          // icons would show the next tooltip at once (MUI's default).
           MuiTooltip: {
-            defaultProps: { arrow: true, enterDelay: 250 },
+            defaultProps: { arrow: true, enterDelay: 500, enterNextDelay: 500 },
           },
           // Slightly calmer default elevation for the many paper surfaces (panels,
           // menus, cards) — consistent instead of ad-hoc boxShadow values.
@@ -461,6 +468,7 @@ const App: React.FC = () => {
     renderControls: renderTranscriptControls,
     renderSettings: renderTranscriptSettings,
     selection: transcriptSelection,
+    transcriptsData,
     viewType: transcriptsViewType,
     countRange: transcriptHeatmapCountRange,
     pairedTranscripts,
@@ -502,6 +510,36 @@ const App: React.FC = () => {
     rootUrl,
     layerDataSource,
   );
+
+  // Lasso select: the polygon worker (owned by the cells hook) finds the cells
+  // in a drawn region; barcodes come from the obs index of whichever format
+  // this tissue is in.
+  const spatialDataElements = dataSource?.elements;
+  const loadBarcodes = useCallback(
+    (uuid: string) =>
+      isSpatialData
+        ? loadSpatialDataCellBarcodes(rootUrl, uuid, spatialDataElements)
+        : loadCellBarcodes(rootUrl, uuid),
+    [isSpatialData, rootUrl, spatialDataElements],
+  );
+  const lasso = useLassoTool({
+    open: activeSection === 'lasso' && !uiHidden,
+    uuid: selectedDatasetUUID,
+    cellsReady: cells.cellsReady,
+    nCells: cells.nCells,
+    selectCells: cells.selectCellsInPolygon,
+    loadBarcodes,
+    tissueLabel:
+      tissueManifestEntry?.majorLabel || tissueManifestEntry?.tissueID || selectedDatasetUUID || '',
+    cellsDataState: cells.cellsDataState,
+    cellAnnotationsColorMap: cells.cellAnnotationsColorMap,
+    cellColorOverrides: cells.cellColorOverrides,
+    continuousScale: cells.continuousScale,
+    transcriptsAvailable,
+    transcriptSelection,
+    transcriptsData,
+    transcriptColors,
+  });
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
   // layer hook, so it gets its own slice. serialize captures the current toggles;
@@ -839,7 +877,7 @@ const App: React.FC = () => {
           >
             {/* Restore-UI button — only shown in the clean/hidden view. */}
             {uiHidden && (
-              <Tooltip enterDelay={250} title="Show interface" arrow>
+              <Tooltip title="Show interface" arrow>
                 <IconButton
                   onClick={() => setUiHidden(false)}
                   aria-label="Show interface"
@@ -900,6 +938,7 @@ const App: React.FC = () => {
                 cellsAvailable={cellsAvailable}
                 transcriptsAvailable={transcriptsAvailable}
                 transcriptSelectionCount={transcriptSelection.length}
+                lassoHasSelection={lasso.selectedCount > 0}
                 cellsBadgeContent={cells.cellsDataState.cellAnnotationsSelection ? 1 : 0}
                 tissueBadgeContent={image.imageLegend.length}
                 renderDatasetInfo={() =>
@@ -918,6 +957,8 @@ const App: React.FC = () => {
                 renderCellsSettings={cells.renderSettings}
                 renderTranscriptControls={renderTranscriptControls}
                 renderTranscriptSettings={renderTranscriptSettings}
+                renderLassoSettings={lasso.renderSettings}
+                renderLassoControls={lasso.renderControls}
               />
             )}
             <DeckLayers
@@ -926,7 +967,14 @@ const App: React.FC = () => {
               cellsLayers={cells.layers}
               transcriptLayers={transcriptLayers}
               onInteractionEnd={flushTranscripts}
+              overlayLayers={lasso.layers}
               showMinimap={!uiHidden}
+            />
+            <LassoOverlay
+              active={lasso.drawing}
+              deckRef={deckRef}
+              onComplete={lasso.complete}
+              color={lasso.color}
             />
           </Box>
         )}

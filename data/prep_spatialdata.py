@@ -281,13 +281,29 @@ def _as_str(values) -> np.ndarray:
 
 
 def _read_string_column(obs, name: str) -> np.ndarray:
-    """An anndata obs column as strings: a plain string array, or a categorical
-    group of categories + codes."""
+    """An anndata obs column as strings: a plain string array, a categorical group
+    of categories + codes, or a nullable-string-array group of values + mask
+    (newer anndata). Missing entries become ""."""
     node = obs[name]
     if isinstance(node, zarr.Group):
+        if node.attrs.get("encoding-type") == "nullable-string-array":
+            values = _as_str(node["values"][...])
+            values[np.asarray(node["mask"][...], dtype=bool)] = ""
+            return values
         cats = np.append(_as_str(node["categories"][...]), "")
         return cats[np.asarray(node["codes"][...])]  # code -1 (missing) -> ""
     return _as_str(node[...])
+
+
+def _column_length(node) -> int:
+    """Rows of an anndata column: an array, or a group encoding (categorical:
+    codes; nullable-*: values)."""
+    if isinstance(node, zarr.Array):
+        return node.shape[0]
+    for child in ("codes", "values"):
+        if child in node:
+            return node[child].shape[0]
+    raise PrepError(f"unsupported anndata column encoding {node.attrs.get('encoding-type')!r}")
 
 
 def _cell_order(root, shapes_index_col, shapes_ids, n_shapes, table):
@@ -306,7 +322,7 @@ def _cell_order(root, shapes_index_col, shapes_ids, n_shapes, table):
                 {"mode": "none"})
     obs = tbl["obs"]
     index_name = obs.attrs.get("_index", "_index")
-    n_obs = obs[index_name].shape[0] if index_name in obs else 0
+    n_obs = _column_length(obs[index_name]) if index_name in obs else 0
     if n_obs == 0:
         return None, n_shapes, "shapes order (empty table)", {"mode": "none"}
     columns = obs.attrs.get("column-order", [])

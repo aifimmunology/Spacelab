@@ -170,6 +170,23 @@ export const hexToRgb = (hex: string): [number, number, number] => {
   return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255];
 };
 
+// The code of a cell with no label in the selected annotation (a missing value,
+// e.g. a cell filtered out in QC). It belongs to no group, so it is not drawn,
+// listed in the legend or counted. Categories are capped well below it
+// (MAX_PLOTTABLE_CATEGORIES).
+export const UNLABELED_CELL_CODE = 255;
+
+// Per-cell category codes as the cells layer stores them: valid codes kept,
+// anything else (negative, past the categories, non-integer) unlabeled.
+export const toCellCodes = (codes: ArrayLike<number>, nCategories: number): Uint8Array => {
+  const out = new Uint8Array(codes.length);
+  for (let i = 0; i < codes.length; i++) {
+    const c = codes[i];
+    out[i] = Number.isInteger(c) && c >= 0 && c < nCategories ? c : UNLABELED_CELL_CODE;
+  }
+  return out;
+};
+
 export function separateGroups(codes: Uint8Array): Record<number, number[]> {
   // separate array of cell codes by annotation group/label
   // codes is a int encoded label
@@ -178,6 +195,7 @@ export function separateGroups(codes: Uint8Array): Record<number, number[]> {
 
   for (let i = 0, len = codes.length; i < len; i++) {
     const value = codes[i];
+    if (value === UNLABELED_CELL_CODE) continue;
     indexObj[value] ??= [];
     indexObj[value].push(i);
   }

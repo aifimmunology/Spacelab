@@ -422,8 +422,9 @@ def write_shapes_zarr(root, store_path: str, shapes: str, table: str | None) -> 
     _write_v2_array(uns, "polygon_offset", np.array(polygon_offset, dtype=np.int64),
                     attrs={"encoding-type": "numeric-scalar", "encoding-version": "0.2.0"})
     _replace_dir(tmp, final)
-    return {"path": final, "n_cells": n_cells, "polygon_offset": polygon_offset,
-            "cells_without_outline": n_missing, "cell_order": order}
+    return {"path": final, "n_cells": n_cells, "n_shapes": len(geoms),
+            "polygon_offset": polygon_offset, "cells_without_outline": n_missing,
+            "cell_order": order}
 
 
 # --- 4. points -> points.zarr ---
@@ -511,12 +512,31 @@ CHANNEL_START_PCT, CHANNEL_END_PCT, CHANNEL_BOUND_FRAC = 1.0, 99.0, 0.66
 CHANNEL_HEX = ["%02X%02X%02X" % tuple(int(v) for v in (t * 255).round()) for t in THUMB_TINTS]
 
 
+def format_cell_count(n: int) -> str:
+    """The card's cell count, as prep_xenium_data.py writes it (xenium_utils, which
+    this standalone script can't import): 950, 170k, 162.2k, 1.2M."""
+    if n < 1000:
+        return str(n)
+    if n < 1_000_000:
+        return f"{int(n / 100) / 10.0:g}k"
+    return f"{int(n / 100000) / 10.0:g}M"
+
+
 def count_cells(root, table: str | None) -> int | None:
-    """Row count of tables/<table>/X: a sparse X records its `shape` in the group
-    attrs, a dense X is the array itself."""
-    if not table or "X" not in root["tables"][table]:
+    """Cells as the table counts them: the rows of its obs index, else of X (a
+    sparse X records its `shape` in the group attrs, a dense X is the array
+    itself). None without a table, so the caller can fall back to the outlines."""
+    if not table:
         return None
-    x = root["tables"][table]["X"]
+    tbl = root["tables"][table]
+    if "obs" in tbl:
+        obs = tbl["obs"]
+        index = obs.attrs.get("_index", "_index")
+        if index in obs:
+            return _column_length(obs[index])
+    if "X" not in tbl:
+        return None
+    x = tbl["X"]
     shape = x.shape if isinstance(x, zarr.Array) else x.attrs.get("shape")
     return int(shape[0]) if shape else None
 
@@ -555,7 +575,8 @@ def ask_overwrite(key: str) -> bool:
     return answer.strip().lower() in ("", "y", "yes")
 
 
-def write_manifest(store_path: str, root, image, table: str | None, overwrite=ask_overwrite) -> dict:
+def write_manifest(store_path: str, root, image, table: str | None, overwrite=ask_overwrite,
+                   n_shapes: int | None = None) -> dict:
     """Add a default entry for this store to tissue-set-manifest.json in the
     store's parent directory, keyed by the store name minus .zarr (the app opens
     `<key>.zarr`). An existing entry may carry hand edits, so `overwrite(key)`
@@ -570,12 +591,15 @@ def write_manifest(store_path: str, root, image, table: str | None, overwrite=as
             manifest = json.load(f)
     if key in manifest and not overwrite(key):
         return {"path": path, "key": key, "written": False}
+    # The card counts obs rows (cells QC kept), else the outlines.
     n_cells = count_cells(root, table)
+    if n_cells is None:
+        n_cells = n_shapes
     manifest[key] = {
         "dataSourceType": "spatialData",
         "majorLabel": key,
         "description": "",
-        **({"nCells": str(n_cells)} if n_cells is not None else {}),
+        **({"nCells": format_cell_count(n_cells)} if n_cells is not None else {}),
         "filterableMetadata": {"dataType": "SpatialData"},
         "sampleInfo": [{"label": "Data type", "value": "SpatialData"}],
         "channels": default_channels(image),
@@ -629,7 +653,8 @@ def prep_spatialdata(store_path: str, image: str | None = "morphology_focus",
     if points:
         report["points"] = write_points_zarr(root, store_path, points)
     report["expression"] = check_expression_matrix(root, table)
-    report["manifest"] = write_manifest(store_path, root, img, table, overwrite)
+    n_shapes = report["shapes"]["n_shapes"] if "shapes" in report else None
+    report["manifest"] = write_manifest(store_path, root, img, table, overwrite, n_shapes)
     return report
 
 

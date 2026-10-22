@@ -45,6 +45,7 @@ import {
   resolveTissuePageSize,
   resultSummary,
   toMetadataValues,
+  formatCellCount,
 } from '../utils/tissueFilter';
 
 interface TissueThumbnailProps {
@@ -282,7 +283,9 @@ const TissueCard = memo<TissueCardProps>(({ uuid, tissue, rootUrl, onSelect }) =
               .map((v) => <Chip key={`${mKey}-${v}`} label={v} size="small" variant="outlined" />),
           )}
 
-        {tissue.nCells && <Chip label={`${tissue.nCells} Cells`} size="small" variant="outlined" />}
+        {tissue.nCells && (
+          <Chip label={`${formatCellCount(tissue.nCells)} Cells`} size="small" variant="outlined" />
+        )}
       </Box>
 
       {tissue.description && (

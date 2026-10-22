@@ -34,7 +34,7 @@ import type {
 import { CHANNEL_DEFAULT_COLORS } from '../config/constants';
 import { finiteRange } from '../utils/cellScores';
 import { readDataFrameColumn, readDataFrameIndex } from '../spatialdata/annData';
-import { annotationColumns, resolveCellsLayout } from '../spatialdata/cells';
+import { annotationColumns, displayCellCount, resolveCellsLayout } from '../spatialdata/cells';
 import { channelWindow } from '../spatialdata/channelWindow';
 import { openParquet, rowCount } from '../spatialdata/parquet';
 import { resolveSidecars, type SpatialDataSidecars } from '../spatialdata/sidecars';
@@ -167,13 +167,15 @@ export const useSpatialDataDatasetInfo = (
         panel.Reader = store.rootAttrs.spatialdata_io_reader;
       if (!cancelled) setDatasetGenePanelInfo(panel);
 
-      const cells = resolveCellsLayout(store, elements).then((layout) => {
+      const cells = resolveCellsLayout(store, elements).then(async (layout) => {
         if (cancelled || !layout) return;
+        const nCells = await displayCellCount(store, layout, elements);
+        if (cancelled) return;
         setDatasetInfo({
           major_version: major,
           minor_version: minor,
           name: layout.shapesName,
-          number_cells: layout.nCells,
+          number_cells: nCells,
           spatial_units: 'microns',
         });
         setCellsAvailable(true);

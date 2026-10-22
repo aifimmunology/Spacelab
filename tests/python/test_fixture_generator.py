@@ -199,7 +199,7 @@ def test_fixture_covers_both_formats(manifest):
 def test_spatialdata_store_contract(manifest):
     """The SpatialData tissue is a real scverse store (see FIXTURE_CONTRACT.md):
     zarr v3 with consolidated metadata — the app can't list directories over HTTP —
-    one element of each kind, joined by cell_id, and no prep sidecars."""
+    one element of each kind, joined by cell_id, and no cell-outline sidecar."""
     for root in spatialdata_roots(manifest):
         meta = zarr_json(root)["consolidated_metadata"]["metadata"]
         for element in (
@@ -216,12 +216,61 @@ def test_spatialdata_store_contract(manifest):
 
         assert (root / "shapes/cell_boundaries/shapes.parquet").stat().st_size > 0
         assert (root / "points/transcripts/points.parquet").stat().st_size > 0
-        assert not (root / "shapes/cell_boundaries/shapes.zarr").exists(), "no prep sidecars"
-        assert not (root / "points/transcripts/points.zarr").exists(), "no prep sidecars"
+        assert not (root / "shapes/cell_boundaries/shapes.zarr").exists(), "cells read from parquet"
 
         table = meta["tables/table"]["attributes"]
         assert table["region"] == "cell_boundaries" and table["instance_key"] == "cell_id"
         assert (root / "images/thumbnail.png").stat().st_size > 0
+
+
+# Run in the hlod environment (zarr 3 + pyarrow; this one pins zarr<3): the store
+# matches its source parquet, and `spacelab hlod verify` passes on it.
+_CHECK_STORE = """
+import json, sys
+import pyarrow.parquet as pq
+from spacelab.hlod.verify import verify
+store, parquet = sys.argv[1], sys.argv[2]
+attrs = json.load(open(store + "/zarr.json"))["attributes"]
+points = pq.read_table(parquet)
+genes = sorted(set(points.column("feature_name").to_pylist()))
+assert attrs["genes"] == genes, (attrs["genes"], genes)
+assert attrs["source"] == {"path": "points.parquet", "rows": points.num_rows}, attrs["source"]
+rep = verify(store)
+assert rep.ok, rep.failures
+"""
+
+
+def test_spatialdata_transcript_store(manifest):
+    """The SpatialData tissue carries the Hilbert LOD transcript store prep writes,
+    built from its own points parquet, deep enough to have levels to stream, and
+    recording no machine-specific path."""
+    for root in spatialdata_roots(manifest):
+        points = root / "points/transcripts"
+        attrs = zarr_json(points / "points.zarr")["attributes"]
+        assert attrs["format"] == "hilbert-lod-points" and attrs["format_version"] == 1
+        assert attrs["Dmax"] >= 2, "fixture genes should span several levels"
+        assert attrs["columns"] == ["qv"]
+        result = subprocess.run(
+            [
+                "uv",
+                "run",
+                "--quiet",
+                "--project",
+                str(FIXTURES.parents[1] / "py"),
+                "--extra",
+                "hlod",
+                "python",
+                "-W",
+                "ignore",
+                "-c",
+                _CHECK_STORE,
+                str(points / "points.zarr"),
+                str(points / "points.parquet"),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
 
 
 def _n_cells(root: Path, entry: dict) -> int:

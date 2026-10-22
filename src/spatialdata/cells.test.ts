@@ -1,5 +1,11 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { chooseJoin, resolveCellsLayout } from './cells';
+import {
+  type CellsLayout,
+  chooseJoin,
+  displayCellCount,
+  resolveCellsLayout,
+  tableRowCount,
+} from './cells';
 import { fetchByteLength, type SpatialDataStore } from './store';
 
 describe('chooseJoin', () => {
@@ -23,13 +29,28 @@ describe('chooseJoin', () => {
 
 const URL_ = 'https://bucket.example/t-spatial-viz.zarr';
 
-const fakeStore = (nObs: number): SpatialDataStore => ({
+// The obs index as anndata writes it: a plain string array, or (newer anndata)
+// a nullable-string-array group of values + mask, or a categorical.
+type IndexEncoding = 'array' | 'nullable-string-array' | 'categorical';
+const indexNodes = (nObs: number, encoding: IndexEncoding) => {
+  const index = 'tables/table/obs/_index';
+  if (encoding === 'array') {
+    return [[index, { node_type: 'array', attributes: {}, shape: [nObs] }]] as const;
+  }
+  const child = encoding === 'categorical' ? 'codes' : 'values';
+  return [
+    [index, { node_type: 'group', attributes: { 'encoding-type': encoding } }],
+    [`${index}/${child}`, { node_type: 'array', attributes: {}, shape: [nObs] }],
+  ] as const;
+};
+
+const fakeStore = (nObs: number, encoding: IndexEncoding = 'array'): SpatialDataStore => ({
   url: URL_,
   zarrFormat: 3,
   rootAttrs: {},
-  nodes: new Map([
+  nodes: new Map<string, any>([
     ['tables/table/obs', { node_type: 'group', attributes: { _index: '_index' } }],
-    ['tables/table/obs/_index', { node_type: 'array', attributes: {}, shape: [nObs] }],
+    ...indexNodes(nObs, encoding),
   ]),
   elements: {
     images: ['morphology_focus'],
@@ -63,6 +84,38 @@ const stubFetch = (attrs: unknown) => {
   return other;
 };
 
+describe('tableRowCount', () => {
+  it.each(['array', 'nullable-string-array', 'categorical'] as const)(
+    'counts the rows of a %s obs index',
+    (encoding) => {
+      expect(tableRowCount(fakeStore(170_057, encoding), 'table')).toBe(170_057);
+    },
+  );
+});
+
+describe('displayCellCount', () => {
+  // Outlines that couldn't be joined to the table (e.g. a multi-region table):
+  // drawn as the 12 shapes, but the data holds the table's rows.
+  const unjoined = {
+    shapesName: 'cell_boundaries',
+    nShapes: 12,
+    tableName: null,
+    nObs: 0,
+    join: { mode: 'none' },
+    nCells: 12,
+  } as unknown as CellsLayout;
+
+  it('counts the cell table when there is one, joined or not', async () => {
+    expect(await displayCellCount(fakeStore(9, 'nullable-string-array'), unjoined)).toBe(9);
+  });
+
+  it('falls back to the outlines without a table, or with an empty one', async () => {
+    const noTable = { ...fakeStore(9), elements: { ...fakeStore(9).elements, tables: [] } };
+    expect(await displayCellCount(noTable, unjoined)).toBe(12);
+    expect(await displayCellCount(fakeStore(0), unjoined)).toBe(12);
+  });
+});
+
 describe('resolveCellsLayout with a prepped shapes.zarr', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -77,6 +130,13 @@ describe('resolveCellsLayout with a prepped shapes.zarr', () => {
       nCells: 3,
       shapesFiles: [],
     });
+  });
+
+  it('joins a table whose obs index is a nullable-string-array', async () => {
+    const other = stubFetch(SIDECAR_ATTRS);
+    const layout = await resolveCellsLayout(fakeStore(3, 'nullable-string-array'));
+    expect(other).toEqual([]);
+    expect(layout).toMatchObject({ tableName: 'table', nCells: 3 });
   });
 
   it('falls back to the parquet when the table no longer matches the sidecar', async () => {

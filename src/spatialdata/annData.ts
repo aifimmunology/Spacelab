@@ -7,13 +7,11 @@
 import * as zarr from 'zarrita';
 import { MAX_PLOTTABLE_CATEGORIES } from '../config/constants';
 import type { CellAnnotationColumn } from '../config/types';
-import { toNumberArray } from '../utils/functions';
+import { toCellCodes, toNumberArray } from '../utils/functions';
 
-// Missing values get their own trailing category, so every cell lands in
-// exactly one group.
+// Cells with a missing value get UNLABELED_CELL_CODE (no category), so they are
+// hidden rather than grouped as one more category.
 export type ObsColumn = CellAnnotationColumn;
-
-export const MISSING_CATEGORY = 'NA';
 
 type Readable = ArrayLike<unknown> & { get?: (i: number) => unknown };
 
@@ -30,30 +28,15 @@ export const toNumbers = (data: Readable, mask?: Readable | null): ArrayLike<num
   return out;
 };
 
-// Remaps stored category codes, sending negative (missing) codes to a
-// trailing NA category that is only added when some cell needs it. Columns
-// past MAX_PLOTTABLE_CATEGORIES are returned anyway; the cells layer refuses
-// to plot them.
+// Stored category codes as cell codes: negative (missing) or out-of-range codes
+// become UNLABELED_CELL_CODE. Columns past MAX_PLOTTABLE_CATEGORIES are returned
+// anyway; the cells layer refuses to plot them.
 export const normalizeCategorical = (
   categories: ArrayLike<unknown>,
   codes: ArrayLike<number>,
 ): ObsColumn => {
   const cats = Array.from(categories, String);
-  let hasMissing = false;
-  for (let i = 0; i < codes.length; i++) {
-    if (codes[i] < 0 || codes[i] >= cats.length) {
-      hasMissing = true;
-      break;
-    }
-  }
-  if (hasMissing) cats.push(MISSING_CATEGORY);
-  const na = cats.length - 1;
-  const out = new Uint8Array(codes.length);
-  for (let i = 0; i < codes.length; i++) {
-    const c = codes[i];
-    out[i] = c < 0 || c >= categories.length ? na : c;
-  }
-  return { kind: 'categorical', categories: cats, codes: out };
+  return { kind: 'categorical', categories: cats, codes: toCellCodes(codes, cats.length) };
 };
 
 // Distinct values in first-seen order would make category order depend on
@@ -152,11 +135,11 @@ export const readDataFrameIndex = async (
 ): Promise<string[]> => {
   const group = await zarr.open(location, { kind: 'group' });
   const indexKey = String((group.attrs as Record<string, unknown>)._index ?? '_index');
-  const data = await openChild(location, indexKey).then(readArray);
-  return Array.from({ length: data.length }, (_, i) => String(at(data, i)));
+  return readStringColumn(location, indexKey);
 };
 
-// A raw column as strings (join keys such as cell_id), without categorizing.
+// A raw column as strings (join keys such as cell_id), without categorizing: a
+// string array, a nullable-string-array (masked entries are ""), or a categorical.
 export const readStringColumn = async (
   location: zarr.Location<zarr.Readable>,
   name: string,
@@ -167,6 +150,15 @@ export const readStringColumn = async (
     return Array.from({ length: data.length }, (_, i) => String(at(data, i)));
   }
   const loc = location.resolve(name);
+  if ((node.attrs as Record<string, unknown>)['encoding-type'] === 'nullable-string-array') {
+    const [values, mask] = await Promise.all([
+      openChild(loc, 'values').then(readArray),
+      openChild(loc, 'mask').then(readArray),
+    ]);
+    return Array.from({ length: values.length }, (_, i) =>
+      at(mask, i) ? '' : String(at(values, i)),
+    );
+  }
   const [categories, codes] = await Promise.all([
     openChild(loc, 'categories').then(readArray),
     openChild(loc, 'codes').then(readArray),

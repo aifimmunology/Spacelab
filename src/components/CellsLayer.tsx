@@ -44,6 +44,8 @@ import {
 } from '../config/constants';
 import {
   separateGroups,
+  toCellCodes,
+  UNLABELED_CELL_CODE,
   valueToViridis,
   valueToScale,
   VIRIDIS_STOPS,
@@ -691,24 +693,17 @@ export const useCellsLayer = (
           const codeOf = new Map<number, number>(uniqueSorted.map((v, i) => [v, i]));
 
           cats = uniqueSorted.map((v) => String(v));
-          // Missing (NaN) values get their own trailing category rather than
-          // being lumped into the first one.
-          let hasMissing = false;
-          for (let i = 0; i < raw.length; i++) {
-            if (!Number.isFinite(raw[i])) {
-              hasMissing = true;
-              break;
-            }
-          }
-          if (hasMissing) cats.push('NA');
-          const missingCode = cats.length - 1;
+          // Missing (NaN) values are unlabeled: hidden, not a category.
           codeData = new Uint8Array(raw.length);
           for (let i = 0; i < raw.length; i++) {
-            codeData[i] = Number.isFinite(raw[i]) ? (codeOf.get(raw[i]) ?? 0) : missingCode;
+            codeData[i] = Number.isFinite(raw[i])
+              ? (codeOf.get(raw[i]) ?? UNLABELED_CELL_CODE)
+              : UNLABELED_CELL_CODE;
           }
         } else {
           cats = column.categories;
-          codeData = column.codes as Uint8Array;
+          // The allen loader passes stored codes through, -1 for a missing value.
+          codeData = toCellCodes(column.codes, cats.length);
         }
       } else {
         cats = ['All cells'];

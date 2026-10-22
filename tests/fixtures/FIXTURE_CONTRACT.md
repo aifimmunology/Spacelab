@@ -6,12 +6,14 @@ reading the app loaders (authoritative files noted per section). The generator
 validates the generated output against it. If a loader changes its on-disk
 expectations, update all three together.
 
-The fixture is generated, not committed (`bun run fixture`; git-ignored). It has
+The fixture is generated and committed (`bun run fixture` regenerates it). It has
 one tissue per format: `synthetic-tissue-01` in the
 allen format below, and `synthetic-tissue-02` as a SpatialData store (see
 [SpatialData tissues](#spatialdata-tissues)), written by
 `generate_spatialdata_fixture.py` with `spatialdata` 0.7.3 (zarr v3, consolidated
-metadata, points as a directory of parquet parts, no prep sidecars). Both list a
+metadata, points as a directory of parquet parts). Its only prep sidecar is the
+Hilbert LOD transcript store `points/transcripts/points.zarr`, built with a small
+`P` (64) so each gene has levels to stream; cells are read from the parquet. Both list a
 flat alternative segmentation in the manifest's `segmentations`:
 `cells/uns/alt-cells/` and `shapes/cell_boundaries/alt-cells/`, a zarr v2 group
 of `polygon_vertices` + `polygon_offset` attr holding closed rings with 6-12
@@ -143,13 +145,17 @@ kinds used (first in sorted order unless `spatialDataElements` picks one):
 - Every element's `coordinateTransformations` (identity/scale/translation/affine/
   sequence) must reach a coordinate system the image also has (`global` preferred).
 - The server must support HTTP `Range` requests (parquet footers and columns).
-- Optional sidecars from `data/prep_spatialdata.py` (zarr v2, in the allen
-  layouts above, coordinates in the element's own units, mapped by its
-  transform). Each is used when present, else the parquet above is read:
+- Optional sidecars from `data/prep_spatialdata.py` (coordinates in the element's
+  own units, mapped by its transform). Each is used when present, else the
+  parquet above is read:
   - `shapes/<name>/shapes.zarr`: like `cells/` — attrs `polygon_offset`,
     `number_cells` (must equal the app's cell count, else ignored),
     `uns/polygon_vertices` in table order, NaN for a cell without an outline.
-  - `points/<name>/points.zarr`: like `transcripts/` — `positions/<i>`,
-    `q_scores/<i>` (gene list in `positions` attrs `gene_names`),
-    `density/gene` CSR, root attr `number_rnas`.
+  - `points/<name>/points.zarr`: the Hilbert LOD transcript store (zarr v3,
+    sharded; root attr `format: "hilbert-lod-points"`, `format_version` 1;
+    layout in `docs/transcript-lod.md`), streamed by viewport. The gene list
+    is its `genes` attr; there is no Q-score filtering. `?hlod=off` ignores it.
+    Stores from older prep runs are instead zarr v2 like `transcripts/` —
+    `positions/<i>`, `q_scores/<i>` (gene list in `positions` attrs
+    `gene_names`), `density/gene` CSR, root attr `number_rnas` — and still load.
   - `images/thumbnail.png`: the landing-page card (optional; "No preview" without it).

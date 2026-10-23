@@ -10,7 +10,13 @@ export interface AppProps {
 
 export type ColorOption = keyof typeof COLOR_OPTIONS;
 
-export type ActiveSelectionType = 'dataset-info' | 'tissue' | 'cells' | 'transcripts' | null;
+export type ActiveSelectionType =
+  | 'dataset-info'
+  | 'tissue'
+  | 'cells'
+  | 'transcripts'
+  | 'lasso'
+  | null;
 
 // tissue-set manifest
 // Which on-disk layout a tissue's `<uuid>-spatial-viz.zarr` uses, and so which
@@ -191,6 +197,8 @@ export type binaryPolygonDataType = {
     // per-cell coloring/tooltips must go through this mapping.
     cellIndices: Uint32Array;
     length: number;
+    // Triangle vertex indices, present when built for a filled layer.
+    indices?: Uint32Array;
   };
 };
 

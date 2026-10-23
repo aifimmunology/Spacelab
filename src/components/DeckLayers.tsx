@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import type { Deck } from '@deck.gl/core';
 import DeckGL from '@deck.gl/react';
@@ -17,6 +17,9 @@ interface DeckLayersProps {
   image: ReturnType<typeof useImageLayer>;
   cellsLayers: any;
   transcriptLayers: any;
+  onInteractionEnd?: () => void; // a drag, pan or zoom settled
+  // Drawn above everything else (the lasso selection outline).
+  overlayLayers?: any[];
   // When false, the minimap (overview view + its border box) is hidden — used by
   // the "hide UI" clean view. The scale bar always stays.
   showMinimap?: boolean;
@@ -29,11 +32,24 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
   image,
   cellsLayers,
   transcriptLayers,
+  onInteractionEnd,
+  overlayLayers,
   showMinimap = true,
 }) => {
   const layers = useMemo(
-    () => [...toLayerArray(cellsLayers), ...toLayerArray(transcriptLayers)],
-    [cellsLayers, transcriptLayers],
+    () => [
+      ...toLayerArray(cellsLayers),
+      ...toLayerArray(transcriptLayers),
+      ...toLayerArray(overlayLayers),
+    ],
+    [cellsLayers, transcriptLayers, overlayLayers],
+  );
+
+  const handleInteractionState = useCallback(
+    (s: { isDragging?: boolean; isPanning?: boolean; isZooming?: boolean }) => {
+      if (!s.isDragging && !s.isPanning && !s.isZooming) onInteractionEnd?.();
+    },
+    [onInteractionEnd],
   );
 
   return (
@@ -91,6 +107,7 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
           ]}
           viewState={image.viewState}
           onViewStateChange={image.handleViewStateChange}
+          onInteractionStateChange={handleInteractionState}
           //@ts-expect-error
           glOptions={{ preserveDrawingBuffer: true }}
           useDevicePixels

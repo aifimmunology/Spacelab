@@ -7,9 +7,9 @@
 //   annotations tables/<table>/obs — anndata 0.2.0 encodings
 //   expression  tables/<table>/X — dense or CSC (CSR is refused)
 //   transcripts points/<name>/points.parquet — one unsorted table of all genes
-// A store run through data/prep_spatialdata.py also has shapes.zarr and
-// points.zarr sidecars in the allen layouts (useSpatialDataSidecars); layers
-// then read those with the allen hooks, and the parquet hooks here sit idle.
+// A store run through data/prep_spatialdata.py also has a shapes.zarr sidecar
+// in the allen layout and a points.zarr Hilbert LOD store (useSpatialDataSidecars);
+// layers then read those, and the parquet hooks here sit idle.
 // Heavy reads (polygons, transcript scans, the expression matrix) run in
 // workers; see the spatialdata*.worker.ts files. Cells are in TABLE order
 // everywhere (see spatialdata/cells).
@@ -34,7 +34,7 @@ import type {
 import { CHANNEL_DEFAULT_COLORS } from '../config/constants';
 import { finiteRange } from '../utils/cellScores';
 import { readDataFrameColumn, readDataFrameIndex } from '../spatialdata/annData';
-import { annotationColumns, resolveCellsLayout } from '../spatialdata/cells';
+import { annotationColumns, displayCellCount, resolveCellsLayout } from '../spatialdata/cells';
 import { channelWindow } from '../spatialdata/channelWindow';
 import { openParquet, rowCount } from '../spatialdata/parquet';
 import { resolveSidecars, type SpatialDataSidecars } from '../spatialdata/sidecars';
@@ -68,8 +68,13 @@ const parseVersion = (v: unknown): [number, number] => {
 };
 
 type SidecarsState = SpatialDataSidecars & { resolved: boolean };
-const UNRESOLVED_SIDECARS: SidecarsState = { resolved: false, cells: null, transcripts: null };
-const NO_SIDECARS: SpatialDataSidecars = { cells: null, transcripts: null };
+const UNRESOLVED_SIDECARS: SidecarsState = {
+  resolved: false,
+  cells: null,
+  transcripts: null,
+  hlod: null,
+};
+const NO_SIDECARS: SpatialDataSidecars = { cells: null, transcripts: null, hlod: null };
 
 // Which prep sidecars this store has. Until `resolved`, a layer should start
 // neither reader — the parquet fallback is the expensive one to start by mistake.
@@ -162,13 +167,15 @@ export const useSpatialDataDatasetInfo = (
         panel.Reader = store.rootAttrs.spatialdata_io_reader;
       if (!cancelled) setDatasetGenePanelInfo(panel);
 
-      const cells = resolveCellsLayout(store, elements).then((layout) => {
+      const cells = resolveCellsLayout(store, elements).then(async (layout) => {
         if (cancelled || !layout) return;
+        const nCells = await displayCellCount(store, layout, elements);
+        if (cancelled) return;
         setDatasetInfo({
           major_version: major,
           minor_version: minor,
           name: layout.shapesName,
-          number_cells: layout.nCells,
+          number_cells: nCells,
           spatial_units: 'microns',
         });
         setCellsAvailable(true);
@@ -178,7 +185,8 @@ export const useSpatialDataDatasetInfo = (
       const transcripts = (async () => {
         if (!pointsName) return;
         // points.zarr records the count; otherwise sum every part's footer.
-        let numberRnas = (await resolveSidecars(store, elements)).transcripts?.numberRnas;
+        const sidecars = await resolveSidecars(store, elements);
+        let numberRnas = sidecars.transcripts?.numberRnas || sidecars.hlod?.numberRnas;
         if (!numberRnas) {
           const files = await resolveParquetFiles(
             `${store.url}/points/${pointsName}/points.parquet`,
@@ -316,6 +324,19 @@ export const loadSpatialDataCellAnnotationColumn = async (
   const layout = await resolveCellsLayout(store, elements);
   if (!layout?.tableName) throw new Error('This SpatialData store has no cell table');
   return readDataFrameColumn(tableLocation(store, layout.tableName).resolve('obs'), key);
+};
+
+// Cell barcodes: the joined table's obs index, in table order — the order the
+// polygon worker indexes cells in. A store with no joined table has none.
+export const loadSpatialDataCellBarcodes = async (
+  rootUrl: string,
+  uuid: string,
+  elements?: SpatialDataElementNames,
+): Promise<string[]> => {
+  const store = await openSpatialDataStore(rootUrl, uuid, elements);
+  const layout = await resolveCellsLayout(store, elements);
+  if (!layout?.tableName) throw new Error('This SpatialData store has no cell table');
+  return readDataFrameIndex(tableLocation(store, layout.tableName).resolve('obs'));
 };
 
 // The cells' shapes element (where alternative segmentations sit) and its

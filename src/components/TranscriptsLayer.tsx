@@ -23,8 +23,52 @@ import {
   generateBlendedHeatmapColors,
   getTranscriptCounts,
 } from './BlendedHeatmap';
+import { affineModelMatrix, useHlodTranscripts } from './hlodTranscripts';
 import { TranscriptsLayerMenu, TranscriptsLayerSettings } from '../ui/TranscriptsLayerMenu';
 import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
+
+// Hilbert-path point radius in world units (image pixels), so points shrink as
+// the view zooms out, clamped to [MIN, MAX] screen pixels; all three scale with
+// the point-size slider. The clamp is applied on the GPU; zooming only changes
+// uniforms (via the zoomed-out scale below), never attributes.
+const HLOD_POINT_RADIUS = 5; // ~1 µm in Xenium image pixels; the other paths use 5 too
+const HLOD_POINT_MIN_PX = 0.3;
+const HLOD_POINT_MAX_PX = 3;
+// On top of that, points are drawn this much smaller at the zoom that fits the
+// whole store on screen (and further out), easing back to full size over the
+// next RAMP zoom levels. Keyed to the fit zoom rather than a fixed zoom so it
+// behaves the same whatever the image's pixel size.
+const HLOD_ZOOMED_OUT_SCALE = 0.3;
+const HLOD_ZOOMED_OUT_RAMP = 3;
+
+// deck.gl treats a new `data` object as new data and re-uploads its buffers, so
+// each level's positions array maps to one data object for as long as it lives.
+type HlodLayerData = {
+  length: number;
+  attributes: { getPosition: { value: Float32Array; size: number } };
+};
+const hlodDataCache = new WeakMap<Float32Array, HlodLayerData>();
+// Same for the per-gene paths, whose accessors read positions by index.
+const legacyDataCache = new WeakMap<ArrayLike<number>, { length: number }>();
+const legacyLayerData = (positions: ArrayLike<number>, length: number) => {
+  let d = legacyDataCache.get(positions);
+  if (!d || d.length !== length) {
+    d = { length };
+    legacyDataCache.set(positions, d);
+  }
+  return d;
+};
+const hlodLayerData = (positions: Float32Array): HlodLayerData => {
+  let data = hlodDataCache.get(positions);
+  if (!data) {
+    data = {
+      length: positions.length / 2,
+      attributes: { getPosition: { value: positions, size: 2 } },
+    };
+    hlodDataCache.set(positions, data);
+  }
+  return data;
+};
 
 // --- CUSTOM HOOK: Persists state automatically by dataset UUID ---
 function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
@@ -141,12 +185,14 @@ export const useTranscriptsLayer = (
   sharedValue: unknown,
   rootUrl: string,
   dataSource: DataSource,
+  viewDetail?: unknown,
 ) => {
-  // Points come from a per-gene zarr group — the allen transcripts/, or a
-  // SpatialData store's prepped points.zarr — or, for an unprepped SpatialData
-  // store, from its points parquet. Both families of hooks are always called
-  // (hook order); the one not in use gets no uuid and stays idle. Cell
-  // expression is separate: it follows the format (cells/X vs the table's X).
+  // Points come from a SpatialData store's prepped points.zarr Hilbert LOD
+  // store (streamed by viewport, see hlodTranscripts), a per-gene zarr group —
+  // the allen transcripts/, or a points.zarr from an older prep run — or, for an
+  // unprepped SpatialData store, from its points parquet. Every family of hooks
+  // is always called (hook order); those not in use get no uuid and stay idle.
+  // Cell expression is separate: it follows the format (cells/X vs the table's X).
   const isSpatialData = dataSource.type === 'spatialData';
   const allenUUID = isSpatialData ? null : selectedDatasetUUID;
   const spatialDataUUID = isSpatialData ? selectedDatasetUUID : null;
@@ -157,9 +203,12 @@ export const useTranscriptsLayer = (
     [rootUrl, allenUUID],
   );
   const transcriptsZarr = isSpatialData ? sidecars.transcripts : allenTranscripts;
-  const usesPointsParquet = isSpatialData && !sidecars.transcripts;
+  const hlodSource = isSpatialData ? sidecars.hlod : null;
+  const usesHlod = !!hlodSource;
+  const usesPointsParquet =
+    isSpatialData && sidecars.resolved && !sidecars.transcripts && !usesHlod;
   const zarrUUID = transcriptsZarr ? selectedDatasetUUID : null;
-  const parquetUUID = usesPointsParquet && sidecars.resolved ? selectedDatasetUUID : null;
+  const parquetUUID = usesPointsParquet ? selectedDatasetUUID : null;
 
   const zarrAvailability = useTranscriptAvailability(zarrUUID, transcriptsZarr?.url ?? null);
   const parquetAvailability = useSpatialDataTranscriptNames(
@@ -167,11 +216,6 @@ export const useTranscriptsLayer = (
     rootUrl,
     dataSource.elements,
   );
-  const {
-    names: transcriptNames,
-    isAvailable,
-    loading: namesLoading,
-  } = usesPointsParquet ? parquetAvailability : zarrAvailability;
 
   // --- CHANGED: Apply the per-dataset state hook ---
   const [selection, setSelection] = usePerDatasetState<TranscriptsDropdownSelectionType>(
@@ -179,7 +223,8 @@ export const useTranscriptsLayer = (
     [],
   );
   const [pointSize, setPointSize] = usePerDatasetState<number>(selectedDatasetUUID, 1);
-  const [maxPoints, setMaxPoints] = usePerDatasetState<number>(selectedDatasetUUID, 800000);
+  const [pointOpacity, setPointOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.75);
+  const [maxPoints, setMaxPoints] = usePerDatasetState<number>(selectedDatasetUUID, 100000);
   const [viewType, setViewType] = usePerDatasetState<string>(selectedDatasetUUID, 'points');
   const [heatmapOpacity, setHeatmapOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.8);
   const [heatmapGridSize, setHeatmapGridSize] = usePerDatasetState<number>(selectedDatasetUUID, 30);
@@ -267,9 +312,24 @@ export const useTranscriptsLayer = (
     parquetUUID,
     dataSource.elements,
   );
-  const { transcriptsData, loading: dataLoading } = usesPointsParquet
-    ? parquetTranscripts
-    : zarrTranscripts;
+  const hlodTranscripts = useHlodTranscripts(
+    hlodSource,
+    usesHlod ? selectedDatasetUUID : null,
+    selection,
+    maxPoints,
+    viewDetail,
+    viewType === 'heatmap' ? focusedTranscript || selection[0]?.label || null : null,
+  );
+  const {
+    names: transcriptNames,
+    isAvailable,
+    loading: namesLoading,
+  } = usesHlod ? hlodTranscripts : usesPointsParquet ? parquetAvailability : zarrAvailability;
+  const { transcriptsData, loading: dataLoading } = usesHlod
+    ? { transcriptsData: hlodTranscripts.transcriptsData, loading: false }
+    : usesPointsParquet
+      ? parquetTranscripts
+      : zarrTranscripts;
 
   // Paired Mode State
   const [pairedTranscripts, setPairedTranscripts] = usePerDatasetState<string[]>(
@@ -349,28 +409,35 @@ export const useTranscriptsLayer = (
 
         // A zarr group carries a precomputed density CSR (polygon math and
         // counts fetched at the same time); parquet points are binned instead.
-        const load = !transcriptsZarr
-          ? parquetTranscripts.loadPairedDensity(
+        const load = usesHlod
+          ? hlodTranscripts.loadPairedDensity(
               geneName,
               heatmapGridSize,
               blendedHeatmapUpperBound,
               24,
             )
-          : Promise.all([
-              makeBlendedHeatmapPolygons(
-                transcriptsZarr.url,
+          : !transcriptsZarr
+            ? parquetTranscripts.loadPairedDensity(
                 geneName,
                 heatmapGridSize,
-                transcriptsZarr.toWorld,
-              ),
-              getTranscriptCounts(
-                transcriptsZarr.url,
-                geneName,
                 blendedHeatmapUpperBound,
                 24,
-                heatmapGridSize,
-              ),
-            ]).then(([polygons, counts]) => ({ polygons, counts }));
+              )
+            : Promise.all([
+                makeBlendedHeatmapPolygons(
+                  transcriptsZarr.url,
+                  geneName,
+                  heatmapGridSize,
+                  transcriptsZarr.toWorld,
+                ),
+                getTranscriptCounts(
+                  transcriptsZarr.url,
+                  geneName,
+                  blendedHeatmapUpperBound,
+                  24,
+                  heatmapGridSize,
+                ),
+              ]).then(([polygons, counts]) => ({ polygons, counts }));
         load
           .then(({ polygons, counts }) => {
             setPairedData((prev) => ({ ...prev, [geneName]: { polygons, counts } }));
@@ -395,6 +462,8 @@ export const useTranscriptsLayer = (
     setPairedData,
     transcriptsZarr,
     parquetTranscripts.loadPairedDensity,
+    usesHlod,
+    hlodTranscripts.loadPairedDensity,
   ]);
 
   // --- Shared-view restore (see utils/shareState.ts contract) ---
@@ -448,6 +517,8 @@ export const useTranscriptsLayer = (
 
     if (parsedTranscriptsShare.pointSize !== undefined)
       setPointSize(parsedTranscriptsShare.pointSize);
+    if (parsedTranscriptsShare.pointOpacity !== undefined)
+      setPointOpacity(parsedTranscriptsShare.pointOpacity);
     if (parsedTranscriptsShare.maxPoints !== undefined)
       setMaxPoints(parsedTranscriptsShare.maxPoints);
     if (parsedTranscriptsShare.qScore !== undefined)
@@ -485,6 +556,7 @@ export const useTranscriptsLayer = (
     setPairedTranscripts,
     setFocusedTranscript,
     setPointSize,
+    setPointOpacity,
     setMaxPoints,
     setQScoreThreshold,
     setHeatmapOpacity,
@@ -502,6 +574,7 @@ export const useTranscriptsLayer = (
       genes: string[];
       viewType: string;
       pointSize: number;
+      pointOpacity: number;
       maxPoints: number;
       qScore: number;
       heatmapOpacity: number;
@@ -516,6 +589,7 @@ export const useTranscriptsLayer = (
       genes: selection.map((s) => s.label),
       viewType,
       pointSize,
+      pointOpacity,
       maxPoints,
       qScore: qScoreThreshold,
       heatmapOpacity,
@@ -534,6 +608,7 @@ export const useTranscriptsLayer = (
     selection,
     viewType,
     pointSize,
+    pointOpacity,
     maxPoints,
     qScoreThreshold,
     heatmapOpacity,
@@ -767,6 +842,26 @@ export const useTranscriptsLayer = (
     setMenuAlignment((prev) => (isOverlay(prev) ? 'points' : prev));
   }, [setViewType, setMenuAlignment]);
 
+  const hlodModelMatrix = useMemo(
+    () => (hlodSource ? affineModelMatrix(hlodSource.toWorld) : undefined),
+    [hlodSource],
+  );
+  const hlodFitZoom = useMemo(() => {
+    const size = hlodSource?.root?.attributes?.extent?.size;
+    if (!hlodSource || !size || typeof window === 'undefined') return null;
+    const { a, b, c, d } = hlodSource.toWorld;
+    const worldSize = size * Math.sqrt(Math.abs(a * d - b * c));
+    return Math.log2(Math.min(window.innerWidth, window.innerHeight) / worldSize);
+  }, [hlodSource]);
+  const rawZoom = (viewDetail as { zoom?: number | number[] } | undefined)?.zoom;
+  const zoom = Array.isArray(rawZoom) ? rawZoom[0] : rawZoom;
+  // Quantized so the layers memo reruns a few dozen times across the ramp, not every frame.
+  const hlodSizeScale = useMemo(() => {
+    if (hlodFitZoom == null || zoom == null) return 1;
+    const t = Math.min(1, Math.max(0, (zoom - hlodFitZoom) / HLOD_ZOOMED_OUT_RAMP));
+    return Math.round((HLOD_ZOOMED_OUT_SCALE + (1 - HLOD_ZOOMED_OUT_SCALE) * t) * 50) / 50;
+  }, [hlodFitZoom, zoom]);
+
   // --- LAYERS ---
   const layers = useMemo(() => {
     if (!isAvailable || !visible) return [];
@@ -905,6 +1000,32 @@ export const useTranscriptsLayer = (
       ];
     } else {
       // POINTS LAYER
+      if (usesHlod) {
+        // One layer per gene and level, drawn coarse to fine. Positions stay in
+        // the points' units (modelMatrix maps them to world) and each level's
+        // array only changes when its fetches land, so deck re-uploads nothing
+        // while panning; deeper levels are hidden, not dropped, on zoom-out.
+        const modelMatrix = hlodModelMatrix;
+        return hlodTranscripts.levels.map(({ gene, level, positions, visible: shown }) => {
+          const color = transcriptColorOverrides[gene] || colorMap[gene] || [128, 128, 128];
+          return new ScatterplotLayer({
+            id: `transcripts-${gene}-L${level}`,
+            data: hlodLayerData(positions),
+            visible: visible && shown,
+            opacity: pointOpacity,
+            modelMatrix,
+            getFillColor: color as [number, number, number],
+            radiusUnits: 'common',
+            getRadius: HLOD_POINT_RADIUS,
+            radiusScale: pointSize * hlodSizeScale,
+            radiusMinPixels: HLOD_POINT_MIN_PX * pointSize * hlodSizeScale,
+            radiusMaxPixels: HLOD_POINT_MAX_PX * pointSize * hlodSizeScale,
+            filled: true,
+            pickable: false,
+            updateTriggers: { getFillColor: [color] },
+          });
+        });
+      }
       if (!transcriptsData || Object.keys(transcriptsData).length === 0) return [];
 
       return selection
@@ -921,8 +1042,9 @@ export const useTranscriptsLayer = (
 
           return new ScatterplotLayer({
             id: `scatterplot-${name}`,
-            data: { length: pointCount },
+            data: legacyLayerData(transcriptPositions, pointCount),
             visible: visible,
+            opacity: pointOpacity,
             getPosition: (_: any, { index }: { index: number }) => [
               transcriptPositions[index * 2],
               transcriptPositions[index * 2 + 1],
@@ -952,6 +1074,7 @@ export const useTranscriptsLayer = (
     heatmapGridSize,
     heatmapOpacity,
     pointSize,
+    pointOpacity,
     colorMap,
     focusedTranscript,
     pairedTranscripts,
@@ -959,6 +1082,10 @@ export const useTranscriptsLayer = (
     blendedHeatmapUpperBound,
     blendedHeatmapColors,
     transcriptColorOverrides,
+    usesHlod,
+    hlodTranscripts.levels,
+    hlodModelMatrix,
+    hlodSizeScale,
   ]);
 
   // --- Transcripts sidebar panel (see ui/TranscriptsLayerMenu) ---
@@ -981,6 +1108,7 @@ export const useTranscriptsLayer = (
       dismissedAlerts={dismissedAlerts}
       dismissAlert={dismissAlert}
       transcriptsData={transcriptsData}
+      viewportStreaming={usesHlod}
       pairedTranscripts={pairedTranscripts}
       pairedData={pairedData}
       handlePairedTranscriptToggle={handlePairedTranscriptToggle}
@@ -1016,7 +1144,6 @@ export const useTranscriptsLayer = (
   const renderSettings = () => (
     <TranscriptsLayerSettings
       isAvailable={isAvailable}
-      selection={selection}
       isCountsMode={isCountsMode}
       isScoresMode={isScoresMode}
       dismissedAlerts={dismissedAlerts}
@@ -1028,6 +1155,8 @@ export const useTranscriptsLayer = (
       setHeatmapGridSize={setHeatmapGridSize}
       pointSize={pointSize}
       setPointSize={setPointSize}
+      pointOpacity={pointOpacity}
+      setPointOpacity={setPointOpacity}
       maxPoints={maxPoints}
       setMaxPoints={setMaxPoints}
       heatmapCountRange={heatmapCountRange}
@@ -1038,6 +1167,7 @@ export const useTranscriptsLayer = (
       blendedHeatmapUpperBound={blendedHeatmapUpperBound}
       handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
       pairedTranscripts={pairedTranscripts}
+      viewportStreaming={usesHlod}
     />
   );
 
@@ -1047,6 +1177,9 @@ export const useTranscriptsLayer = (
     renderSettings,
     isAvailable,
     selection,
+    // Loaded points per selected gene (world-space, quality-filtered, possibly
+    // downsampled) — the lasso panel counts genes inside its region from these.
+    transcriptsData,
     countRange: heatmapCountRange,
     viewType,
     colorMap,
@@ -1057,6 +1190,11 @@ export const useTranscriptsLayer = (
       [colorMap, transcriptColorOverrides],
     ),
     isLoading: namesLoading || dataLoading,
+    // Pan/zoom end: fetch for the settled view now instead of after the debounce.
+    flushViewport: hlodTranscripts.flush,
+    // Set for a Hilbert LOD store, whose drawn points are a sample: the lasso reads
+    // its region's transcripts from the store instead.
+    loadTranscriptsInBox: usesHlod ? hlodTranscripts.loadRegion : undefined,
     pairedTranscripts,
     shareSlice,
     // Expression overlay, consumed by App → useCellsLayer to color the cell

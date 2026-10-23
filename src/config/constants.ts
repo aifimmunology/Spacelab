@@ -1,6 +1,6 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 
-export const APP_VERSION = '0.26.0';
+export const APP_VERSION = '0.27.0';
 
 // GitHub Pages redeploys the docs on every push to main (docs.yml), so this always
 // shows the latest docs. Update it if the repo is renamed.
@@ -23,6 +23,18 @@ export const ROOT_URL =
       (window.location.port ? `:${window.location.port}` : '') +
       window.location.pathname.replace(/\/+$/, '')
     : '';
+// SpatialData points.zarr written as a Hilbert LOD store (src/hlod) streams
+// transcripts by viewport. `?hlod=off` in the URL ignores it and falls back to
+// the whole-gene parquet path, for comparing the two.
+export const HLOD_TRANSCRIPTS_ENABLED =
+  typeof window === 'undefined' ||
+  new URLSearchParams(window.location.search).get('hlod') !== 'off';
+
+// Decoded image tiles kept for panning back, per image layer; each tile is held
+// once in JS and again as GPU textures. deck.gl's default (5x the visible tiles,
+// no byte cap) reached several hundred MB on 4-channel 1024px tiles.
+export const IMAGE_TILE_CACHE_BYTES = 256 * 1024 * 1024;
+
 export const IMAGE_URL = 'http://localhost:8000/LuCa-7color_Scan.ome.tif';
 export const H5AD_PATH = 'xenium_TIS02790-001_adata_scvi_cellcharter.h5ad';
 

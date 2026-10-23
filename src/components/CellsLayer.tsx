@@ -44,6 +44,8 @@ import {
 } from '../config/constants';
 import {
   separateGroups,
+  toCellCodes,
+  UNLABELED_CELL_CODE,
   valueToViridis,
   valueToScale,
   VIRIDIS_STOPS,
@@ -63,6 +65,43 @@ import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
 // match the cell table. Same as the "All cells" category.
 const SINGLE_SEGMENTATION_COLOR = ANNOTATION_COLORS[0];
 
+// deck.gl treats a new `data` object as new geometry and re-tessellates and
+// re-uploads all of it, so each built group maps to one data object for as long
+// as its buffers live; opacity, color or visibility changes then reuse it.
+type PolygonGroup = binaryPolygonDataType[string];
+type BinaryLayerData = {
+  length: number;
+  startIndices: Uint32Array;
+  attributes: Record<string, { value: Float32Array; size: number } | Uint32Array>;
+};
+const polygonDataCache = new WeakMap<Float32Array, BinaryLayerData>();
+const pathDataCache = new WeakMap<Float32Array, BinaryLayerData>();
+const polygonData = (g: PolygonGroup) => {
+  let d = polygonDataCache.get(g.positions);
+  if (!d) {
+    const getPolygon = { value: g.positions, size: 2 };
+    d = {
+      length: g.length,
+      startIndices: g.startIndices,
+      attributes: g.indices ? { getPolygon, indices: g.indices } : { getPolygon },
+    };
+    polygonDataCache.set(g.positions, d);
+  }
+  return d;
+};
+const pathData = (g: PolygonGroup) => {
+  let d = pathDataCache.get(g.positions);
+  if (!d) {
+    d = {
+      length: g.length,
+      startIndices: g.startIndices,
+      attributes: { getPath: { value: g.positions, size: 2 } },
+    };
+    pathDataCache.set(g.positions, d);
+  }
+  return d;
+};
+
 // Manifest "segmentations": [{ label, path }]; malformed entries are dropped.
 const parseSegmentations = (raw: unknown): SegmentationOption[] =>
   Array.isArray(raw)
@@ -73,6 +112,11 @@ const parseSegmentations = (raw: unknown): SegmentationOption[] =>
         )
         .map((s) => ({ label: s.label, path: s.path.replace(/^\/+|\/+$/g, '') }))
     : [];
+
+// Stored as the segmentation choice when the user picks the Xenium outlines. null means
+// "no choice yet", which resolves to the manifest's first segmentation when it lists any,
+// so the explicit Xenium choice needs a value of its own (also what a share link records).
+const XENIUM_SEGMENTATION = '__xenium__';
 
 // Per-cell viridis RGB lookup (packed) for expression values over [min, max].
 const computeExpressionColors = (
@@ -184,7 +228,7 @@ export const useCellsLayer = (
     },
   );
 
-  const [polygonOpacity, setPolygonOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.75);
+  const [polygonOpacity, setPolygonOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.6);
   // Outline line width (pixels), used when cells are shown as outlines.
   const [polygonLineWidth, setPolygonLineWidth] = usePerDatasetState<number>(
     selectedDatasetUUID,
@@ -227,10 +271,11 @@ export const useCellsLayer = (
   const usesShapesParquet = isSpatialData && !sidecars.cells;
 
   // --- Segmentation choice ---
-  // The manifest's "segmentations" (set by the manifest read below) are
-  // alternatives to the default outlines: zarr groups holding a flat vertex
-  // array (see scripts/geojson_to_flat_zarr.py), drawn through the same polygon
-  // worker. null = default.
+  // The manifest's "segmentations" (set by the manifest read below): zarr groups
+  // holding a flat vertex array (see scripts/geojson_to_flat_zarr.py), drawn through the
+  // same polygon worker. When the manifest lists any, the FIRST is what a tissue opens
+  // with and the tissue's own Xenium outlines come last in the dropdown; with none
+  // listed, the Xenium outlines are the only (and default) choice. null = Xenium.
   const [segmentations, setSegmentations] = useState<SegmentationOption[]>([]);
   // Which tissue `segmentations` was read for. Polygon downloads wait on it, so a
   // shared view naming an alternative segmentation never first fetches the
@@ -241,7 +286,17 @@ export const useCellsLayer = (
     selectedDatasetUUID,
     null,
   );
-  const selectedSegmentation = segmentations.find((s) => s.path === segmentationPath) ?? null;
+  // What is actually drawn: the user's choice if there is one, else the manifest's first
+  // segmentation, else (none listed, or Xenium chosen) the Xenium outlines.
+  const selectedSegmentation =
+    segmentationPath === XENIUM_SEGMENTATION
+      ? null
+      : (segmentations.find((s) => s.path === segmentationPath) ?? segmentations[0] ?? null);
+  // The dropdown reports null for Xenium; that is a choice to remember, not "no choice".
+  const handleSegmentationChange = useCallback(
+    (path: string | null) => setSegmentationPath(path ?? XENIUM_SEGMENTATION),
+    [setSegmentationPath],
+  );
 
   // Where alternative segmentations live, and their transform to image pixels:
   // cells/uns/ for allen, the cells' shapes element for SpatialData.
@@ -638,24 +693,17 @@ export const useCellsLayer = (
           const codeOf = new Map<number, number>(uniqueSorted.map((v, i) => [v, i]));
 
           cats = uniqueSorted.map((v) => String(v));
-          // Missing (NaN) values get their own trailing category rather than
-          // being lumped into the first one.
-          let hasMissing = false;
-          for (let i = 0; i < raw.length; i++) {
-            if (!Number.isFinite(raw[i])) {
-              hasMissing = true;
-              break;
-            }
-          }
-          if (hasMissing) cats.push('NA');
-          const missingCode = cats.length - 1;
+          // Missing (NaN) values are unlabeled: hidden, not a category.
           codeData = new Uint8Array(raw.length);
           for (let i = 0; i < raw.length; i++) {
-            codeData[i] = Number.isFinite(raw[i]) ? (codeOf.get(raw[i]) ?? 0) : missingCode;
+            codeData[i] = Number.isFinite(raw[i])
+              ? (codeOf.get(raw[i]) ?? UNLABELED_CELL_CODE)
+              : UNLABELED_CELL_CODE;
           }
         } else {
           cats = column.categories;
-          codeData = column.codes as Uint8Array;
+          // The allen loader passes stored codes through, -1 for a missing value.
+          codeData = toCellCodes(column.codes, cats.length);
         }
       } else {
         cats = ['All cells'];
@@ -896,18 +944,20 @@ export const useCellsLayer = (
 
   // Shared-view restore: the selected segmentation. Set as soon as the tissue is
   // known, before the manifest's list arrives, so the first geometry fetch is
-  // already the shared one; a path the manifest no longer lists is dropped.
+  // already the shared one; a path the manifest no longer lists is dropped. A link with
+  // no segmentation predates the manifest's segmentations being the default, when no
+  // choice meant the Xenium outlines, so it restores as Xenium.
   const segmentationRestoredRef = useRef(false);
   const segmentationCheckedRef = useRef(false);
   useEffect(() => {
-    if (!parsedCellsShare?.segmentation || segmentationRestoredRef.current || !selectedDatasetUUID)
-      return;
+    if (!parsedCellsShare || segmentationRestoredRef.current || !selectedDatasetUUID) return;
     segmentationRestoredRef.current = true;
-    setSegmentationPath(parsedCellsShare.segmentation);
+    setSegmentationPath(parsedCellsShare.segmentation ?? XENIUM_SEGMENTATION);
   }, [parsedCellsShare, selectedDatasetUUID, setSegmentationPath]);
   useEffect(() => {
     const path = parsedCellsShare?.segmentation;
-    if (!path || segmentationCheckedRef.current || !segmentationsResolved) return;
+    if (!path || path === XENIUM_SEGMENTATION) return;
+    if (segmentationCheckedRef.current || !segmentationsResolved) return;
     segmentationCheckedRef.current = true;
     if (segmentations.some((s) => s.path === path)) return;
     setSegmentationPath(null);
@@ -954,7 +1004,11 @@ export const useCellsLayer = (
       renderAs: cellsMenuAlignment,
       resolution: polygonResolutionMode,
       ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
-      ...(selectedSegmentation ? { segmentation: selectedSegmentation.path } : {}),
+      // Recorded whenever the manifest lists segmentations (Xenium included), because
+      // then an absent value would be ambiguous; with none listed it is left out.
+      ...(segmentations.length > 0
+        ? { segmentation: selectedSegmentation?.path ?? XENIUM_SEGMENTATION }
+        : {}),
     }),
     [
       cellsDataState.cellAnnotationsSelection,
@@ -966,6 +1020,7 @@ export const useCellsLayer = (
       polygonResolutionMode,
       cellColorOverrides,
       selectedSegmentation,
+      segmentations,
     ],
   );
   const shareSlice: ShareSlice = useMemo(
@@ -984,6 +1039,15 @@ export const useCellsLayer = (
   // only by pan/zoom doesn't re-post the (large) index arrays.
   const groupsSentRef = useRef<unknown>(null);
   const baseGroupsSentRef = useRef(false);
+  // Lasso queries in flight, settled by the worker's SELECT_DONE. A geometry
+  // switch or unmount rejects them: their cell indices belong to the old geometry.
+  const pendingSelectsRef = useRef(
+    new Map<number, { resolve: (hits: Uint32Array) => void; reject: (err: Error) => void }>(),
+  );
+  const rejectPendingSelects = useCallback((reason: string) => {
+    for (const { reject } of pendingSelectsRef.current.values()) reject(new Error(reason));
+    pendingSelectsRef.current.clear();
+  }, []);
 
   useEffect(() => {
     const worker = new Worker(new URL('../workers/polygons.worker.ts', import.meta.url), {
@@ -993,6 +1057,13 @@ export const useCellsLayer = (
 
     worker.onmessage = (event) => {
       const { type, payload, slot, requestId, uuid } = event.data;
+      if (type === 'SELECT_DONE') {
+        const pending = pendingSelectsRef.current.get(requestId);
+        pendingSelectsRef.current.delete(requestId);
+        if (payload) pending?.resolve(payload);
+        else pending?.reject(new Error('Cell outlines are not loaded yet'));
+        return;
+      }
       if (uuid !== uuidRef.current) return; // result for a tissue/segmentation we've left
 
       if (type === 'INIT_DONE') {
@@ -1034,7 +1105,21 @@ export const useCellsLayer = (
     return () => {
       worker.terminate();
       polygonWorkerRef.current = null;
+      rejectPendingSelects('Cell outlines were unloaded');
     };
+  }, [rejectPendingSelects]);
+
+  // Cell indices of the cells whose center is inside a lasso (flat world-space
+  // [x, y, ...] ring), ascending = obs-table order. Runs in the polygon worker,
+  // which already holds every cell's center and a spatial grid.
+  const selectCellsInPolygon = useCallback((ring: number[]) => {
+    const worker = polygonWorkerRef.current;
+    if (!worker || !uuidRef.current) return Promise.reject(new Error('No cell outlines loaded'));
+    const requestId = ++requestCounterRef.current;
+    return new Promise<Uint32Array>((resolve, reject) => {
+      pendingSelectsRef.current.set(requestId, { resolve, reject });
+      worker.postMessage({ type: 'SELECT', uuid: uuidRef.current, requestId, ring });
+    });
   }, []);
 
   // --- Drop the previous tissue's geometry the moment the selection changes ---
@@ -1042,6 +1127,7 @@ export const useCellsLayer = (
   // polygons now load behind its image, so anything gated on them would leave the
   // old tissue's cell layers drawn over the new image for the whole download.
   useEffect(() => {
+    rejectPendingSelects('The cell outlines changed');
     setBinaryPolygonData(null);
     setBaseBinaryPolygonData(null);
     setGeomInfo(null);
@@ -1049,7 +1135,7 @@ export const useCellsLayer = (
     autoLevelRef.current = null;
     groupsSentRef.current = null;
     baseGroupsSentRef.current = false;
-  }, [geomKey]);
+  }, [geomKey, rejectPendingSelects]);
 
   // --- Polygon worker: reuse the geometry if it is still cached ---
   // INIT_DONE (cached) or NOT_CACHED (download it; see fetchKey) comes back.
@@ -1171,6 +1257,16 @@ export const useCellsLayer = (
     return codes && Object.keys(codes).length > 0 ? codes : null;
   }, [flatPolygonsMismatch, cellsDataState.annotationType, cellsDataState.cellAnnotationsCodes]);
 
+  // At the "low" auto level a cell covers only a couple of screen pixels, where its
+  // outline and its fill are the same handful of pixels — but PathLayer expands
+  // every segment into a lineWidth-wide quad, so outline mode costs ~2.4x the
+  // triangles and ~6x the alpha-blended fill of SolidPolygonLayer for an identical
+  // picture. Drawing outlines as fills at that zoom is the cheap half of an
+  // indistinguishable pair. Only in auto mode: a pinned level stays literal.
+  // Filled builds come with triangles from the worker (see polygonsProcessing).
+  const flattenOutlineToFill = polygonResolutionMode === 'auto' && cullState?.level === 'low';
+  const drawFilled = cellsMenuAlignment === 'solid' || flattenOutlineToFill;
+
   // --- Build the annotation-grouped geometry ---
   useEffect(() => {
     const worker = polygonWorkerRef.current;
@@ -1204,8 +1300,9 @@ export const useCellsLayer = (
       requestId,
       resolutionLevel: resolutionLevels[cullState.level],
       viewBounds: cullState.bounds,
+      triangulate: drawFilled,
     });
-  }, [groupsPayload, cullState, geomKey, geomReady, resolutionLevels]);
+  }, [groupsPayload, cullState, geomKey, geomReady, resolutionLevels, drawFilled]);
 
   // --- Build the base (annotation-agnostic) geometry ---
   // Only while the counts/gene-score overlay is actually drawing from it. It is
@@ -1241,8 +1338,9 @@ export const useCellsLayer = (
       requestId,
       resolutionLevel: resolutionLevels[cullState.level],
       viewBounds: cullState.bounds,
+      triangulate: drawFilled,
     });
-  }, [expressionActive, cullState, geomKey, geomReady, resolutionLevels]);
+  }, [expressionActive, cullState, geomKey, geomReady, resolutionLevels, drawFilled]);
 
   // Continuous color gradient for the CURRENTLY selected continuous annotation:
   // the manifest's per-column gradient if one is provided and valid, else viridis.
@@ -1293,15 +1391,6 @@ export const useCellsLayer = (
     [expressionActive, expressionOverride?.values, expressionOverride?.range],
   );
 
-  // At the "low" auto level a cell covers only a couple of screen pixels, where its
-  // outline and its fill are the same handful of pixels — but PathLayer expands
-  // every segment into a lineWidth-wide quad, so outline mode costs ~2.4x the
-  // triangles and ~6x the alpha-blended fill of SolidPolygonLayer for an identical
-  // picture. Drawing outlines as fills at that zoom is the cheap half of an
-  // indistinguishable pair. Only in auto mode: a pinned level stays literal.
-  const flattenOutlineToFill = polygonResolutionMode === 'auto' && cullState?.level === 'low';
-  const drawFilled = cellsMenuAlignment === 'solid' || flattenOutlineToFill;
-
   // The selected segmentation's load problems, for the menu.
   const segmentationName = selectedSegmentation
     ? `segmentation "${selectedSegmentation.label}"`
@@ -1330,16 +1419,11 @@ export const useCellsLayer = (
     if (flatPolygonsMismatch) {
       const all = binaryPolygonData?.['0'];
       if (!all) return [];
-      const { positions, startIndices, length } = all;
       return [
         drawFilled
           ? new SolidPolygonLayer({
               id: 'cells-unmatched',
-              data: {
-                length,
-                startIndices,
-                attributes: { getPolygon: { value: positions, size: 2 } },
-              },
+              data: polygonData(all),
               visible: cellsLayerVisible,
               getFillColor: SINGLE_SEGMENTATION_COLOR,
               opacity: polygonOpacity,
@@ -1350,11 +1434,7 @@ export const useCellsLayer = (
             })
           : new PathLayer({
               id: 'cells-unmatched-outline',
-              data: {
-                length,
-                startIndices,
-                attributes: { getPath: { value: positions, size: 2 } },
-              },
+              data: pathData(all),
               _pathType: 'open',
               visible: cellsLayerVisible,
               getColor: SINGLE_SEGMENTATION_COLOR,
@@ -1377,7 +1457,7 @@ export const useCellsLayer = (
       // counts or scores mode); render the base geometry in neutral grey until the
       // per-cell values arrive so polygons are visible immediately.
       const colors = expressionColors;
-      const { positions, startIndices, cellIndices, length } = baseBinaryPolygonData['0'];
+      const { cellIndices } = baseBinaryPolygonData['0'];
       // Polygon index is a position in THIS buffer, not a cell index — the view
       // cull drops cells — so every per-cell lookup goes through cellIndices.
       const getExpressionColor = (
@@ -1400,11 +1480,7 @@ export const useCellsLayer = (
         return [
           new SolidPolygonLayer({
             id: 'cells-expression',
-            data: {
-              length,
-              startIndices,
-              attributes: { getPolygon: { value: positions, size: 2 } },
-            },
+            data: polygonData(baseBinaryPolygonData['0']),
             visible: cellsLayerVisible,
             getLineColor: getExpressionColor,
             getFillColor: getExpressionColor,
@@ -1428,7 +1504,7 @@ export const useCellsLayer = (
       return [
         new PathLayer({
           id: 'cells-expression-outline',
-          data: { length, startIndices, attributes: { getPath: { value: positions, size: 2 } } },
+          data: pathData(baseBinaryPolygonData['0']),
           _pathType: 'open',
           visible: cellsLayerVisible,
           getColor: getExpressionColor,
@@ -1461,7 +1537,7 @@ export const useCellsLayer = (
       binaryPolygonData['0']
     ) {
       const colors = continuousCellColors;
-      const { positions, startIndices, cellIndices, length } = binaryPolygonData['0'];
+      const { cellIndices } = binaryPolygonData['0'];
       // See the expression path above: polygon index -> cell index via cellIndices.
       const getContinuousColor = (
         _: unknown,
@@ -1483,11 +1559,7 @@ export const useCellsLayer = (
         layers.push(
           new SolidPolygonLayer({
             id: 'cells-continuous',
-            data: {
-              length,
-              startIndices,
-              attributes: { getPolygon: { value: positions, size: 2 } },
-            },
+            data: polygonData(binaryPolygonData['0']),
             visible: cellsLayerVisible,
             getLineColor: getContinuousColor,
             getFillColor: getContinuousColor,
@@ -1511,7 +1583,7 @@ export const useCellsLayer = (
         layers.push(
           new PathLayer({
             id: 'cells-continuous-outline',
-            data: { length, startIndices, attributes: { getPath: { value: positions, size: 2 } } },
+            data: pathData(binaryPolygonData['0']),
             _pathType: 'open',
             visible: cellsLayerVisible,
             getColor: getContinuousColor,
@@ -1542,17 +1614,12 @@ export const useCellsLayer = (
       const fillColor = cellColorOverrides[annotationValue] ||
         cellAnnotationsColorMap[annotationValue] || [128, 128, 128];
       const dataKey = key as keyof typeof binaryPolygonData;
-      const { positions, startIndices, length } = binaryPolygonData[dataKey];
 
       if (drawFilled) {
         layers.push(
           new SolidPolygonLayer({
             id: annotationValue,
-            data: {
-              length: length,
-              startIndices: startIndices,
-              attributes: { getPolygon: { value: positions, size: 2 } },
-            },
+            data: polygonData(binaryPolygonData[dataKey]),
             visible: cellsLayerVisible,
             getLineColor: fillColor,
             getFillColor: fillColor,
@@ -1572,11 +1639,7 @@ export const useCellsLayer = (
         layers.push(
           new PathLayer({
             id: `${annotationValue}-outline`,
-            data: {
-              length: length,
-              startIndices: startIndices,
-              attributes: { getPath: { value: positions, size: 2 } },
-            },
+            data: pathData(binaryPolygonData[dataKey]),
             _pathType: 'open',
             visible: cellsLayerVisible,
             getColor: fillColor,
@@ -1691,7 +1754,7 @@ export const useCellsLayer = (
       cellsGeometryLoading={cellsGeometryLoading}
       segmentations={segmentations}
       selectedSegmentationPath={selectedSegmentation?.path ?? null}
-      onSegmentationChange={setSegmentationPath}
+      onSegmentationChange={handleSegmentationChange}
       segmentationAlert={segmentationAlert}
       isLoadingPolygonAnnotations={isLoadingPolygonAnnotations}
       continuousScale={continuousScale}
@@ -1735,6 +1798,10 @@ export const useCellsLayer = (
     // Background progress, NOT a gate: the tissue page renders without waiting on
     // it. Drives the on-canvas indicator so cells appearing late is legible.
     cellsGeometryLoading,
+    // Cell outlines are indexed in the worker: lasso selection can run, over nCells cells.
+    cellsReady: geomReady,
+    nCells,
+    selectCellsInPolygon,
     polygonFetching,
     // Set when the cell-polygon vertex fetch fails; used above to stop
     // cellsGeometryLoading from spinning forever. Not itself alarming — many

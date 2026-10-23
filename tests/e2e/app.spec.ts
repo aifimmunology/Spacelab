@@ -6,6 +6,7 @@ import {
   chooseAnnotation,
   chooseSegmentation,
   collectErrors,
+  DEFAULT_SEGMENTATION,
   expectCellsSettled,
   openCells,
   openTissue,
@@ -302,18 +303,25 @@ test.describe('share links', () => {
     await context.close();
   });
 
+  // The manifest's segmentation is the default, so restoring the tissue's own outlines
+  // is the case that needs a value of its own in the link.
   for (const tissue of [TONSIL, SPLEEN]) {
-    test(`${tissue}: share URL restores the selected segmentation`, async ({ page, browser }) => {
-      await openTissue(page, tissue);
-      await chooseSegmentation(page, ALT_SEGMENTATION);
-      await expectCellsSettled(page);
-      const { fresh, context } = await openShareLinkFresh(page, browser);
+    for (const segmentation of [DEFAULT_SEGMENTATION, ALT_SEGMENTATION]) {
+      test(`${tissue}: share URL restores the ${segmentation} choice`, async ({
+        page,
+        browser,
+      }) => {
+        await openTissue(page, tissue);
+        await chooseSegmentation(page, segmentation);
+        await expectCellsSettled(page);
+        const { fresh, context } = await openShareLinkFresh(page, browser);
 
-      await expect(fresh.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
-      await openCells(fresh);
-      await expect(segmentationSelect(fresh)).toHaveText(ALT_SEGMENTATION);
-      await context.close();
-    });
+        await expect(fresh.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+        await openCells(fresh);
+        await expect(segmentationSelect(fresh)).toHaveText(segmentation);
+        await context.close();
+      });
+    }
   }
 });
 

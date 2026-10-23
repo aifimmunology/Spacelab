@@ -1,13 +1,24 @@
 [project]
-name = "spacelab"
-version = "0.26.0"
-description = "Browser-based viewer for spatial transcriptomics data (Xenium, Atera, CellDIVE)"
+name = "Spacelab"
+version = "0.27.0"
+description = "Browser-based viewer for bioimaging data (spatial transcriptomics, multiplexed immunofluorescence)."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 # The viewer is standard-library only; the frontend ships prebuilt in spacelab/static.
 dependencies = []
 keywords = ["spatial-transcriptomics", "xenium", "visualization", "zarr"]
+
+[project.optional-dependencies]
+# `spacelab hlod`: build/read/verify the Hilbert LOD transcript store (points.zarr).
+# zarr 3 needs Python 3.11+; the viewer itself stays 3.10-compatible.
+hlod = ["numpy>=1.26", "pyarrow>=14", "zarr>=3.1; python_version >= '3.11'"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [project.urls]
 Repository = "https://github.com/aifimmunology/Spacelab"

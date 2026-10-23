@@ -12,11 +12,26 @@ import {
 import type { Channel, DataSource, OmeTiffDataType } from '../config/types';
 import { useOMEZarrConfig } from './dataLoaders';
 import { loadSpatialDataImage, useSpatialDataOMEZarrConfig } from './spatialDataLoaders';
-import { MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../config/constants';
+import {
+  MAX_ACTIVE_CHANNELS,
+  DEFAULT_ACTIVE_CHANNELS,
+  IMAGE_TILE_CACHE_BYTES,
+} from '../config/constants';
 import ImageLayerMenu from '../ui/ImageLayerMenu';
 import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
 import { describeDataLoadError } from '../utils/dataLoadError';
+
+const DTYPE_BYTES: Record<string, number> = {
+  Uint8: 1,
+  Int8: 1,
+  Uint16: 2,
+  Int16: 2,
+  Uint32: 4,
+  Int32: 4,
+  Float32: 4,
+  Float64: 8,
+};
 
 const NO_DROPPED: string[] = []; // image channels are uuid-stable, so nothing is ever dropped
 
@@ -476,6 +491,14 @@ export const useImageLayer = (
   // each to its view by id; the bounding box is returned separately.
   const imageLayers = useMemo(() => {
     if (!loader) return [];
+    // A tile count, not deck.gl's maxCacheByteSize: that reads tile.content.byteLength,
+    // which viv's tiles don't have. Visible tiles are never evicted, whatever the cap.
+    const base = loader.data?.[0];
+    const tileBytes =
+      (base?.tileSize ?? 512) ** 2 *
+      Math.max(1, imageChannelProps.selections?.length ?? 1) *
+      (DTYPE_BYTES[base?.dtype] ?? 2);
+    const maxCacheSize = Math.max(8, Math.floor(IMAGE_TILE_CACHE_BYTES / tileBytes));
     return [
       new MultiscaleImageLayer({
         id: 'multiscale-image-layer',
@@ -498,6 +521,7 @@ export const useImageLayer = (
         // net so the indicator can never stick when onViewportLoad doesn't fire.
         onTileLoad: handleTileLoad,
         onViewportLoad: endTileLoad,
+        maxCacheSize,
       } as any),
 
       new MultiscaleImageLayer({
@@ -512,6 +536,7 @@ export const useImageLayer = (
         // Overview/minimap shares the same loader; gate it too so hiding the
         // tissue layer halts ALL tile fetching, not just the detail view.
         visible: tissueLayerVisible,
+        maxCacheSize,
       } as any),
     ];
   }, [loader, imageChannelProps, extensions, tissueLayerVisible, handleTileLoad, endTileLoad]);

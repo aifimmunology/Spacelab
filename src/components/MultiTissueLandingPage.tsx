@@ -45,6 +45,7 @@ import {
   resolveTissuePageSize,
   resultSummary,
   toMetadataValues,
+  formatCellCount,
 } from '../utils/tissueFilter';
 
 interface TissueThumbnailProps {
@@ -282,7 +283,9 @@ const TissueCard = memo<TissueCardProps>(({ uuid, tissue, rootUrl, onSelect }) =
               .map((v) => <Chip key={`${mKey}-${v}`} label={v} size="small" variant="outlined" />),
           )}
 
-        {tissue.nCells && <Chip label={`${tissue.nCells} Cells`} size="small" variant="outlined" />}
+        {tissue.nCells && (
+          <Chip label={`${formatCellCount(tissue.nCells)} Cells`} size="small" variant="outlined" />
+        )}
       </Box>
 
       {tissue.description && (
@@ -551,7 +554,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
           Filters
         </Typography>
-        <Tooltip enterDelay={250} title="Close filters panel" arrow>
+        <Tooltip title="Close filters panel" arrow>
           <IconButton
             onClick={() => setFiltersHidden(true)}
             size="small"
@@ -618,7 +621,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
     >
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          <Tooltip enterDelay={250} title="Close saved views panel" arrow>
+          <Tooltip title="Close saved views panel" arrow>
             <IconButton
               onClick={() => setSavedViewsHidden(true)}
               size="small"
@@ -758,7 +761,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 Load View
               </Button>
               <Box>
-                <Tooltip enterDelay={250} title="Copy a shareable link to this view" arrow>
+                <Tooltip title="Copy a shareable link to this view" arrow>
                   <IconButton
                     onClick={() => handleCopyLink(view.blob)}
                     size="small"
@@ -767,7 +770,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                     <Icon icon="material-symbols-light:link-2" width={22} height={22} />
                   </IconButton>
                 </Tooltip>
-                <Tooltip enterDelay={250} title="Delete this saved view" arrow>
+                <Tooltip title="Delete this saved view" arrow>
                   <IconButton
                     onClick={() => onDeleteSavedView(view.id)}
                     size="small"
@@ -931,7 +934,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             {/* The only way into the panels now that both start closed, so they sit
                 with the search rather than on the old edge rails (which cost ~57px
                 of column width on a phone to show one chevron). */}
-            <Tooltip enterDelay={250} title={filtersHidden ? 'Show filters' : 'Hide filters'} arrow>
+            <Tooltip title={filtersHidden ? 'Show filters' : 'Hide filters'} arrow>
               <IconButton
                 color={filtersHidden ? 'default' : 'primary'}
                 onClick={() => setFiltersHidden((v) => !v)}
@@ -951,11 +954,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             </Tooltip>
 
             {savedViewsColumnHasContent && (
-              <Tooltip
-                enterDelay={250}
-                title={savedViewsHidden ? 'Show saved views' : 'Hide saved views'}
-                arrow
-              >
+              <Tooltip title={savedViewsHidden ? 'Show saved views' : 'Hide saved views'} arrow>
                 <IconButton
                   color={savedViewsHidden ? 'default' : 'primary'}
                   onClick={() => setSavedViewsHidden((v) => !v)}
@@ -1005,7 +1004,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               {/* Only when there's an existing connection to go back to — the
                   "no data at all" case has nothing to cancel out of. */}
               {availableTissues && (
-                <Tooltip enterDelay={250} title="Cancel" arrow>
+                <Tooltip title="Cancel" arrow>
                   <IconButton
                     onClick={() => setShowBucketPrompt(false)}
                     aria-label="Cancel"

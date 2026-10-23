@@ -11,6 +11,8 @@ import {
   valueToScale,
   valueToViridis,
   separateGroups,
+  toCellCodes,
+  UNLABELED_CELL_CODE,
   sumCellCountsOfVisibleGroups,
   formatContinuousValue,
   viewZoomScalar,
@@ -182,6 +184,26 @@ describe('separateGroups', () => {
 
   it('returns an empty object for empty input', () => {
     expect(separateGroups(new Uint8Array(0))).toEqual({});
+  });
+
+  it('leaves unlabeled cells out of every group', () => {
+    const codes = new Uint8Array([0, UNLABELED_CELL_CODE, 1, UNLABELED_CELL_CODE]);
+    expect(separateGroups(codes)).toEqual({ 0: [0], 1: [2] });
+  });
+});
+
+describe('toCellCodes', () => {
+  it('keeps valid codes and marks the rest unlabeled', () => {
+    expect(Array.from(toCellCodes(Int8Array.from([2, -1, 0, 3]), 3))).toEqual([
+      2,
+      UNLABELED_CELL_CODE,
+      0,
+      UNLABELED_CELL_CODE,
+    ]);
+    expect(Array.from(toCellCodes([1.5, Number.NaN], 3))).toEqual([
+      UNLABELED_CELL_CODE,
+      UNLABELED_CELL_CODE,
+    ]);
   });
 });
 

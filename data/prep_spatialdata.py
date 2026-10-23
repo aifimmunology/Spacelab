@@ -13,7 +13,7 @@ format uses, and leaves every SpatialData file untouched:
   images/<image>/                checked: must be a multiscale pyramid viv tiles
   images/thumbnail.png           landing-page card preview
   shapes/<shapes>/shapes.zarr    uns/polygon_vertices + polygon_offset, as cells/uns
-  points/<points>/points.zarr    positions/<i>, q_scores/<i>, density/gene, as transcripts/
+  points/<points>/points.zarr    Hilbert LOD store (spacelab.hlod), streamed by viewport
   tables/<table>/X               checked: must be dense or CSC (reported, never rewritten)
   ../tissue-set-manifest.json    default entry for this store, added if its key is absent
 
@@ -26,8 +26,8 @@ SpatialData transform. Cells are written in the order the app indexes them
 (table order when the table joins the shapes; see src/spatialdata/cells.ts).
 
 Standalone (not part of prep_xenium_data.py) because SpatialData writes zarr v3
-and the prep environment pins zarr<3. The sidecars themselves are zarr v2, like
-the standard format.
+and the prep environment pins zarr<3. shapes.zarr is zarr v2, like the standard
+format; points.zarr is zarr v3 with sharding.
 """
 
 import argparse
@@ -281,13 +281,29 @@ def _as_str(values) -> np.ndarray:
 
 
 def _read_string_column(obs, name: str) -> np.ndarray:
-    """An anndata obs column as strings: a plain string array, or a categorical
-    group of categories + codes."""
+    """An anndata obs column as strings: a plain string array, a categorical group
+    of categories + codes, or a nullable-string-array group of values + mask
+    (newer anndata). Missing entries become ""."""
     node = obs[name]
     if isinstance(node, zarr.Group):
+        if node.attrs.get("encoding-type") == "nullable-string-array":
+            values = _as_str(node["values"][...])
+            values[np.asarray(node["mask"][...], dtype=bool)] = ""
+            return values
         cats = np.append(_as_str(node["categories"][...]), "")
         return cats[np.asarray(node["codes"][...])]  # code -1 (missing) -> ""
     return _as_str(node[...])
+
+
+def _column_length(node) -> int:
+    """Rows of an anndata column: an array, or a group encoding (categorical:
+    codes; nullable-*: values)."""
+    if isinstance(node, zarr.Array):
+        return node.shape[0]
+    for child in ("codes", "values"):
+        if child in node:
+            return node[child].shape[0]
+    raise PrepError(f"unsupported anndata column encoding {node.attrs.get('encoding-type')!r}")
 
 
 def _cell_order(root, shapes_index_col, shapes_ids, n_shapes, table):
@@ -306,7 +322,7 @@ def _cell_order(root, shapes_index_col, shapes_ids, n_shapes, table):
                 {"mode": "none"})
     obs = tbl["obs"]
     index_name = obs.attrs.get("_index", "_index")
-    n_obs = obs[index_name].shape[0] if index_name in obs else 0
+    n_obs = _column_length(obs[index_name]) if index_name in obs else 0
     if n_obs == 0:
         return None, n_shapes, "shapes order (empty table)", {"mode": "none"}
     columns = obs.attrs.get("column-order", [])
@@ -406,49 +422,37 @@ def write_shapes_zarr(root, store_path: str, shapes: str, table: str | None) -> 
     _write_v2_array(uns, "polygon_offset", np.array(polygon_offset, dtype=np.int64),
                     attrs={"encoding-type": "numeric-scalar", "encoding-version": "0.2.0"})
     _replace_dir(tmp, final)
-    return {"path": final, "n_cells": n_cells, "polygon_offset": polygon_offset,
-            "cells_without_outline": n_missing, "cell_order": order}
+    return {"path": final, "n_cells": n_cells, "n_shapes": len(geoms),
+            "polygon_offset": polygon_offset, "cells_without_outline": n_missing,
+            "cell_order": order}
 
 
 # --- 4. points -> points.zarr ---
 
-POINTS_COMPRESSOR = numcodecs.Blosc(cname="zstd", clevel=3, shuffle=numcodecs.Blosc.BITSHUFFLE)
-DENSITY_COMPRESSOR = numcodecs.Blosc(cname="zstd", clevel=5, shuffle=numcodecs.Blosc.SHUFFLE)
-POINTS_CHUNK_ROWS = 1 << 20
-# BlendedHeatmap.tsx aggregates this grid to the heatmap size (multiplier = size / 10).
-DENSITY_TILE = 10.0
-CONTROL_PREFIXES = ("negcontrol", "unassignedcodeword")
+# The Hilbert LOD store (spacelab.hlod; format in py/src/spacelab/hlod/build.py):
+# every transcript once, sorted by (gene, level, Hilbert index), which the app
+# streams by viewport instead of reading whole genes. Co-sorted extras, when the
+# points have them.
+POINTS_COLUMNS = ("qv", "cell_id")
 
 
-def _feature_codes(column: pa.ChunkedArray):
-    """(codes, names) for the feature column, dictionary-encoded or not. Each
-    parquet part carries its own dictionary, so they are unified first."""
-    if not pa.types.is_dictionary(column.type):
-        column = column.dictionary_encode()
-    arr = column.unify_dictionaries().combine_chunks()
-    names = np.array([str(n) for n in arr.dictionary.to_pylist()], dtype=object)
-    return arr.indices.to_numpy(zero_copy_only=False).astype(np.int64), names
+def _load_hlod():
+    """spacelab.hlod.build, from the bundled package (this file sits in spacelab/
+    when installed) or from the repo (data/ next to py/src/spacelab)."""
+    import importlib.util
 
-
-def density_csr(gene_slot, x, y, n_genes):
-    """Per-gene transcript counts on a DENSITY_TILE grid, as the CSR Xenium
-    ships in transcripts.zarr.zip density/gene: row (gene * rows + r), column c.
-    One shared grid for every gene, which Paired mode walks in lockstep."""
-    ox = 0.0 if x.size == 0 or x.min() >= 0 else math.floor(x.min() / DENSITY_TILE) * DENSITY_TILE
-    oy = 0.0 if y.size == 0 or y.min() >= 0 else math.floor(y.min() / DENSITY_TILE) * DENSITY_TILE
-    c = np.floor((x - ox) / DENSITY_TILE).astype(np.int64)
-    r = np.floor((y - oy) / DENSITY_TILE).astype(np.int64)
-    cols = int(c.max(initial=-1)) + 1
-    rows = int(r.max(initial=-1)) + 1
-    if cols > np.iinfo(np.uint16).max:
-        raise PrepError(f"density grid is {cols} columns wide; uint16 indices can't address it")
-    keys, counts = np.unique((gene_slot * rows + r) * cols + c, return_counts=True)
-    row_ids = keys // cols
-    indptr = np.searchsorted(row_ids, np.arange(n_genes * rows + 1)).astype(np.uint32)
-    attrs = {"rows": rows, "cols": cols, "grid_size": [DENSITY_TILE, DENSITY_TILE],
-             "origin": {"x": ox, "y": oy}}
-    return (indptr, (keys % cols).astype(np.uint16),
-            np.minimum(counts, np.iinfo(np.uint16).max).astype(np.uint16), attrs)
+    here = os.path.dirname(os.path.abspath(__file__))
+    for pkg in (os.path.join(here, "hlod"),
+                os.path.join(here, os.pardir, "py", "src", "spacelab", "hlod")):
+        init = os.path.join(pkg, "__init__.py")
+        if os.path.isfile(init):
+            spec = importlib.util.spec_from_file_location(
+                "spacelab_hlod", init, submodule_search_locations=[pkg])
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["spacelab_hlod"] = mod
+            spec.loader.exec_module(mod)
+            return importlib.import_module("spacelab_hlod.build")
+    raise PrepError("spacelab.hlod not found next to prep_spatialdata.py (broken install?)")
 
 
 def write_points_zarr(root, store_path: str, points: str) -> dict:
@@ -462,73 +466,18 @@ def write_points_zarr(root, store_path: str, points: str) -> dict:
     names_in_file = set(schema.names)
     if not feature or feature not in names_in_file:
         raise PrepError(f"points/{points} has no feature column (feature_key={feature!r})")
-    has_qv = "qv" in names_in_file
-    has_is_gene = "is_gene" in names_in_file
-    cols = ["x", "y", feature] + (["qv"] if has_qv else []) + (["is_gene"] if has_is_gene else [])
-    tbl = pq.read_table(parquet, columns=cols)
-    n_rnas = tbl.num_rows
-
-    codes, names = _feature_codes(tbl.column(feature))
-    if has_is_gene:
-        is_gene = tbl.column("is_gene").to_numpy(zero_copy_only=False).astype(bool)
-        gene_code_set = np.unique(codes[is_gene])
-    else:
-        gene_code_set = np.array([i for i, n in enumerate(names)
-                                  if not n.lower().startswith(CONTROL_PREFIXES)], dtype=np.int64)
-    gene_codes = sorted(gene_code_set.tolist(), key=lambda i: names[i])
-    gene_names = [names[i] for i in gene_codes]
-    slot_of_code = np.full(len(names), -1, dtype=np.int64)
-    slot_of_code[gene_codes] = np.arange(len(gene_codes))
-
-    slots = slot_of_code[codes]
-    keep = slots >= 0
-    if has_is_gene:
-        keep &= is_gene
-    slots = slots[keep]
-    x = tbl.column("x").to_numpy().astype(np.float32)[keep]
-    y = tbl.column("y").to_numpy().astype(np.float32)[keep]
-    # Points without a quality score pass every threshold, as in the parquet path.
-    qv = tbl.column("qv").to_numpy(zero_copy_only=False).astype(np.float32)[keep] if has_qv \
-        else np.full(slots.size, 255, dtype=np.float32)
-    del tbl, codes
-
-    order = np.argsort(slots, kind="stable")
-    bounds = np.searchsorted(slots[order], np.arange(len(gene_names) + 1))
-
+    hlod = _load_hlod()
     final = os.path.join(store_path, "points", points, "points.zarr")
-    tmp = final + ".tmp"
-    g = _open_v2_group(tmp)
-    positions = g.create_group("positions")
-    q_scores = g.create_group("q_scores")
-    for i in range(len(gene_names)):
-        idx = order[bounds[i]:bounds[i + 1]]
-        pos = np.stack([x[idx], y[idx]], axis=1) if idx.size else np.empty((0, 2), np.float32)
-        rows = max(1, min(idx.size, POINTS_CHUNK_ROWS))
-        _write_v2_array(positions, str(i), pos, chunks=(rows, 2), compressor=POINTS_COMPRESSOR)
-        _write_v2_array(q_scores, str(i), qv[idx], chunks=(rows,), compressor=POINTS_COMPRESSOR)
-    positions.attrs.update({"gene_names": gene_names,
-                            "info": "z.positions[i] contains flat array of x,y coordinates"})
-    q_scores.attrs.update({"gene_names": gene_names})
-
-    indptr, indices, data, grid = density_csr(slots, x, y, len(gene_names))
-    density = g.create_group("density").create_group("gene")
-    density.attrs.update({**grid, "gene_names": gene_names})
-    _write_v2_array(density, "indptr", indptr, chunks=(max(1, indptr.size),),
-                    compressor=DENSITY_COMPRESSOR)
-    for name, arr in (("indices", indices), ("data", data)):
-        _write_v2_array(density, name, arr, chunks=(max(1, min(arr.size, 2_000_000)),),
-                        compressor=DENSITY_COMPRESSOR)
-
-    g.attrs.update({
-        "gene_names": gene_names,
-        "number_genes": len(gene_names),
-        "number_rnas": n_rnas,
-        "source_element": f"points/{points}",
-        "spatial_units": "element",
-    })
-    _replace_dir(tmp, final)
-    return {"path": final, "n_genes": len(gene_names), "n_points": int(slots.size),
-            "n_rnas": n_rnas, "density_grid": [grid["rows"], grid["cols"]]}
+    try:
+        summary = hlod.build(
+            parquet, final, gene_col=feature, x_col="x", y_col="y",
+            id_col="transcript_id" if "transcript_id" in names_in_file else None,
+            columns=[c for c in POINTS_COLUMNS if c in names_in_file],
+            extra_attrs={"source_element": f"points/{points}"}, log=lambda _: None)
+    except hlod.BuildError as e:
+        raise PrepError(f"points/{points}: {e}") from None
+    return {"path": final, "n_genes": summary["genes"], "n_rnas": summary["rows"],
+            "Dmax": summary["Dmax"]}
 
 
 # --- 5. expression matrix: dense or CSC ---
@@ -563,12 +512,31 @@ CHANNEL_START_PCT, CHANNEL_END_PCT, CHANNEL_BOUND_FRAC = 1.0, 99.0, 0.66
 CHANNEL_HEX = ["%02X%02X%02X" % tuple(int(v) for v in (t * 255).round()) for t in THUMB_TINTS]
 
 
+def format_cell_count(n: int) -> str:
+    """The card's cell count, as prep_xenium_data.py writes it (xenium_utils, which
+    this standalone script can't import): 950, 170k, 162.2k, 1.2M."""
+    if n < 1000:
+        return str(n)
+    if n < 1_000_000:
+        return f"{int(n / 100) / 10.0:g}k"
+    return f"{int(n / 100000) / 10.0:g}M"
+
+
 def count_cells(root, table: str | None) -> int | None:
-    """Row count of tables/<table>/X: a sparse X records its `shape` in the group
-    attrs, a dense X is the array itself."""
-    if not table or "X" not in root["tables"][table]:
+    """Cells as the table counts them: the rows of its obs index, else of X (a
+    sparse X records its `shape` in the group attrs, a dense X is the array
+    itself). None without a table, so the caller can fall back to the outlines."""
+    if not table:
         return None
-    x = root["tables"][table]["X"]
+    tbl = root["tables"][table]
+    if "obs" in tbl:
+        obs = tbl["obs"]
+        index = obs.attrs.get("_index", "_index")
+        if index in obs:
+            return _column_length(obs[index])
+    if "X" not in tbl:
+        return None
+    x = tbl["X"]
     shape = x.shape if isinstance(x, zarr.Array) else x.attrs.get("shape")
     return int(shape[0]) if shape else None
 
@@ -607,7 +575,8 @@ def ask_overwrite(key: str) -> bool:
     return answer.strip().lower() in ("", "y", "yes")
 
 
-def write_manifest(store_path: str, root, image, table: str | None, overwrite=ask_overwrite) -> dict:
+def write_manifest(store_path: str, root, image, table: str | None, overwrite=ask_overwrite,
+                   n_shapes: int | None = None) -> dict:
     """Add a default entry for this store to tissue-set-manifest.json in the
     store's parent directory, keyed by the store name minus .zarr (the app opens
     `<key>.zarr`). An existing entry may carry hand edits, so `overwrite(key)`
@@ -622,12 +591,15 @@ def write_manifest(store_path: str, root, image, table: str | None, overwrite=as
             manifest = json.load(f)
     if key in manifest and not overwrite(key):
         return {"path": path, "key": key, "written": False}
+    # The card counts obs rows (cells QC kept), else the outlines.
     n_cells = count_cells(root, table)
+    if n_cells is None:
+        n_cells = n_shapes
     manifest[key] = {
         "dataSourceType": "spatialData",
         "majorLabel": key,
         "description": "",
-        **({"nCells": str(n_cells)} if n_cells is not None else {}),
+        **({"nCells": format_cell_count(n_cells)} if n_cells is not None else {}),
         "filterableMetadata": {"dataType": "SpatialData"},
         "sampleInfo": [{"label": "Data type", "value": "SpatialData"}],
         "channels": default_channels(image),
@@ -681,7 +653,8 @@ def prep_spatialdata(store_path: str, image: str | None = "morphology_focus",
     if points:
         report["points"] = write_points_zarr(root, store_path, points)
     report["expression"] = check_expression_matrix(root, table)
-    report["manifest"] = write_manifest(store_path, root, img, table, overwrite)
+    n_shapes = report["shapes"]["n_shapes"] if "shapes" in report else None
+    report["manifest"] = write_manifest(store_path, root, img, table, overwrite, n_shapes)
     return report
 
 

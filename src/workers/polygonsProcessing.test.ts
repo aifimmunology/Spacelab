@@ -8,6 +8,8 @@ import {
   queryGrid,
   geomBytes,
   evictGeometries,
+  pointInRing,
+  selectCellsInRing,
   type GeomCache,
 } from './polygonsProcessing';
 
@@ -158,6 +160,73 @@ describe('buildBinary', () => {
   });
 });
 
+// Closed ring (first vertex repeated) of an L shape: concave, so a fan from
+// vertex 0 would cover the notch and the triangle areas would overshoot.
+const L_RING = [0, 0, 4, 0, 4, 1, 1, 1, 1, 4, 0, 4, 0, 0];
+const L_AREA = 7;
+
+const triangleArea = (p: Float32Array, a: number, b: number, c: number) =>
+  Math.abs(
+    (p[2 * b] - p[2 * a]) * (p[2 * c + 1] - p[2 * a + 1]) -
+      (p[2 * c] - p[2 * a]) * (p[2 * b + 1] - p[2 * a + 1]),
+  ) / 2;
+
+describe('buildBinary triangulation', () => {
+  const stride = L_RING.length;
+  const shifted = (dx: number) => L_RING.map((v, i) => (i % 2 === 0 ? v + dx : v));
+
+  it('emits no indices unless asked', () => {
+    const { geom, groups } = setup(new Float32Array(L_RING), stride, 'all');
+    expect(buildBinary(geom, groups, [stride, 2], null).result[0].indices).toBeUndefined();
+  });
+
+  it('triangulates each cell into triangles that exactly cover it', () => {
+    const coords = new Float32Array([...L_RING, ...shifted(10), ...shifted(20)]);
+    const { geom, groups } = setup(coords, stride, { 0: [0, 2], 1: [1] });
+    const { result, transferList } = buildBinary(geom, groups, [stride, 2], null, true);
+    const vertsPerPoly = stride / 2;
+    for (const key of ['0', '1']) {
+      const { positions, indices, length } = result[key];
+      expect(indices).toBeDefined();
+      expect(transferList).toContain(indices!.buffer);
+      expect(indices!.length % 3).toBe(0);
+      let area = 0;
+      for (let t = 0; t < indices!.length; t += 3) {
+        const [a, b, c] = [indices![t], indices![t + 1], indices![t + 2]];
+        // Every triangle stays inside one polygon's vertex range.
+        const poly = Math.floor(a / vertsPerPoly);
+        for (const v of [b, c]) expect(Math.floor(v / vertsPerPoly)).toBe(poly);
+        expect(poly).toBeLessThan(length);
+        area += triangleArea(positions, a, b, c);
+      }
+      expect(area).toBeCloseTo(L_AREA * length, 5);
+    }
+  });
+
+  it('reuses cached triangles: a culled rebuild matches the full one', () => {
+    const coords = new Float32Array([...L_RING, ...shifted(10), ...shifted(20)]);
+    const { geom, groups } = setup(coords, stride, 'all');
+    const full = buildBinary(geom, groups, [stride, 2], null, true).result[0];
+    expect(geom.tris.size).toBe(1);
+    // Only the middle cell (center x = 12) is in view.
+    const culled = buildBinary(geom, groups, [stride, 2], [9, -1, 15, 5], true).result[0];
+    expect(Array.from(culled.cellIndices)).toEqual([1]);
+    const perCell = full.indices!.length / 3;
+    const vertsPerPoly = stride / 2;
+    const middle = Array.from(full.indices!.slice(perCell, 2 * perCell)).map(
+      (i) => i - vertsPerPoly,
+    );
+    expect(Array.from(culled.indices!)).toEqual(middle);
+  });
+
+  it('counts the triangle cache in geomBytes', () => {
+    const { geom, groups } = setup(new Float32Array(L_RING), stride, 'all');
+    const before = geomBytes(geom);
+    buildBinary(geom, groups, [stride, 2], null, true);
+    expect(geomBytes(geom)).toBeGreaterThan(before);
+  });
+});
+
 describe('deriveCenters', () => {
   it('computes bbox centers and the mean extent', () => {
     const stride = 8;
@@ -247,5 +316,88 @@ describe('evictGeometries', () => {
     const dropped = evictGeometries(cache, 'active', geomBytes(cache.get('active')!));
     expect(dropped).toEqual(['b', 'c']);
     expect([...cache.keys()]).toEqual(['active']);
+  });
+});
+
+describe('pointInRing', () => {
+  const square = [0, 0, 10, 0, 10, 10, 0, 10];
+
+  it('separates inside from outside', () => {
+    expect(pointInRing(5, 5, square)).toBe(true);
+    expect(pointInRing(11, 5, square)).toBe(false);
+    expect(pointInRing(5, -1, square)).toBe(false);
+  });
+
+  it('gives the same answer whether or not the ring repeats its first vertex', () => {
+    const closed = [...square, 0, 0];
+    expect(pointInRing(5, 5, closed)).toBe(true);
+    expect(pointInRing(15, 5, closed)).toBe(false);
+  });
+
+  it('treats the notch of a concave lasso as outside', () => {
+    // A "C" opening to the right: the notch spans x 4..10, y 4..6.
+    const c = [0, 0, 10, 0, 10, 4, 4, 4, 4, 6, 10, 6, 10, 10, 0, 10];
+    expect(pointInRing(2, 5, c)).toBe(true); // spine
+    expect(pointInRing(7, 5, c)).toBe(false); // notch
+    expect(pointInRing(7, 2, c)).toBe(true); // lower arm
+  });
+});
+
+describe('selectCellsInRing', () => {
+  // A 20 x 20 lattice of cells, 10 world units apart, cell id = row * 20 + col.
+  const stride = 8;
+  const lattice = () => {
+    const coords = new Float32Array(400 * stride);
+    for (let r = 0; r < 20; r++) {
+      for (let c = 0; c < 20; c++) {
+        coords.set(squareAt(c * 10, r * 10), (r * 20 + c) * stride);
+      }
+    }
+    return initGeometry('lattice', coords, stride);
+  };
+
+  it('returns the cells whose center is inside, in ascending index order', () => {
+    // Centers at x, y in {20, 30} -> cells 2*20+2, 2*20+3, 3*20+2, 3*20+3.
+    const ring = [15, 15, 35, 15, 35, 35, 15, 35];
+    expect(Array.from(selectCellsInRing(lattice(), ring))).toEqual([42, 43, 62, 63]);
+  });
+
+  it('is independent of the ring winding direction', () => {
+    const cw = [15, 15, 35, 15, 35, 35, 15, 35];
+    const ccw = [...cw].reverse().flatMap((_, i, a) => (i % 2 ? [] : [a[i + 1], a[i]]));
+    const g = lattice();
+    expect(Array.from(selectCellsInRing(g, ccw))).toEqual(Array.from(selectCellsInRing(g, cw)));
+  });
+
+  it('matches a brute-force scan of every center', () => {
+    const g = lattice();
+    // An irregular, concave lasso that straddles several grid bins.
+    const ring = [-5, 40, 60, -5, 110, 50, 70, 70, 120, 150, 40, 195, 30, 100];
+    const expected: number[] = [];
+    for (let i = 0; i < g.nCells; i++) {
+      if (pointInRing(g.centerX[i], g.centerY[i], ring)) expected.push(i);
+    }
+    expect(expected.length).toBeGreaterThan(0);
+    expect(Array.from(selectCellsInRing(g, ring))).toEqual(expected);
+  });
+
+  it('selects nothing for a region with no cells, a degenerate ring, or non-finite input', () => {
+    const g = lattice();
+    expect(selectCellsInRing(g, [500, 500, 600, 500, 600, 600, 500, 600]).length).toBe(0);
+    expect(selectCellsInRing(g, [0, 0, 10, 10]).length).toBe(0);
+    expect(selectCellsInRing(g, [0, 0, 10, 0, Number.NaN, 10]).length).toBe(0);
+  });
+
+  it('skips a cell with no finite vertex instead of selecting it', () => {
+    const coords = new Float32Array(2 * stride);
+    coords.set(squareAt(5, 5), 0);
+    coords.fill(Number.NaN, stride);
+    const g = initGeometry('nan', coords, stride);
+    expect(Array.from(selectCellsInRing(g, [0, 0, 10, 0, 10, 10, 0, 10]))).toEqual([0]);
+  });
+
+  it('returns a tight buffer, safe to transfer', () => {
+    const hits = selectCellsInRing(lattice(), [15, 15, 35, 15, 35, 35, 15, 35]);
+    expect(hits.buffer.byteLength).toBe(hits.byteLength);
   });
 });

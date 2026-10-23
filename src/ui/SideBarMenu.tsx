@@ -6,6 +6,7 @@ import {
   Tooltip,
   Badge,
   Collapse,
+  Slider,
   ToggleButton,
   ToggleButtonGroup,
 } from '@mui/material';
@@ -44,6 +45,8 @@ interface SideBarMenuProps {
 
   umapSide: 'left' | 'right' | null;
   setUmapSide: (side: 'left' | 'right' | null) => void;
+  umapPointSize: number;
+  setUmapPointSize: (size: number) => void;
 }
 
 // Left-hand navigation: a vertical icon rail (always visible while a tissue is
@@ -74,6 +77,8 @@ export default function SideBarMenu({
   renderLassoControls,
   umapSide,
   setUmapSide,
+  umapPointSize,
+  setUmapPointSize,
 }: SideBarMenuProps) {
   // The section whose content is currently displayed. It lags activeSection by
   // retaining the last non-null value so the panel keeps its content while it
@@ -661,9 +666,19 @@ export default function SideBarMenu({
                 {displaySection === 'lasso' && renderLassoSettings()}
 
                 {displaySection === 'umap' && (
-                  <Typography variant="body2" color="text.secondary" sx={{ px: 1 }}>
-                    UMAP settings will appear here.
-                  </Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', px: 1, pt: 4 }}>
+                    <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Point size</Typography>
+                    <Slider
+                      value={umapPointSize}
+                      onChange={(_, value) => setUmapPointSize(value as number)}
+                      aria-label="UMAP point size"
+                      valueLabelDisplay="auto"
+                      step={0.1}
+                      min={0.1}
+                      max={6}
+                      sx={{ flexGrow: 1 }}
+                    />
+                  </Box>
                 )}
               </Box>
             </Box>

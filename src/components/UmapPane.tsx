@@ -1,22 +1,98 @@
 import type React from 'react';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { OrthographicView } from '@deck.gl/core';
+import { ScatterplotLayer } from '@deck.gl/layers';
 import DeckGL from '@deck.gl/react';
+import { Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
 import { HEADER_HEIGHT } from '../config/constants';
+import type { UmapStatus } from './dataLoaders';
 
 export type UmapSide = 'left' | 'right';
 
 export const UMAP_PANE_WIDTH = '40vw';
 
 const VIEW = new OrthographicView({ id: 'umap', controller: true });
+const FIT_PADDING = 0.9;
+export const DEFAULT_UMAP_POINT_SIZE = 1.5;
 
-// Second DeckGL canvas shown beside the tissue view; no layers yet.
-const UmapPane: React.FC<{ side: UmapSide }> = ({ side }) => {
+interface UmapPaneProps {
+  side: UmapSide;
+  // Interleaved [x0, y0, x1, y1, ...] UMAP positions, one pair per cell.
+  coordinates: Float32Array | null;
+  status: UmapStatus;
+  // Point radius in screen pixels.
+  pointSize?: number;
+}
+
+const boundsOf = (xy: Float32Array) => {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < xy.length; i += 2) {
+    const x = xy[i];
+    const y = xy[i + 1];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+};
+
+// Second DeckGL canvas shown beside the tissue view: one point per cell at its
+// UMAP position.
+const UmapPane: React.FC<UmapPaneProps> = ({
+  side,
+  coordinates,
+  status,
+  pointSize = DEFAULT_UMAP_POINT_SIZE,
+}) => {
   const theme = useTheme();
+  const canvasBoxRef = useRef<HTMLDivElement>(null);
   const [viewState, setViewState] = useState<any>({ target: [0, 0, 0], zoom: 0 });
+
+  // Refit once per loaded embedding; panning and zooming afterwards is the user's.
+  useEffect(() => {
+    const box = canvasBoxRef.current;
+    if (!coordinates || !box) return;
+    const b = boundsOf(coordinates);
+    if (!b) return;
+    const spanX = Math.max(b.maxX - b.minX, 1e-6);
+    const spanY = Math.max(b.maxY - b.minY, 1e-6);
+    const zoom = Math.log2(
+      Math.min((box.clientWidth * FIT_PADDING) / spanX, (box.clientHeight * FIT_PADDING) / spanY),
+    );
+    setViewState({
+      target: [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, 0],
+      zoom: Number.isFinite(zoom) ? zoom : 0,
+    });
+  }, [coordinates]);
+
+  // Binary attribute path: deck.gl reads positions straight from the typed array
+  // instead of calling an accessor per cell (~1M cells).
+  const layers = useMemo(
+    () =>
+      coordinates
+        ? [
+            new ScatterplotLayer({
+              id: 'umap-points',
+              data: {
+                length: coordinates.length / 2,
+                attributes: { getPosition: { value: coordinates, size: 2 } },
+              },
+              getFillColor: [120, 120, 120, 200],
+              radiusUnits: 'pixels',
+              getRadius: pointSize,
+            }),
+          ]
+        : [],
+    [coordinates, pointSize],
+  );
 
   return (
     <div
@@ -30,14 +106,23 @@ const UmapPane: React.FC<{ side: UmapSide }> = ({ side }) => {
         [side === 'left' ? 'borderRight' : 'borderLeft']: `1px solid ${theme.palette.divider}`,
       }}
     >
-      <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      <div ref={canvasBoxRef} style={{ position: 'relative', width: '100%', height: '100%' }}>
         <DeckGL
           views={VIEW}
           viewState={viewState}
           onViewStateChange={({ viewState: vs }: { viewState: any }) => setViewState(vs)}
           controller
-          layers={[]}
+          layers={layers}
         />
+        {(status === 'loading' || status === 'error') && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ position: 'absolute', top: 16, left: 16, pointerEvents: 'none' }}
+          >
+            {status === 'loading' ? 'Loading UMAP…' : 'UMAP is not available for this data set'}
+          </Typography>
+        )}
       </div>
     </div>
   );

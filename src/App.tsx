@@ -12,7 +12,7 @@ import type { Deck } from '@deck.gl/core';
 
 // local imports
 import type { ActiveSelectionType, DataSource, TissueSet } from './config/types';
-import { loadCellBarcodes, useDatssetInfo } from './components/dataLoaders';
+import { loadCellBarcodes, useDatssetInfo, useUmapCoordinates } from './components/dataLoaders';
 import {
   loadSpatialDataCellBarcodes,
   resolveDataSourceType,
@@ -32,6 +32,7 @@ import DatasetInfoDisplay from './ui/DataInfoMenu';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
 import { handleImageDownload, captureViewThumbnail } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
+import { DEFAULT_UMAP_POINT_SIZE } from './components/UmapPane';
 import {
   getSharedStateFromUrl,
   hasShareParam,
@@ -186,6 +187,7 @@ const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [umapSide, setUmapSide] = useState<'left' | 'right' | null>(null);
+  const [umapPointSize, setUmapPointSize] = useState(DEFAULT_UMAP_POINT_SIZE);
 
   // The base URL data is fetched from. Defaults to this deployment's own origin
   // (ROOT_URL); overridden by the "connect a data source" prompt on the landing
@@ -360,6 +362,8 @@ const App: React.FC = () => {
   const isSpatialData = dataSource?.type === 'spatialData';
   // The uuid the layer hooks load: held back until the format is known.
   const loadingUUID = dataSource ? selectedDatasetUUID : null;
+  // SpatialData stores don't carry the prep's obsm embedding.
+  const umap = useUmapCoordinates(loadingUUID, rootUrl, !!umapSide && !isSpatialData);
   const layerDataSource = dataSource ?? ALLEN_DATA_SOURCE;
 
   const allenDatasetInfo = useDatssetInfo(isSpatialData ? null : loadingUUID, rootUrl);
@@ -964,6 +968,8 @@ const App: React.FC = () => {
                 renderLassoControls={lasso.renderControls}
                 umapSide={umapSide}
                 setUmapSide={setUmapSide}
+                umapPointSize={umapPointSize}
+                setUmapPointSize={setUmapPointSize}
               />
             )}
             <DeckLayers
@@ -975,6 +981,8 @@ const App: React.FC = () => {
               overlayLayers={lasso.layers}
               showMinimap={!uiHidden}
               umapSide={umapSide}
+              umap={umap}
+              umapPointSize={umapPointSize}
             />
             <LassoOverlay
               active={lasso.drawing}

@@ -7,6 +7,7 @@ import { DetailView, OverviewView } from '@hms-dbmi/viv';
 
 import type { useImageLayer } from './ImageLayer';
 import SizeLegend from '../ui/SizeLegend';
+import type { UmapStatus } from './dataLoaders';
 import UmapPane, { UMAP_PANE_WIDTH, type UmapSide } from './UmapPane';
 
 // Flatten a layer hook's output (single layer, array, or null) into an array.
@@ -26,6 +27,8 @@ interface DeckLayersProps {
   showMinimap?: boolean;
   // Side of the tissue view that hosts the UMAP canvas; null hides it.
   umapSide?: UmapSide | null;
+  umap?: { coordinates: Float32Array | null; status: UmapStatus };
+  umapPointSize?: number;
 }
 
 // Renders the DeckGL canvas: composes the image, cells, and transcript layers
@@ -39,6 +42,8 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
   overlayLayers,
   showMinimap = true,
   umapSide = null,
+  umap = { coordinates: null, status: 'idle' },
+  umapPointSize,
 }) => {
   const layers = useMemo(
     () => [
@@ -75,7 +80,7 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
   return (
     <>
       <div style={{ display: 'flex', width: '100vw', height: '100vh', overflow: 'hidden' }}>
-        {umapSide === 'left' && <UmapPane side="left" />}
+        {umapSide === 'left' && <UmapPane side="left" {...umap} pointSize={umapPointSize} />}
         <div ref={tissueRef} style={{ position: 'relative', flex: 1, minWidth: 0 }}>
           <DeckGL
             ref={deckRef as any}
@@ -135,7 +140,7 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
             useDevicePixels
           />
         </div>
-        {umapSide === 'right' && <UmapPane side="right" />}
+        {umapSide === 'right' && <UmapPane side="right" {...umap} pointSize={umapPointSize} />}
       </div>
       {/* Overlays are anchored to the tissue view, not the whole window. */}
       <div

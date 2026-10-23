@@ -981,6 +981,7 @@ const App: React.FC = () => {
               deckRef={deckRef}
               onComplete={lasso.complete}
               color={lasso.color}
+              umapSide={umapSide}
             />
           </Box>
         )}

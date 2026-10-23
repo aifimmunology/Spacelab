@@ -339,6 +339,34 @@ export const loadSpatialDataCellBarcodes = async (
   return readDataFrameIndex(tableLocation(store, layout.tableName).resolve('obs'));
 };
 
+// UMAP embedding of the joined cell table (tables/<table>/obsm/X_umap), in table
+// order — the order the polygon worker indexes cells in. Availability is read
+// from the consolidated metadata, so it costs no request.
+const umapNodePath = (tableName: string) => `tables/${tableName}/obsm/X_umap`;
+
+export const hasSpatialDataUmap = async (
+  rootUrl: string,
+  uuid: string,
+  elements?: SpatialDataElementNames,
+): Promise<boolean> => {
+  const store = await openSpatialDataStore(rootUrl, uuid, elements);
+  const layout = await resolveCellsLayout(store, elements);
+  if (!layout?.tableName) return false;
+  const shape = store.nodes.get(umapNodePath(layout.tableName))?.shape;
+  return shape?.length === 2 && shape[1] === 2;
+};
+
+// URL of the embedding array, for the UMAP worker to read; null when the store has none.
+export const resolveSpatialDataUmapUrl = async (
+  rootUrl: string,
+  uuid: string,
+  elements?: SpatialDataElementNames,
+): Promise<string | null> => {
+  const store = await openSpatialDataStore(rootUrl, uuid, elements);
+  const layout = await resolveCellsLayout(store, elements);
+  return layout?.tableName ? `${store.url}/${umapNodePath(layout.tableName)}/` : null;
+};
+
 // The cells' shapes element (where alternative segmentations sit) and its
 // transform to image pixels; null when the store has no cells layout.
 export const loadSpatialDataShapesSource = async (

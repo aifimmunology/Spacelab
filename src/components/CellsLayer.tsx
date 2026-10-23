@@ -1820,6 +1820,7 @@ export const useCellsLayer = (
     continuousCellColors,
     expressionColors,
     expressionActive,
+    expressionOverride,
     flatPolygonsMismatch,
     shareSlice,
   };

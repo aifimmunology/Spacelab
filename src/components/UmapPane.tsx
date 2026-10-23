@@ -8,7 +8,8 @@ import { Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
 import { HEADER_HEIGHT } from '../config/constants';
-import type { UmapStatus } from './dataLoaders';
+import { getPolygonTooltip, removeDeckTooltip } from '../utils/tooltips';
+import type { UmapStatus } from './umapData';
 
 export type UmapSide = 'left' | 'right';
 
@@ -41,6 +42,8 @@ interface UmapPaneProps {
   status: UmapStatus;
   // Packed RGBA per point (obs order); null draws every point in one gray.
   colors?: Uint8Array | null;
+  // Hover text for a point (cell) index; null shows no tooltip.
+  getTooltip?: (index: number) => string | null;
   // Point radius in screen pixels.
   pointSize?: number;
 }
@@ -69,12 +72,16 @@ const UmapPane: React.FC<UmapPaneProps> = ({
   coordinates,
   status,
   colors = null,
+  getTooltip,
   pointSize = DEFAULT_UMAP_POINT_SIZE,
 }) => {
   const theme = useTheme();
   const stacked = useUmapStacked();
   const canvasBoxRef = useRef<HTMLDivElement>(null);
   const [viewState, setViewState] = useState<any>({ target: [0, 0, 0], zoom: 0 });
+
+  // The tooltip div lives on <body>; don't leave it behind when the pane closes.
+  useEffect(() => removeDeckTooltip, []);
 
   // Refit once per loaded embedding; panning and zooming afterwards is the user's.
   useEffect(() => {
@@ -95,6 +102,9 @@ const UmapPane: React.FC<UmapPaneProps> = ({
 
   // Binary attribute path: deck.gl reads positions straight from the typed array
   // instead of calling an accessor per cell (~1M cells).
+  // Colors from before a tissue switch don't match the new embedding's length.
+  const pointColors =
+    colors && coordinates && colors.length === coordinates.length * 2 ? colors : null;
   const layers = useMemo(
     () =>
       coordinates
@@ -105,16 +115,21 @@ const UmapPane: React.FC<UmapPaneProps> = ({
                 length: coordinates.length / 2,
                 attributes: {
                   getPosition: { value: coordinates, size: 2 },
-                  ...(colors ? { getFillColor: { value: colors, size: 4 } } : {}),
+                  ...(pointColors ? { getFillColor: { value: pointColors, size: 4 } } : {}),
                 },
               },
-              ...(colors ? {} : { getFillColor: [120, 120, 120, 200] }),
+              ...(pointColors ? {} : { getFillColor: [120, 120, 120, 200] }),
+              pickable: true,
+              onHover: (info: any) => {
+                const text = info.index >= 0 ? getTooltip?.(info.index) : null;
+                getPolygonTooltip({ ...info, picked: text != null }, text ?? undefined);
+              },
               radiusUnits: 'pixels',
               getRadius: pointSize,
             }),
           ]
         : [],
-    [coordinates, colors, pointSize],
+    [coordinates, pointColors, pointSize, getTooltip],
   );
 
   return (

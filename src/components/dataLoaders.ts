@@ -392,49 +392,21 @@ export const loadCellAnnotationColumn = async (
   };
 };
 
-// UMAP embedding (cells/obsm/X_umap, float32 [n_cells, 2]) as interleaved
-// [x0, y0, x1, y1, ...] in obs order — the layout deck.gl's binary position
-// attribute takes directly.
-export const loadUmapCoordinates = async (rootUrl: string, uuid: string): Promise<Float32Array> => {
-  const arr = await zarr.open(
-    new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/obsm/X_umap/`),
-    { kind: 'array' },
-  );
-  const chunk = await zarr.get(arr);
-  return Float32Array.from(chunk.data as ArrayLike<number>);
-};
+// The UMAP embedding (cells/obsm/X_umap, float32 [n_cells, 2], obs order) is read
+// by the UMAP worker as interleaved [x0, y0, x1, y1, ...] — the layout deck.gl's
+// binary position attribute takes directly.
+export const umapUrl = (rootUrl: string, uuid: string) =>
+  `${rootUrl}/${uuid}-spatial-viz.zarr/cells/obsm/X_umap/`;
 
-export type UmapStatus = 'idle' | 'loading' | 'ready' | 'error';
-
-// Loads the embedding once the UMAP pane is open. Holds one dataset's array at a
-// time (replaced on tissue switch) and ignores a load that resolves after the
-// tissue changed.
-export const useUmapCoordinates = (uuid: string | null, rootUrl: string, enabled: boolean) => {
-  const [loaded, setLoaded] = useState<{
-    uuid: string;
-    coordinates: Float32Array | null;
-  } | null>(null);
-
-  useEffect(() => {
-    if (!enabled || !uuid || loaded?.uuid === uuid) return;
-    let cancelled = false;
-    loadUmapCoordinates(rootUrl, uuid)
-      .then((coordinates) => {
-        if (!cancelled) setLoaded({ uuid, coordinates });
-      })
-      .catch((err) => {
-        console.error(err);
-        if (!cancelled) setLoaded({ uuid, coordinates: null });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [uuid, rootUrl, enabled, loaded?.uuid]);
-
-  const current = loaded?.uuid === uuid ? loaded : null;
-  const status: UmapStatus =
-    !enabled || !uuid ? 'idle' : !current ? 'loading' : current.coordinates ? 'ready' : 'error';
-  return { coordinates: current?.coordinates ?? null, status };
+// Whether the tissue has a 2-column cells/obsm/X_umap. Reads only the array's
+// metadata, not its values.
+export const hasUmapCoordinates = async (rootUrl: string, uuid: string): Promise<boolean> => {
+  try {
+    const arr = await zarr.open(new zarr.FetchStore(umapUrl(rootUrl, uuid)), { kind: 'array' });
+    return arr.shape.length === 2 && arr.shape[1] === 2;
+  } catch {
+    return false;
+  }
 };
 
 // Cell count for the "None" (all cells) annotation.

@@ -44,6 +44,7 @@ interface SideBarMenuProps {
   renderLassoSettings: () => React.ReactNode;
   renderLassoControls: () => React.ReactNode;
 
+  umapAvailable: boolean;
   umapSide: 'left' | 'right' | null;
   setUmapSide: (side: 'left' | 'right' | null) => void;
   umapPointSize: number;
@@ -76,6 +77,7 @@ export default function SideBarMenu({
   renderTranscriptSettings,
   renderLassoSettings,
   renderLassoControls,
+  umapAvailable,
   umapSide,
   setUmapSide,
   umapPointSize,
@@ -90,6 +92,9 @@ export default function SideBarMenu({
   React.useEffect(() => {
     if (isMobile && activeSection === 'lasso') setActiveSection(null);
   }, [isMobile, activeSection, setActiveSection]);
+  React.useEffect(() => {
+    if (!umapAvailable && activeSection === 'umap') setActiveSection(null);
+  }, [umapAvailable, activeSection, setActiveSection]);
   const [displaySection, setDisplaySection] = React.useState<ActiveSelectionType>(activeSection);
   React.useEffect(() => {
     if (activeSection) setDisplaySection(activeSection);
@@ -288,32 +293,43 @@ export default function SideBarMenu({
           {' '}
         </Box>
 
-        <Tooltip title="UMAP plot" placement="right" arrow>
-          <IconButton
-            onClick={() => setActiveSection(activeSection === 'umap' ? null : 'umap')}
-            aria-label="UMAP plot"
-            aria-pressed={activeSection === 'umap'}
-            sx={{
-              width: HEADER_HEIGHT,
-              height: 48,
-              borderRadius: 0,
-              color: theme.palette.text.primary,
-              borderLeft: `3px solid ${activeSection === 'umap' ? theme.palette.primary.main : 'transparent'}`,
-              backgroundColor:
-                activeSection === 'umap' ? theme.palette.action.selected : 'transparent',
-              '&:hover': {
-                backgroundColor: theme.palette.action.hover,
-              },
-            }}
-          >
-            <Badge variant="dot" invisible={!umapSide} color="primary">
-              <Icon
-                icon="material-symbols-light:bubble-chart-outline"
-                width={ICON_WIDTH}
-                height={ICON_HEIGHT}
-              />
-            </Badge>
-          </IconButton>
+        <Tooltip
+          title={umapAvailable ? 'UMAP plot' : 'No UMAP coordinates found'}
+          placement="right"
+          arrow
+        >
+          {/* span wrapper so the tooltip still shows when the button is disabled */}
+          <span>
+            <IconButton
+              disabled={!umapAvailable}
+              onClick={() => setActiveSection(activeSection === 'umap' ? null : 'umap')}
+              aria-label="UMAP plot"
+              aria-pressed={activeSection === 'umap'}
+              sx={{
+                width: HEADER_HEIGHT,
+                height: 48,
+                borderRadius: 0,
+                color: theme.palette.text.primary,
+                borderLeft: `3px solid ${activeSection === 'umap' ? theme.palette.primary.main : 'transparent'}`,
+                backgroundColor:
+                  activeSection === 'umap' ? theme.palette.action.selected : 'transparent',
+                '&.Mui-disabled': {
+                  color: theme.palette.action.disabled,
+                },
+                '&:hover': {
+                  backgroundColor: theme.palette.action.hover,
+                },
+              }}
+            >
+              <Badge variant="dot" invisible={!umapSide} color="primary">
+                <Icon
+                  icon="material-symbols-light:bubble-chart-outline"
+                  width={ICON_WIDTH}
+                  height={ICON_HEIGHT}
+                />
+              </Badge>
+            </IconButton>
+          </span>
         </Tooltip>
 
         <Tooltip

@@ -12,7 +12,8 @@ import type { Deck } from '@deck.gl/core';
 
 // local imports
 import type { ActiveSelectionType, DataSource, TissueSet } from './config/types';
-import { loadCellBarcodes, useDatssetInfo, useUmapCoordinates } from './components/dataLoaders';
+import { loadCellBarcodes, useDatssetInfo } from './components/dataLoaders';
+import { useUmapAvailable, useUmapCoordinates } from './components/umapData';
 import {
   loadSpatialDataCellBarcodes,
   resolveDataSourceType,
@@ -34,6 +35,7 @@ import { handleImageDownload, captureViewThumbnail } from './components/ImageSav
 import DeckLayers from './components/DeckLayers';
 import { DEFAULT_UMAP_POINT_SIZE } from './components/UmapPane';
 import { useUmapColors } from './components/umapColors';
+import { useUmapWorker } from './components/umapWorker';
 import {
   getSharedStateFromUrl,
   hasShareParam,
@@ -363,8 +365,14 @@ const App: React.FC = () => {
   const isSpatialData = dataSource?.type === 'spatialData';
   // The uuid the layer hooks load: held back until the format is known.
   const loadingUUID = dataSource ? selectedDatasetUUID : null;
-  // SpatialData stores don't carry the prep's obsm embedding.
-  const umap = useUmapCoordinates(loadingUUID, rootUrl, !!umapSide && !isSpatialData);
+  const umapAvailable = useUmapAvailable(loadingUUID, rootUrl, dataSource);
+  const umapOpen = !!umapSide && umapAvailable;
+  const umapWorker = useUmapWorker(umapOpen);
+  const umap = useUmapCoordinates(loadingUUID, rootUrl, dataSource, umapWorker, umapOpen);
+  // Switching to a tissue without an embedding drops the pane.
+  useEffect(() => {
+    if (!umapAvailable) setUmapSide(null);
+  }, [umapAvailable]);
   const layerDataSource = dataSource ?? ALLEN_DATA_SOURCE;
 
   const allenDatasetInfo = useDatssetInfo(isSpatialData ? null : loadingUUID, rootUrl);
@@ -517,7 +525,7 @@ const App: React.FC = () => {
     rootUrl,
     layerDataSource,
   );
-  const umapColors = useUmapColors(cells, umap.coordinates, !!umapSide);
+  const umapStyle = useUmapColors(cells, umap.coordinates, umapWorker, umapOpen);
 
   // Lasso select: the polygon worker (owned by the cells hook) finds the cells
   // in a drawn region; barcodes come from the obs index of whichever format
@@ -968,6 +976,7 @@ const App: React.FC = () => {
                 renderTranscriptSettings={renderTranscriptSettings}
                 renderLassoSettings={lasso.renderSettings}
                 renderLassoControls={lasso.renderControls}
+                umapAvailable={umapAvailable}
                 umapSide={umapSide}
                 setUmapSide={setUmapSide}
                 umapPointSize={umapPointSize}
@@ -983,7 +992,7 @@ const App: React.FC = () => {
               overlayLayers={lasso.layers}
               showMinimap={!uiHidden}
               umapSide={umapSide}
-              umap={{ ...umap, colors: umapColors }}
+              umap={{ ...umap, ...umapStyle }}
               umapPointSize={umapPointSize}
             />
             <LassoOverlay

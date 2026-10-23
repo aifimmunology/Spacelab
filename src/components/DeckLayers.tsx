@@ -8,7 +8,7 @@ import { DetailView, OverviewView } from '@hms-dbmi/viv';
 import type { useImageLayer } from './ImageLayer';
 import SizeLegend from '../ui/SizeLegend';
 import type { UmapStatus } from './dataLoaders';
-import UmapPane, { UMAP_PANE_WIDTH, type UmapSide } from './UmapPane';
+import UmapPane, { tissueFrame, useUmapStacked, type UmapSide } from './UmapPane';
 
 // Flatten a layer hook's output (single layer, array, or null) into an array.
 const toLayerArray = (layers: any): any[] =>
@@ -70,6 +70,8 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
     return () => ro.disconnect();
   }, [setViewSize]);
 
+  const stacked = useUmapStacked();
+
   const handleInteractionState = useCallback(
     (s: { isDragging?: boolean; isPanning?: boolean; isZooming?: boolean }) => {
       if (!s.isDragging && !s.isPanning && !s.isZooming) onInteractionEnd?.();
@@ -79,9 +81,17 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
 
   return (
     <>
-      <div style={{ display: 'flex', width: '100vw', height: '100vh', overflow: 'hidden' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: stacked ? 'column' : 'row',
+          width: '100vw',
+          height: '100vh',
+          overflow: 'hidden',
+        }}
+      >
         {umapSide === 'left' && <UmapPane side="left" {...umap} pointSize={umapPointSize} />}
-        <div ref={tissueRef} style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+        <div ref={tissueRef} style={{ position: 'relative', flex: 1, minWidth: 0, minHeight: 0 }}>
           <DeckGL
             ref={deckRef as any}
             layers={[
@@ -146,10 +156,7 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
       <div
         style={{
           position: 'absolute',
-          top: 0,
-          bottom: 0,
-          left: umapSide === 'left' ? UMAP_PANE_WIDTH : 0,
-          right: umapSide === 'right' ? UMAP_PANE_WIDTH : 0,
+          ...tissueFrame(umapSide, stacked),
           pointerEvents: 'none',
         }}
       >

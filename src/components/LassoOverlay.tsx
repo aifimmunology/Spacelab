@@ -2,7 +2,7 @@ import type React from 'react';
 import type { RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
-import { UMAP_PANE_WIDTH, type UmapSide } from './UmapPane';
+import { tissueFrame, useUmapStacked, type UmapSide } from './UmapPane';
 
 // Pointer moves closer than this to the last kept point are dropped, so a slow
 // drag doesn't pile up thousands of near-duplicate vertices.
@@ -53,6 +53,7 @@ export default function LassoOverlay({
   const [points, setPoints] = useState<ScreenPoint[]>([]);
   const pointsRef = useRef<ScreenPoint[]>([]);
   const drawingRef = useRef(false);
+  const stacked = useUmapStacked();
 
   const reset = () => {
     drawingRef.current = false;
@@ -119,14 +120,10 @@ export default function LassoOverlay({
       onPointerCancel={reset}
       style={{
         position: 'absolute',
-        top: 0,
-        height: '100%',
-        // An <svg> doesn't stretch between left/right insets, so size it explicitly.
-        width: umapSide ? `calc(100% - ${UMAP_PANE_WIDTH})` : '100%',
         // Pointer coordinates are measured from the overlay's corner and
         // unprojected through the tissue canvas, so the two must share an origin.
-        left: umapSide === 'left' ? UMAP_PANE_WIDTH : 0,
-        right: umapSide === 'right' ? UMAP_PANE_WIDTH : 0,
+        // An <svg> doesn't stretch between insets, so it is sized explicitly.
+        ...tissueFrame(umapSide, stacked),
         zIndex: 5,
         cursor: 'crosshair',
         // Stops touch drags from scrolling/zooming the page instead of drawing.

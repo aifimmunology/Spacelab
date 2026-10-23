@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { OrthographicView } from '@deck.gl/core';
 import { ScatterplotLayer } from '@deck.gl/layers';
 import DeckGL from '@deck.gl/react';
-import { Typography } from '@mui/material';
+import { Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
 import { HEADER_HEIGHT } from '../config/constants';
@@ -13,6 +13,22 @@ import type { UmapStatus } from './dataLoaders';
 export type UmapSide = 'left' | 'right';
 
 export const UMAP_PANE_WIDTH = '40vw';
+export const UMAP_PANE_HEIGHT = '40vh';
+
+// Matches the sidebar's xs breakpoint.
+export const useIsMobile = () => useMediaQuery('(max-width:599.95px)');
+
+// Phones stack the UMAP above/below the tissue instead of beside it ('left' is
+// then the top pane, 'right' the bottom one).
+export const useUmapStacked = useIsMobile;
+
+// Where the tissue canvas sits once a UMAP pane takes its share of the window.
+export const tissueFrame = (side: UmapSide | null, stacked: boolean) => ({
+  left: !stacked && side === 'left' ? UMAP_PANE_WIDTH : '0px',
+  top: stacked && side === 'left' ? UMAP_PANE_HEIGHT : '0px',
+  width: !stacked && side ? `calc(100% - ${UMAP_PANE_WIDTH})` : '100%',
+  height: stacked && side ? `calc(100% - ${UMAP_PANE_HEIGHT})` : '100%',
+});
 
 const VIEW = new OrthographicView({ id: 'umap', controller: true });
 const FIT_PADDING = 0.9;
@@ -56,6 +72,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
   pointSize = DEFAULT_UMAP_POINT_SIZE,
 }) => {
   const theme = useTheme();
+  const stacked = useUmapStacked();
   const canvasBoxRef = useRef<HTMLDivElement>(null);
   const [viewState, setViewState] = useState<any>({ target: [0, 0, 0], zoom: 0 });
 
@@ -104,12 +121,18 @@ const UmapPane: React.FC<UmapPaneProps> = ({
     <div
       style={{
         position: 'relative',
-        flex: `0 0 ${UMAP_PANE_WIDTH}`,
+        flex: `0 0 ${stacked ? UMAP_PANE_HEIGHT : UMAP_PANE_WIDTH}`,
         // The left icon rail overlays the page's left edge.
-        paddingLeft: side === 'left' ? HEADER_HEIGHT : 0,
+        paddingLeft: !stacked && side === 'left' ? HEADER_HEIGHT : 0,
         boxSizing: 'border-box',
         background: theme.palette.background.paper,
-        [side === 'left' ? 'borderRight' : 'borderLeft']: `1px solid ${theme.palette.divider}`,
+        [stacked
+          ? side === 'left'
+            ? 'borderBottom'
+            : 'borderTop'
+          : side === 'left'
+            ? 'borderRight'
+            : 'borderLeft']: `1px solid ${theme.palette.divider}`,
       }}
     >
       <div ref={canvasBoxRef} style={{ position: 'relative', width: '100%', height: '100%' }}>

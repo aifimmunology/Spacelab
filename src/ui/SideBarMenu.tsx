@@ -15,6 +15,7 @@ import { Icon } from '@iconify/react';
 import { APP_VERSION, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
 import type { ActiveSelectionType } from '../config/types';
 import { frostedPaper } from './frostedPanel';
+import { useIsMobile, useUmapStacked } from '../components/UmapPane';
 
 interface SideBarMenuProps {
   theme: any;
@@ -83,6 +84,12 @@ export default function SideBarMenu({
   // The section whose content is currently displayed. It lags activeSection by
   // retaining the last non-null value so the panel keeps its content while it
   // slides closed (rather than going empty the instant activeSection clears).
+  const umapStacked = useUmapStacked();
+  const isMobile = useIsMobile();
+  // Drawing a lasso needs a precise pointer; close it if the window shrinks to phone width.
+  React.useEffect(() => {
+    if (isMobile && activeSection === 'lasso') setActiveSection(null);
+  }, [isMobile, activeSection, setActiveSection]);
   const [displaySection, setDisplaySection] = React.useState<ActiveSelectionType>(activeSection);
   React.useEffect(() => {
     if (activeSection) setDisplaySection(activeSection);
@@ -311,9 +318,11 @@ export default function SideBarMenu({
 
         <Tooltip
           title={
-            cellsAvailable
-              ? 'Lasso select'
-              : 'Cell segmentations are not available for this data set'
+            isMobile
+              ? 'The lasso tool is disabled on mobile'
+              : cellsAvailable
+                ? 'Lasso select'
+                : 'Cell segmentations are not available for this data set'
           }
           placement="right"
           arrow
@@ -321,7 +330,7 @@ export default function SideBarMenu({
           {/* span wrapper so the tooltip still shows when the button is disabled */}
           <span>
             <IconButton
-              disabled={!cellsAvailable}
+              disabled={!cellsAvailable || isMobile}
               onClick={() => setActiveSection(activeSection === 'lasso' ? null : 'lasso')}
               aria-label="Lasso select"
               aria-pressed={activeSection === 'lasso'}
@@ -580,16 +589,30 @@ export default function SideBarMenu({
                       onChange={(_, value) => setUmapSide(value)}
                       aria-label="UMAP side"
                     >
-                      <ToggleButton value="left" aria-label="Add UMAP on the left">
+                      <ToggleButton
+                        value="left"
+                        aria-label={umapStacked ? 'Add UMAP above' : 'Add UMAP on the left'}
+                      >
                         <Icon
-                          icon="material-symbols-light:add-column-left-outline"
+                          icon={
+                            umapStacked
+                              ? 'material-symbols-light:add-row-above-outline-rounded'
+                              : 'material-symbols-light:add-column-left-outline'
+                          }
                           width={ICON_WIDTH}
                           height={ICON_HEIGHT}
                         />
                       </ToggleButton>
-                      <ToggleButton value="right" aria-label="Add UMAP on the right">
+                      <ToggleButton
+                        value="right"
+                        aria-label={umapStacked ? 'Add UMAP below' : 'Add UMAP on the right'}
+                      >
                         <Icon
-                          icon="material-symbols-light:add-column-right-outline"
+                          icon={
+                            umapStacked
+                              ? 'material-symbols-light:add-row-below-outline-rounded'
+                              : 'material-symbols-light:add-column-right-outline'
+                          }
                           width={ICON_WIDTH}
                           height={ICON_HEIGHT}
                         />

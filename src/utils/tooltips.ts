@@ -12,6 +12,14 @@ export const removeDeckTooltip = () => {
   document.getElementById('deckgl-tooltip')?.remove();
 };
 
+// info.x/y are relative to the deck canvas, but the tooltip is positioned on
+// <body>; with a second pane beside the tissue the canvas no longer starts at
+// the page origin.
+const canvasOrigin = (info: any) => {
+  const rect = info.layer?.context?.deck?.getCanvas?.()?.getBoundingClientRect();
+  return { left: rect?.left ?? 0, top: rect?.top ?? 0 };
+};
+
 export const getPolygonTooltip = (info: any, displayText?: string) => {
   if (info.picked) {
     // create or update tooltip
@@ -36,8 +44,8 @@ export const getPolygonTooltip = (info: any, displayText?: string) => {
 
     tooltip.innerHTML = displayText ?? `${info.layer.id}`;
 
-    tooltip.style.left = `${info.x + 10}px`;
-    tooltip.style.top = `${info.y}px`;
+    tooltip.style.left = `${info.x + canvasOrigin(info).left + 10}px`;
+    tooltip.style.top = `${info.y + canvasOrigin(info).top}px`;
     tooltip.style.opacity = '1';
     tooltip.style.display = 'block';
   } else {
@@ -76,8 +84,8 @@ export const getCountHeatmapTooltip = (info: any, transcript: string) => {
 
     const count = info?.object?.count ?? 0;
     tooltip.innerHTML = `${transcript} count: ${count}`;
-    tooltip.style.left = `${info.x + 10}px`;
-    tooltip.style.top = `${info.y + 10}px`;
+    tooltip.style.left = `${info.x + canvasOrigin(info).left + 10}px`;
+    tooltip.style.top = `${info.y + canvasOrigin(info).top + 10}px`;
     tooltip.style.opacity = '1';
     tooltip.style.display = 'block';
   } else {
@@ -144,8 +152,8 @@ export const getPolygonInfoOnClick = async (info: any, ROOT_URL: string) => {
     tooltip.innerHTML = 'test';
     const polyInfo = await getPolygonInfoFromZarr(info.index, ROOT_URL);
     tooltip.innerHTML = `${polyInfo} ${info.layer.id}`;
-    tooltip.style.left = `${info.x + 10}px`;
-    tooltip.style.top = `${info.y - 0}px`;
+    tooltip.style.left = `${info.x + canvasOrigin(info).left + 10}px`;
+    tooltip.style.top = `${info.y + canvasOrigin(info).top}px`;
     tooltip.style.opacity = '1';
     tooltip.style.display = 'block';
   } else {

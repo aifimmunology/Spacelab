@@ -185,6 +185,7 @@ const App: React.FC = () => {
   const [uiHidden, setUiHidden] = useState(false);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [umapSide, setUmapSide] = useState<'left' | 'right' | null>(null);
 
   // The base URL data is fetched from. Defaults to this deployment's own origin
   // (ROOT_URL); overridden by the "connect a data source" prompt on the landing
@@ -961,6 +962,8 @@ const App: React.FC = () => {
                 renderTranscriptSettings={renderTranscriptSettings}
                 renderLassoSettings={lasso.renderSettings}
                 renderLassoControls={lasso.renderControls}
+                umapSide={umapSide}
+                setUmapSide={setUmapSide}
               />
             )}
             <DeckLayers
@@ -971,6 +974,7 @@ const App: React.FC = () => {
               onInteractionEnd={flushTranscripts}
               overlayLayers={lasso.layers}
               showMinimap={!uiHidden}
+              umapSide={umapSide}
             />
             <LassoOverlay
               active={lasso.drawing}

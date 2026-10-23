@@ -93,6 +93,12 @@ export const useImageLayer = (
   );
   const omeTiffConfig = isSpatialData ? spatialDataConfig : allenConfig;
   const [viewState, setViewState] = useState<any>(null);
+  // Pixel size of the tissue canvas; shrinks below the window when a UMAP pane
+  // shares the screen, and the minimap's red bounds box must follow it.
+  const [viewSize, setViewSize] = useState({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
   // Set when the OME-Zarr tissue image fails to load (bad/incomplete zarr data
   // at the connected location) — surfaced by App as a dismissible alert. This is
   // the one resource every tissue must have, so its failure isn't a normal
@@ -221,16 +227,13 @@ export const useImageLayer = (
   const boundingBoxLayer = useMemo(() => {
     if (!viewState?.detail) return null;
 
-    const viewport = new OrthographicViewport({
-      ...viewState.detail,
-      width: window.innerWidth,
-      height: window.innerHeight,
-    });
+    const { width, height } = viewSize;
+    const viewport = new OrthographicViewport({ ...viewState.detail, width, height });
 
     const tl = viewport.unproject([0, 0]);
-    const tr = viewport.unproject([window.innerWidth, 0]);
-    const br = viewport.unproject([window.innerWidth, window.innerHeight]);
-    const bl = viewport.unproject([0, window.innerHeight]);
+    const tr = viewport.unproject([width, 0]);
+    const br = viewport.unproject([width, height]);
+    const bl = viewport.unproject([0, height]);
 
     return new PathLayer({
       id: 'minimap-bounding-box',
@@ -243,7 +246,7 @@ export const useImageLayer = (
         getPath: [viewState.detail],
       },
     });
-  }, [viewState]);
+  }, [viewState, viewSize]);
 
   // On-screen size of the minimap (OverviewView) box, so we can draw a border
   // around the whole box. Mirrors viv's sizing: the longer side is clamped to
@@ -680,6 +683,8 @@ export const useImageLayer = (
   return {
     imageLayers,
     boundingBoxLayer,
+    viewSize,
+    setViewSize,
     minimapBox,
     loader,
     viewState,

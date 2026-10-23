@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import type { Deck } from '@deck.gl/core';
 import DeckGL from '@deck.gl/react';
@@ -7,6 +7,7 @@ import { DetailView, OverviewView } from '@hms-dbmi/viv';
 
 import type { useImageLayer } from './ImageLayer';
 import SizeLegend from '../ui/SizeLegend';
+import UmapPane, { UMAP_PANE_WIDTH, type UmapSide } from './UmapPane';
 
 // Flatten a layer hook's output (single layer, array, or null) into an array.
 const toLayerArray = (layers: any): any[] =>
@@ -23,6 +24,8 @@ interface DeckLayersProps {
   // When false, the minimap (overview view + its border box) is hidden — used by
   // the "hide UI" clean view. The scale bar always stays.
   showMinimap?: boolean;
+  // Side of the tissue view that hosts the UMAP canvas; null hides it.
+  umapSide?: UmapSide | null;
 }
 
 // Renders the DeckGL canvas: composes the image, cells, and transcript layers
@@ -35,6 +38,7 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
   onInteractionEnd,
   overlayLayers,
   showMinimap = true,
+  umapSide = null,
 }) => {
   const layers = useMemo(
     () => [
@@ -45,6 +49,22 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
     [cellsLayers, transcriptLayers, overlayLayers],
   );
 
+  const tissueRef = useRef<HTMLDivElement>(null);
+  const { setViewSize } = image;
+  useEffect(() => {
+    const el = tissueRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width && height)
+        setViewSize((prev) =>
+          prev.width === width && prev.height === height ? prev : { width, height },
+        );
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [setViewSize]);
+
   const handleInteractionState = useCallback(
     (s: { isDragging?: boolean; isPanning?: boolean; isZooming?: boolean }) => {
       if (!s.isDragging && !s.isPanning && !s.isZooming) onInteractionEnd?.();
@@ -54,83 +74,99 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
 
   return (
     <>
-      <div style={{ width: '100vw', height: '100vh', overflow: 'hidden' }}>
-        <DeckGL
-          ref={deckRef as any}
-          layers={[
-            ...image.imageLayers,
+      <div style={{ display: 'flex', width: '100vw', height: '100vh', overflow: 'hidden' }}>
+        {umapSide === 'left' && <UmapPane side="left" />}
+        <div ref={tissueRef} style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+          <DeckGL
+            ref={deckRef as any}
+            layers={[
+              ...image.imageLayers,
 
-            image.boundingBoxLayer,
+              image.boundingBoxLayer,
 
-            ...layers,
-          ]}
-          layerFilter={({ layer, viewport }: { layer: any; viewport: any }) => {
-            if (viewport.id === 'detail') {
-              return layer.id !== 'overview-image-layer' && layer.id !== 'minimap-bounding-box';
-            }
-            if (viewport.id === 'overview') {
-              return layer.id === 'overview-image-layer' || layer.id === 'minimap-bounding-box';
-            }
-            return true;
-          }}
-          views={[
-            new DetailView({
-              id: 'detail',
-              height: '100%',
-              width: '100%',
-              controller: true,
-            } as any).getDeckGlView(),
+              ...layers,
+            ]}
+            layerFilter={({ layer, viewport }: { layer: any; viewport: any }) => {
+              if (viewport.id === 'detail') {
+                return layer.id !== 'overview-image-layer' && layer.id !== 'minimap-bounding-box';
+              }
+              if (viewport.id === 'overview') {
+                return layer.id === 'overview-image-layer' || layer.id === 'minimap-bounding-box';
+              }
+              return true;
+            }}
+            views={[
+              new DetailView({
+                id: 'detail',
+                height: '100%',
+                width: '100%',
+                controller: true,
+              } as any).getDeckGlView(),
 
-            ...(showMinimap
-              ? [
-                  new OverviewView({
-                    id: 'overview',
-                    loader: image.loader?.data,
-                    detailHeight: window.innerHeight,
-                    detailWidth: window.innerWidth,
-                    margin: 10,
-                    scale: 2,
-                    position: 'top-right',
-                    // Bound both dimensions to the same range so the minimap's
-                    // longer side is always 200px regardless of image aspect
-                    // ratio. Without matching height bounds, portrait images
-                    // fall back to viv's 350px maximumHeight default and the
-                    // minimap renders oversized.
-                    minimumWidth: 100,
-                    maximumWidth: 200,
-                    minimumHeight: 100,
-                    maximumHeight: 200,
-                    controller: false,
-                  } as any).getDeckGlView(),
-                ]
-              : []),
-          ]}
-          viewState={image.viewState}
-          onViewStateChange={image.handleViewStateChange}
-          onInteractionStateChange={handleInteractionState}
-          //@ts-expect-error
-          glOptions={{ preserveDrawingBuffer: true }}
-          useDevicePixels
-        />
+              ...(showMinimap
+                ? [
+                    new OverviewView({
+                      id: 'overview',
+                      loader: image.loader?.data,
+                      detailHeight: image.viewSize.height,
+                      detailWidth: image.viewSize.width,
+                      margin: 10,
+                      scale: 2,
+                      position: 'top-right',
+                      // Bound both dimensions to the same range so the minimap's
+                      // longer side is always 200px regardless of image aspect
+                      // ratio. Without matching height bounds, portrait images
+                      // fall back to viv's 350px maximumHeight default and the
+                      // minimap renders oversized.
+                      minimumWidth: 100,
+                      maximumWidth: 200,
+                      minimumHeight: 100,
+                      maximumHeight: 200,
+                      controller: false,
+                    } as any).getDeckGlView(),
+                  ]
+                : []),
+            ]}
+            viewState={image.viewState}
+            onViewStateChange={image.handleViewStateChange}
+            onInteractionStateChange={handleInteractionState}
+            //@ts-expect-error
+            glOptions={{ preserveDrawingBuffer: true }}
+            useDevicePixels
+          />
+        </div>
+        {umapSide === 'right' && <UmapPane side="right" />}
       </div>
-      {showMinimap && image.minimapBox && (
-        <div
-          id="minimap-outline"
-          style={{
-            position: 'absolute',
-            top: 10,
-            right: 10,
-            width: image.minimapBox.width,
-            height: image.minimapBox.height,
-            border: '1px solid white',
-            boxSizing: 'border-box',
-            pointerEvents: 'none',
-            zIndex: 1,
-          }}
-        />
-      )}
+      {/* Overlays are anchored to the tissue view, not the whole window. */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 0,
+          bottom: 0,
+          left: umapSide === 'left' ? UMAP_PANE_WIDTH : 0,
+          right: umapSide === 'right' ? UMAP_PANE_WIDTH : 0,
+          pointerEvents: 'none',
+        }}
+      >
+        {showMinimap && image.minimapBox && (
+          <div
+            id="minimap-outline"
+            style={{
+              position: 'absolute',
+              top: 10,
+              right: 10,
+              width: image.minimapBox.width,
+              height: image.minimapBox.height,
+              border: '1px solid white',
+              boxSizing: 'border-box',
+              pointerEvents: 'none',
+              zIndex: 1,
+            }}
+          />
+        )}
 
-      <SizeLegend viewState={image.viewState} omeTiffConfig={image.omeTiffConfig} />
+        <SizeLegend viewState={image.viewState} omeTiffConfig={image.omeTiffConfig} />
+      </div>
     </>
   );
 };

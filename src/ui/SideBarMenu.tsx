@@ -1,5 +1,14 @@
 import React from 'react';
-import { Box, Typography, IconButton, Tooltip, Badge, Collapse } from '@mui/material';
+import {
+  Box,
+  Typography,
+  IconButton,
+  Tooltip,
+  Badge,
+  Collapse,
+  ToggleButton,
+  ToggleButtonGroup,
+} from '@mui/material';
 import { Icon } from '@iconify/react';
 
 import { APP_VERSION, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
@@ -32,6 +41,9 @@ interface SideBarMenuProps {
   renderTranscriptSettings: () => React.ReactNode;
   renderLassoSettings: () => React.ReactNode;
   renderLassoControls: () => React.ReactNode;
+
+  umapSide: 'left' | 'right' | null;
+  setUmapSide: (side: 'left' | 'right' | null) => void;
 }
 
 // Left-hand navigation: a vertical icon rail (always visible while a tissue is
@@ -60,6 +72,8 @@ export default function SideBarMenu({
   renderTranscriptSettings,
   renderLassoSettings,
   renderLassoControls,
+  umapSide,
+  setUmapSide,
 }: SideBarMenuProps) {
   // The section whose content is currently displayed. It lags activeSection by
   // retaining the last non-null value so the panel keeps its content while it
@@ -280,11 +294,13 @@ export default function SideBarMenu({
               },
             }}
           >
-            <Icon
-              icon="material-symbols-light:bubble-chart-outline"
-              width={ICON_WIDTH}
-              height={ICON_HEIGHT}
-            />
+            <Badge variant="dot" invisible={!umapSide} color="primary">
+              <Icon
+                icon="material-symbols-light:bubble-chart-outline"
+                width={ICON_WIDTH}
+                height={ICON_HEIGHT}
+              />
+            </Badge>
           </IconButton>
         </Tooltip>
 
@@ -542,9 +558,39 @@ export default function SideBarMenu({
                 )}
 
                 {displaySection === 'umap' && (
-                  <Typography variant="body2" color="text.secondary" sx={{ px: 1 }}>
-                    UMAP plot coming soon.
-                  </Typography>
+                  <Box
+                    sx={{
+                      px: 1,
+                      pt: 2,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <Typography variant="subtitle2">Add UMAP plot to view</Typography>
+                    <ToggleButtonGroup
+                      exclusive
+                      size="small"
+                      value={umapSide}
+                      onChange={(_, value) => setUmapSide(value)}
+                      aria-label="UMAP side"
+                    >
+                      <ToggleButton value="left" aria-label="Add UMAP on the left">
+                        <Icon
+                          icon="material-symbols-light:add-column-left-outline"
+                          width={ICON_WIDTH}
+                          height={ICON_HEIGHT}
+                        />
+                      </ToggleButton>
+                      <ToggleButton value="right" aria-label="Add UMAP on the right">
+                        <Icon
+                          icon="material-symbols-light:add-column-right-outline"
+                          width={ICON_WIDTH}
+                          height={ICON_HEIGHT}
+                        />
+                      </ToggleButton>
+                    </ToggleButtonGroup>
+                  </Box>
                 )}
               </Box>
             </Box>

@@ -23,6 +23,8 @@ interface UmapPaneProps {
   // Interleaved [x0, y0, x1, y1, ...] UMAP positions, one pair per cell.
   coordinates: Float32Array | null;
   status: UmapStatus;
+  // Packed RGBA per point (obs order); null draws every point in one gray.
+  colors?: Uint8Array | null;
   // Point radius in screen pixels.
   pointSize?: number;
 }
@@ -50,6 +52,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
   side,
   coordinates,
   status,
+  colors = null,
   pointSize = DEFAULT_UMAP_POINT_SIZE,
 }) => {
   const theme = useTheme();
@@ -83,15 +86,18 @@ const UmapPane: React.FC<UmapPaneProps> = ({
               id: 'umap-points',
               data: {
                 length: coordinates.length / 2,
-                attributes: { getPosition: { value: coordinates, size: 2 } },
+                attributes: {
+                  getPosition: { value: coordinates, size: 2 },
+                  ...(colors ? { getFillColor: { value: colors, size: 4 } } : {}),
+                },
               },
-              getFillColor: [120, 120, 120, 200],
+              ...(colors ? {} : { getFillColor: [120, 120, 120, 200] }),
               radiusUnits: 'pixels',
               getRadius: pointSize,
             }),
           ]
         : [],
-    [coordinates, pointSize],
+    [coordinates, colors, pointSize],
   );
 
   return (

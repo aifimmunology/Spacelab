@@ -1816,6 +1816,11 @@ export const useCellsLayer = (
     celltypeHierarchy,
     // continuous gradient for the selected annotation (viridis unless overridden)
     continuousScale,
+    // per-cell colors (packed RGB), for the UMAP pane to mirror
+    continuousCellColors,
+    expressionColors,
+    expressionActive,
+    flatPolygonsMismatch,
     shareSlice,
   };
 };

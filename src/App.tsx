@@ -33,6 +33,7 @@ import MultiTissueLandingPage from './components/MultiTissueLandingPage';
 import { handleImageDownload, captureViewThumbnail } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
 import { DEFAULT_UMAP_POINT_SIZE } from './components/UmapPane';
+import { useUmapColors } from './components/umapColors';
 import {
   getSharedStateFromUrl,
   hasShareParam,
@@ -516,6 +517,7 @@ const App: React.FC = () => {
     rootUrl,
     layerDataSource,
   );
+  const umapColors = useUmapColors(cells, umap.coordinates, !!umapSide);
 
   // Lasso select: the polygon worker (owned by the cells hook) finds the cells
   // in a drawn region; barcodes come from the obs index of whichever format
@@ -981,7 +983,7 @@ const App: React.FC = () => {
               overlayLayers={lasso.layers}
               showMinimap={!uiHidden}
               umapSide={umapSide}
-              umap={umap}
+              umap={{ ...umap, colors: umapColors }}
               umapPointSize={umapPointSize}
             />
             <LassoOverlay

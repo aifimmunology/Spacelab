@@ -27,7 +27,7 @@ interface DeckLayersProps {
   showMinimap?: boolean;
   // Side of the tissue view that hosts the UMAP canvas; null hides it.
   umapSide?: UmapSide | null;
-  umap?: { coordinates: Float32Array | null; status: UmapStatus };
+  umap?: { coordinates: Float32Array | null; status: UmapStatus; colors?: Uint8Array | null };
   umapPointSize?: number;
 }
 

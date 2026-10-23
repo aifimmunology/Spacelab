@@ -73,7 +73,10 @@ export default function SideBarMenu({
   // while it collapses.
   const settingsVisible =
     settingsOpen &&
-    (activeSection === 'cells' || activeSection === 'transcripts' || activeSection === 'lasso');
+    (activeSection === 'cells' ||
+      activeSection === 'transcripts' ||
+      activeSection === 'lasso' ||
+      activeSection === 'umap');
 
   // The data layers can be switched off (the toggle in the panel header); say so in
   // the title, since the panel's own controls still work on a hidden layer.
@@ -259,6 +262,32 @@ export default function SideBarMenu({
           {' '}
         </Box>
 
+        <Tooltip title="UMAP plot" placement="right" arrow>
+          <IconButton
+            onClick={() => setActiveSection(activeSection === 'umap' ? null : 'umap')}
+            aria-label="UMAP plot"
+            aria-pressed={activeSection === 'umap'}
+            sx={{
+              width: HEADER_HEIGHT,
+              height: 48,
+              borderRadius: 0,
+              color: theme.palette.text.primary,
+              borderLeft: `3px solid ${activeSection === 'umap' ? theme.palette.primary.main : 'transparent'}`,
+              backgroundColor:
+                activeSection === 'umap' ? theme.palette.action.selected : 'transparent',
+              '&:hover': {
+                backgroundColor: theme.palette.action.hover,
+              },
+            }}
+          >
+            <Icon
+              icon="material-symbols-light:bubble-chart-outline"
+              width={ICON_WIDTH}
+              height={ICON_HEIGHT}
+            />
+          </IconButton>
+        </Tooltip>
+
         <Tooltip
           title={
             cellsAvailable
@@ -374,6 +403,7 @@ export default function SideBarMenu({
                     {displaySection === 'cells' && 'Cells Layer'}
                     {displaySection === 'transcripts' && 'Transcripts Layer'}
                     {displaySection === 'lasso' && 'Lasso Select'}
+                    {displaySection === 'umap' && 'UMAP Plot'}
                     {layerHidden && (
                       <>
                         {' '}
@@ -391,7 +421,8 @@ export default function SideBarMenu({
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
                   {(displaySection === 'cells' ||
                     displaySection === 'transcripts' ||
-                    displaySection === 'lasso') && (
+                    displaySection === 'lasso' ||
+                    displaySection === 'umap') && (
                     <Tooltip title="Settings" placement="bottom" arrow>
                       <IconButton
                         onClick={() => setSettingsOpen((prev) => !prev)}
@@ -415,7 +446,8 @@ export default function SideBarMenu({
 
                   {displaySection &&
                     displaySection !== 'dataset-info' &&
-                    displaySection !== 'lasso' && (
+                    displaySection !== 'lasso' &&
+                    displaySection !== 'umap' && (
                       <Tooltip
                         title={dataVisibility[displaySection] ? 'Hide layer' : 'Show layer'}
                         placement="bottom"
@@ -508,6 +540,12 @@ export default function SideBarMenu({
                     {renderLassoControls()}
                   </Box>
                 )}
+
+                {displaySection === 'umap' && (
+                  <Typography variant="body2" color="text.secondary" sx={{ px: 1 }}>
+                    UMAP plot coming soon.
+                  </Typography>
+                )}
               </Box>
             </Box>
           </Collapse>
@@ -575,6 +613,12 @@ export default function SideBarMenu({
                 {displaySection === 'transcripts' && renderTranscriptSettings()}
 
                 {displaySection === 'lasso' && renderLassoSettings()}
+
+                {displaySection === 'umap' && (
+                  <Typography variant="body2" color="text.secondary" sx={{ px: 1 }}>
+                    UMAP settings will appear here.
+                  </Typography>
+                )}
               </Box>
             </Box>
           </Collapse>

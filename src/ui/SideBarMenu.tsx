@@ -469,26 +469,26 @@ export default function SideBarMenu({
                     displaySection === 'transcripts' ||
                     displaySection === 'lasso' ||
                     displaySection === 'umap') && (
-                    <Tooltip title="Settings" placement="bottom" arrow>
-                      <IconButton
-                        onClick={() => setSettingsOpen((prev) => !prev)}
-                        size="small"
-                        aria-label="Settings"
-                        aria-pressed={settingsOpen}
-                        sx={{
-                          color: settingsOpen
-                            ? theme.palette.primary.main
-                            : theme.palette.text.secondary,
-                        }}
-                      >
-                        <Icon
-                          icon="material-symbols-light:settings-outline"
-                          width={ICON_WIDTH}
-                          height={ICON_HEIGHT}
-                        />
-                      </IconButton>
-                    </Tooltip>
-                  )}
+                      <Tooltip title="Settings" placement="bottom" arrow>
+                        <IconButton
+                          onClick={() => setSettingsOpen((prev) => !prev)}
+                          size="small"
+                          aria-label="Settings"
+                          aria-pressed={settingsOpen}
+                          sx={{
+                            color: settingsOpen
+                              ? theme.palette.primary.main
+                              : theme.palette.text.secondary,
+                          }}
+                        >
+                          <Icon
+                            icon="material-symbols-light:settings-outline"
+                            width={ICON_WIDTH}
+                            height={ICON_HEIGHT}
+                          />
+                        </IconButton>
+                      </Tooltip>
+                    )}
 
                   {displaySection &&
                     displaySection !== 'dataset-info' &&
@@ -588,53 +588,55 @@ export default function SideBarMenu({
                 )}
 
                 {displaySection === 'umap' && (
-                  <Box
-                    sx={{
-                      px: 1,
-                      pt: 2,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <Typography variant="subtitle2">Add UMAP plot to view</Typography>
-                    <ToggleButtonGroup
-                      exclusive
-                      size="small"
-                      value={umapSide}
-                      onChange={(_, value) => setUmapSide(value)}
-                      aria-label="UMAP side"
+                  <>
+                    <Box
+                      sx={{
+                        px: 1,
+                        pt: 2,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
                     >
-                      <ToggleButton
-                        value="left"
-                        aria-label={umapStacked ? 'Add UMAP above' : 'Add UMAP on the left'}
+                      <Typography variant="subtitle2">Add UMAP plot to view</Typography>
+                      <ToggleButtonGroup
+                        exclusive
+                        size="small"
+                        value={umapSide}
+                        onChange={(_, value) => setUmapSide(value)}
+                        aria-label="UMAP side"
                       >
-                        <Icon
-                          icon={
-                            umapStacked
-                              ? 'material-symbols-light:add-row-above-outline-rounded'
-                              : 'material-symbols-light:add-column-left-outline'
-                          }
-                          width={ICON_WIDTH}
-                          height={ICON_HEIGHT}
-                        />
-                      </ToggleButton>
-                      <ToggleButton
-                        value="right"
-                        aria-label={umapStacked ? 'Add UMAP below' : 'Add UMAP on the right'}
-                      >
-                        <Icon
-                          icon={
-                            umapStacked
-                              ? 'material-symbols-light:add-row-below-outline-rounded'
-                              : 'material-symbols-light:add-column-right-outline'
-                          }
-                          width={ICON_WIDTH}
-                          height={ICON_HEIGHT}
-                        />
-                      </ToggleButton>
-                    </ToggleButtonGroup>
-                  </Box>
+                        <ToggleButton
+                          value="left"
+                          aria-label={umapStacked ? 'Add UMAP above' : 'Add UMAP on the left'}
+                        >
+                          <Icon
+                            icon={
+                              umapStacked
+                                ? 'material-symbols-light:add-row-above-outline-rounded'
+                                : 'material-symbols-light:add-column-left-outline'
+                            }
+                            width={ICON_WIDTH}
+                            height={ICON_HEIGHT}
+                          />
+                        </ToggleButton>
+                        <ToggleButton
+                          value="right"
+                          aria-label={umapStacked ? 'Add UMAP below' : 'Add UMAP on the right'}
+                        >
+                          <Icon
+                            icon={
+                              umapStacked
+                                ? 'material-symbols-light:add-row-below-outline-rounded'
+                                : 'material-symbols-light:add-column-right-outline'
+                            }
+                            width={ICON_WIDTH}
+                            height={ICON_HEIGHT}
+                          />
+                        </ToggleButton>
+                      </ToggleButtonGroup>
+                    </Box>
+                  </>
                 )}
               </Box>
             </Box>

@@ -32,6 +32,7 @@ interface DeckLayersProps {
     status: UmapStatus;
     colors?: Uint8Array | null;
     getTooltip?: (index: number) => string | null;
+    colorLabel?: string | null;
   };
   umapPointSize?: number;
 }

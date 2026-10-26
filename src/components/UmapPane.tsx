@@ -44,6 +44,8 @@ interface UmapPaneProps {
   colors?: Uint8Array | null;
   // Hover text for a point (cell) index; null shows no tooltip.
   getTooltip?: (index: number) => string | null;
+  // Name of what colors the points (gene or annotation); null when uncolored.
+  colorLabel?: string | null;
   // Point radius in screen pixels.
   pointSize?: number;
 }
@@ -73,6 +75,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
   status,
   colors = null,
   getTooltip,
+  colorLabel = null,
   pointSize = DEFAULT_UMAP_POINT_SIZE,
 }) => {
   const theme = useTheme();
@@ -158,11 +161,32 @@ const UmapPane: React.FC<UmapPaneProps> = ({
           controller
           layers={layers}
         />
+        <div
+          style={{
+            position: 'absolute',
+            top: 12,
+            left: 16,
+            pointerEvents: 'none',
+            display: 'flex',
+            alignItems: 'baseline',
+            gap: 8,
+          }}
+        >
+          <Typography
+            variant="caption"
+            sx={{ fontWeight: 600, letterSpacing: '0.08em', color: 'text.primary' }}
+          >
+            UMAP
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            {colorLabel ? `Colored by ${colorLabel}` : 'Uncolored'}
+          </Typography>
+        </div>
         {(status === 'loading' || status === 'error') && (
           <Typography
             variant="body2"
             color="text.secondary"
-            sx={{ position: 'absolute', top: 16, left: 16, pointerEvents: 'none' }}
+            sx={{ position: 'absolute', top: 40, left: 16, pointerEvents: 'none' }}
           >
             {status === 'loading' ? 'Loading UMAP…' : 'UMAP is not available for this data set'}
           </Typography>

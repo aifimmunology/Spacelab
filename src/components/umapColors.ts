@@ -131,5 +131,11 @@ export const useUmapColors = (
     };
   }, [enabled, expressionActive, expressionOverride, cellsDataState, coloring]);
 
-  return { colors: coloring.colors, getTooltip };
+  const colorLabel = !active
+    ? null
+    : expressionActive
+      ? (expressionOverride?.gene ?? null)
+      : (cellsDataState.cellAnnotationsSelection?.label ?? null);
+
+  return { colors: coloring.colors, getTooltip, colorLabel };
 };

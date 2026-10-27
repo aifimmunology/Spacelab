@@ -567,12 +567,7 @@ const App: React.FC = () => {
       colors: opaque(umapStyle.colors),
       getTooltip: umapStyle.getTooltip,
     }),
-    [
-      umap.status,
-      umap.coordinates,
-      umapStyle.colors,
-      umapStyle.getTooltip,
-    ],
+    [umap.status, umap.coordinates, umapStyle.colors, umapStyle.getTooltip],
   );
   const umapColorOptions = useMemo<UmapColorOption[]>(() => {
     const options: UmapColorOption[] = [];

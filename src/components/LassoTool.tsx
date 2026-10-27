@@ -543,5 +543,6 @@ export const useLassoTool = ({
     color,
     complete,
     selectedCount: selection?.indices?.length ?? 0,
+    selectedIndices: selection && selection.uuid === uuid ? selection.indices : null,
   };
 };

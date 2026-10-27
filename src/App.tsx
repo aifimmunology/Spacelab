@@ -567,7 +567,12 @@ const App: React.FC = () => {
       colors: opaque(umapStyle.colors),
       getTooltip: umapStyle.getTooltip,
     }),
-    [umap.status, umap.coordinates, umapStyle.colors, umapStyle.getTooltip],
+    [
+      umap.status,
+      umap.coordinates,
+      umapStyle.colors,
+      umapStyle.getTooltip,
+    ],
   );
   const umapColorOptions = useMemo<UmapColorOption[]>(() => {
     const options: UmapColorOption[] = [];
@@ -621,6 +626,14 @@ const App: React.FC = () => {
     transcriptColors,
     loadTranscriptsInBox,
   });
+
+  const umapPaneWithLasso = useMemo(
+    () => ({
+      ...umapPaneProps,
+      highlightIndices: opaque(lasso.selectedIndices),
+    }),
+    [umapPaneProps, lasso.selectedIndices],
+  );
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
   // layer hook, so it gets its own slice. serialize captures the current toggles;
@@ -1058,7 +1071,7 @@ const App: React.FC = () => {
               overlayLayers={lasso.layers}
               showMinimap={!uiHidden}
               umapSide={umapSide}
-              umap={umapPaneProps}
+              umap={umapPaneWithLasso}
               umapPointSize={umapPointSize}
             />
             <LassoOverlay

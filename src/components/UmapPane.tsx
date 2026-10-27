@@ -42,6 +42,9 @@ export const tissueFrame = (side: UmapSide | null, stacked: boolean) => ({
 const VIEW = new OrthographicView({ id: 'umap', controller: true });
 const FIT_PADDING = 0.9;
 export const DEFAULT_UMAP_POINT_SIZE = 1.5;
+const UNSELECTED_RGBA = [50, 50, 50, 200];
+const SELECTED_SIZE_SCALE = 2;
+const SELECTED_DEFAULT_RGBA = [120, 120, 120, 255];
 
 interface UmapPaneProps {
   side: UmapSide;
@@ -54,6 +57,8 @@ interface UmapPaneProps {
   getTooltip?: (index: number) => string | null;
   // Point radius in screen pixels.
   pointSize?: number;
+  // Cell indices (lasso selection) that keep their colors; all others turn gray.
+  highlightIndices?: Opaque<Uint32Array | null>;
 }
 
 const boundsOf = (xy: Float32Array) => {
@@ -82,9 +87,11 @@ const UmapPane: React.FC<UmapPaneProps> = ({
   colors: colorsBox,
   getTooltip,
   pointSize = DEFAULT_UMAP_POINT_SIZE,
+  highlightIndices: highlightBox,
 }) => {
   const coordinates = coordinatesBox.value;
   const colors = colorsBox?.value ?? null;
+  const highlightIndices = highlightBox?.value ?? null;
   const theme = useTheme();
   const stacked = useUmapStacked();
   const canvasBoxRef = useRef<HTMLDivElement>(null);
@@ -115,6 +122,24 @@ const UmapPane: React.FC<UmapPaneProps> = ({
   // Colors from before a tissue switch don't match the new embedding's length.
   const pointColors =
     colors && coordinates && colors.length === coordinates.length * 2 ? colors : null;
+  // With a lasso selection, unselected points go gray and selected ones keep their
+  // own color; selected ones are drawn at twice the radius.
+  const { displayColors, radii } = useMemo(() => {
+    if (!coordinates || !highlightIndices || highlightIndices.length === 0)
+      return { displayColors: pointColors, radii: null };
+    const n = coordinates.length / 2;
+    const out = new Uint8Array(n * 4);
+    const sizes = new Float32Array(n).fill(pointSize);
+    for (let i = 0; i < n; i++) out.set(UNSELECTED_RGBA, i * 4);
+    for (let i = 0; i < highlightIndices.length; i++) {
+      const c = highlightIndices[i];
+      if (c >= n) continue;
+      if (pointColors) out.set(pointColors.subarray(c * 4, c * 4 + 4), c * 4);
+      else out.set(SELECTED_DEFAULT_RGBA, c * 4);
+      sizes[c] = pointSize * SELECTED_SIZE_SCALE;
+    }
+    return { displayColors: out, radii: sizes };
+  }, [coordinates, highlightIndices, pointColors, pointSize]);
   const layers = useMemo(
     () =>
       coordinates
@@ -125,21 +150,22 @@ const UmapPane: React.FC<UmapPaneProps> = ({
                 length: coordinates.length / 2,
                 attributes: {
                   getPosition: { value: coordinates, size: 2 },
-                  ...(pointColors ? { getFillColor: { value: pointColors, size: 4 } } : {}),
+                  ...(radii ? { getRadius: { value: radii, size: 1 } } : {}),
+                  ...(displayColors ? { getFillColor: { value: displayColors, size: 4 } } : {}),
                 },
               },
-              ...(pointColors ? {} : { getFillColor: [120, 120, 120, 200] }),
+              ...(displayColors ? {} : { getFillColor: [120, 120, 120, 200] }),
               pickable: true,
               onHover: (info: any) => {
                 const text = info.index >= 0 ? getTooltip?.(info.index) : null;
                 getPolygonTooltip({ ...info, picked: text != null }, text ?? undefined);
               },
               radiusUnits: 'pixels',
-              getRadius: pointSize,
+              ...(radii ? {} : { getRadius: pointSize }),
             }),
           ]
         : [],
-    [coordinates, pointColors, pointSize, getTooltip],
+    [coordinates, displayColors, radii, pointSize, getTooltip],
   );
 
   return (

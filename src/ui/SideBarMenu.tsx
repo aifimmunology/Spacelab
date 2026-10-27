@@ -1,12 +1,12 @@
 import React from 'react';
 import {
+  ButtonBase,
   Box,
   Typography,
   IconButton,
   Tooltip,
   Alert,
   Badge,
-  ButtonBase,
   Collapse,
   Slider,
   ToggleButton,
@@ -17,12 +17,7 @@ import { Icon } from '@iconify/react';
 import { APP_VERSION, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
 import type { ActiveSelectionType } from '../config/types';
 import { frostedPaper } from './frostedPanel';
-import {
-  MIN_UMAP_POINT_SIZE,
-  type UmapColorOption,
-  useIsMobile,
-  useUmapStacked,
-} from '../components/UmapPane';
+import { type UmapColorOption, useIsMobile, useUmapStacked } from '../components/UmapPane';
 
 const UMAP_COLOR_GROUPS = [
   {
@@ -664,7 +659,7 @@ export default function SideBarMenu({
                           color="text.secondary"
                           sx={{ display: 'block', lineHeight: 1.6, pb: 0.5 }}
                         >
-                          Options come from the selections in the{' '}
+                          Selections in the{' '}
                           <Icon
                             icon="material-symbols-light:scatter-plot-outline"
                             width={ICON_WIDTH}
@@ -678,7 +673,7 @@ export default function SideBarMenu({
                             height={ICON_HEIGHT}
                             style={{ verticalAlign: 'middle' }}
                           />{' '}
-                          Transcripts menus.
+                          Transcripts menus will show up here.
                         </Typography>
                         {umapColorOptions.length === 0 && (
                           <Typography variant="caption" color="text.secondary">

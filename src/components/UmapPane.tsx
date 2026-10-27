@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { OrthographicView } from '@deck.gl/core';
 import { ScatterplotLayer } from '@deck.gl/layers';
+import { Icon } from '@iconify/react';
 import DeckGL from '@deck.gl/react';
 import { Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
@@ -74,6 +75,8 @@ interface UmapPaneProps {
   pointSize?: number;
   // Cell indices (lasso selection) that keep their colors; all others turn gray.
   highlightIndices?: Opaque<Uint32Array | null>;
+  // What the points are colored by (annotation or gene), shown after the title.
+  colorLabel?: string;
 }
 
 const boundsOf = (xy: Float32Array) => {
@@ -103,6 +106,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
   getTooltip,
   pointSize = DEFAULT_UMAP_POINT_SIZE,
   highlightIndices: highlightBox,
+  colorLabel,
 }) => {
   const coordinates = coordinatesBox.value;
   const colors = colorsBox?.value ?? null;
@@ -173,29 +177,29 @@ const UmapPane: React.FC<UmapPaneProps> = ({
     () =>
       coordinates
         ? [
-            new ScatterplotLayer({
-              id: 'umap-points',
-              data: {
-                length: coordinates.length / 2,
-                attributes: {
-                  getPosition: { value: coordinates, size: 2 },
-                  ...(radiusMultipliers
-                    ? { getRadius: { value: radiusMultipliers, size: 1 } }
-                    : {}),
-                  ...(displayColors ? { getFillColor: { value: displayColors, size: 4 } } : {}),
-                },
+          new ScatterplotLayer({
+            id: 'umap-points',
+            data: {
+              length: coordinates.length / 2,
+              attributes: {
+                getPosition: { value: coordinates, size: 2 },
+                ...(radiusMultipliers
+                  ? { getRadius: { value: radiusMultipliers, size: 1 } }
+                  : {}),
+                ...(displayColors ? { getFillColor: { value: displayColors, size: 4 } } : {}),
               },
-              ...(displayColors ? {} : { getFillColor: [120, 120, 120, 200] }),
-              pickable: true,
-              onHover: (info: any) => {
-                const text = info.index >= 0 ? getTooltip?.(info.index) : null;
-                getPolygonTooltip({ ...info, picked: text != null }, text ?? undefined);
-              },
-              radiusUnits: 'pixels',
-              ...(radiusMultipliers ? {} : { getRadius: 1 }),
-              radiusScale: pointSize * zoomScale,
-            }),
-          ]
+            },
+            ...(displayColors ? {} : { getFillColor: [120, 120, 120, 200] }),
+            pickable: true,
+            onHover: (info: any) => {
+              const text = info.index >= 0 ? getTooltip?.(info.index) : null;
+              getPolygonTooltip({ ...info, picked: text != null }, text ?? undefined);
+            },
+            radiusUnits: 'pixels',
+            ...(radiusMultipliers ? {} : { getRadius: 1 }),
+            radiusScale: pointSize * zoomScale,
+          }),
+        ]
         : [],
     [coordinates, displayColors, radiusMultipliers, pointSize, zoomScale, getTooltip],
   );
@@ -233,14 +237,23 @@ const UmapPane: React.FC<UmapPaneProps> = ({
             left: 16,
             pointerEvents: 'none',
             display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            color: theme.palette.text.primary,
           }}
         >
+          <Icon icon="material-symbols-light:bubble-chart-outline" width={20} height={20} />
           <Typography
             variant="caption"
             sx={{ fontWeight: 600, letterSpacing: '0.08em', color: 'text.primary' }}
           >
             UMAP
           </Typography>
+          {colorLabel && (
+            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+              ({colorLabel})
+            </Typography>
+          )}
         </div>
         {(status === 'loading' || status === 'error') && (
           <Typography

@@ -646,8 +646,9 @@ const App: React.FC = () => {
     () => ({
       ...umapPaneProps,
       highlightIndices: opaque(lasso.selectedIndices),
+      colorLabel: umapColorOptions.find((o) => o.active)?.label,
     }),
-    [umapPaneProps, lasso.selectedIndices],
+    [umapPaneProps, lasso.selectedIndices, umapColorOptions],
   );
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a

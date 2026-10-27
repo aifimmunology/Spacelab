@@ -9,12 +9,12 @@ const dataSourceHasUmap = (rootUrl: string, uuid: string, source: DataSource) =>
     ? hasSpatialDataUmap(rootUrl, uuid, source.elements).catch(() => false)
     : hasUmapCoordinates(rootUrl, uuid);
 
-// False until the check resolves for the current tissue.
+// 'pending' until the check resolves for the current tissue.
 export const useUmapAvailable = (
   uuid: string | null,
   rootUrl: string,
   source: DataSource | null,
-) => {
+): 'pending' | 'yes' | 'no' => {
   const [result, setResult] = useState<{ uuid: string; available: boolean } | null>(null);
 
   useEffect(() => {
@@ -28,7 +28,8 @@ export const useUmapAvailable = (
     };
   }, [uuid, rootUrl, source]);
 
-  return !!source && !!uuid && result?.uuid === uuid && result.available;
+  if (!source || !uuid || result?.uuid !== uuid) return 'pending';
+  return result.available ? 'yes' : 'no';
 };
 
 export type UmapStatus = 'idle' | 'loading' | 'ready' | 'error';

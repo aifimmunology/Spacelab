@@ -11,9 +11,9 @@ import { type Opaque, opaque } from '../utils/opaque';
 import type { UmapStatus } from './umapData';
 import UmapPane, { tissueFrame, useUmapStacked, type UmapSide } from './UmapPane';
 
-// Flatten a layer hook's output (single layer, array, or null) into an array.
 const EMPTY_UMAP = { coordinates: opaque(null), status: 'idle' as UmapStatus };
 
+// Flatten a layer hook's output (single layer, array, or null) into an array.
 const toLayerArray = (layers: any): any[] =>
   layers ? (Array.isArray(layers) ? layers : [layers]) : [];
 

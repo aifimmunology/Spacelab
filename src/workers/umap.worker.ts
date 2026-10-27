@@ -9,9 +9,10 @@
 //                   annotation so recolors only post the small color table below
 //   COLORS_CATEGORICAL { requestId, colorByCat } → COLORS { requestId, colors, categoryOf }
 //   COLORS_PACKED   { requestId, rgb, nPoints }  → COLORS { requestId, colors, categoryOf: null }
+//   COLORS_EXPRESSION { requestId, values, range, nPoints } → COLORS, colormapped here
 
 import * as zarr from 'zarrita';
-import { colorsFromCategories, colorsFromPacked } from './umapProcessing';
+import { colorsFromCategories, colorsFromExpression, colorsFromPacked } from './umapProcessing';
 
 const ctx: Worker = self as any;
 
@@ -60,6 +61,13 @@ ctx.onmessage = async (e: MessageEvent) => {
     }
     case 'COLORS_PACKED': {
       const colors = colorsFromPacked(msg.rgb, msg.nPoints);
+      ctx.postMessage({ type: 'COLORS', requestId: msg.requestId, colors, categoryOf: null }, [
+        colors.buffer,
+      ]);
+      break;
+    }
+    case 'COLORS_EXPRESSION': {
+      const colors = colorsFromExpression(msg.values, msg.range, msg.nPoints);
       ctx.postMessage({ type: 'COLORS', requestId: msg.requestId, colors, categoryOf: null }, [
         colors.buffer,
       ]);

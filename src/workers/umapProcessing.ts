@@ -1,6 +1,8 @@
 // Per-point work for the UMAP pane, kept free of worker/DOM globals so it is
 // unit-testable. Points are cells, in obs order.
 
+import { valueToViridis } from '../utils/functions';
+
 export const POINT_ALPHA = 200;
 
 // Packed RGB (3 bytes per cell) -> RGBA (4 bytes per point). Cells past the end
@@ -13,6 +15,24 @@ export const colorsFromPacked = (rgb: Uint8Array, nPoints: number): Uint8Array =
     out[i * 4] = ok ? rgb[o] : 128;
     out[i * 4 + 1] = ok ? rgb[o + 1] : 128;
     out[i * 4 + 2] = ok ? rgb[o + 2] : 128;
+    out[i * 4 + 3] = POINT_ALPHA;
+  }
+  return out;
+};
+
+// Expression values -> viridis RGBA over [min, max], one point per value.
+export const colorsFromExpression = (
+  values: Float32Array,
+  range: [number, number],
+  nPoints: number,
+): Uint8Array => {
+  const out = new Uint8Array(nPoints * 4);
+  const [min, max] = range;
+  for (let i = 0; i < nPoints; i++) {
+    const [r, g, b] = i < values.length ? valueToViridis(values[i], min, max) : [128, 128, 128];
+    out[i * 4] = r;
+    out[i * 4 + 1] = g;
+    out[i * 4 + 2] = b;
     out[i * 4 + 3] = POINT_ALPHA;
   }
   return out;

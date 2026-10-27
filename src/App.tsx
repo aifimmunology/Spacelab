@@ -14,7 +14,6 @@ import type { Deck } from '@deck.gl/core';
 import type { ActiveSelectionType, DataSource, TissueSet } from './config/types';
 import { loadCellBarcodes, useCellExpressionData, useDatssetInfo } from './components/dataLoaders';
 import { useSpatialDataCellExpression } from './components/spatialDataLoaders';
-import { computeExpressionColors } from './components/CellsLayer';
 import { useUmapAvailable, useUmapCoordinates } from './components/umapData';
 import {
   loadSpatialDataCellBarcodes,
@@ -369,14 +368,16 @@ const App: React.FC = () => {
   const isSpatialData = dataSource?.type === 'spatialData';
   // The uuid the layer hooks load: held back until the format is known.
   const loadingUUID = dataSource ? selectedDatasetUUID : null;
-  const umapAvailable = useUmapAvailable(loadingUUID, rootUrl, dataSource);
+  const umapAvailability = useUmapAvailable(loadingUUID, rootUrl, dataSource);
+  const umapAvailable = umapAvailability === 'yes';
   const umapOpen = !!umapSide && umapAvailable;
   const umapWorker = useUmapWorker(umapOpen);
   const umap = useUmapCoordinates(loadingUUID, rootUrl, dataSource, umapWorker, umapOpen);
-  // Switching to a tissue without an embedding drops the pane.
+  // Switching to a tissue without an embedding drops the pane; while the check for
+  // the new tissue is pending the pane stays.
   useEffect(() => {
-    if (!umapAvailable) setUmapSide(null);
-  }, [umapAvailable]);
+    if (umapAvailability === 'no') setUmapSide(null);
+  }, [umapAvailability]);
   const layerDataSource = dataSource ?? ALLEN_DATA_SOURCE;
 
   const allenDatasetInfo = useDatssetInfo(isSpatialData ? null : loadingUUID, rootUrl);
@@ -552,12 +553,13 @@ const App: React.FC = () => {
     loading: umapGeneLoading,
   } = isSpatialData ? umapSpatialExpression : umapAllenExpression;
   const umapGeneMissing = !!activeUmapGene && !umapGeneLoading && !umapGeneRange;
-  const umapGeneColoring = useMemo(() => {
-    const rgb = activeUmapGene ? computeExpressionColors(umapGeneValues, umapGeneRange) : null;
-    return activeUmapGene && umapGeneValues && rgb
-      ? { gene: activeUmapGene, values: umapGeneValues, rgb }
-      : null;
-  }, [activeUmapGene, umapGeneValues, umapGeneRange]);
+  const umapGeneColoring = useMemo(
+    () =>
+      activeUmapGene && umapGeneValues && umapGeneRange
+        ? { gene: activeUmapGene, values: umapGeneValues, range: umapGeneRange }
+        : null,
+    [activeUmapGene, umapGeneValues, umapGeneRange],
+  );
   const umapStyle = useUmapColors(cells, umap.coordinates, umapWorker, umapOpen, umapGeneColoring);
   // Boxed so React's dev-mode prop diff doesn't walk the ~1M-point arrays.
   const umapPaneProps = useMemo(

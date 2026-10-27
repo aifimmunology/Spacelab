@@ -644,6 +644,8 @@ export const useSpatialDataCellExpression = (
   const [expressionValues, setExpressionValues] = useState<Float32Array | null>(null);
   const [expressionRange, setExpressionRange] = useState<[number, number] | null>(null);
   const [loading, setLoading] = useState(false);
+  // Which column the values belong to, so a gene or tissue switch never exposes the old one.
+  const [valuesKey, setValuesKey] = useState<string | null>(null);
 
   const workerRef = useRef<Worker | null>(null);
   const requestsRef = useRef(
@@ -703,6 +705,7 @@ export const useSpatialDataCellExpression = (
       .then(({ values }: { values: Float32Array | null }) => {
         if (cancelled) return;
         setExpressionValues(values);
+        setValuesKey(`${rootUrl}\0${uuid}\0${geneName}`);
         setExpressionRange(values ? (finiteRange(values) ?? [0, 1]) : null);
       })
       .catch((err) => {
@@ -717,7 +720,7 @@ export const useSpatialDataCellExpression = (
     return () => {
       cancelled = true;
     };
-  }, [uuid, geneName, request]);
+  }, [rootUrl, uuid, geneName, request]);
 
   const loadScores = useCallback(
     (genes: string[], weights: Record<string, number>, useZScore = false): Promise<ScoresResult> =>
@@ -729,7 +732,13 @@ export const useSpatialDataCellExpression = (
     [request],
   );
 
-  return { expressionValues, expressionRange, loading, loadScores };
+  const fresh = !!uuid && !!geneName && valuesKey === `${rootUrl}\0${uuid}\0${geneName}`;
+  return {
+    expressionValues: fresh ? expressionValues : null,
+    expressionRange: fresh ? expressionRange : null,
+    loading,
+    loadScores,
+  };
 };
 
 // --- Image ---

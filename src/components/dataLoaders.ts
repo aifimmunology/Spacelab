@@ -575,6 +575,8 @@ export const useCellExpressionData = (
   const [expressionValues, setExpressionValues] = useState<Float32Array | null>(null);
   const [expressionRange, setExpressionRange] = useState<[number, number] | null>(null);
   const [loading, setLoading] = useState(false);
+  // Which column the values belong to, so a gene or tissue switch never exposes the old one.
+  const [valuesKey, setValuesKey] = useState<string | null>(null);
   const geneNamesRef = useRef<{ uuid: string | null; names: string[] }>({ uuid: null, names: [] });
   // A column read can touch every row chunk of X, so revisiting a gene (e.g. flipping
   // between UMAP colorings) must not re-read it. Capped: each column is ~4 MB at 1M cells.
@@ -611,13 +613,14 @@ export const useCellExpressionData = (
         return;
       }
 
-      const cacheKey = `${uuid}\0${geneName}`;
+      const cacheKey = `${ROOT_URL}\0${uuid}\0${geneName}`;
       const cached = columnCacheRef.current.get(cacheKey);
       if (cached) {
         columnCacheRef.current.delete(cacheKey);
         columnCacheRef.current.set(cacheKey, cached); // re-insert: Map order doubles as LRU order
         if (!cancelled) {
           setExpressionValues(cached.values);
+          setValuesKey(cacheKey);
           setExpressionRange(cached.range);
           setLoading(false);
         }
@@ -646,6 +649,7 @@ export const useCellExpressionData = (
       }
       if (!cancelled) {
         setExpressionValues(values);
+        setValuesKey(cacheKey);
         setExpressionRange(range);
         setLoading(false);
       }
@@ -665,7 +669,12 @@ export const useCellExpressionData = (
     };
   }, [ROOT_URL, uuid, geneName]);
 
-  return { expressionValues, expressionRange, loading };
+  const fresh = !!uuid && !!geneName && valuesKey === `${ROOT_URL}\0${uuid}\0${geneName}`;
+  return {
+    expressionValues: fresh ? expressionValues : null,
+    expressionRange: fresh ? expressionRange : null,
+    loading,
+  };
 };
 
 // Per-cell weighted gene score from cells/X for the transcripts "Scores" view

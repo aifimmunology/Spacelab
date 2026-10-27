@@ -32,7 +32,7 @@ export const useUmapColors = (
   geneColoring: {
     gene: string;
     values: Float32Array;
-    rgb: Uint8Array;
+    range: [number, number];
   } | null = null,
 ) => {
   const [coloring, setColoring] = useState<UmapColoring>(NO_COLORING);
@@ -53,10 +53,10 @@ export const useUmapColors = (
   const nPoints = coordinates ? coordinates.length / 2 : 0;
   const active = enabled && !!worker && nPoints > 0 && !flatPolygonsMismatch;
 
-  const mode: 'packed' | 'categorical' | null = !active
+  const mode: 'packed' | 'categorical' | 'expression' | null = !active
     ? null
     : geneColoring
-      ? 'packed'
+      ? 'expression'
       : expressionActive
         ? 'packed'
         : cellsDataState.annotationType === 'continuous'
@@ -64,11 +64,7 @@ export const useUmapColors = (
           : Object.keys(cellsDataState.cellAnnotationsCodes).length > 0
             ? 'categorical'
             : null;
-  const packedRgb = geneColoring
-    ? geneColoring.rgb
-    : expressionActive
-      ? expressionColors
-      : continuousCellColors;
+  const packedRgb = expressionActive ? expressionColors : continuousCellColors;
   const codes = cellsDataState.cellAnnotationsCodes;
 
   useEffect(() => {
@@ -117,6 +113,21 @@ export const useUmapColors = (
       return;
     }
 
+    if (mode === 'expression') {
+      if (!geneColoring) {
+        setColoring(NO_COLORING);
+        return;
+      }
+      worker.postMessage({
+        type: 'COLORS_EXPRESSION',
+        requestId,
+        values: geneColoring.values,
+        range: geneColoring.range,
+        nPoints,
+      });
+      return;
+    }
+
     const colorByCat: Record<number, [number, number, number, number]> = {};
     cellsDataState.cellAnnotationsCats.forEach((name, i) => {
       const [r, g, b] = cellColorOverrides[name] ?? cellAnnotationsColorMap[name] ?? DEFAULT_COLOR;
@@ -127,6 +138,7 @@ export const useUmapColors = (
     worker,
     mode,
     packedRgb,
+    geneColoring,
     nPoints,
     codes,
     cellsDataState.cellAnnotationsCats,

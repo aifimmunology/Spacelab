@@ -51,7 +51,12 @@ export const defaultUmapPointSize = (nPoints: number) =>
     ? Math.max(MIN_UMAP_POINT_SIZE, Math.round((-7.34e-7 * nPoints + 0.612) * 100) / 100)
     : DEFAULT_UMAP_POINT_SIZE;
 // RGBA bytes packed little-endian so one Uint32Array.fill paints every point.
-const UNSELECTED_PACKED = new Uint32Array(new Uint8Array([50, 50, 50, 200]).buffer)[0];
+const packRgba = (rgba: number[]) => new Uint32Array(new Uint8Array(rgba).buffer)[0];
+// Unselected points recede into the background: dark grey in dark mode, light in light mode.
+const UNSELECTED_PACKED = {
+  dark: packRgba([50, 50, 50, 200]),
+  light: packRgba([215, 215, 215, 200]),
+};
 const SELECTED_SIZE_SCALE = 2;
 const SELECTED_DEFAULT_RGBA = [120, 120, 120, 255];
 
@@ -138,7 +143,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
     if (!selectionActive || !coordinates || !highlightIndices) return pointColors;
     const n = coordinates.length / 2;
     const out = new Uint8Array(n * 4);
-    new Uint32Array(out.buffer).fill(UNSELECTED_PACKED);
+    new Uint32Array(out.buffer).fill(UNSELECTED_PACKED[theme.palette.mode]);
     for (let i = 0; i < highlightIndices.length; i++) {
       const c = highlightIndices[i];
       if (c >= n) continue;
@@ -146,7 +151,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
       else out.set(SELECTED_DEFAULT_RGBA, c * 4);
     }
     return out;
-  }, [selectionActive, coordinates, highlightIndices, pointColors]);
+  }, [selectionActive, coordinates, highlightIndices, pointColors, theme.palette.mode]);
   // Per-point radius multiplier; the pixel size itself is `radiusScale`, so dragging
   // the point-size slider doesn't rebuild any per-point buffer.
   const radiusMultipliers = useMemo(() => {

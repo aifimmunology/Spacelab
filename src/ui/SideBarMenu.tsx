@@ -17,7 +17,12 @@ import { Icon } from '@iconify/react';
 import { APP_VERSION, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
 import type { ActiveSelectionType } from '../config/types';
 import { frostedPaper } from './frostedPanel';
-import { type UmapColorOption, useIsMobile, useUmapStacked } from '../components/UmapPane';
+import {
+  MIN_UMAP_POINT_SIZE,
+  type UmapColorOption,
+  useIsMobile,
+  useUmapStacked,
+} from '../components/UmapPane';
 
 interface SideBarMenuProps {
   theme: any;
@@ -475,26 +480,26 @@ export default function SideBarMenu({
                     displaySection === 'transcripts' ||
                     displaySection === 'lasso' ||
                     displaySection === 'umap') && (
-                    <Tooltip title="Settings" placement="bottom" arrow>
-                      <IconButton
-                        onClick={() => setSettingsOpen((prev) => !prev)}
-                        size="small"
-                        aria-label="Settings"
-                        aria-pressed={settingsOpen}
-                        sx={{
-                          color: settingsOpen
-                            ? theme.palette.primary.main
-                            : theme.palette.text.secondary,
-                        }}
-                      >
-                        <Icon
-                          icon="material-symbols-light:settings-outline"
-                          width={ICON_WIDTH}
-                          height={ICON_HEIGHT}
-                        />
-                      </IconButton>
-                    </Tooltip>
-                  )}
+                      <Tooltip title="Settings" placement="bottom" arrow>
+                        <IconButton
+                          onClick={() => setSettingsOpen((prev) => !prev)}
+                          size="small"
+                          aria-label="Settings"
+                          aria-pressed={settingsOpen}
+                          sx={{
+                            color: settingsOpen
+                              ? theme.palette.primary.main
+                              : theme.palette.text.secondary,
+                          }}
+                        >
+                          <Icon
+                            icon="material-symbols-light:settings-outline"
+                            width={ICON_WIDTH}
+                            height={ICON_HEIGHT}
+                          />
+                        </IconButton>
+                      </Tooltip>
+                    )}
 
                   {displaySection &&
                     displaySection !== 'dataset-info' &&
@@ -784,9 +789,9 @@ export default function SideBarMenu({
                       onChange={(_, value) => setUmapPointSize(value as number)}
                       aria-label="UMAP point size"
                       valueLabelDisplay="auto"
-                      step={0.1}
-                      min={0.1}
-                      max={6}
+                      step={0.01}
+                      min={0.01}
+                      max={3}
                       sx={{ flexGrow: 1 }}
                     />
                   </Box>

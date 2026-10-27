@@ -41,7 +41,15 @@ export const tissueFrame = (side: UmapSide | null, stacked: boolean) => ({
 
 const VIEW = new OrthographicView({ id: 'umap', controller: true });
 const FIT_PADDING = 0.9;
+export const MIN_UMAP_POINT_SIZE = 0.1;
 export const DEFAULT_UMAP_POINT_SIZE = 1.5;
+
+// Linear fit: denser embeddings need smaller points to stay legible. The line
+// reaches zero near 830k points, so it is floored at the slider's minimum.
+export const defaultUmapPointSize = (nPoints: number) =>
+  nPoints > 0
+    ? Math.max(MIN_UMAP_POINT_SIZE, Math.round((-7.34e-7 * nPoints + 0.612) * 100) / 100)
+    : DEFAULT_UMAP_POINT_SIZE;
 // RGBA bytes packed little-endian so one Uint32Array.fill paints every point.
 const UNSELECTED_PACKED = new Uint32Array(new Uint8Array([50, 50, 50, 200]).buffer)[0];
 const SELECTED_SIZE_SCALE = 2;

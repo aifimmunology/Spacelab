@@ -34,7 +34,7 @@ import DatasetInfoDisplay from './ui/DataInfoMenu';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
 import { handleImageDownload, captureViewThumbnail } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
-import { DEFAULT_UMAP_POINT_SIZE } from './components/UmapPane';
+import { defaultUmapPointSize } from './components/UmapPane';
 import { useUmapColors } from './components/umapColors';
 import type { UmapColorOption } from './components/UmapPane';
 import { opaque } from './utils/opaque';
@@ -193,7 +193,8 @@ const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [umapSide, setUmapSide] = useState<'left' | 'right' | null>(null);
-  const [umapPointSize, setUmapPointSize] = useState(DEFAULT_UMAP_POINT_SIZE);
+  // null = follow the size-by-point-count default until the slider is moved.
+  const [umapPointSizeOverride, setUmapPointSize] = useState<number | null>(null);
 
   // The base URL data is fetched from. Defaults to this deployment's own origin
   // (ROOT_URL); overridden by the "connect a data source" prompt on the landing
@@ -560,6 +561,10 @@ const App: React.FC = () => {
         : null,
     [activeUmapGene, umapGeneValues, umapGeneRange],
   );
+  const umapPointSize =
+    umapPointSizeOverride ??
+    defaultUmapPointSize(umap.coordinates ? umap.coordinates.length / 2 : 0);
+  useEffect(() => setUmapPointSize(null), [loadingUUID]);
   const umapStyle = useUmapColors(cells, umap.coordinates, umapWorker, umapOpen, umapGeneColoring);
   // Boxed so React's dev-mode prop diff doesn't walk the ~1M-point arrays.
   const umapPaneProps = useMemo(

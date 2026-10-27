@@ -607,6 +607,7 @@ export const useCellExpressionData = (
         // gene not present in cells.X (e.g. expression matrix wasn't attached)
         if (!cancelled) {
           setExpressionValues(null);
+          setValuesKey(`${ROOT_URL}\0${uuid}\0${geneName}`);
           setExpressionRange(null);
           setLoading(false);
         }
@@ -659,6 +660,7 @@ export const useCellExpressionData = (
       console.error('Failed to load cell expression data:', err);
       if (!cancelled) {
         setExpressionValues(null);
+        setValuesKey(`${ROOT_URL}\0${uuid}\0${geneName}`);
         setExpressionRange(null);
         setLoading(false);
       }
@@ -674,6 +676,8 @@ export const useCellExpressionData = (
     expressionValues: fresh ? expressionValues : null,
     expressionRange: fresh ? expressionRange : null,
     loading,
+    // The load for this exact gene and tissue has finished (found or not).
+    settled: fresh,
   };
 };
 

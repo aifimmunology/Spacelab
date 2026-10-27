@@ -34,6 +34,8 @@ export const useUmapColors = (
     values: Float32Array;
     range: [number, number];
   } | null = null,
+  // A gene is picked but its column hasn't arrived: keep the current colors as they are.
+  holdColors = false,
 ) => {
   const [coloring, setColoring] = useState<UmapColoring>(NO_COLORING);
   const requestCounterRef = useRef(0);
@@ -91,6 +93,7 @@ export const useUmapColors = (
   }, [mode, worker, codes, nPoints]);
 
   useEffect(() => {
+    if (holdColors) return;
     if (!worker || !mode) {
       latestRequestRef.current = ++requestCounterRef.current;
       setColoring(NO_COLORING);
@@ -139,6 +142,7 @@ export const useUmapColors = (
     mode,
     packedRgb,
     geneColoring,
+    holdColors,
     nPoints,
     codes,
     cellsDataState.cellAnnotationsCats,
@@ -149,6 +153,7 @@ export const useUmapColors = (
 
   const getTooltip = useMemo(() => {
     if (!enabled) return undefined;
+    if (holdColors) return () => null;
     if (geneColoring) {
       const { gene, values } = geneColoring;
       return (i: number) => `${gene}: ${formatContinuousValue(values[i])}`;
@@ -169,7 +174,15 @@ export const useUmapColors = (
       const c = categoryOf ? categoryOf[i] : -1;
       return c >= 0 ? cats[c] : null;
     };
-  }, [enabled, geneColoring, expressionActive, expressionOverride, cellsDataState, coloring]);
+  }, [
+    enabled,
+    holdColors,
+    geneColoring,
+    expressionActive,
+    expressionOverride,
+    cellsDataState,
+    coloring,
+  ]);
 
   return { colors: coloring.colors, getTooltip };
 };

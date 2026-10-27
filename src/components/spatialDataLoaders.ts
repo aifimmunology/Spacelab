@@ -712,6 +712,7 @@ export const useSpatialDataCellExpression = (
         if (cancelled) return;
         console.error('Failed to load cell expression data:', err);
         setExpressionValues(null);
+        setValuesKey(`${rootUrl}\0${uuid}\0${geneName}`);
         setExpressionRange(null);
       })
       .finally(() => {
@@ -737,6 +738,8 @@ export const useSpatialDataCellExpression = (
     expressionValues: fresh ? expressionValues : null,
     expressionRange: fresh ? expressionRange : null,
     loading,
+    // The load for this exact gene and tissue has finished (found or not).
+    settled: fresh,
     loadScores,
   };
 };

@@ -552,9 +552,12 @@ const App: React.FC = () => {
   const {
     expressionValues: umapGeneValues,
     expressionRange: umapGeneRange,
-    loading: umapGeneLoading,
+    settled: umapGeneSettled,
   } = isSpatialData ? umapSpatialExpression : umapAllenExpression;
-  const umapGeneMissing = !!activeUmapGene && !umapGeneLoading && !umapGeneRange;
+  // Between picking a gene and its column arriving, the previous coloring stays up
+  // (no flash of the annotation colors, no "no expression" alert).
+  const umapGenePending = !!activeUmapGene && !umapGeneSettled;
+  const umapGeneMissing = !!activeUmapGene && umapGeneSettled && !umapGeneRange;
   const umapGeneColoring = useMemo(
     () =>
       activeUmapGene && umapGeneValues && umapGeneRange
@@ -566,7 +569,14 @@ const App: React.FC = () => {
     umapPointSizeOverride ??
     defaultUmapPointSize(umap.coordinates ? umap.coordinates.length / 2 : 0);
   useEffect(() => setUmapPointSize(null), [loadingUUID]);
-  const umapStyle = useUmapColors(cells, umap.coordinates, umapWorker, umapOpen, umapGeneColoring);
+  const umapStyle = useUmapColors(
+    cells,
+    umap.coordinates,
+    umapWorker,
+    umapOpen,
+    umapGeneColoring,
+    umapGenePending,
+  );
   // Boxed so React's dev-mode prop diff doesn't walk the ~1M-point arrays.
   const umapPaneProps = useMemo(
     () => ({

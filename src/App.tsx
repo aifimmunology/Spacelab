@@ -34,7 +34,7 @@ import DatasetInfoDisplay from './ui/DataInfoMenu';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
 import { handleImageDownload, captureViewThumbnail } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
-import { defaultUmapPointSize } from './components/UmapPane';
+import { defaultUmapPointSize, tissueFrame, useUmapStacked } from './components/UmapPane';
 import { useUmapColors } from './components/umapColors';
 import type { UmapColorOption } from './components/UmapPane';
 import { opaque } from './utils/opaque';
@@ -372,6 +372,7 @@ const App: React.FC = () => {
   const umapAvailability = useUmapAvailable(loadingUUID, rootUrl, dataSource);
   const umapAvailable = umapAvailability === 'yes';
   const umapOpen = !!umapSide && umapAvailable;
+  const umapStacked = useUmapStacked();
   const umapWorker = useUmapWorker(umapOpen);
   const umap = useUmapCoordinates(loadingUUID, rootUrl, dataSource, umapWorker, umapOpen);
   // Switching to a tissue without an embedding drops the pane; while the check for
@@ -995,30 +996,39 @@ const App: React.FC = () => {
               </Tooltip>
             )}
             {(image.tilesLoading || cells.cellsGeometryLoading) && (
+              // Centered over the tissue canvas, which a UMAP pane narrows.
               <Box
                 sx={{
                   position: 'absolute',
-                  top: 12,
-                  left: '50%',
-                  transform: 'translateX(-50%)',
+                  ...tissueFrame(umapOpen ? umapSide : null, umapStacked),
+                  height: 'auto',
                   zIndex: 10,
-                  px: 1.5,
-                  py: 0.75,
-                  borderRadius: 1,
-                  backgroundColor: 'background.paper',
-                  boxShadow: 3,
-                  opacity: 0.92,
                   pointerEvents: 'none',
                 }}
               >
-                {/* Cell geometry is the longer of the two waits, so it wins the
+                <Box
+                  sx={{
+                    position: 'absolute',
+                    top: 12,
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    px: 1.5,
+                    py: 0.75,
+                    borderRadius: 1,
+                    backgroundColor: 'background.paper',
+                    boxShadow: 3,
+                    opacity: 0.92,
+                  }}
+                >
+                  {/* Cell geometry is the longer of the two waits, so it wins the
                     label when both are in flight. */}
-                <CustomLoadingCircle
-                  size={16}
-                  text={
-                    cells.cellsGeometryLoading ? 'loading cell polygons…' : 'loading image tiles…'
-                  }
-                />
+                  <CustomLoadingCircle
+                    size={16}
+                    text={
+                      cells.cellsGeometryLoading ? 'loading cell polygons…' : 'loading image tiles…'
+                    }
+                  />
+                </Box>
               </Box>
             )}
             {!uiHidden && (

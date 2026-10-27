@@ -110,6 +110,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
   const stacked = useUmapStacked();
   const canvasBoxRef = useRef<HTMLDivElement>(null);
   const [viewState, setViewState] = useState<any>({ target: [0, 0, 0], zoom: 0 });
+  const fitZoomRef = useRef(0);
 
   // The tooltip div lives on <body>; don't leave it behind when the pane closes.
   useEffect(() => removeDeckTooltip, []);
@@ -125,9 +126,10 @@ const UmapPane: React.FC<UmapPaneProps> = ({
     const zoom = Math.log2(
       Math.min((box.clientWidth * FIT_PADDING) / spanX, (box.clientHeight * FIT_PADDING) / spanY),
     );
+    fitZoomRef.current = Number.isFinite(zoom) ? zoom : 0;
     setViewState({
       target: [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, 0],
-      zoom: Number.isFinite(zoom) ? zoom : 0,
+      zoom: fitZoomRef.current,
     });
   }, [coordinates]);
 
@@ -163,6 +165,9 @@ const UmapPane: React.FC<UmapPaneProps> = ({
     }
     return out;
   }, [selectionActive, coordinates, highlightIndices]);
+  // Points hold the slider's pixel size at and below the fitted view and grow as the
+  // user zooms in (half a doubling per zoom level) so they stay visible up close.
+  const zoomScale = 2 ** (0.5 * Math.max(0, (viewState.zoom ?? 0) - fitZoomRef.current));
   const layers = useMemo(
     () =>
       coordinates
@@ -187,11 +192,11 @@ const UmapPane: React.FC<UmapPaneProps> = ({
               },
               radiusUnits: 'pixels',
               ...(radiusMultipliers ? {} : { getRadius: 1 }),
-              radiusScale: pointSize,
+              radiusScale: pointSize * zoomScale,
             }),
           ]
         : [],
-    [coordinates, displayColors, radiusMultipliers, pointSize, getTooltip],
+    [coordinates, displayColors, radiusMultipliers, pointSize, zoomScale, getTooltip],
   );
 
   return (
@@ -202,7 +207,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
         // The left icon rail overlays the page's left edge.
         paddingLeft: !stacked && side === 'left' ? HEADER_HEIGHT : 0,
         boxSizing: 'border-box',
-        background: theme.palette.background.paper,
+        background: theme.palette.mode === 'dark' ? '#000' : '#fff',
         [stacked
           ? side === 'left'
             ? 'borderBottom'

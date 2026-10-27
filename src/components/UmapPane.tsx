@@ -14,6 +14,7 @@ import type { UmapStatus } from './umapData';
 
 export interface UmapColorOption {
   key: string;
+  group: 'cells' | 'genes';
   label: string;
   active: boolean;
   onSelect: () => void;

@@ -583,6 +583,7 @@ const App: React.FC = () => {
     if (annotation) {
       options.push({
         key: `cells:${annotation.value}`,
+        group: 'cells',
         label: annotation.label,
         active: !activeUmapGene,
         onSelect: () => setUmapGene(null),
@@ -591,6 +592,7 @@ const App: React.FC = () => {
     for (const { label } of transcriptSelection) {
       options.push({
         key: `gene:${label}`,
+        group: 'genes',
         label,
         active: activeUmapGene === label,
         onSelect: () => setUmapGene(label),

@@ -24,6 +24,15 @@ import {
   useUmapStacked,
 } from '../components/UmapPane';
 
+const UMAP_COLOR_GROUPS = [
+  {
+    group: 'cells',
+    title: 'Cell annotations',
+    icon: 'material-symbols-light:scatter-plot-outline',
+  },
+  { group: 'genes', title: 'Genes', icon: 'material-symbols-light:genetics' },
+] as const;
+
 interface SideBarMenuProps {
   theme: any;
   sidebarVisible: boolean;
@@ -480,26 +489,26 @@ export default function SideBarMenu({
                     displaySection === 'transcripts' ||
                     displaySection === 'lasso' ||
                     displaySection === 'umap') && (
-                      <Tooltip title="Settings" placement="bottom" arrow>
-                        <IconButton
-                          onClick={() => setSettingsOpen((prev) => !prev)}
-                          size="small"
-                          aria-label="Settings"
-                          aria-pressed={settingsOpen}
-                          sx={{
-                            color: settingsOpen
-                              ? theme.palette.primary.main
-                              : theme.palette.text.secondary,
-                          }}
-                        >
-                          <Icon
-                            icon="material-symbols-light:settings-outline"
-                            width={ICON_WIDTH}
-                            height={ICON_HEIGHT}
-                          />
-                        </IconButton>
-                      </Tooltip>
-                    )}
+                    <Tooltip title="Settings" placement="bottom" arrow>
+                      <IconButton
+                        onClick={() => setSettingsOpen((prev) => !prev)}
+                        size="small"
+                        aria-label="Settings"
+                        aria-pressed={settingsOpen}
+                        sx={{
+                          color: settingsOpen
+                            ? theme.palette.primary.main
+                            : theme.palette.text.secondary,
+                        }}
+                      >
+                        <Icon
+                          icon="material-symbols-light:settings-outline"
+                          width={ICON_WIDTH}
+                          height={ICON_HEIGHT}
+                        />
+                      </IconButton>
+                    </Tooltip>
+                  )}
 
                   {displaySection &&
                     displaySection !== 'dataset-info' &&
@@ -676,33 +685,79 @@ export default function SideBarMenu({
                             Nothing selected yet.
                           </Typography>
                         )}
-                        {umapColorOptions.map((o) => (
-                          <ButtonBase
-                            key={o.key}
-                            onClick={o.onSelect}
-                            aria-pressed={o.active}
-                            aria-label={`Color UMAP by ${o.label}`}
-                            sx={{
-                              width: '100%',
-                              justifyContent: 'flex-start',
-                              gap: 0.75,
-                              px: 0.5,
-                              py: 0.5,
-                              borderRadius: 1,
-                              typography: 'body2',
-                              color: o.active ? 'primary.main' : 'text.secondary',
-                              fontWeight: o.active ? 600 : 400,
-                              '&:hover': { color: 'text.primary' },
-                            }}
-                          >
-                            <Icon
-                              icon="material-symbols-light:water-drop-outline-rounded"
-                              width={ICON_WIDTH}
-                              height={ICON_HEIGHT}
-                            />
-                            {o.label}
-                          </ButtonBase>
-                        ))}
+                        {UMAP_COLOR_GROUPS.map(({ group, title, icon }) => {
+                          const options = umapColorOptions.filter((o) => o.group === group);
+                          if (options.length === 0) return null;
+                          return (
+                            <Box key={group} sx={{ pt: 1.5 }} role="group" aria-label={title}>
+                              <Box
+                                sx={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 0.75,
+                                  px: 0.5,
+                                  pb: 0.5,
+                                  color: 'text.secondary',
+                                }}
+                              >
+                                <Icon icon={icon} width={ICON_WIDTH} height={ICON_HEIGHT} />
+                                <Typography
+                                  variant="overline"
+                                  sx={{ lineHeight: 1.5, letterSpacing: '0.08em' }}
+                                >
+                                  {title}
+                                </Typography>
+                                <Box sx={{ flex: 1, height: '1px', bgcolor: 'divider', ml: 0.5 }} />
+                              </Box>
+                              {options.map((o) => (
+                                <ButtonBase
+                                  key={o.key}
+                                  onClick={o.onSelect}
+                                  aria-pressed={o.active}
+                                  aria-label={`Color UMAP by ${o.label}`}
+                                  sx={{
+                                    width: '100%',
+                                    justifyContent: 'flex-start',
+                                    gap: 1.25,
+                                    px: 1,
+                                    py: 0.75,
+                                    borderRadius: 1.5,
+                                    typography: 'body2',
+                                    textAlign: 'left',
+                                    color: o.active ? 'text.primary' : 'text.secondary',
+                                    fontWeight: o.active ? 600 : 400,
+                                    backgroundColor: o.active ? 'action.selected' : 'transparent',
+                                    transition: 'background-color 120ms, color 120ms',
+                                    '&:hover': {
+                                      color: 'text.primary',
+                                      backgroundColor: o.active
+                                        ? 'action.selected'
+                                        : 'action.hover',
+                                    },
+                                  }}
+                                >
+                                  <Box
+                                    sx={{
+                                      flex: '0 0 auto',
+                                      width: 8,
+                                      height: 8,
+                                      borderRadius: '50%',
+                                      border: '1.5px solid',
+                                      borderColor: o.active ? 'primary.main' : 'text.disabled',
+                                      backgroundColor: o.active ? 'primary.main' : 'transparent',
+                                    }}
+                                  />
+                                  <Box
+                                    component="span"
+                                    sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+                                  >
+                                    {o.label}
+                                  </Box>
+                                </ButtonBase>
+                              ))}
+                            </Box>
+                          );
+                        })}
                         {umapGeneMissing && (
                           <Alert severity="info" sx={{ mt: 1 }}>
                             No per-cell gene expression found for this data set. Consider using the

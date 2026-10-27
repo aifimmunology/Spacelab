@@ -27,6 +27,13 @@ export const useUmapColors = (
   coordinates: Float32Array | null,
   worker: Worker | null,
   enabled: boolean,
+  // Per-cell expression of a gene picked on the UMAP itself; takes precedence over
+  // whatever colors the tissue.
+  geneColoring: {
+    gene: string;
+    values: Float32Array;
+    rgb: Uint8Array;
+  } | null = null,
 ) => {
   const [coloring, setColoring] = useState<UmapColoring>(NO_COLORING);
   const requestCounterRef = useRef(0);
@@ -48,14 +55,20 @@ export const useUmapColors = (
 
   const mode: 'packed' | 'categorical' | null = !active
     ? null
-    : expressionActive
+    : geneColoring
       ? 'packed'
-      : cellsDataState.annotationType === 'continuous'
+      : expressionActive
         ? 'packed'
-        : Object.keys(cellsDataState.cellAnnotationsCodes).length > 0
-          ? 'categorical'
-          : null;
-  const packedRgb = expressionActive ? expressionColors : continuousCellColors;
+        : cellsDataState.annotationType === 'continuous'
+          ? 'packed'
+          : Object.keys(cellsDataState.cellAnnotationsCodes).length > 0
+            ? 'categorical'
+            : null;
+  const packedRgb = geneColoring
+    ? geneColoring.rgb
+    : expressionActive
+      ? expressionColors
+      : continuousCellColors;
   const codes = cellsDataState.cellAnnotationsCodes;
 
   useEffect(() => {
@@ -71,8 +84,14 @@ export const useUmapColors = (
 
   // The category -> cells table changes only with the annotation, so it is sent
   // once per annotation; recoloring then posts just the small color table.
+  // Flipping to a gene coloring and back leaves the table unchanged, so it is not re-cloned.
+  const sentCodesRef = useRef<{ worker: Worker; codes: unknown; nPoints: number } | null>(null);
   useEffect(() => {
-    if (mode === 'categorical' && worker) worker.postMessage({ type: 'SET_CODES', codes, nPoints });
+    if (mode !== 'categorical' || !worker) return;
+    const sent = sentCodesRef.current;
+    if (sent && sent.worker === worker && sent.codes === codes && sent.nPoints === nPoints) return;
+    worker.postMessage({ type: 'SET_CODES', codes, nPoints });
+    sentCodesRef.current = { worker, codes, nPoints };
   }, [mode, worker, codes, nPoints]);
 
   useEffect(() => {
@@ -89,7 +108,12 @@ export const useUmapColors = (
         setColoring(NO_COLORING);
         return;
       }
-      worker.postMessage({ type: 'COLORS_PACKED', requestId, rgb: packedRgb, nPoints });
+      worker.postMessage({
+        type: 'COLORS_PACKED',
+        requestId,
+        rgb: packedRgb,
+        nPoints,
+      });
       return;
     }
 
@@ -113,6 +137,10 @@ export const useUmapColors = (
 
   const getTooltip = useMemo(() => {
     if (!enabled) return undefined;
+    if (geneColoring) {
+      const { gene, values } = geneColoring;
+      return (i: number) => `${gene}: ${formatContinuousValue(values[i])}`;
+    }
     if (expressionActive) {
       const values = expressionOverride?.values;
       const gene = expressionOverride?.gene ?? '';
@@ -129,13 +157,7 @@ export const useUmapColors = (
       const c = categoryOf ? categoryOf[i] : -1;
       return c >= 0 ? cats[c] : null;
     };
-  }, [enabled, expressionActive, expressionOverride, cellsDataState, coloring]);
+  }, [enabled, geneColoring, expressionActive, expressionOverride, cellsDataState, coloring]);
 
-  const colorLabel = !active
-    ? null
-    : expressionActive
-      ? (expressionOverride?.gene ?? null)
-      : (cellsDataState.cellAnnotationsSelection?.label ?? null);
-
-  return { colors: coloring.colors, getTooltip, colorLabel };
+  return { colors: coloring.colors, getTooltip };
 };

@@ -8,8 +8,16 @@ import { Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
 import { HEADER_HEIGHT } from '../config/constants';
+import type { Opaque } from '../utils/opaque';
 import { getPolygonTooltip, removeDeckTooltip } from '../utils/tooltips';
 import type { UmapStatus } from './umapData';
+
+export interface UmapColorOption {
+  key: string;
+  label: string;
+  active: boolean;
+  onSelect: () => void;
+}
 
 export type UmapSide = 'left' | 'right';
 
@@ -38,14 +46,12 @@ export const DEFAULT_UMAP_POINT_SIZE = 1.5;
 interface UmapPaneProps {
   side: UmapSide;
   // Interleaved [x0, y0, x1, y1, ...] UMAP positions, one pair per cell.
-  coordinates: Float32Array | null;
+  coordinates: Opaque<Float32Array | null>;
   status: UmapStatus;
   // Packed RGBA per point (obs order); null draws every point in one gray.
-  colors?: Uint8Array | null;
+  colors?: Opaque<Uint8Array | null>;
   // Hover text for a point (cell) index; null shows no tooltip.
   getTooltip?: (index: number) => string | null;
-  // Name of what colors the points (gene or annotation); null when uncolored.
-  colorLabel?: string | null;
   // Point radius in screen pixels.
   pointSize?: number;
 }
@@ -71,13 +77,14 @@ const boundsOf = (xy: Float32Array) => {
 // UMAP position.
 const UmapPane: React.FC<UmapPaneProps> = ({
   side,
-  coordinates,
+  coordinates: coordinatesBox,
   status,
-  colors = null,
+  colors: colorsBox,
   getTooltip,
-  colorLabel = null,
   pointSize = DEFAULT_UMAP_POINT_SIZE,
 }) => {
+  const coordinates = coordinatesBox.value;
+  const colors = colorsBox?.value ?? null;
   const theme = useTheme();
   const stacked = useUmapStacked();
   const canvasBoxRef = useRef<HTMLDivElement>(null);
@@ -168,8 +175,6 @@ const UmapPane: React.FC<UmapPaneProps> = ({
             left: 16,
             pointerEvents: 'none',
             display: 'flex',
-            alignItems: 'baseline',
-            gap: 8,
           }}
         >
           <Typography
@@ -177,9 +182,6 @@ const UmapPane: React.FC<UmapPaneProps> = ({
             sx={{ fontWeight: 600, letterSpacing: '0.08em', color: 'text.primary' }}
           >
             UMAP
-          </Typography>
-          <Typography variant="caption" color="text.secondary">
-            {colorLabel ? `Colored by ${colorLabel}` : 'Uncolored'}
           </Typography>
         </div>
         {(status === 'loading' || status === 'error') && (

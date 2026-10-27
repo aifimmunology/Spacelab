@@ -22,6 +22,11 @@ const ctx: Worker = self as any;
 
 const SCORE_BATCH = 16;
 
+// A dense X column read touches every row chunk, so recent columns are kept: flipping
+// between genes on the UMAP would otherwise re-read (and re-decode) them each time.
+const COLUMN_CACHE_LIMIT = 4;
+const columnCache = new Map<number, Float32Array>();
+
 interface Matrix {
   genes: string[];
   columns: (cols: number[]) => Promise<Float32Array[]>;
@@ -119,7 +124,18 @@ ctx.onmessage = async (e: MessageEvent) => {
         ctx.postMessage({ type: 'COLUMN_DONE', requestId: msg.requestId, values: null });
         return;
       }
-      const [values] = await m.columns([col]);
+      let column = columnCache.get(col);
+      if (column) {
+        columnCache.delete(col);
+      } else {
+        [column] = await m.columns([col]);
+      }
+      columnCache.set(col, column);
+      while (columnCache.size > COLUMN_CACHE_LIMIT) {
+        columnCache.delete(columnCache.keys().next().value!);
+      }
+      // The copy is transferred; the cached original stays for the next request.
+      const values = column.slice();
       ctx.postMessage({ type: 'COLUMN_DONE', requestId: msg.requestId, values }, [values.buffer]);
       return;
     }

@@ -7,10 +7,13 @@ import { DetailView, OverviewView } from '@hms-dbmi/viv';
 
 import type { useImageLayer } from './ImageLayer';
 import SizeLegend from '../ui/SizeLegend';
+import { type Opaque, opaque } from '../utils/opaque';
 import type { UmapStatus } from './umapData';
 import UmapPane, { tissueFrame, useUmapStacked, type UmapSide } from './UmapPane';
 
 // Flatten a layer hook's output (single layer, array, or null) into an array.
+const EMPTY_UMAP = { coordinates: opaque(null), status: 'idle' as UmapStatus };
+
 const toLayerArray = (layers: any): any[] =>
   layers ? (Array.isArray(layers) ? layers : [layers]) : [];
 
@@ -28,11 +31,10 @@ interface DeckLayersProps {
   // Side of the tissue view that hosts the UMAP canvas; null hides it.
   umapSide?: UmapSide | null;
   umap?: {
-    coordinates: Float32Array | null;
+    coordinates: Opaque<Float32Array | null>;
     status: UmapStatus;
-    colors?: Uint8Array | null;
+    colors?: Opaque<Uint8Array | null>;
     getTooltip?: (index: number) => string | null;
-    colorLabel?: string | null;
   };
   umapPointSize?: number;
 }
@@ -48,7 +50,7 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
   overlayLayers,
   showMinimap = true,
   umapSide = null,
-  umap = { coordinates: null, status: 'idle' },
+  umap = EMPTY_UMAP,
   umapPointSize,
 }) => {
   const layers = useMemo(

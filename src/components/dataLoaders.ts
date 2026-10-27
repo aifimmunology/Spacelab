@@ -565,6 +565,8 @@ const loadCellExpressionGeneNames = async (ROOT_URL: string, uuid: string): Prom
 // its [min, max] range (ignoring non-finite values). Cleared when uuid/gene is
 // null (e.g. leaving counts mode). Gene names are cached per uuid to avoid
 // re-fetching the index on every gene change.
+const EXPRESSION_COLUMN_CACHE_LIMIT = 4;
+
 export const useCellExpressionData = (
   ROOT_URL: string,
   uuid: string | null,
@@ -574,6 +576,11 @@ export const useCellExpressionData = (
   const [expressionRange, setExpressionRange] = useState<[number, number] | null>(null);
   const [loading, setLoading] = useState(false);
   const geneNamesRef = useRef<{ uuid: string | null; names: string[] }>({ uuid: null, names: [] });
+  // A column read can touch every row chunk of X, so revisiting a gene (e.g. flipping
+  // between UMAP colorings) must not re-read it. Capped: each column is ~4 MB at 1M cells.
+  const columnCacheRef = useRef(
+    new Map<string, { values: Float32Array; range: [number, number] }>(),
+  );
 
   useEffect(() => {
     if (!uuid || !geneName) {
@@ -604,6 +611,19 @@ export const useCellExpressionData = (
         return;
       }
 
+      const cacheKey = `${uuid}\0${geneName}`;
+      const cached = columnCacheRef.current.get(cacheKey);
+      if (cached) {
+        columnCacheRef.current.delete(cacheKey);
+        columnCacheRef.current.set(cacheKey, cached); // re-insert: Map order doubles as LRU order
+        if (!cancelled) {
+          setExpressionValues(cached.values);
+          setExpressionRange(cached.range);
+          setLoading(false);
+        }
+        return;
+      }
+
       const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/X/`);
       const xArr = await zarr.open(xStore, { kind: 'array' });
       const col = await zarr.get(xArr, [null, colIdx]);
@@ -619,9 +639,14 @@ export const useCellExpressionData = (
         }
       }
 
+      const range: [number, number] = min <= max ? [min, max] : [0, 1];
+      columnCacheRef.current.set(cacheKey, { values, range });
+      while (columnCacheRef.current.size > EXPRESSION_COLUMN_CACHE_LIMIT) {
+        columnCacheRef.current.delete(columnCacheRef.current.keys().next().value!);
+      }
       if (!cancelled) {
         setExpressionValues(values);
-        setExpressionRange(min <= max ? [min, max] : [0, 1]);
+        setExpressionRange(range);
         setLoading(false);
       }
     };

@@ -119,7 +119,7 @@ const parseSegmentations = (raw: unknown): SegmentationOption[] =>
 const XENIUM_SEGMENTATION = '__xenium__';
 
 // Per-cell viridis RGB lookup (packed) for expression values over [min, max].
-const computeExpressionColors = (
+export const computeExpressionColors = (
   values: Float32Array | null,
   range: [number, number] | null,
 ): Uint8Array | null => {

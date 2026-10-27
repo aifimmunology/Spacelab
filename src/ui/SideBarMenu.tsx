@@ -642,68 +642,70 @@ export default function SideBarMenu({
                         </ToggleButton>
                       </ToggleButtonGroup>
                     </Box>
-                    <Box sx={{ px: 1, pt: 2 }}>
-                      <Typography variant="subtitle2">Color by</Typography>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        sx={{ display: 'block', lineHeight: 1.6, pb: 0.5 }}
-                      >
-                        Options come from the selections in the{' '}
-                        <Icon
-                          icon="material-symbols-light:scatter-plot-outline"
-                          width={ICON_WIDTH}
-                          height={ICON_HEIGHT}
-                          style={{ verticalAlign: 'middle' }}
-                        />{' '}
-                        Cells and{' '}
-                        <Icon
-                          icon="material-symbols-light:genetics"
-                          width={ICON_WIDTH}
-                          height={ICON_HEIGHT}
-                          style={{ verticalAlign: 'middle' }}
-                        />{' '}
-                        Transcripts menus.
-                      </Typography>
-                      {umapColorOptions.length === 0 && (
-                        <Typography variant="caption" color="text.secondary">
-                          Nothing selected yet.
-                        </Typography>
-                      )}
-                      {umapColorOptions.map((o) => (
-                        <ButtonBase
-                          key={o.key}
-                          onClick={o.onSelect}
-                          aria-pressed={o.active}
-                          aria-label={`Color UMAP by ${o.label}`}
-                          sx={{
-                            width: '100%',
-                            justifyContent: 'flex-start',
-                            gap: 0.75,
-                            px: 0.5,
-                            py: 0.5,
-                            borderRadius: 1,
-                            typography: 'body2',
-                            color: o.active ? 'primary.main' : 'text.secondary',
-                            fontWeight: o.active ? 600 : 400,
-                            '&:hover': { color: 'text.primary' },
-                          }}
+                    {umapSide && (
+                      <Box sx={{ px: 1, pt: 2 }}>
+                        <Typography variant="subtitle2">Color by</Typography>
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ display: 'block', lineHeight: 1.6, pb: 0.5 }}
                         >
+                          Options come from the selections in the{' '}
                           <Icon
-                            icon="material-symbols-light:water-drop-outline-rounded"
+                            icon="material-symbols-light:scatter-plot-outline"
                             width={ICON_WIDTH}
                             height={ICON_HEIGHT}
-                          />
-                          {o.label}
-                        </ButtonBase>
-                      ))}
-                      {umapGeneMissing && (
-                        <Alert severity="info" sx={{ mt: 1 }}>
-                          No per-cell gene expression found for this data set. Consider using the
-                          heat map.
-                        </Alert>
-                      )}
-                    </Box>
+                            style={{ verticalAlign: 'middle' }}
+                          />{' '}
+                          Cells and{' '}
+                          <Icon
+                            icon="material-symbols-light:genetics"
+                            width={ICON_WIDTH}
+                            height={ICON_HEIGHT}
+                            style={{ verticalAlign: 'middle' }}
+                          />{' '}
+                          Transcripts menus.
+                        </Typography>
+                        {umapColorOptions.length === 0 && (
+                          <Typography variant="caption" color="text.secondary">
+                            Nothing selected yet.
+                          </Typography>
+                        )}
+                        {umapColorOptions.map((o) => (
+                          <ButtonBase
+                            key={o.key}
+                            onClick={o.onSelect}
+                            aria-pressed={o.active}
+                            aria-label={`Color UMAP by ${o.label}`}
+                            sx={{
+                              width: '100%',
+                              justifyContent: 'flex-start',
+                              gap: 0.75,
+                              px: 0.5,
+                              py: 0.5,
+                              borderRadius: 1,
+                              typography: 'body2',
+                              color: o.active ? 'primary.main' : 'text.secondary',
+                              fontWeight: o.active ? 600 : 400,
+                              '&:hover': { color: 'text.primary' },
+                            }}
+                          >
+                            <Icon
+                              icon="material-symbols-light:water-drop-outline-rounded"
+                              width={ICON_WIDTH}
+                              height={ICON_HEIGHT}
+                            />
+                            {o.label}
+                          </ButtonBase>
+                        ))}
+                        {umapGeneMissing && (
+                          <Alert severity="info" sx={{ mt: 1 }}>
+                            No per-cell gene expression found for this data set. Consider using the
+                            heat map.
+                          </Alert>
+                        )}
+                      </Box>
+                    )}
                   </>
                 )}
               </Box>

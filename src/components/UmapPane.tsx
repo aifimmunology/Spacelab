@@ -9,6 +9,7 @@ import { Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
 import { HEADER_HEIGHT } from '../config/constants';
+import { formatContinuousValue, VIRIDIS_STOPS } from '../utils/functions';
 import type { Opaque } from '../utils/opaque';
 import { getPolygonTooltip, removeDeckTooltip } from '../utils/tooltips';
 import type { UmapStatus } from './umapData';
@@ -40,6 +41,11 @@ export const tissueFrame = (side: UmapSide | null, stacked: boolean) => ({
   width: !stacked && side ? `calc(100% - ${UMAP_PANE_WIDTH})` : '100%',
   height: stacked && side ? `calc(100% - ${UMAP_PANE_HEIGHT})` : '100%',
 });
+
+// Low values at the bottom, matching the colors the UMAP worker paints.
+const VIRIDIS_GRADIENT = `linear-gradient(to top, ${VIRIDIS_STOPS.map(
+  ([r, g, b], i) => `rgb(${r}, ${g}, ${b}) ${(i / (VIRIDIS_STOPS.length - 1)) * 100}%`,
+).join(', ')})`;
 
 const VIEW = new OrthographicView({ id: 'umap', controller: true });
 const FIT_PADDING = 0.9;
@@ -77,6 +83,8 @@ interface UmapPaneProps {
   highlightIndices?: Opaque<Uint32Array | null>;
   // What the points are colored by (annotation or gene), shown after the title.
   colorLabel?: string;
+  // [min, max] of the gene coloring the points; draws a viridis legend when set.
+  expressionRange?: [number, number] | null;
 }
 
 const boundsOf = (xy: Float32Array) => {
@@ -107,6 +115,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
   pointSize = DEFAULT_UMAP_POINT_SIZE,
   highlightIndices: highlightBox,
   colorLabel,
+  expressionRange = null,
 }) => {
   const coordinates = coordinatesBox.value;
   const colors = colorsBox?.value ?? null;
@@ -177,29 +186,29 @@ const UmapPane: React.FC<UmapPaneProps> = ({
     () =>
       coordinates
         ? [
-          new ScatterplotLayer({
-            id: 'umap-points',
-            data: {
-              length: coordinates.length / 2,
-              attributes: {
-                getPosition: { value: coordinates, size: 2 },
-                ...(radiusMultipliers
-                  ? { getRadius: { value: radiusMultipliers, size: 1 } }
-                  : {}),
-                ...(displayColors ? { getFillColor: { value: displayColors, size: 4 } } : {}),
+            new ScatterplotLayer({
+              id: 'umap-points',
+              data: {
+                length: coordinates.length / 2,
+                attributes: {
+                  getPosition: { value: coordinates, size: 2 },
+                  ...(radiusMultipliers
+                    ? { getRadius: { value: radiusMultipliers, size: 1 } }
+                    : {}),
+                  ...(displayColors ? { getFillColor: { value: displayColors, size: 4 } } : {}),
+                },
               },
-            },
-            ...(displayColors ? {} : { getFillColor: [120, 120, 120, 200] }),
-            pickable: true,
-            onHover: (info: any) => {
-              const text = info.index >= 0 ? getTooltip?.(info.index) : null;
-              getPolygonTooltip({ ...info, picked: text != null }, text ?? undefined);
-            },
-            radiusUnits: 'pixels',
-            ...(radiusMultipliers ? {} : { getRadius: 1 }),
-            radiusScale: pointSize * zoomScale,
-          }),
-        ]
+              ...(displayColors ? {} : { getFillColor: [120, 120, 120, 200] }),
+              pickable: true,
+              onHover: (info: any) => {
+                const text = info.index >= 0 ? getTooltip?.(info.index) : null;
+                getPolygonTooltip({ ...info, picked: text != null }, text ?? undefined);
+              },
+              radiusUnits: 'pixels',
+              ...(radiusMultipliers ? {} : { getRadius: 1 }),
+              radiusScale: pointSize * zoomScale,
+            }),
+          ]
         : [],
     [coordinates, displayColors, radiusMultipliers, pointSize, zoomScale, getTooltip],
   );
@@ -255,6 +264,41 @@ const UmapPane: React.FC<UmapPaneProps> = ({
             </Typography>
           )}
         </div>
+        {expressionRange && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 12,
+              right: 12,
+              display: 'flex',
+              alignItems: 'stretch',
+              gap: 8,
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: theme.palette.background.paper,
+              boxShadow: theme.shadows[3],
+              opacity: 0.92,
+              pointerEvents: 'none',
+            }}
+          >
+            <div
+              style={{ width: 12, height: 120, borderRadius: 6, background: VIRIDIS_GRADIENT }}
+            />
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                color: theme.palette.text.primary,
+                fontSize: '0.7rem',
+                lineHeight: 1,
+              }}
+            >
+              <span>{formatContinuousValue(expressionRange[1])}</span>
+              <span>{formatContinuousValue(expressionRange[0])}</span>
+            </div>
+          </div>
+        )}
         {(status === 'loading' || status === 'error') && (
           <Typography
             variant="body2"

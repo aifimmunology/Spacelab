@@ -37,6 +37,7 @@ interface DeckLayersProps {
     getTooltip?: (index: number) => string | null;
     highlightIndices?: Opaque<Uint32Array | null>;
     colorLabel?: string;
+    expressionRange?: [number, number] | null;
   };
   umapPointSize?: number;
 }

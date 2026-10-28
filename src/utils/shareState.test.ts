@@ -338,15 +338,19 @@ describe('cells slice guard', () => {
 });
 
 describe('transcripts slice guard', () => {
-  it('accepts points / heatmap / paired', () => {
+  it('accepts points / paired, and opens legacy density links as points', () => {
     expect(parseTranscriptsSlice({ genes: ['A'], viewType: 'points' })).toEqual({
       genes: ['A'],
       viewType: 'points',
     });
-    expect(parseTranscriptsSlice({ genes: ['A', 'B'], viewType: 'heatmap' })).toEqual({
-      genes: ['A', 'B'],
-      viewType: 'heatmap',
-    });
+    expect(parseTranscriptsSlice({ genes: ['A', 'B'], viewType: 'heatmap', focused: 'B' })).toEqual(
+      {
+        genes: ['A', 'B'],
+        viewType: 'points',
+        focused: 'B',
+        isolated: 'B',
+      },
+    );
     expect(
       parseTranscriptsSlice({ genes: ['A', 'B'], viewType: 'paired', paired: ['A', 'B'] }),
     ).toEqual({
@@ -369,8 +373,9 @@ describe('transcripts slice guard', () => {
     expect(
       parseTranscriptsSlice({
         genes: ['A', 'B'],
-        viewType: 'heatmap',
+        viewType: 'counts',
         focused: 'B',
+        isolated: 'A',
         pointSize: 2,
         maxPoints: 1000,
         qScore: 15,
@@ -381,8 +386,9 @@ describe('transcripts slice guard', () => {
       }),
     ).toEqual({
       genes: ['A', 'B'],
-      viewType: 'heatmap',
+      viewType: 'counts',
       focused: 'B',
+      isolated: 'A',
       pointSize: 2,
       maxPoints: 1000,
       qScore: 15,

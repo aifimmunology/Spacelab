@@ -244,18 +244,21 @@ test.describe('tissue viewer', () => {
     expect(before.equals(after)).toBe(false);
   });
 
-  test('selecting gene heatmap renders a heatmap', async ({ page }) => {
+  test('clicking a gene shows only that gene', async ({ page }) => {
     await openTissue(page, TONSIL);
 
     await page.getByRole('button', { name: 'Transcripts layer' }).click();
-    // need to select a gene first from points
-    await page.getByRole('combobox').first().click();
-    await page.getByRole('option', { name: 'GENEA', exact: true }).click();
+    for (const gene of ['GENEA', 'GENEB']) {
+      await page.getByRole('combobox').first().click();
+      await page.getByRole('option', { name: gene, exact: true }).click();
+    }
     await page.keyboard.press('Escape');
+    await expect(page.getByText(/Total transcripts: \d+/)).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(1500);
 
     const before = await canvasShot(page);
-    await page.getByRole('button', { name: 'Heatmap', exact: true }).click();
-    await expect(page.getByText(/Heatmap view/)).toBeVisible({ timeout: 30_000 });
+    await page.getByText(/^GENEA \(/).click();
+    await expect(page.getByText(/Highlighted/)).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(1500);
 
     const after = await canvasShot(page);

@@ -2,6 +2,8 @@ import type React from 'react';
 import type { RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
+import { tissueFrame, useUmapStacked, type UmapSide } from './UmapPane';
+
 // Pointer moves closer than this to the last kept point are dropped, so a slow
 // drag doesn't pile up thousands of near-duplicate vertices.
 const MIN_POINT_SPACING_PX = 3;
@@ -17,6 +19,8 @@ interface LassoOverlayProps {
   // cell outlines live in).
   onComplete: (ring: number[]) => void;
   color: [number, number, number];
+  // The overlay covers only the tissue canvas, so a UMAP pane beside it is left out.
+  umapSide?: UmapSide | null;
 }
 
 // Screen position -> world position through the detail view's own viewport, so
@@ -37,12 +41,19 @@ const unprojectToWorld = (deckRef: RefObject<any>, points: ScreenPoint[]): numbe
 // Transparent layer over the deck canvas that turns a pointer drag into a lasso.
 // It only exists while `active`, so panning and zooming work normally the rest
 // of the time. Escape abandons a lasso in progress.
-export default function LassoOverlay({ active, deckRef, onComplete, color }: LassoOverlayProps) {
+export default function LassoOverlay({
+  active,
+  deckRef,
+  onComplete,
+  color,
+  umapSide = null,
+}: LassoOverlayProps) {
   // The ref is what pointer handlers read (always current); the state only
   // drives the redraw.
   const [points, setPoints] = useState<ScreenPoint[]>([]);
   const pointsRef = useRef<ScreenPoint[]>([]);
   const drawingRef = useRef(false);
+  const stacked = useUmapStacked();
 
   const reset = () => {
     drawingRef.current = false;
@@ -109,10 +120,10 @@ export default function LassoOverlay({ active, deckRef, onComplete, color }: Las
       onPointerCancel={reset}
       style={{
         position: 'absolute',
-        top: 0,
-        left: 0,
-        width: '100%',
-        height: '100%',
+        // Pointer coordinates are measured from the overlay's corner and
+        // unprojected through the tissue canvas, so the two must share an origin.
+        // An <svg> doesn't stretch between insets, so it is sized explicitly.
+        ...tissueFrame(umapSide, stacked),
         zIndex: 5,
         cursor: 'crosshair',
         // Stops touch drags from scrolling/zooming the page instead of drawing.

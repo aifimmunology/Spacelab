@@ -339,6 +339,34 @@ export const loadSpatialDataCellBarcodes = async (
   return readDataFrameIndex(tableLocation(store, layout.tableName).resolve('obs'));
 };
 
+// UMAP embedding of the joined cell table (tables/<table>/obsm/X_umap), in table
+// order — the order the polygon worker indexes cells in. Availability is read
+// from the consolidated metadata, so it costs no request.
+const umapNodePath = (tableName: string) => `tables/${tableName}/obsm/X_umap`;
+
+export const hasSpatialDataUmap = async (
+  rootUrl: string,
+  uuid: string,
+  elements?: SpatialDataElementNames,
+): Promise<boolean> => {
+  const store = await openSpatialDataStore(rootUrl, uuid, elements);
+  const layout = await resolveCellsLayout(store, elements);
+  if (!layout?.tableName) return false;
+  const shape = store.nodes.get(umapNodePath(layout.tableName))?.shape;
+  return shape?.length === 2 && shape[1] === 2;
+};
+
+// URL of the embedding array, for the UMAP worker to read; null when the store has none.
+export const resolveSpatialDataUmapUrl = async (
+  rootUrl: string,
+  uuid: string,
+  elements?: SpatialDataElementNames,
+): Promise<string | null> => {
+  const store = await openSpatialDataStore(rootUrl, uuid, elements);
+  const layout = await resolveCellsLayout(store, elements);
+  return layout?.tableName ? `${store.url}/${umapNodePath(layout.tableName)}/` : null;
+};
+
 // The cells' shapes element (where alternative segmentations sit) and its
 // transform to image pixels; null when the store has no cells layout.
 export const loadSpatialDataShapesSource = async (
@@ -616,6 +644,8 @@ export const useSpatialDataCellExpression = (
   const [expressionValues, setExpressionValues] = useState<Float32Array | null>(null);
   const [expressionRange, setExpressionRange] = useState<[number, number] | null>(null);
   const [loading, setLoading] = useState(false);
+  // Which column the values belong to, so a gene or tissue switch never exposes the old one.
+  const [valuesKey, setValuesKey] = useState<string | null>(null);
 
   const workerRef = useRef<Worker | null>(null);
   const requestsRef = useRef(
@@ -675,12 +705,14 @@ export const useSpatialDataCellExpression = (
       .then(({ values }: { values: Float32Array | null }) => {
         if (cancelled) return;
         setExpressionValues(values);
+        setValuesKey(`${rootUrl}\0${uuid}\0${geneName}`);
         setExpressionRange(values ? (finiteRange(values) ?? [0, 1]) : null);
       })
       .catch((err) => {
         if (cancelled) return;
         console.error('Failed to load cell expression data:', err);
         setExpressionValues(null);
+        setValuesKey(`${rootUrl}\0${uuid}\0${geneName}`);
         setExpressionRange(null);
       })
       .finally(() => {
@@ -689,7 +721,7 @@ export const useSpatialDataCellExpression = (
     return () => {
       cancelled = true;
     };
-  }, [uuid, geneName, request]);
+  }, [rootUrl, uuid, geneName, request]);
 
   const loadScores = useCallback(
     (genes: string[], weights: Record<string, number>, useZScore = false): Promise<ScoresResult> =>
@@ -701,7 +733,15 @@ export const useSpatialDataCellExpression = (
     [request],
   );
 
-  return { expressionValues, expressionRange, loading, loadScores };
+  const fresh = !!uuid && !!geneName && valuesKey === `${rootUrl}\0${uuid}\0${geneName}`;
+  return {
+    expressionValues: fresh ? expressionValues : null,
+    expressionRange: fresh ? expressionRange : null,
+    loading,
+    // The load for this exact gene and tissue has finished (found or not).
+    settled: fresh,
+    loadScores,
+  };
 };
 
 // --- Image ---

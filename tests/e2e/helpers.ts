@@ -140,8 +140,7 @@ export async function addGene(page: Page, gene: string): Promise<void> {
   await page.keyboard.press('Escape');
 }
 
-export const viewTranscriptsAs = (page: Page) =>
-  page.getByRole('group', { name: 'View transcripts as' });
+export const viewTranscriptsAs = (page: Page) => page.getByRole('group', { name: 'View genes as' });
 
 // Fails the test on any page error or console error, except the 404s the app
 // expects while discovering files over HTTP (which can't list directories):

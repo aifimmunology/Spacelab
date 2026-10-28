@@ -450,20 +450,21 @@ export function parseCellsSlice(value: unknown): CellsShareValue | null {
   return out;
 }
 
-export type TranscriptsViewType = 'points' | 'heatmap' | 'paired' | 'counts' | 'scores';
+export type TranscriptsViewType = 'points' | 'paired' | 'counts' | 'scores';
 
 export interface TranscriptsShareValue {
   genes: string[];
   viewType: TranscriptsViewType;
   paired?: [string, string]; // only when viewType === 'paired'
-  focused?: string; // gene shown as the single-gene heatmap
+  focused?: string; // gene the Counts view colors the cells by
+  isolated?: string; // gene shown alone in the Points view
   pointSize?: number;
   pointOpacity?: number;
   maxPoints?: number;
   qScore?: number; // transcript quality-score threshold
   heatmapOpacity?: number;
-  gridSize?: number; // heatmap grid / radius size
-  blendedUpperBound?: number; // paired-heatmap upper bound
+  gridSize?: number; // paired bin size
+  blendedUpperBound?: number; // paired blend upper bound
   colors?: Record<string, [number, number, number]>; // per-gene color overrides (by name)
   weights?: Record<string, number>; // per-gene score weights (only when viewType === 'scores')
   zScore?: boolean; // standardize genes before averaging (only when viewType === 'scores')
@@ -473,15 +474,21 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
   if (!isPlainObject(value)) return null;
   const { genes, viewType, paired, focused } = value;
   if (!Array.isArray(genes) || !genes.every((g) => typeof g === 'string')) return null;
+  // Links from before the single-gene density view was removed open as Points with
+  // that gene shown alone.
+  const legacyDensity = viewType === 'heatmap';
   if (
     viewType !== 'points' &&
-    viewType !== 'heatmap' &&
+    !legacyDensity &&
     viewType !== 'paired' &&
     viewType !== 'counts' &&
     viewType !== 'scores'
   )
     return null;
-  const out: TranscriptsShareValue = { genes: genes as string[], viewType };
+  const out: TranscriptsShareValue = {
+    genes: genes as string[],
+    viewType: legacyDensity ? 'points' : (viewType as TranscriptsViewType),
+  };
   if (viewType === 'paired') {
     if (
       !Array.isArray(paired) ||
@@ -493,6 +500,8 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
     out.paired = [paired[0] as string, paired[1] as string];
   }
   if (typeof focused === 'string') out.focused = focused;
+  if (typeof value.isolated === 'string') out.isolated = value.isolated;
+  else if (legacyDensity && typeof focused === 'string') out.isolated = focused;
   const pointSize = asFiniteNumber(value.pointSize);
   if (pointSize !== undefined) out.pointSize = pointSize;
   const pointOpacity = asFiniteNumber(value.pointOpacity);

@@ -5,10 +5,6 @@
 //
 // Protocol
 //   OPEN    { url, root, toWorld }
-//   PREFIX  { requestId, gene, maxPoints }
-//           -> PREFIX_DONE { requestId, gene, positions, total }   world space
-//           The largest run of whole levels within maxPoints (level 0 at least):
-//           a uniform random subsample, read as one contiguous slice.
 //   DENSITY { requestId, gene, gridSize, capMax, targetMax }
 //           -> DENSITY_DONE { requestId, gene, polygons, counts }
 //           Every point of the gene binned on a grid over the store's extent,
@@ -16,7 +12,7 @@
 //   REGION  { requestId, gene, box }   box: [minX, minY, maxX, maxY] in world space
 //           -> REGION_DONE { requestId, gene, positions }   world space
 //           Every point of the gene inside the box, from every level, reading only
-//           the index cells the box overlaps (the lasso's counts and heatmap).
+//           the index cells the box overlaps (the lasso's counts and density map).
 //   any failure -> ERROR { requestId, payload }
 
 import { blendedHeatmapFromCounts, binPoints, densityGrid } from '../spatialdata/densityGrid';
@@ -28,16 +24,6 @@ import { unitScale } from '../spatialdata/transforms';
 const ctx: Worker = self as any;
 
 let opened: Promise<{ store: HlodStore; toWorld: Affine2D }> | null = null;
-
-const prefixEnd = (store: HlodStore, gene: number, maxPoints: number): number => {
-  const levels = store.levelOffsets[gene];
-  let end = levels[1];
-  for (let d = 1; d <= store.Dmax; d++) {
-    if (levels[d + 1] - levels[0] > maxPoints) break;
-    end = levels[d + 1];
-  }
-  return end;
-};
 
 ctx.onmessage = async (e: MessageEvent) => {
   const msg = e.data || {};
@@ -53,22 +39,6 @@ ctx.onmessage = async (e: MessageEvent) => {
     if (!opened) return;
     const { store, toWorld } = await opened;
     const [start, end] = store.geneRows(msg.gene);
-
-    if (msg.type === 'PREFIX') {
-      const positions = await store.readCoords(start, prefixEnd(store, msg.gene, msg.maxPoints));
-      transformFlatInPlace(positions, toWorld);
-      ctx.postMessage(
-        {
-          type: 'PREFIX_DONE',
-          requestId: msg.requestId,
-          gene: msg.gene,
-          positions,
-          total: end - start,
-        },
-        [positions.buffer],
-      );
-      return;
-    }
 
     if (msg.type === 'REGION') {
       const positions = await readRegion(store, msg.gene, msg.box, toWorld);

@@ -119,7 +119,7 @@ const parseSegmentations = (raw: unknown): SegmentationOption[] =>
 const XENIUM_SEGMENTATION = '__xenium__';
 
 // Per-cell viridis RGB lookup (packed) for expression values over [min, max].
-const computeExpressionColors = (
+export const computeExpressionColors = (
   values: Float32Array | null,
   range: [number, number] | null,
 ): Uint8Array | null => {
@@ -1380,16 +1380,34 @@ export const useCellsLayer = (
   ]);
 
   // Per-cell viridis colors for the expression overlay ("view as counts").
-  const expressionColors = useMemo(
-    () =>
-      expressionActive
-        ? computeExpressionColors(
-            expressionOverride?.values ?? null,
-            expressionOverride?.range ?? null,
-          )
-        : null,
-    [expressionActive, expressionOverride?.values, expressionOverride?.range],
-  );
+  // The previous gene's colors stay up until the next gene's values arrive, so
+  // clicking through genes doesn't flash grey (here and in the UMAP). Held per
+  // dataset: another tissue's per-cell array has the wrong length.
+  const lastExpressionColorsRef = useRef<{
+    uuid: string | null;
+    colors: Uint8Array;
+  } | null>(null);
+  const expressionColors = useMemo(() => {
+    if (!expressionActive) {
+      lastExpressionColorsRef.current = null;
+      return null;
+    }
+    const colors = computeExpressionColors(
+      expressionOverride?.values ?? null,
+      expressionOverride?.range ?? null,
+    );
+    if (colors) {
+      lastExpressionColorsRef.current = { uuid: selectedDatasetUUID, colors };
+      return colors;
+    }
+    const held = lastExpressionColorsRef.current;
+    return held && held.uuid === selectedDatasetUUID ? held.colors : null;
+  }, [
+    expressionActive,
+    expressionOverride?.values,
+    expressionOverride?.range,
+    selectedDatasetUUID,
+  ]);
 
   // The selected segmentation's load problems, for the menu.
   const segmentationName = selectedSegmentation
@@ -1816,6 +1834,12 @@ export const useCellsLayer = (
     celltypeHierarchy,
     // continuous gradient for the selected annotation (viridis unless overridden)
     continuousScale,
+    // per-cell colors (packed RGB), for the UMAP pane to mirror
+    continuousCellColors,
+    expressionColors,
+    expressionActive,
+    expressionOverride,
+    flatPolygonsMismatch,
     shareSlice,
   };
 };

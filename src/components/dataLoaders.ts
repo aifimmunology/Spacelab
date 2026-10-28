@@ -392,6 +392,23 @@ export const loadCellAnnotationColumn = async (
   };
 };
 
+// The UMAP embedding (cells/obsm/X_umap, float32 [n_cells, 2], obs order) is read
+// by the UMAP worker as interleaved [x0, y0, x1, y1, ...] — the layout deck.gl's
+// binary position attribute takes directly.
+export const umapUrl = (rootUrl: string, uuid: string) =>
+  `${rootUrl}/${uuid}-spatial-viz.zarr/cells/obsm/X_umap/`;
+
+// Whether the tissue has a 2-column cells/obsm/X_umap. Reads only the array's
+// metadata, not its values.
+export const hasUmapCoordinates = async (rootUrl: string, uuid: string): Promise<boolean> => {
+  try {
+    const arr = await zarr.open(new zarr.FetchStore(umapUrl(rootUrl, uuid)), { kind: 'array' });
+    return arr.shape.length === 2 && arr.shape[1] === 2;
+  } catch {
+    return false;
+  }
+};
+
 // Cell count for the "None" (all cells) annotation.
 export const loadCellCount = async (rootUrl: string, uuid: string): Promise<number> =>
   (await loadCellsInfo(rootUrl, uuid)).number_cells;
@@ -548,6 +565,8 @@ const loadCellExpressionGeneNames = async (ROOT_URL: string, uuid: string): Prom
 // its [min, max] range (ignoring non-finite values). Cleared when uuid/gene is
 // null (e.g. leaving counts mode). Gene names are cached per uuid to avoid
 // re-fetching the index on every gene change.
+const EXPRESSION_COLUMN_CACHE_LIMIT = 4;
+
 export const useCellExpressionData = (
   ROOT_URL: string,
   uuid: string | null,
@@ -556,7 +575,14 @@ export const useCellExpressionData = (
   const [expressionValues, setExpressionValues] = useState<Float32Array | null>(null);
   const [expressionRange, setExpressionRange] = useState<[number, number] | null>(null);
   const [loading, setLoading] = useState(false);
+  // Which column the values belong to, so a gene or tissue switch never exposes the old one.
+  const [valuesKey, setValuesKey] = useState<string | null>(null);
   const geneNamesRef = useRef<{ uuid: string | null; names: string[] }>({ uuid: null, names: [] });
+  // A column read can touch every row chunk of X, so revisiting a gene (e.g. flipping
+  // between UMAP colorings) must not re-read it. Capped: each column is ~4 MB at 1M cells.
+  const columnCacheRef = useRef(
+    new Map<string, { values: Float32Array; range: [number, number] }>(),
+  );
 
   useEffect(() => {
     if (!uuid || !geneName) {
@@ -581,7 +607,22 @@ export const useCellExpressionData = (
         // gene not present in cells.X (e.g. expression matrix wasn't attached)
         if (!cancelled) {
           setExpressionValues(null);
+          setValuesKey(`${ROOT_URL}\0${uuid}\0${geneName}`);
           setExpressionRange(null);
+          setLoading(false);
+        }
+        return;
+      }
+
+      const cacheKey = `${ROOT_URL}\0${uuid}\0${geneName}`;
+      const cached = columnCacheRef.current.get(cacheKey);
+      if (cached) {
+        columnCacheRef.current.delete(cacheKey);
+        columnCacheRef.current.set(cacheKey, cached); // re-insert: Map order doubles as LRU order
+        if (!cancelled) {
+          setExpressionValues(cached.values);
+          setValuesKey(cacheKey);
+          setExpressionRange(cached.range);
           setLoading(false);
         }
         return;
@@ -602,9 +643,15 @@ export const useCellExpressionData = (
         }
       }
 
+      const range: [number, number] = min <= max ? [min, max] : [0, 1];
+      columnCacheRef.current.set(cacheKey, { values, range });
+      while (columnCacheRef.current.size > EXPRESSION_COLUMN_CACHE_LIMIT) {
+        columnCacheRef.current.delete(columnCacheRef.current.keys().next().value!);
+      }
       if (!cancelled) {
         setExpressionValues(values);
-        setExpressionRange(min <= max ? [min, max] : [0, 1]);
+        setValuesKey(cacheKey);
+        setExpressionRange(range);
         setLoading(false);
       }
     };
@@ -613,6 +660,7 @@ export const useCellExpressionData = (
       console.error('Failed to load cell expression data:', err);
       if (!cancelled) {
         setExpressionValues(null);
+        setValuesKey(`${ROOT_URL}\0${uuid}\0${geneName}`);
         setExpressionRange(null);
         setLoading(false);
       }
@@ -623,7 +671,14 @@ export const useCellExpressionData = (
     };
   }, [ROOT_URL, uuid, geneName]);
 
-  return { expressionValues, expressionRange, loading };
+  const fresh = !!uuid && !!geneName && valuesKey === `${ROOT_URL}\0${uuid}\0${geneName}`;
+  return {
+    expressionValues: fresh ? expressionValues : null,
+    expressionRange: fresh ? expressionRange : null,
+    loading,
+    // The load for this exact gene and tissue has finished (found or not).
+    settled: fresh,
+  };
 };
 
 // Per-cell weighted gene score from cells/X for the transcripts "Scores" view

@@ -12,7 +12,9 @@ import type { Deck } from '@deck.gl/core';
 
 // local imports
 import type { ActiveSelectionType, DataSource, TissueSet } from './config/types';
-import { loadCellBarcodes, useDatssetInfo } from './components/dataLoaders';
+import { loadCellBarcodes, useCellExpressionData, useDatssetInfo } from './components/dataLoaders';
+import { useSpatialDataCellExpression } from './components/spatialDataLoaders';
+import { useUmapAvailable, useUmapCoordinates } from './components/umapData';
 import {
   loadSpatialDataCellBarcodes,
   resolveDataSourceType,
@@ -32,6 +34,11 @@ import DatasetInfoDisplay from './ui/DataInfoMenu';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
 import { handleImageDownload, captureViewThumbnail } from './components/ImageSaver';
 import DeckLayers from './components/DeckLayers';
+import { defaultUmapPointSize, tissueFrame, useUmapStacked } from './components/UmapPane';
+import { useUmapColors } from './components/umapColors';
+import type { UmapColorOption } from './components/UmapPane';
+import { opaque } from './utils/opaque';
+import { useUmapWorker } from './components/umapWorker';
 import {
   getSharedStateFromUrl,
   hasShareParam,
@@ -185,6 +192,9 @@ const App: React.FC = () => {
   const [uiHidden, setUiHidden] = useState(false);
   const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [umapSide, setUmapSide] = useState<'left' | 'right' | null>(null);
+  // null = follow the size-by-point-count default until the slider is moved.
+  const [umapPointSizeOverride, setUmapPointSize] = useState<number | null>(null);
 
   // The base URL data is fetched from. Defaults to this deployment's own origin
   // (ROOT_URL); overridden by the "connect a data source" prompt on the landing
@@ -359,6 +369,17 @@ const App: React.FC = () => {
   const isSpatialData = dataSource?.type === 'spatialData';
   // The uuid the layer hooks load: held back until the format is known.
   const loadingUUID = dataSource ? selectedDatasetUUID : null;
+  const umapAvailability = useUmapAvailable(loadingUUID, rootUrl, dataSource);
+  const umapAvailable = umapAvailability === 'yes';
+  const umapOpen = !!umapSide && umapAvailable;
+  const umapStacked = useUmapStacked();
+  const umapWorker = useUmapWorker(umapOpen);
+  const umap = useUmapCoordinates(loadingUUID, rootUrl, dataSource, umapWorker, umapOpen);
+  // Switching to a tissue without an embedding drops the pane; while the check for
+  // the new tissue is pending the pane stays.
+  useEffect(() => {
+    if (umapAvailability === 'no') setUmapSide(null);
+  }, [umapAvailability]);
   const layerDataSource = dataSource ?? ALLEN_DATA_SOURCE;
 
   const allenDatasetInfo = useDatssetInfo(isSpatialData ? null : loadingUUID, rootUrl);
@@ -470,7 +491,7 @@ const App: React.FC = () => {
     selection: transcriptSelection,
     transcriptsData,
     viewType: transcriptsViewType,
-    countRange: transcriptHeatmapCountRange,
+    isolatedTranscript,
     pairedTranscripts,
     transcriptColors,
     shareSlice: transcriptsShareSlice,
@@ -511,6 +532,84 @@ const App: React.FC = () => {
     rootUrl,
     layerDataSource,
   );
+  // The UMAP's own gene coloring: independent of the tissue's overlay, so picking
+  // a gene here never changes the spatial view. null = follow the cell annotation.
+  const [umapGene, setUmapGene] = useState<string | null>(null);
+  const activeUmapGene =
+    umapOpen && umapGene && transcriptSelection.some((s) => s.label === umapGene) ? umapGene : null;
+  useEffect(() => setUmapGene(null), [loadingUUID]);
+  const umapAllenExpression = useCellExpressionData(
+    rootUrl,
+    isSpatialData ? null : loadingUUID,
+    activeUmapGene,
+  );
+  const umapSpatialExpression = useSpatialDataCellExpression(
+    rootUrl,
+    isSpatialData ? loadingUUID : null,
+    activeUmapGene,
+    dataSource?.elements,
+  );
+  const {
+    expressionValues: umapGeneValues,
+    expressionRange: umapGeneRange,
+    settled: umapGeneSettled,
+  } = isSpatialData ? umapSpatialExpression : umapAllenExpression;
+  // Between picking a gene and its column arriving, the previous coloring stays up
+  // (no flash of the annotation colors, no "no expression" alert).
+  const umapGenePending = !!activeUmapGene && !umapGeneSettled;
+  const umapGeneMissing = !!activeUmapGene && umapGeneSettled && !umapGeneRange;
+  const umapGeneColoring = useMemo(
+    () =>
+      activeUmapGene && umapGeneValues && umapGeneRange
+        ? { gene: activeUmapGene, values: umapGeneValues, range: umapGeneRange }
+        : null,
+    [activeUmapGene, umapGeneValues, umapGeneRange],
+  );
+  const umapPointSize =
+    umapPointSizeOverride ??
+    defaultUmapPointSize(umap.coordinates ? umap.coordinates.length / 2 : 0);
+  useEffect(() => setUmapPointSize(null), [loadingUUID]);
+  const umapStyle = useUmapColors(
+    cells,
+    umap.coordinates,
+    umapWorker,
+    umapOpen,
+    umapGeneColoring,
+    umapGenePending,
+  );
+  // Boxed so React's dev-mode prop diff doesn't walk the ~1M-point arrays.
+  const umapPaneProps = useMemo(
+    () => ({
+      status: umap.status,
+      coordinates: opaque(umap.coordinates),
+      colors: opaque(umapStyle.colors),
+      getTooltip: umapStyle.getTooltip,
+    }),
+    [umap.status, umap.coordinates, umapStyle.colors, umapStyle.getTooltip],
+  );
+  const umapColorOptions = useMemo<UmapColorOption[]>(() => {
+    const options: UmapColorOption[] = [];
+    const annotation = cells.cellsDataState.cellAnnotationsSelection;
+    if (annotation) {
+      options.push({
+        key: `cells:${annotation.value}`,
+        group: 'cells',
+        label: annotation.label,
+        active: !activeUmapGene,
+        onSelect: () => setUmapGene(null),
+      });
+    }
+    for (const { label } of transcriptSelection) {
+      options.push({
+        key: `gene:${label}`,
+        group: 'genes',
+        label,
+        active: activeUmapGene === label,
+        onSelect: () => setUmapGene(label),
+      });
+    }
+    return options;
+  }, [cells.cellsDataState.cellAnnotationsSelection, transcriptSelection, activeUmapGene]);
 
   // Lasso select: the polygon worker (owned by the cells hook) finds the cells
   // in a drawn region; barcodes come from the obs index of whichever format
@@ -542,6 +641,16 @@ const App: React.FC = () => {
     transcriptColors,
     loadTranscriptsInBox,
   });
+
+  const umapPaneWithLasso = useMemo(
+    () => ({
+      ...umapPaneProps,
+      highlightIndices: opaque(lasso.selectedIndices),
+      colorLabel: umapColorOptions.find((o) => o.active)?.label,
+      expressionRange: umapGeneColoring && !umapGenePending ? umapGeneColoring.range : null,
+    }),
+    [umapPaneProps, lasso.selectedIndices, umapColorOptions, umapGeneColoring, umapGenePending],
+  );
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
   // layer hook, so it gets its own slice. serialize captures the current toggles;
@@ -696,8 +805,9 @@ const App: React.FC = () => {
       cells.cellsDataState.cellAnnotationsCats,
       cells.cellAnnotationsColorMap,
       transcriptsViewType,
-      transcriptHeatmapCountRange,
-      transcriptSelection,
+      transcriptsViewType === 'points' && isolatedTranscript
+        ? transcriptSelection.filter((s) => s.label === isolatedTranscript)
+        : transcriptSelection,
       transcriptColors,
       cells.layerVisibility,
       pairedTranscripts,
@@ -901,30 +1011,39 @@ const App: React.FC = () => {
               </Tooltip>
             )}
             {(image.tilesLoading || cells.cellsGeometryLoading) && (
+              // Centered over the tissue canvas, which a UMAP pane narrows.
               <Box
                 sx={{
                   position: 'absolute',
-                  top: 12,
-                  left: '50%',
-                  transform: 'translateX(-50%)',
+                  ...tissueFrame(umapOpen ? umapSide : null, umapStacked),
+                  height: 'auto',
                   zIndex: 10,
-                  px: 1.5,
-                  py: 0.75,
-                  borderRadius: 1,
-                  backgroundColor: 'background.paper',
-                  boxShadow: 3,
-                  opacity: 0.92,
                   pointerEvents: 'none',
                 }}
               >
-                {/* Cell geometry is the longer of the two waits, so it wins the
+                <Box
+                  sx={{
+                    position: 'absolute',
+                    top: 12,
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    px: 1.5,
+                    py: 0.75,
+                    borderRadius: 1,
+                    backgroundColor: 'background.paper',
+                    boxShadow: 3,
+                    opacity: 0.92,
+                  }}
+                >
+                  {/* Cell geometry is the longer of the two waits, so it wins the
                     label when both are in flight. */}
-                <CustomLoadingCircle
-                  size={16}
-                  text={
-                    cells.cellsGeometryLoading ? 'loading cell polygons…' : 'loading image tiles…'
-                  }
-                />
+                  <CustomLoadingCircle
+                    size={16}
+                    text={
+                      cells.cellsGeometryLoading ? 'loading cell polygons…' : 'loading image tiles…'
+                    }
+                  />
+                </Box>
               </Box>
             )}
             {!uiHidden && (
@@ -961,6 +1080,13 @@ const App: React.FC = () => {
                 renderTranscriptSettings={renderTranscriptSettings}
                 renderLassoSettings={lasso.renderSettings}
                 renderLassoControls={lasso.renderControls}
+                umapAvailable={umapAvailable}
+                umapSide={umapSide}
+                setUmapSide={setUmapSide}
+                umapPointSize={umapPointSize}
+                setUmapPointSize={setUmapPointSize}
+                umapColorOptions={umapColorOptions}
+                umapGeneMissing={umapGeneMissing}
               />
             )}
             <DeckLayers
@@ -971,12 +1097,16 @@ const App: React.FC = () => {
               onInteractionEnd={flushTranscripts}
               overlayLayers={lasso.layers}
               showMinimap={!uiHidden}
+              umapSide={umapSide}
+              umap={umapPaneWithLasso}
+              umapPointSize={umapPointSize}
             />
             <LassoOverlay
               active={lasso.drawing}
               deckRef={deckRef}
               onComplete={lasso.complete}
               color={lasso.color}
+              umapSide={umapSide}
             />
           </Box>
         )}

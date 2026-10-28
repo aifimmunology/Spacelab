@@ -1380,16 +1380,21 @@ export const useCellsLayer = (
   ]);
 
   // Per-cell viridis colors for the expression overlay ("view as counts").
-  const expressionColors = useMemo(
-    () =>
-      expressionActive
-        ? computeExpressionColors(
-            expressionOverride?.values ?? null,
-            expressionOverride?.range ?? null,
-          )
-        : null,
-    [expressionActive, expressionOverride?.values, expressionOverride?.range],
-  );
+  // The previous gene's colors stay up until the next gene's values arrive, so
+  // clicking through genes doesn't flash grey (here and in the UMAP).
+  const lastExpressionColorsRef = useRef<ReturnType<typeof computeExpressionColors>>(null);
+  const expressionColors = useMemo(() => {
+    if (!expressionActive) {
+      lastExpressionColorsRef.current = null;
+      return null;
+    }
+    const colors = computeExpressionColors(
+      expressionOverride?.values ?? null,
+      expressionOverride?.range ?? null,
+    );
+    if (colors) lastExpressionColorsRef.current = colors;
+    return colors ?? lastExpressionColorsRef.current;
+  }, [expressionActive, expressionOverride?.values, expressionOverride?.range]);
 
   // The selected segmentation's load problems, for the menu.
   const segmentationName = selectedSegmentation

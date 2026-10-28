@@ -115,7 +115,9 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
           overflow: 'hidden',
         }}
       >
-        {umapSide === 'left' && <UmapPane side="left" {...umap} pointSize={umapPointSize} />}
+        {umapSide === 'left' && (
+          <UmapPane side="left" railVisible={showMinimap} {...umap} pointSize={umapPointSize} />
+        )}
         <div ref={tissueRef} style={{ position: 'relative', flex: 1, minWidth: 0, minHeight: 0 }}>
           <DeckGL
             ref={deckRef as any}

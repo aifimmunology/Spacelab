@@ -71,6 +71,8 @@ const SELECTED_DEFAULT_RGBA = [120, 120, 120, 255];
 
 interface UmapPaneProps {
   side: UmapSide;
+  // False in the clean view, where the left icon rail is hidden and needs no padding.
+  railVisible?: boolean;
   // Interleaved [x0, y0, x1, y1, ...] UMAP positions, one pair per cell.
   coordinates: Opaque<Float32Array | null>;
   status: UmapStatus;
@@ -109,6 +111,7 @@ const boundsOf = (xy: Float32Array) => {
 // UMAP position.
 const UmapPane: React.FC<UmapPaneProps> = ({
   side,
+  railVisible = true,
   coordinates: coordinatesBox,
   status,
   colors: colorsBox,
@@ -220,7 +223,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
         position: 'relative',
         flex: `0 0 ${stacked ? UMAP_PANE_HEIGHT : UMAP_PANE_WIDTH}`,
         // The left icon rail overlays the page's left edge.
-        paddingLeft: !stacked && side === 'left' ? HEADER_HEIGHT : 0,
+        paddingLeft: !stacked && side === 'left' && railVisible ? HEADER_HEIGHT : 0,
         boxSizing: 'border-box',
         background: theme.palette.mode === 'dark' ? '#000' : '#fff',
         [stacked

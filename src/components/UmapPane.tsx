@@ -5,13 +5,14 @@ import { OrthographicView } from '@deck.gl/core';
 import { ScatterplotLayer } from '@deck.gl/layers';
 import { Icon } from '@iconify/react';
 import DeckGL from '@deck.gl/react';
-import { Typography, useMediaQuery } from '@mui/material';
+import { Box, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
 import { HEADER_HEIGHT, SCROLL_ZOOM_SPEED } from '../config/constants';
 import { formatContinuousValue, VIRIDIS_STOPS } from '../utils/functions';
 import type { Opaque } from '../utils/opaque';
 import { getPolygonTooltip, removeDeckTooltip } from '../utils/tooltips';
+import CustomLoadingCircle from '../ui/Loading';
 import type { UmapStatus } from './umapData';
 
 export interface UmapColorOption {
@@ -303,13 +304,32 @@ const UmapPane: React.FC<UmapPaneProps> = ({
             </div>
           </div>
         )}
-        {(status === 'loading' || status === 'error') && (
+        {status === 'loading' && (
+          <Box
+            sx={{
+              position: 'absolute',
+              top: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              px: 1.5,
+              py: 0.75,
+              borderRadius: 1,
+              backgroundColor: 'background.paper',
+              boxShadow: 3,
+              opacity: 0.92,
+              pointerEvents: 'none',
+            }}
+          >
+            <CustomLoadingCircle size={16} text="loading UMAP…" />
+          </Box>
+        )}
+        {status === 'error' && (
           <Typography
             variant="body2"
             color="text.secondary"
             sx={{ position: 'absolute', top: 40, left: 16, pointerEvents: 'none' }}
           >
-            {status === 'loading' ? 'Loading UMAP…' : 'UMAP is not available for this data set'}
+            UMAP is not available for this data set
           </Typography>
         )}
       </div>

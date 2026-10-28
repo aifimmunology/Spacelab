@@ -11,7 +11,7 @@ export const ICON_HEIGHT: number = 25;
 export const ICON_WIDTH: number = 25;
 
 // Mouse-wheel zoom for the tissue and UMAP views: deck.gl's default speed is 0.01.
-export const SCROLL_ZOOM_SPEED = 0.004;
+export const SCROLL_ZOOM_SPEED = 0.0075;
 
 export const HEADER_HEIGHT = 55; // affects header height and vertical side menu width
 

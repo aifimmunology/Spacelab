@@ -66,7 +66,7 @@ const UNSELECTED_PACKED = {
   dark: packRgba([50, 50, 50, 200]),
   light: packRgba([215, 215, 215, 200]),
 };
-const SELECTED_SIZE_SCALE = 2;
+const SELECTED_SIZE_SCALE = 3.5;
 const SELECTED_DEFAULT_RGBA = [120, 120, 120, 255];
 
 interface UmapPaneProps {

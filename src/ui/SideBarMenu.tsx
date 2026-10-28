@@ -181,7 +181,13 @@ export default function SideBarMenu({
           </IconButton>
         </Tooltip>
 
-        <Box sx={{ width: HEADER_HEIGHT, borderBottom: `1px solid ${theme.palette.divider}` }}>
+        <Box
+          sx={{
+            width: HEADER_HEIGHT * 0.5,
+            mx: `${HEADER_HEIGHT * 0.25}px`,
+            borderBottom: `1px solid ${theme.palette.divider}`,
+          }}
+        >
           {' '}
         </Box>
 
@@ -304,10 +310,6 @@ export default function SideBarMenu({
           </span>
         </Tooltip>
 
-        <Box sx={{ width: HEADER_HEIGHT, borderBottom: `1px solid ${theme.palette.divider}` }}>
-          {' '}
-        </Box>
-
         <Tooltip
           title={umapAvailable ? 'UMAP plot' : 'No UMAP coordinates found'}
           placement="right"
@@ -346,6 +348,16 @@ export default function SideBarMenu({
             </IconButton>
           </span>
         </Tooltip>
+
+        <Box
+          sx={{
+            width: HEADER_HEIGHT * 0.5,
+            mx: `${HEADER_HEIGHT * 0.25}px`,
+            borderBottom: `1px solid ${theme.palette.divider}`,
+          }}
+        >
+          {' '}
+        </Box>
 
         <Tooltip
           title={

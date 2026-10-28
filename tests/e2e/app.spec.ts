@@ -258,7 +258,7 @@ test.describe('tissue viewer', () => {
 
     const before = await canvasShot(page);
     await page.getByText(/^GENEA \(/).click();
-    await expect(page.getByText(/Only this transcript/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/Highlighted/)).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(1500);
 
     const after = await canvasShot(page);

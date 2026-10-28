@@ -270,10 +270,10 @@ for (const tissue of TISSUES) {
         await expect(page.getByText(/Total transcripts: [1-9]/)).toBeVisible({ timeout: 30_000 });
         const both = await canvasShot(page);
         await page.getByText(/^GENEA \(/).click();
-        await expect(page.getByText(/Only this transcript/)).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByText(/Highlighted/)).toBeVisible({ timeout: 30_000 });
         await expectCanvasChange(page, both, 'GENEA alone');
         await page.getByText(/^GENEA \(/).click();
-        await expect(page.getByText(/Only this transcript/)).toBeHidden();
+        await expect(page.getByText(/Highlighted/)).toBeHidden();
       });
 
       test('Paired: asks for two genes, then draws the pair', async ({ page }) => {

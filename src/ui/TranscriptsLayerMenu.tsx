@@ -175,13 +175,13 @@ const PairedColorBar: React.FC<PairedColorBarProps> = ({ pairedTranscripts = [] 
 // Point and paired-view settings
 function ViewTranscriptsAsToggle({
   heatmapOpacity = 0.8,
-  setHeatmapOpacity = () => {},
+  setHeatmapOpacity = () => { },
   heatmapGridSize = 30,
-  setHeatmapGridSize = () => {},
+  setHeatmapGridSize = () => { },
   transcriptPointSize = 2,
-  setTranscriptPointSize = () => {},
+  setTranscriptPointSize = () => { },
   transcriptPointOpacity = 0.75,
-  setTranscriptPointOpacity = () => {},
+  setTranscriptPointOpacity = () => { },
   maxPointsPerTranscript,
   setMaxPointsPerTranscript,
   transcriptsMenuAlignment = 'points',
@@ -852,7 +852,7 @@ export function TranscriptsLayerMenu({
                               ml: 0.5,
                             }}
                           >
-                            {isCountsMode ? '— Expression view' : '— Only this transcript'}
+                            {isCountsMode ? '— Expression view' : '— Highlighted'}
                           </Typography>
                         )}
 

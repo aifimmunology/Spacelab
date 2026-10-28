@@ -35,8 +35,9 @@ const HLOD_POINT_MIN_PX = 0.3;
 const HLOD_POINT_MAX_PX = 3;
 // On top of that, points are drawn this much larger than normal at the zoom that
 // fits the whole store on screen (and further out), easing back to normal size
-// over the next RAMP zoom levels, so they stay visible zoomed far out. Keyed to the fit zoom rather than a fixed zoom so it
-// behaves the same whatever the image's pixel size.
+// over the next RAMP zoom levels, so they stay visible zoomed far out. Keyed to
+// the fit zoom rather than a fixed zoom so it behaves the same whatever the
+// image's pixel size.
 const HLOD_ZOOMED_OUT_SCALE = 1.5;
 const HLOD_ZOOMED_OUT_RAMP = 3;
 

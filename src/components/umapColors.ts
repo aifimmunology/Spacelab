@@ -87,6 +87,12 @@ export const useUmapColors = (
     sentCodesRef.current = { worker, codes, nPoints };
   }, [mode, worker, codes, nPoints]);
 
+  // Another tissue's colors must not be held over (same cell count or not).
+  useEffect(() => {
+    latestRequestRef.current = ++requestCounterRef.current;
+    setColoring(NO_COLORING);
+  }, [coordinates]);
+
   useEffect(() => {
     if (holdColors) return;
     if (!worker || !mode) {
@@ -138,6 +144,7 @@ export const useUmapColors = (
     packedRgb,
     geneColoring,
     holdColors,
+    coordinates,
     nPoints,
     codes,
     cellsDataState.cellAnnotationsCats,

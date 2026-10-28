@@ -187,22 +187,27 @@ const UmapPane: React.FC<UmapPaneProps> = ({
   // Points hold the slider's pixel size at and below the fitted view and grow as the
   // user zooms in (half a doubling per zoom level) so they stay visible up close.
   const zoomScale = 2 ** (0.5 * Math.max(0, (viewState.zoom ?? 0) - fitZoomRef.current));
+  // Kept apart from the layer so zooming (radiusScale only) never swaps the data
+  // identity, which would re-upload the position, color, and radius buffers.
+  const data = useMemo(
+    () =>
+      coordinates && {
+        length: coordinates.length / 2,
+        attributes: {
+          getPosition: { value: coordinates, size: 2 },
+          ...(radiusMultipliers ? { getRadius: { value: radiusMultipliers, size: 1 } } : {}),
+          ...(displayColors ? { getFillColor: { value: displayColors, size: 4 } } : {}),
+        },
+      },
+    [coordinates, radiusMultipliers, displayColors],
+  );
   const layers = useMemo(
     () =>
-      coordinates
+      data
         ? [
             new ScatterplotLayer({
               id: 'umap-points',
-              data: {
-                length: coordinates.length / 2,
-                attributes: {
-                  getPosition: { value: coordinates, size: 2 },
-                  ...(radiusMultipliers
-                    ? { getRadius: { value: radiusMultipliers, size: 1 } }
-                    : {}),
-                  ...(displayColors ? { getFillColor: { value: displayColors, size: 4 } } : {}),
-                },
-              },
+              data,
               ...(displayColors ? {} : { getFillColor: [120, 120, 120, 200] }),
               pickable: true,
               onHover: (info: any) => {
@@ -215,7 +220,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
             }),
           ]
         : [],
-    [coordinates, displayColors, radiusMultipliers, pointSize, zoomScale, getTooltip],
+    [data, displayColors, radiusMultipliers, pointSize, zoomScale, getTooltip],
   );
 
   return (

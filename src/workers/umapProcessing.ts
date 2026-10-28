@@ -4,6 +4,7 @@
 import { valueToViridis } from '../utils/functions';
 
 export const POINT_ALPHA = 200;
+const LUT_SIZE = 256;
 
 // Packed RGB (3 bytes per cell) -> RGBA (4 bytes per point). Cells past the end
 // of `rgb` fall back to grey.
@@ -28,8 +29,19 @@ export const colorsFromExpression = (
 ): Uint8Array => {
   const out = new Uint8Array(nPoints * 4);
   const [min, max] = range;
+  const span = max - min;
+  // 256-step viridis table; a million per-point array allocations would be GC churn.
+  const lut = Array.from({ length: LUT_SIZE }, (_, k) =>
+    valueToViridis(min + (k / (LUT_SIZE - 1)) * span, min, max),
+  );
   for (let i = 0; i < nPoints; i++) {
-    const [r, g, b] = i < values.length ? valueToViridis(values[i], min, max) : [128, 128, 128];
+    const v = values[i];
+    const [r, g, b] =
+      i >= values.length
+        ? [128, 128, 128]
+        : span > 0 && Number.isFinite(v)
+          ? lut[Math.round(Math.min(1, Math.max(0, (v - min) / span)) * (LUT_SIZE - 1))]
+          : valueToViridis(v, min, max);
     out[i * 4] = r;
     out[i * 4 + 1] = g;
     out[i * 4 + 2] = b;

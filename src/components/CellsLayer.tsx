@@ -1381,8 +1381,12 @@ export const useCellsLayer = (
 
   // Per-cell viridis colors for the expression overlay ("view as counts").
   // The previous gene's colors stay up until the next gene's values arrive, so
-  // clicking through genes doesn't flash grey (here and in the UMAP).
-  const lastExpressionColorsRef = useRef<ReturnType<typeof computeExpressionColors>>(null);
+  // clicking through genes doesn't flash grey (here and in the UMAP). Held per
+  // dataset: another tissue's per-cell array has the wrong length.
+  const lastExpressionColorsRef = useRef<{
+    uuid: string | null;
+    colors: Uint8Array;
+  } | null>(null);
   const expressionColors = useMemo(() => {
     if (!expressionActive) {
       lastExpressionColorsRef.current = null;
@@ -1392,9 +1396,18 @@ export const useCellsLayer = (
       expressionOverride?.values ?? null,
       expressionOverride?.range ?? null,
     );
-    if (colors) lastExpressionColorsRef.current = colors;
-    return colors ?? lastExpressionColorsRef.current;
-  }, [expressionActive, expressionOverride?.values, expressionOverride?.range]);
+    if (colors) {
+      lastExpressionColorsRef.current = { uuid: selectedDatasetUUID, colors };
+      return colors;
+    }
+    const held = lastExpressionColorsRef.current;
+    return held && held.uuid === selectedDatasetUUID ? held.colors : null;
+  }, [
+    expressionActive,
+    expressionOverride?.values,
+    expressionOverride?.range,
+    selectedDatasetUUID,
+  ]);
 
   // The selected segmentation's load problems, for the menu.
   const segmentationName = selectedSegmentation

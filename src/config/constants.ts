@@ -10,6 +10,9 @@ export const DOCS_URL = 'https://aifimmunology.github.io/Spacelab/';
 export const ICON_HEIGHT: number = 25;
 export const ICON_WIDTH: number = 25;
 
+// Mouse-wheel zoom for the tissue and UMAP views: deck.gl's default speed is 0.01.
+export const SCROLL_ZOOM_SPEED = 0.004;
+
 export const HEADER_HEIGHT = 55; // affects header height and vertical side menu width
 
 // data locations
@@ -18,10 +21,10 @@ export const HEADER_HEIGHT = 55; // affects header height and vertical side menu
 export const ROOT_URL =
   typeof window !== 'undefined'
     ? window.location.protocol +
-      '//' +
-      window.location.hostname +
-      (window.location.port ? `:${window.location.port}` : '') +
-      window.location.pathname.replace(/\/+$/, '')
+    '//' +
+    window.location.hostname +
+    (window.location.port ? `:${window.location.port}` : '') +
+    window.location.pathname.replace(/\/+$/, '')
     : '';
 // SpatialData points.zarr written as a Hilbert LOD store (src/hlod) streams
 // transcripts by viewport. `?hlod=off` in the URL ignores it and falls back to

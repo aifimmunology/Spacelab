@@ -8,7 +8,7 @@ import DeckGL from '@deck.gl/react';
 import { Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
-import { HEADER_HEIGHT } from '../config/constants';
+import { HEADER_HEIGHT, SCROLL_ZOOM_SPEED } from '../config/constants';
 import { formatContinuousValue, VIRIDIS_STOPS } from '../utils/functions';
 import type { Opaque } from '../utils/opaque';
 import { getPolygonTooltip, removeDeckTooltip } from '../utils/tooltips';
@@ -47,7 +47,8 @@ const VIRIDIS_GRADIENT = `linear-gradient(to top, ${VIRIDIS_STOPS.map(
   ([r, g, b], i) => `rgb(${r}, ${g}, ${b}) ${(i / (VIRIDIS_STOPS.length - 1)) * 100}%`,
 ).join(', ')})`;
 
-const VIEW = new OrthographicView({ id: 'umap', controller: true });
+const CONTROLLER = { scrollZoom: { speed: SCROLL_ZOOM_SPEED } };
+const VIEW = new OrthographicView({ id: 'umap', controller: CONTROLLER });
 const FIT_PADDING = 0.9;
 export const MIN_UMAP_POINT_SIZE = 0.1;
 export const DEFAULT_UMAP_POINT_SIZE = 1.5;
@@ -236,7 +237,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
           views={VIEW}
           viewState={viewState}
           onViewStateChange={({ viewState: vs }: { viewState: any }) => setViewState(vs)}
-          controller
+          controller={CONTROLLER}
           layers={layers}
         />
         <div

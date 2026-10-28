@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
-import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 
 import type { DataSource, TranscriptsDropdownSelectionType } from '../config/types';
 
@@ -34,12 +33,14 @@ import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
 const HLOD_POINT_RADIUS = 5; // ~1 µm in Xenium image pixels; the other paths use 5 too
 const HLOD_POINT_MIN_PX = 0.3;
 const HLOD_POINT_MAX_PX = 3;
-// On top of that, points are drawn this much smaller at the zoom that fits the
-// whole store on screen (and further out), easing back to full size over the
-// next RAMP zoom levels. Keyed to the fit zoom rather than a fixed zoom so it
+// On top of that, points are drawn this much larger than normal at the zoom that
+// fits the whole store on screen (and further out), easing back to normal size
+// over the next RAMP zoom levels, so they stay visible zoomed far out. Keyed to the fit zoom rather than a fixed zoom so it
 // behaves the same whatever the image's pixel size.
-const HLOD_ZOOMED_OUT_SCALE = 0.3;
+const HLOD_ZOOMED_OUT_SCALE = 1.5;
 const HLOD_ZOOMED_OUT_RAMP = 3;
+
+const LEGACY_POINT_MIN_PX = 1;
 
 // deck.gl treats a new `data` object as new data and re-uploads its buffers, so
 // each level's positions array maps to one data object for as long as it lives.
@@ -228,16 +229,17 @@ export const useTranscriptsLayer = (
   const [viewType, setViewType] = usePerDatasetState<string>(selectedDatasetUUID, 'points');
   const [heatmapOpacity, setHeatmapOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.8);
   const [heatmapGridSize, setHeatmapGridSize] = usePerDatasetState<number>(selectedDatasetUUID, 30);
-  const [heatmapCountRange, _setHeatmapCountRange] = usePerDatasetState<[number, number]>(
-    selectedDatasetUUID,
-    [0, 1],
-  );
   const [qScoreThreshold, setQScoreThreshold] = usePerDatasetState<number>(selectedDatasetUUID, 30);
   const [menuAlignment, setMenuAlignment] = usePerDatasetState<string>(
     selectedDatasetUUID,
     'points',
   );
   const [focusedTranscript, setFocusedTranscript] = usePerDatasetState<string | null>(
+    selectedDatasetUUID,
+    null,
+  );
+  // Points view: the one transcript left showing (the rest are hidden); null shows all.
+  const [isolatedTranscript, setIsolatedTranscript] = usePerDatasetState<string | null>(
     selectedDatasetUUID,
     null,
   );
@@ -289,7 +291,7 @@ export const useTranscriptsLayer = (
     setDismissedAlerts({});
   }, [viewType]);
 
-  // Whether the mode-specific help notice (heatmap / paired / counts) is revealed.
+  // Whether the mode-specific help notice (paired / counts / scores) is revealed.
   // Hidden by default behind the info button next to the view-mode toggle, and
   // collapsed again whenever the view type changes.
   const [showModeHelp, setShowModeHelp] = useState(false);
@@ -318,7 +320,6 @@ export const useTranscriptsLayer = (
     selection,
     maxPoints,
     viewDetail,
-    viewType === 'heatmap' ? focusedTranscript || selection[0]?.label || null : null,
   );
   const {
     names: transcriptNames,
@@ -352,7 +353,7 @@ export const useTranscriptsLayer = (
 
   const [blendedHeatmapColors, setBlendedHeatmapColors] = useState<Uint8Array>(new Uint8Array());
 
-  // generate the blended heatmap colors
+  // generate the blended paired-view colors
   useEffect(() => {
     setBlendedHeatmapColors(generateBlendedHeatmapColors(25, 25));
   }, []);
@@ -366,6 +367,13 @@ export const useTranscriptsLayer = (
       setFocusedTranscript(selection[0].label);
     }
   }, [selection, focusedTranscript, setFocusedTranscript]);
+
+  // A deselected transcript can't stay isolated.
+  useEffect(() => {
+    if (isolatedTranscript && !selection.some((s) => s.label === isolatedTranscript)) {
+      setIsolatedTranscript(null);
+    }
+  }, [selection, isolatedTranscript, setIsolatedTranscript]);
 
   // Keep pairedTranscripts in sync with selection, and clean up cached data
   useEffect(() => {
@@ -391,7 +399,7 @@ export const useTranscriptsLayer = (
     });
   }, [selection, setPairedTranscripts, setPairedData]);
 
-  // clear paired heatmap cache
+  // clear paired-view cache
   // When grid size or upper bound changes, clear the paired data cache
   // so the background fetch effect is forced to re-run and recalculate.
   useEffect(() => {
@@ -506,7 +514,7 @@ export const useTranscriptsLayer = (
       });
     }
 
-    // focused heatmap gene — only if it resolved into the selection; otherwise the
+    // focused gene — only if it resolved into the selection; otherwise the
     // selection-sync effect above defaults it to the first gene.
     if (
       parsedTranscriptsShare.focused &&
@@ -514,6 +522,13 @@ export const useTranscriptsLayer = (
     ) {
       setFocusedTranscript(parsedTranscriptsShare.focused);
     }
+
+    setIsolatedTranscript(
+      parsedTranscriptsShare.isolated &&
+        resolved.some((r) => r.label === parsedTranscriptsShare.isolated)
+        ? parsedTranscriptsShare.isolated
+        : null,
+    );
 
     if (parsedTranscriptsShare.pointSize !== undefined)
       setPointSize(parsedTranscriptsShare.pointSize);
@@ -555,6 +570,7 @@ export const useTranscriptsLayer = (
     setMenuAlignment,
     setPairedTranscripts,
     setFocusedTranscript,
+    setIsolatedTranscript,
     setPointSize,
     setPointOpacity,
     setMaxPoints,
@@ -567,7 +583,7 @@ export const useTranscriptsLayer = (
 
   // Serializes the gene selection (by label) + view type + the paired/focused
   // genes + all transcript display settings (point size, max points, Q-score
-  // threshold, heatmap opacity/grid size, paired upper bound). Paired/focused/
+  // threshold, paired opacity/bin size/upper bound). Paired/focused/
   // color overrides are omitted when not applicable / empty.
   const serializeTranscriptsShare = useCallback(() => {
     const base: {
@@ -582,6 +598,7 @@ export const useTranscriptsLayer = (
       blendedUpperBound: number;
       paired?: string[];
       focused?: string;
+      isolated?: string;
       colors?: Record<string, [number, number, number]>;
       weights?: Record<string, number>;
       zScore?: boolean;
@@ -598,6 +615,7 @@ export const useTranscriptsLayer = (
     };
     if (viewType === 'paired') base.paired = pairedTranscripts.slice(0, 2);
     if (focusedTranscript) base.focused = focusedTranscript;
+    if (isolatedTranscript && viewType === 'points') base.isolated = isolatedTranscript;
     if (Object.keys(transcriptColorOverrides).length) base.colors = transcriptColorOverrides;
     // Scores mode: persist the per-gene weights (not the computed score array — it
     // is recomputed on restore). Restore auto-runs Calculate.
@@ -616,6 +634,7 @@ export const useTranscriptsLayer = (
     blendedHeatmapUpperBound,
     pairedTranscripts,
     focusedTranscript,
+    isolatedTranscript,
     transcriptColorOverrides,
     geneWeights,
     useZScore,
@@ -803,23 +822,10 @@ export const useTranscriptsLayer = (
       // the score; weights are edited in the "Customize weights" panel).
       if (viewType === 'scores') return;
 
-      if (focusedTranscript === clickedName && viewType === 'heatmap') {
-        setViewType('points');
-        setMenuAlignment('points');
-      } else {
-        setFocusedTranscript(clickedName);
-        setViewType('heatmap');
-        setMenuAlignment('heatmap');
-      }
+      // Points view: show only the clicked transcript; clicking it again shows all.
+      setIsolatedTranscript((prev) => (prev === clickedName ? null : clickedName));
     },
-    [
-      focusedTranscript,
-      viewType,
-      handlePairedTranscriptToggle,
-      setViewType,
-      setMenuAlignment,
-      setFocusedTranscript,
-    ],
+    [viewType, handlePairedTranscriptToggle, setFocusedTranscript, setIsolatedTranscript],
   );
 
   const handleMenuChange = useCallback(
@@ -870,43 +876,7 @@ export const useTranscriptsLayer = (
     // polygons are colored by expression on the cells layer instead.
     if (viewType === 'counts' || viewType === 'scores') return [];
 
-    if (viewType === 'heatmap') {
-      if (!transcriptsData || Object.keys(transcriptsData).length === 0) return [];
-      const primaryGene = focusedTranscript || selection[0]?.label;
-      if (!primaryGene || !transcriptsData[primaryGene]) return [];
-
-      const { transcriptPositions } = transcriptsData[primaryGene];
-      const pointCount = transcriptPositions.length / 2;
-
-      return [
-        new HeatmapLayer({
-          id: 'transcript-grid-layer',
-          data: { length: pointCount },
-          visible: visible,
-          getPosition: (_: any, { index }: { index: number }) => [
-            transcriptPositions[index * 2],
-            transcriptPositions[index * 2 + 1],
-          ],
-          debounceTimeout: 1000,
-          aggregationMode: 'SUM',
-          weightsTextureSize: 512,
-          radiusPixels: heatmapGridSize,
-          colorRange: [
-            [68, 1, 84, Math.round(255 * heatmapOpacity)],
-            [62, 74, 137, Math.round(255 * heatmapOpacity)],
-            [38, 130, 142, Math.round(255 * heatmapOpacity)],
-            [39, 176, 105, Math.round(255 * heatmapOpacity)],
-            [224, 227, 30, Math.round(255 * heatmapOpacity)],
-          ],
-          pickable: false,
-          updateTriggers: {
-            getFillColor: [heatmapOpacity],
-            cellSize: [heatmapGridSize],
-            getPosition: [transcriptPositions, focusedTranscript],
-          },
-        }),
-      ];
-    } else if (viewType === 'paired') {
+    if (viewType === 'paired') {
       // Must have exactly 2 transcripts selected to blend
       if (pairedTranscripts.length !== 2) return [];
 
@@ -1006,29 +976,32 @@ export const useTranscriptsLayer = (
         // array only changes when its fetches land, so deck re-uploads nothing
         // while panning; deeper levels are hidden, not dropped, on zoom-out.
         const modelMatrix = hlodModelMatrix;
-        return hlodTranscripts.levels.map(({ gene, level, positions, visible: shown }) => {
-          const color = transcriptColorOverrides[gene] || colorMap[gene] || [128, 128, 128];
-          return new ScatterplotLayer({
-            id: `transcripts-${gene}-L${level}`,
-            data: hlodLayerData(positions),
-            visible: visible && shown,
-            opacity: pointOpacity,
-            modelMatrix,
-            getFillColor: color as [number, number, number],
-            radiusUnits: 'common',
-            getRadius: HLOD_POINT_RADIUS,
-            radiusScale: pointSize * hlodSizeScale,
-            radiusMinPixels: HLOD_POINT_MIN_PX * pointSize * hlodSizeScale,
-            radiusMaxPixels: HLOD_POINT_MAX_PX * pointSize * hlodSizeScale,
-            filled: true,
-            pickable: false,
-            updateTriggers: { getFillColor: [color] },
+        return hlodTranscripts.levels
+          .filter(({ gene }) => !isolatedTranscript || gene === isolatedTranscript)
+          .map(({ gene, level, positions, visible: shown }) => {
+            const color = transcriptColorOverrides[gene] || colorMap[gene] || [128, 128, 128];
+            return new ScatterplotLayer({
+              id: `transcripts-${gene}-L${level}`,
+              data: hlodLayerData(positions),
+              visible: visible && shown,
+              opacity: pointOpacity,
+              modelMatrix,
+              getFillColor: color as [number, number, number],
+              radiusUnits: 'common',
+              getRadius: HLOD_POINT_RADIUS,
+              radiusScale: pointSize * hlodSizeScale,
+              radiusMinPixels: HLOD_POINT_MIN_PX * pointSize * hlodSizeScale,
+              radiusMaxPixels: HLOD_POINT_MAX_PX * pointSize * hlodSizeScale,
+              filled: true,
+              pickable: false,
+              updateTriggers: { getFillColor: [color] },
+            });
           });
-        });
       }
       if (!transcriptsData || Object.keys(transcriptsData).length === 0) return [];
 
       return selection
+        .filter((item) => !isolatedTranscript || item.label === isolatedTranscript)
         .map((item) => {
           const name = item.label;
           const info = transcriptsData[name];
@@ -1052,7 +1025,8 @@ export const useTranscriptsLayer = (
             getFillColor: color as [number, number, number],
             filled: true,
             radiusScale: pointSize,
-            radiusMinPixels: 0.3,
+            // Floor so far-zoomed-out points stay visible; zoomed in they are well above it.
+            radiusMinPixels: LEGACY_POINT_MIN_PX,
             getRadius: 5,
             lineWidthMinPixels: 0,
             pickable: false,
@@ -1076,7 +1050,7 @@ export const useTranscriptsLayer = (
     pointSize,
     pointOpacity,
     colorMap,
-    focusedTranscript,
+    isolatedTranscript,
     pairedTranscripts,
     pairedData,
     blendedHeatmapUpperBound,
@@ -1113,6 +1087,7 @@ export const useTranscriptsLayer = (
       pairedData={pairedData}
       handlePairedTranscriptToggle={handlePairedTranscriptToggle}
       focusedTranscript={focusedTranscript}
+      isolatedTranscript={isolatedTranscript}
       handleTranscriptClick={handleTranscriptClick}
       colorMap={colorMap}
       transcriptColorOverrides={transcriptColorOverrides}
@@ -1136,7 +1111,6 @@ export const useTranscriptsLayer = (
       pasteWeightsText={pasteWeightsText}
       setPasteWeightsText={setPasteWeightsText}
       applyPastedWeights={applyPastedWeights}
-      heatmapCountRange={heatmapCountRange}
     />
   );
 
@@ -1159,7 +1133,6 @@ export const useTranscriptsLayer = (
       setPointOpacity={setPointOpacity}
       maxPoints={maxPoints}
       setMaxPoints={setMaxPoints}
-      heatmapCountRange={heatmapCountRange}
       menuAlignment={menuAlignment}
       handleMenuChange={handleMenuChange}
       qScoreThreshold={qScoreThreshold}
@@ -1180,7 +1153,7 @@ export const useTranscriptsLayer = (
     // Loaded points per selected gene (world-space, quality-filtered, possibly
     // downsampled) — the lasso panel counts genes inside its region from these.
     transcriptsData,
-    countRange: heatmapCountRange,
+    isolatedTranscript,
     viewType,
     colorMap,
     // What each gene is actually drawn with (user override, else persistent palette

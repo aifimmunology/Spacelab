@@ -491,7 +491,7 @@ const App: React.FC = () => {
     selection: transcriptSelection,
     transcriptsData,
     viewType: transcriptsViewType,
-    countRange: transcriptHeatmapCountRange,
+    isolatedTranscript,
     pairedTranscripts,
     transcriptColors,
     shareSlice: transcriptsShareSlice,
@@ -805,8 +805,9 @@ const App: React.FC = () => {
       cells.cellsDataState.cellAnnotationsCats,
       cells.cellAnnotationsColorMap,
       transcriptsViewType,
-      transcriptHeatmapCountRange,
-      transcriptSelection,
+      transcriptsViewType === 'points' && isolatedTranscript
+        ? transcriptSelection.filter((s) => s.label === isolatedTranscript)
+        : transcriptSelection,
       transcriptColors,
       cells.layerVisibility,
       pairedTranscripts,

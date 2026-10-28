@@ -484,26 +484,26 @@ export default function SideBarMenu({
                     displaySection === 'transcripts' ||
                     displaySection === 'lasso' ||
                     displaySection === 'umap') && (
-                      <Tooltip title="Settings" placement="bottom" arrow>
-                        <IconButton
-                          onClick={() => setSettingsOpen((prev) => !prev)}
-                          size="small"
-                          aria-label="Settings"
-                          aria-pressed={settingsOpen}
-                          sx={{
-                            color: settingsOpen
-                              ? theme.palette.primary.main
-                              : theme.palette.text.secondary,
-                          }}
-                        >
-                          <Icon
-                            icon="material-symbols-light:settings-outline"
-                            width={ICON_WIDTH}
-                            height={ICON_HEIGHT}
-                          />
-                        </IconButton>
-                      </Tooltip>
-                    )}
+                    <Tooltip title="Settings" placement="bottom" arrow>
+                      <IconButton
+                        onClick={() => setSettingsOpen((prev) => !prev)}
+                        size="small"
+                        aria-label="Settings"
+                        aria-pressed={settingsOpen}
+                        sx={{
+                          color: settingsOpen
+                            ? theme.palette.primary.main
+                            : theme.palette.text.secondary,
+                        }}
+                      >
+                        <Icon
+                          icon="material-symbols-light:settings-outline"
+                          width={ICON_WIDTH}
+                          height={ICON_HEIGHT}
+                        />
+                      </IconButton>
+                    </Tooltip>
+                  )}
 
                   {displaySection &&
                     displaySection !== 'dataset-info' &&
@@ -672,7 +672,8 @@ export default function SideBarMenu({
                             height={ICON_HEIGHT}
                             style={{ verticalAlign: 'middle' }}
                           />{' '}
-                          Transcripts menus will show up here and can be clicked to color the UMAP plot.
+                          Transcripts menus will show up here and can be clicked to color the UMAP
+                          plot.
                         </Typography>
                         {umapColorOptions.length === 0 && (
                           <Typography variant="caption" color="text.secondary">
@@ -754,8 +755,7 @@ export default function SideBarMenu({
                         })}
                         {umapGeneMissing && (
                           <Alert severity="info" sx={{ mt: 1 }}>
-                            No per-cell gene expression found for this data set. Consider using the
-                            heat map.
+                            No per-cell gene expression found for this data set.
                           </Alert>
                         )}
                       </Box>

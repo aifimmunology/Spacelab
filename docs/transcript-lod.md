@@ -71,8 +71,7 @@ store.roi(1000, 1000, 1500, 1400)  # every gene, with a gene column
   the selected genes. The app draws the deepest levels whose in-view rows fit it.
 - The Q-score threshold isn't available for these stores. Points are drawn from the
   stored levels as they are.
-- Heatmap reads a whole-level prefix of at most the point budget. Paired reads every
-  point of both genes on a grid over the store's extent.
+- Paired reads every point of both genes on a grid over the store's extent.
 - Add `?hlod=off` to the app URL to ignore the store and fall back to the slower
   parquet reader, for comparison.
 

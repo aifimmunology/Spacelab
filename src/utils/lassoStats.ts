@@ -87,10 +87,10 @@ export const gatherFiniteValues = (
   return out.slice(0, n);
 };
 
-// --- Localized expression heatmap ---------------------------------------------
+// --- Localized expression density map ---------------------------------------------
 // A gene's transcript points, binned into a grid of squares laid over the lasso. Each
 // square holds how many of the gene's points fall in it; squares whose centre is
-// outside the lasso are ignored, so the heatmap follows the lasso's shape.
+// outside the lasso are ignored, so the density map follows the lasso's shape.
 
 // Squares along the lasso's longer side: coarse enough that a square holds a readable
 // count, fine enough to show structure. The square size follows the lasso, so a small
@@ -197,7 +197,7 @@ export interface HeatmapSquare {
 // The coloured squares to draw: every square inside the lasso, opaque. A square with no
 // points takes the scale's lowest colour like any other low value; leaving empty ones
 // out would hide how thinly a lowly expressed gene is spread, which is exactly the
-// contrast the heatmap is for.
+// contrast the density map is for.
 export const heatmapSquares = (
   grid: DensityGrid,
   summary: DensitySummary,

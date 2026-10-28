@@ -1,4 +1,4 @@
-// "Paired" (blended heatmap) input computed from a gene's transcript points.
+// "Paired" (blended two-gene view) input computed from a gene's transcript points.
 // The allen format ships a prep-time 10 µm density CSR (transcripts/density/
 // gene); a SpatialData store has only the points, so the same two outputs
 // BlendedHeatmap.tsx derives from that CSR are built here instead:
@@ -19,7 +19,7 @@ export interface DensityGrid {
 export const densityGrid = (
   imageWidthPx: number,
   imageHeightPx: number,
-  tileUnits: number, // tile edge in the points' units (µm), = the heatmap grid size
+  tileUnits: number, // tile edge in the points' units (µm), = the paired bin size
   pxPerUnit: number,
 ): DensityGrid => {
   const tilePx = tileUnits * pxPerUnit;

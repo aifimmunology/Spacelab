@@ -85,7 +85,7 @@ export const rgbToHex = (r: number, g: number, b: number): string => {
 
 /**
  * 5-stop viridis palette (dark purple -> yellow). Shared by the transcripts
- * density heatmap and continuous cell-annotation coloring/legends.
+ * the density map and continuous cell-annotation coloring/legends.
  */
 export const VIRIDIS_STOPS: [number, number, number][] = [
   [68, 1, 84],

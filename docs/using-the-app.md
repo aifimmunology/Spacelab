@@ -74,7 +74,7 @@ following what is selected in the other layers:
   with more points than the layer's point cap is shown with a `~`: its count is
   scaled up from the points loaded.
 
-- **Expression:** a localized heatmap of one gene inside the lasso, for any gene chosen
+- **Expression:** a localized density map of one gene inside the lasso, for any gene chosen
   in the Transcripts layer (pick which one from the selector; with none chosen the tab
   asks you to add some first). A grid of squares is laid over the lasso, and each square
   is coloured, in viridis, by how many of the gene's transcripts fall in it, fully
@@ -85,7 +85,7 @@ following what is selected in the other layers:
   same colours. These are counted from the transcript points themselves, not read from
   the cell table's expression, which is normalised across the whole tissue. As with the
   Transcripts tab, a gene over the point cap is scaled up from the points loaded and
-  shown with a `~`. The heatmap is drawn only while the Lasso panel is open on this tab.
+  shown with a `~`. The density map is drawn only while the Lasso panel is open on this tab.
 
 ## URL query parameters
 

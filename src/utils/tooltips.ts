@@ -60,46 +60,6 @@ export const getPolygonTooltip = (info: any, displayText?: string) => {
   }
 };
 
-export const getCountHeatmapTooltip = (info: any, transcript: string) => {
-  if (info.object !== undefined) {
-    // create or update tooltip
-    const tooltip =
-      document.getElementById('deckgl-tooltip') ||
-      (() => {
-        const div = document.createElement('div');
-        div.id = 'deckgl-tooltip';
-        div.style.position = 'absolute';
-        div.style.pointerEvents = 'none';
-        div.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-        div.style.color = 'white';
-        div.style.padding = '8px 12px';
-        div.style.borderRadius = '5px';
-        div.style.fontSize = '12px';
-        div.style.fontFamily = 'monospace';
-        div.style.zIndex = '1000';
-        div.style.transition = 'opacity 0.2s';
-        document.body.appendChild(div);
-        return div;
-      })();
-
-    const count = info?.object?.count ?? 0;
-    tooltip.innerHTML = `${transcript} count: ${count}`;
-    tooltip.style.left = `${info.x + canvasOrigin(info).left + 10}px`;
-    tooltip.style.top = `${info.y + canvasOrigin(info).top + 10}px`;
-    tooltip.style.opacity = '1';
-    tooltip.style.display = 'block';
-  } else {
-    // hide tooltip when not hovering
-    const tooltip = document.getElementById('deckgl-tooltip');
-    if (tooltip) {
-      tooltip.style.opacity = '0';
-      setTimeout(() => {
-        tooltip.style.display = 'none';
-      }, 200);
-    }
-  }
-};
-
 export const getPolygonInfoFromZarr = async (index: number, ROOT_URL: string) => {
   const arr = await openArray({
     store: `${ROOT_URL}`,

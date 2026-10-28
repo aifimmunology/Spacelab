@@ -52,7 +52,6 @@ export const handleImageDownload = async (
   cellAnnotationsCats: string[],
   cellAnnotationsColorMap: CellAnnotationsColorMapType,
   transcriptsViewType: string,
-  _transcriptHeatmapCountRange: [number, number],
   transcriptSelection: TranscriptsDropdownSelectionType,
   transcriptColors: Record<string, number[]>,
   layerVisibility: Record<string, boolean>,
@@ -688,10 +687,6 @@ const buildLegendSections = (
           ),
         );
       }
-    } else if (view === 'heatmap') {
-      sections.push(
-        gradientSection(ctx, genes[0].label, 'Transcript density', VIRIDIS_STOPS, 'Low', 'High'),
-      );
     } else if (view === 'paired') {
       sections.push(pairedSection(ctx, p.pairedTranscripts));
     } else {

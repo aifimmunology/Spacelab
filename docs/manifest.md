@@ -74,7 +74,7 @@ rendered in the app:
   The `continuous` flag also overrides the app's automatic type detection — set
   `continuous: false` to color a numeric column (like an integer ID) as discrete
   categories. Custom gradients apply to continuous cell annotations only; the
-  gene-expression ("view as counts") overlay and transcript heatmap stay viridis.
+  gene-expression ("view as counts") overlay stays viridis.
   Colors are `[R, G, B]` integers in `0–255`; malformed values are ignored
   individually and fall back to the default.
 

@@ -92,7 +92,7 @@ Group attrs: `major_version` **5**, `minor_version` 0, `number_genes` and
 - `positions/<i>`: **2-D `(N, 2)` float32** (shape[0] is used as the count; a
   flat 1-D array breaks the worker). `q_scores/<i>`: 1-D `(N,)` float32.
 - **q_scores must be ≥ 30** — the default quality threshold drops anything below.
-- `density/gene/`: CSR grid for the blended-heatmap ("Paired") mode. `.zattrs`
+- `density/gene/`: CSR grid for the blended ("Paired") mode. `.zattrs`
   (raw URL): `{origin:{x,y}, gene_names, rows, cols}`. `indptr` int32 length
   `n_genes*rows + 1` (genes stacked vertically), `indices` int32 in `[0, cols)`,
   `data` int counts. Bins are 10 µm.

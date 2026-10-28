@@ -4,7 +4,7 @@
 // own units), splits the on-screen point budget across genes, and hands
 // TranscriptsLayer one stable Float32Array per gene and level. Deselected genes
 // are parked (fetching stopped, cache kept) in an LRU of PARKED_GENES so
-// switching back is free. Heatmap and Paired read whole-gene data through
+// switching back is free. Paired reads whole-gene data through
 // hlodTranscripts.worker instead.
 
 import { OrthographicViewport } from '@deck.gl/core';
@@ -73,12 +73,10 @@ export const useHlodTranscripts = (
   selection: TranscriptsDropdownSelectionType,
   maxPoints: number,
   viewDetail: any,
-  heatmapGene: string | null, // the gene Heatmap mode draws, else null
 ) => {
   const [store, setStore] = useState<HlodStore | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
-  const [prefixes, setPrefixes] = useState<Record<string, Float32Array>>({});
   const active = useRef(new Map<string, GeneScheduler>());
   const parked = useRef(new Map<string, GeneScheduler>()); // insertion order = LRU
   const lastBox = useRef<Box | null>(null);
@@ -109,7 +107,6 @@ export const useHlodTranscripts = (
   useEffect(() => {
     setStore(null);
     setError(null);
-    setPrefixes({});
     if (!url || !source) return;
     let cancelled = false;
     HlodStore.open(url, source.root)
@@ -237,18 +234,6 @@ export const useHlodTranscripts = (
     for (const s of active.current.values()) s.flush();
   }, []);
 
-  // Heatmap draws one gene from a uniform level prefix of at most maxPoints.
-  useEffect(() => {
-    if (!store || !heatmapGene || !geneId.has(heatmapGene)) return;
-    let cancelled = false;
-    ask({ type: 'PREFIX', gene: geneId.get(heatmapGene), maxPoints })
-      .then((r) => !cancelled && setPrefixes({ [heatmapGene]: r.positions }))
-      .catch((err) => console.warn(`hlod: heatmap points of ${heatmapGene} failed`, err));
-    return () => {
-      cancelled = true;
-    };
-  }, [store, heatmapGene, maxPoints, geneId, ask]);
-
   const loadPairedDensity = useCallback(
     async (gene: string, gridSize: number, capMax: number, targetMax: number) => {
       const id = geneId.get(gene);
@@ -305,7 +290,7 @@ export const useHlodTranscripts = (
       if (id === undefined || !readyGenes.has(label)) continue;
       const [start, end] = store.geneRows(id);
       out[label] = {
-        transcriptPositions: prefixes[label] ?? EMPTY_POSITIONS,
+        transcriptPositions: EMPTY_POSITIONS,
         transcriptQScores: EMPTY_Q,
         transcriptIndex: value,
         nTotalTranscripts: end - start,
@@ -314,7 +299,7 @@ export const useHlodTranscripts = (
       };
     }
     return out;
-  }, [store, geneId, selection, ready, prefixes]);
+  }, [store, geneId, selection, ready]);
 
   const names = useMemo(
     () =>

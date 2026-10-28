@@ -385,13 +385,13 @@ export const useLassoTool = ({
   ]);
 
   // --- Expression tab ---
-  // A localized heatmap of one gene's transcript points inside the lasso: a grid of
+  // A localized density map of one gene's transcript points inside the lasso: a grid of
   // squares over the lasso, each coloured by how many of the gene's points fall in it.
   // It is built from the points themselves rather than read from the cell table's
   // expression matrix, which is normalised across the whole tissue; this tab is about
   // what is happening locally, so its colour scale is the lasso's own (min to max over
   // its squares). The histogram is the distribution of those same squares, so its
-  // colours are the heatmap's.
+  // colours are the density map's.
   const geneLabels = useMemo(() => transcriptSelection.map((g) => g.label), [transcriptSelection]);
   const expressionGene =
     expressionGeneChoice && geneLabels.includes(expressionGeneChoice)
@@ -420,7 +420,7 @@ export const useLassoTool = ({
       };
     }
     if (!geneInfo) return { kind: 'hint', text: `Loading ${expressionGene} transcripts…` };
-    // The heatmap is only built while this tab is up, but the tab itself has to be
+    // The density map is only built while this tab is up, but the tab itself has to be
     // offered before then, so "not built yet" is a placeholder, not an absence.
     if (!density) {
       return {
@@ -464,7 +464,7 @@ export const useLassoTool = ({
     expressionActive,
   ]);
 
-  // The heatmap itself, over the lasso: every square, fully opaque, empty ones in the
+  // The density map itself, over the lasso: every square, fully opaque, empty ones in the
   // scale's darkest colour.
   const heatmapLayers = useMemo(() => {
     if (!density || density.summary.max <= density.summary.min) return [];
@@ -480,7 +480,7 @@ export const useLassoTool = ({
     ];
   }, [density]);
 
-  // The outline of the lasso. Over the Expression heatmap it keeps only its edge: its
+  // The outline of the lasso. Over the Expression density map it keeps only its edge: its
   // faint fill would wash out the colours being read.
   const outlineLayers = useMemo(() => {
     if (!selection || selection.ring.length < 6) return [];
@@ -504,7 +504,7 @@ export const useLassoTool = ({
     ];
   }, [selection, color, heatmapLayers]);
 
-  // Heatmap beneath, outline on top.
+  // Density map beneath, outline on top.
   const layers = useMemo(
     () => [...heatmapLayers, ...outlineLayers],
     [heatmapLayers, outlineLayers],

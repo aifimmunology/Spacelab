@@ -43,9 +43,6 @@ export const useUmapColors = (
 
   const {
     flatPolygonsMismatch,
-    expressionActive,
-    expressionColors,
-    expressionOverride,
     continuousCellColors,
     cellsDataState,
     cellColorOverrides,
@@ -59,14 +56,12 @@ export const useUmapColors = (
     ? null
     : geneColoring
       ? 'expression'
-      : expressionActive
+      : cellsDataState.annotationType === 'continuous'
         ? 'packed'
-        : cellsDataState.annotationType === 'continuous'
-          ? 'packed'
-          : Object.keys(cellsDataState.cellAnnotationsCodes).length > 0
-            ? 'categorical'
-            : null;
-  const packedRgb = expressionActive ? expressionColors : continuousCellColors;
+        : Object.keys(cellsDataState.cellAnnotationsCodes).length > 0
+          ? 'categorical'
+          : null;
+  const packedRgb = continuousCellColors;
   const codes = cellsDataState.cellAnnotationsCodes;
 
   useEffect(() => {
@@ -158,11 +153,6 @@ export const useUmapColors = (
       const { gene, values } = geneColoring;
       return (i: number) => `${gene}: ${formatContinuousValue(values[i])}`;
     }
-    if (expressionActive) {
-      const values = expressionOverride?.values;
-      const gene = expressionOverride?.gene ?? '';
-      return (i: number) => (values ? `${gene}: ${formatContinuousValue(values[i])}` : null);
-    }
     if (cellsDataState.annotationType === 'continuous') {
       const values = cellsDataState.continuousValues;
       const label = cellsDataState.cellAnnotationsSelection?.label ?? '';
@@ -174,15 +164,7 @@ export const useUmapColors = (
       const c = categoryOf ? categoryOf[i] : -1;
       return c >= 0 ? cats[c] : null;
     };
-  }, [
-    enabled,
-    holdColors,
-    geneColoring,
-    expressionActive,
-    expressionOverride,
-    cellsDataState,
-    coloring,
-  ]);
+  }, [enabled, holdColors, geneColoring, cellsDataState, coloring]);
 
   return { colors: coloring.colors, getTooltip };
 };

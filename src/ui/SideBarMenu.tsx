@@ -17,10 +17,81 @@ import { Icon } from '@iconify/react';
 import { APP_VERSION, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
 import type { ActiveSelectionType } from '../config/types';
 import { frostedPaper } from './frostedPanel';
-import { EASE_SPRING, badgeBump, enter, riseIn, slideInLeft, stagger } from './motion';
+import { EASE_SPRING, badgeBump, enter, popIn, riseIn, slideInLeft, stagger } from './motion';
 import { type UmapColorOption, useIsMobile, useUmapStacked } from '../components/UmapPane';
 
 const BUMP = { '& .MuiBadge-badge:not(.MuiBadge-invisible)': enter(badgeBump, { duration: 420 }) };
+
+// A hidden layer's controls stay on screen but out of the way: blurred, dimmed
+// and not interactive, with the notice below on top.
+const mutedSx = (muted: boolean) => ({
+  transition: 'filter 250ms ease, opacity 250ms ease',
+  ...(muted && {
+    filter: 'blur(3px) grayscale(0.6)',
+    opacity: 0.35,
+    pointerEvents: 'none',
+    userSelect: 'none',
+  }),
+});
+
+const SHOW_LAYER_ICON = 'material-symbols-light:layers-outline';
+
+function HiddenLayerNotice({ onUnhide }: { onUnhide: () => void }) {
+  return (
+    <Box
+      role="status"
+      sx={{
+        position: 'absolute',
+        inset: 0,
+        zIndex: 1,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        p: 3,
+        // The muted panel underneath blocks pointers, so clicks land here.
+        pointerEvents: 'none',
+      }}
+    >
+      <Box
+        sx={{
+          pointerEvents: 'auto',
+          textAlign: 'center',
+          px: 3,
+          py: 2.5,
+          borderRadius: 3,
+          bgcolor: 'background.paper',
+          border: 1,
+          borderColor: 'divider',
+          boxShadow: 6,
+          ...enter(popIn, { duration: 340 }),
+        }}
+      >
+        <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+          This layer is hidden
+        </Typography>
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 0.5,
+            mt: 0.5,
+          }}
+        >
+          Use
+          <Tooltip title="Show layer" arrow>
+            <IconButton size="small" onClick={onUnhide} aria-label="Show layer" color="primary">
+              <Icon icon={SHOW_LAYER_ICON} width={ICON_WIDTH} height={ICON_HEIGHT} />
+            </IconButton>
+          </Tooltip>
+          to unhide
+        </Typography>
+      </Box>
+    </Box>
+  );
+}
 
 const UMAP_COLOR_GROUPS = [
   {
@@ -596,7 +667,7 @@ export default function SideBarMenu({
                             icon={
                               dataVisibility[displaySection]
                                 ? 'material-symbols-light:layers-clear-outline-rounded'
-                                : 'material-symbols-light:layers-outline'
+                                : SHOW_LAYER_ICON
                             }
                             width={ICON_WIDTH}
                             height={ICON_HEIGHT}
@@ -623,220 +694,239 @@ export default function SideBarMenu({
               </Box>
 
               <Box
-                key={displaySection}
                 sx={{
+                  position: 'relative',
                   flex: 1,
-                  overflow: 'hidden',
+                  minHeight: 0,
                   display: 'flex',
                   flexDirection: 'column',
-                  p: 1,
-                  ...enter(riseIn, { duration: 380, delay: 40 }),
                 }}
               >
-                {displaySection === 'dataset-info' && (
-                  <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                    <Box sx={{ flexGrow: 1, overflowY: 'auto', px: 1 }}>{renderDatasetInfo()}</Box>
-                  </Box>
-                )}
+                <Box
+                  key={displaySection}
+                  inert={layerHidden}
+                  sx={{
+                    flex: 1,
+                    overflow: 'hidden',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    p: 1,
+                    ...enter(riseIn, { duration: 380, delay: 40 }),
+                    ...mutedSx(layerHidden),
+                  }}
+                >
+                  {displaySection === 'dataset-info' && (
+                    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+                      <Box sx={{ flexGrow: 1, overflowY: 'auto', px: 1 }}>
+                        {renderDatasetInfo()}
+                      </Box>
+                    </Box>
+                  )}
 
-                {displaySection === 'tissue' && renderTissueControls()}
+                  {displaySection === 'tissue' && renderTissueControls()}
 
-                {displaySection === 'cells' && (
-                  <Box
-                    sx={{
-                      overflowY: 'auto',
-                      flex: 1,
-                      minHeight: 0,
-                      display: 'flex',
-                      flexDirection: 'column',
-                    }}
-                  >
-                    {renderCellsControls()}
-                  </Box>
-                )}
-
-                {displaySection === 'transcripts' && (
-                  <Box sx={{ overflowY: 'auto' }}>{renderTranscriptControls()}</Box>
-                )}
-
-                {displaySection === 'lasso' && (
-                  <Box
-                    sx={{
-                      flex: 1,
-                      minHeight: 0,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      overflowY: 'auto',
-                      pb: 2,
-                    }}
-                  >
-                    {renderLassoControls()}
-                  </Box>
-                )}
-
-                {displaySection === 'umap' && (
-                  <>
+                  {displaySection === 'cells' && (
                     <Box
                       sx={{
-                        px: 1,
-                        pt: 2,
+                        overflowY: 'auto',
+                        flex: 1,
+                        minHeight: 0,
                         display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
+                        flexDirection: 'column',
                       }}
                     >
-                      <Typography variant="subtitle2">Add UMAP plot to view</Typography>
-                      <ToggleButtonGroup
-                        exclusive
-                        size="small"
-                        value={umapSide}
-                        onChange={(_, value) => setUmapSide(value)}
-                        aria-label="UMAP side"
-                      >
-                        <ToggleButton
-                          value="left"
-                          aria-label={umapStacked ? 'Add UMAP above' : 'Add UMAP on the left'}
-                        >
-                          <Icon
-                            icon={
-                              umapStacked
-                                ? 'material-symbols-light:add-row-above-outline-rounded'
-                                : 'material-symbols-light:add-column-left-outline'
-                            }
-                            width={ICON_WIDTH}
-                            height={ICON_HEIGHT}
-                          />
-                        </ToggleButton>
-                        <ToggleButton
-                          value="right"
-                          aria-label={umapStacked ? 'Add UMAP below' : 'Add UMAP on the right'}
-                        >
-                          <Icon
-                            icon={
-                              umapStacked
-                                ? 'material-symbols-light:add-row-below-outline-rounded'
-                                : 'material-symbols-light:add-column-right-outline'
-                            }
-                            width={ICON_WIDTH}
-                            height={ICON_HEIGHT}
-                          />
-                        </ToggleButton>
-                      </ToggleButtonGroup>
+                      {renderCellsControls()}
                     </Box>
-                    {umapSide && (
-                      <Box sx={{ px: 1, pt: 2 }}>
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{ display: 'block', lineHeight: 1.6, pb: 0.5 }}
+                  )}
+
+                  {displaySection === 'transcripts' && (
+                    <Box sx={{ overflowY: 'auto' }}>{renderTranscriptControls()}</Box>
+                  )}
+
+                  {displaySection === 'lasso' && (
+                    <Box
+                      sx={{
+                        flex: 1,
+                        minHeight: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        overflowY: 'auto',
+                        pb: 2,
+                      }}
+                    >
+                      {renderLassoControls()}
+                    </Box>
+                  )}
+
+                  {displaySection === 'umap' && (
+                    <>
+                      <Box
+                        sx={{
+                          px: 1,
+                          pt: 2,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                        }}
+                      >
+                        <Typography variant="subtitle2">Add UMAP plot to view</Typography>
+                        <ToggleButtonGroup
+                          exclusive
+                          size="small"
+                          value={umapSide}
+                          onChange={(_, value) => setUmapSide(value)}
+                          aria-label="UMAP side"
                         >
-                          Selections in the{' '}
-                          <Icon
-                            icon="material-symbols-light:scatter-plot-outline"
-                            width={ICON_WIDTH}
-                            height={ICON_HEIGHT}
-                            style={{ verticalAlign: 'middle' }}
-                          />{' '}
-                          Cells and{' '}
-                          <Icon
-                            icon="material-symbols-light:genetics"
-                            width={ICON_WIDTH}
-                            height={ICON_HEIGHT}
-                            style={{ verticalAlign: 'middle' }}
-                          />{' '}
-                          Transcripts menus will show up here and can be clicked to color the UMAP
-                          plot.
-                        </Typography>
-                        {umapColorOptions.length === 0 && (
-                          <Typography variant="caption" color="text.secondary">
-                            Nothing selected yet.
+                          <ToggleButton
+                            value="left"
+                            aria-label={umapStacked ? 'Add UMAP above' : 'Add UMAP on the left'}
+                          >
+                            <Icon
+                              icon={
+                                umapStacked
+                                  ? 'material-symbols-light:add-row-above-outline-rounded'
+                                  : 'material-symbols-light:add-column-left-outline'
+                              }
+                              width={ICON_WIDTH}
+                              height={ICON_HEIGHT}
+                            />
+                          </ToggleButton>
+                          <ToggleButton
+                            value="right"
+                            aria-label={umapStacked ? 'Add UMAP below' : 'Add UMAP on the right'}
+                          >
+                            <Icon
+                              icon={
+                                umapStacked
+                                  ? 'material-symbols-light:add-row-below-outline-rounded'
+                                  : 'material-symbols-light:add-column-right-outline'
+                              }
+                              width={ICON_WIDTH}
+                              height={ICON_HEIGHT}
+                            />
+                          </ToggleButton>
+                        </ToggleButtonGroup>
+                      </Box>
+                      {umapSide && (
+                        <Box sx={{ px: 1, pt: 2 }}>
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ display: 'block', lineHeight: 1.6, pb: 0.5 }}
+                          >
+                            Selections in the{' '}
+                            <Icon
+                              icon="material-symbols-light:scatter-plot-outline"
+                              width={ICON_WIDTH}
+                              height={ICON_HEIGHT}
+                              style={{ verticalAlign: 'middle' }}
+                            />{' '}
+                            Cells and{' '}
+                            <Icon
+                              icon="material-symbols-light:genetics"
+                              width={ICON_WIDTH}
+                              height={ICON_HEIGHT}
+                              style={{ verticalAlign: 'middle' }}
+                            />{' '}
+                            Transcripts menus will show up here and can be clicked to color the UMAP
+                            plot.
                           </Typography>
-                        )}
-                        {UMAP_COLOR_GROUPS.map(({ group, title, icon }) => {
-                          const options = umapColorOptions.filter((o) => o.group === group);
-                          if (options.length === 0) return null;
-                          return (
-                            <Box key={group} sx={{ pt: 1.5 }} role="group" aria-label={title}>
-                              <Box
-                                sx={{
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: 0.75,
-                                  px: 0.5,
-                                  pb: 0.5,
-                                  color: 'text.secondary',
-                                }}
-                              >
-                                <Icon icon={icon} width={ICON_WIDTH} height={ICON_HEIGHT} />
-                                <Typography
-                                  variant="overline"
-                                  sx={{ lineHeight: 1.5, letterSpacing: '0.08em' }}
-                                >
-                                  {title}
-                                </Typography>
-                                <Box sx={{ flex: 1, height: '1px', bgcolor: 'divider', ml: 0.5 }} />
-                              </Box>
-                              {options.map((o, i) => (
-                                <ButtonBase
-                                  key={o.key}
-                                  onClick={o.onSelect}
-                                  aria-pressed={o.active}
-                                  aria-label={`Color UMAP by ${o.label}`}
+                          {umapColorOptions.length === 0 && (
+                            <Typography variant="caption" color="text.secondary">
+                              Nothing selected yet.
+                            </Typography>
+                          )}
+                          {UMAP_COLOR_GROUPS.map(({ group, title, icon }) => {
+                            const options = umapColorOptions.filter((o) => o.group === group);
+                            if (options.length === 0) return null;
+                            return (
+                              <Box key={group} sx={{ pt: 1.5 }} role="group" aria-label={title}>
+                                <Box
                                   sx={{
-                                    width: '100%',
-                                    justifyContent: 'flex-start',
-                                    gap: 1.25,
-                                    px: 1,
-                                    py: 0.75,
-                                    borderRadius: 1.5,
-                                    typography: 'body2',
-                                    textAlign: 'left',
-                                    color: o.active ? 'text.primary' : 'text.secondary',
-                                    fontWeight: o.active ? 600 : 400,
-                                    backgroundColor: o.active ? 'action.selected' : 'transparent',
-                                    transition: `background-color 120ms, color 120ms, transform 180ms ${EASE_SPRING}`,
-                                    '&:active': { transform: 'scale(0.97)' },
-                                    ...enter(slideInLeft, { delay: stagger(i) }),
-                                    '&:hover': {
-                                      color: 'text.primary',
-                                      backgroundColor: o.active
-                                        ? 'action.selected'
-                                        : 'action.hover',
-                                    },
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 0.75,
+                                    px: 0.5,
+                                    pb: 0.5,
+                                    color: 'text.secondary',
                                   }}
                                 >
-                                  <Box
-                                    sx={{
-                                      flex: '0 0 auto',
-                                      width: 8,
-                                      height: 8,
-                                      borderRadius: '50%',
-                                      border: '1.5px solid',
-                                      borderColor: o.active ? 'primary.main' : 'text.disabled',
-                                      backgroundColor: o.active ? 'primary.main' : 'transparent',
-                                      transform: o.active ? 'scale(1.3)' : 'none',
-                                      transition: `transform 260ms ${EASE_SPRING}, background-color 150ms`,
-                                    }}
-                                  />
-                                  <Box
-                                    component="span"
-                                    sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+                                  <Icon icon={icon} width={ICON_WIDTH} height={ICON_HEIGHT} />
+                                  <Typography
+                                    variant="overline"
+                                    sx={{ lineHeight: 1.5, letterSpacing: '0.08em' }}
                                   >
-                                    {o.label}
-                                  </Box>
-                                </ButtonBase>
-                              ))}
-                            </Box>
-                          );
-                        })}
-                        {umapGeneMissing && (
-                          <Alert severity="info" sx={{ mt: 1 }}>
-                            No per-cell gene expression found for this data set.
-                          </Alert>
-                        )}
-                      </Box>
-                    )}
-                  </>
+                                    {title}
+                                  </Typography>
+                                  <Box
+                                    sx={{ flex: 1, height: '1px', bgcolor: 'divider', ml: 0.5 }}
+                                  />
+                                </Box>
+                                {options.map((o, i) => (
+                                  <ButtonBase
+                                    key={o.key}
+                                    onClick={o.onSelect}
+                                    aria-pressed={o.active}
+                                    aria-label={`Color UMAP by ${o.label}`}
+                                    sx={{
+                                      width: '100%',
+                                      justifyContent: 'flex-start',
+                                      gap: 1.25,
+                                      px: 1,
+                                      py: 0.75,
+                                      borderRadius: 1.5,
+                                      typography: 'body2',
+                                      textAlign: 'left',
+                                      color: o.active ? 'text.primary' : 'text.secondary',
+                                      fontWeight: o.active ? 600 : 400,
+                                      backgroundColor: o.active ? 'action.selected' : 'transparent',
+                                      transition: `background-color 120ms, color 120ms, transform 180ms ${EASE_SPRING}`,
+                                      '&:active': { transform: 'scale(0.97)' },
+                                      ...enter(slideInLeft, { delay: stagger(i) }),
+                                      '&:hover': {
+                                        color: 'text.primary',
+                                        backgroundColor: o.active
+                                          ? 'action.selected'
+                                          : 'action.hover',
+                                      },
+                                    }}
+                                  >
+                                    <Box
+                                      sx={{
+                                        flex: '0 0 auto',
+                                        width: 8,
+                                        height: 8,
+                                        borderRadius: '50%',
+                                        border: '1.5px solid',
+                                        borderColor: o.active ? 'primary.main' : 'text.disabled',
+                                        backgroundColor: o.active ? 'primary.main' : 'transparent',
+                                        transform: o.active ? 'scale(1.3)' : 'none',
+                                        transition: `transform 260ms ${EASE_SPRING}, background-color 150ms`,
+                                      }}
+                                    />
+                                    <Box
+                                      component="span"
+                                      sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+                                    >
+                                      {o.label}
+                                    </Box>
+                                  </ButtonBase>
+                                ))}
+                              </Box>
+                            );
+                          })}
+                          {umapGeneMissing && (
+                            <Alert severity="info" sx={{ mt: 1 }}>
+                              No per-cell gene expression found for this data set.
+                            </Alert>
+                          )}
+                        </Box>
+                      )}
+                    </>
+                  )}
+                </Box>
+                {layerHidden && displaySection && (
+                  <HiddenLayerNotice onUnhide={() => handleDataVisibility(displaySection, true)} />
                 )}
               </Box>
             </Box>
@@ -901,7 +991,14 @@ export default function SideBarMenu({
 
               <Box
                 key={displaySection}
-                sx={{ flex: 1, overflowY: 'auto', p: 1, ...enter(riseIn, { duration: 380 }) }}
+                inert={layerHidden}
+                sx={{
+                  flex: 1,
+                  overflowY: 'auto',
+                  p: 1,
+                  ...enter(riseIn, { duration: 380 }),
+                  ...mutedSx(layerHidden),
+                }}
               >
                 {displaySection === 'cells' && renderCellsSettings()}
 

@@ -24,6 +24,7 @@ import {
 } from './BlendedHeatmap';
 import { affineModelMatrix, useHlodTranscripts } from './hlodTranscripts';
 import { revealProps } from './revealLayers';
+import { FADE_IN } from './fadeInPoints';
 import { TranscriptsLayerMenu, TranscriptsLayerSettings } from '../ui/TranscriptsLayerMenu';
 import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
 
@@ -48,7 +49,10 @@ const LEGACY_POINT_MIN_PX = 1;
 // each level's positions array maps to one data object for as long as it lives.
 type HlodLayerData = {
   length: number;
-  attributes: { getPosition: { value: Float32Array; size: number } };
+  attributes: {
+    getPosition: { value: Float32Array; size: number };
+    getFadeBirth?: { value: Float32Array; size: number };
+  };
 };
 const hlodDataCache = new WeakMap<Float32Array, HlodLayerData>();
 // Same for the per-gene paths, whose accessors read positions by index.
@@ -61,12 +65,16 @@ const legacyLayerData = (positions: ArrayLike<number>, length: number) => {
   }
   return d;
 };
-const hlodLayerData = (positions: Float32Array): HlodLayerData => {
+const hlodLayerData = (positions: Float32Array, births: Float32Array | null): HlodLayerData => {
   let data = hlodDataCache.get(positions);
   if (!data) {
     data = {
       length: positions.length / 2,
-      attributes: { getPosition: { value: positions, size: 2 } },
+      attributes: {
+        getPosition: { value: positions, size: 2 },
+        // Built alongside the positions, so one cache entry covers both.
+        ...(births ? { getFadeBirth: { value: births, size: 1 } } : {}),
+      },
     };
     hlodDataCache.set(positions, data);
   }
@@ -980,13 +988,17 @@ export const useTranscriptsLayer = (
         const modelMatrix = hlodModelMatrix;
         return hlodTranscripts.levels
           .filter(({ gene }) => !isolatedTranscript || gene === isolatedTranscript)
-          .map(({ gene, level, positions, visible: shown }) => {
+          .map(({ gene, level, positions, visible: shown, births, shownAt, fadeUntil }) => {
             const color = transcriptColorOverrides[gene] || colorMap[gene] || [128, 128, 128];
             return new ScatterplotLayer({
               id: `transcripts-${gene}-L${level}`,
               ...revealProps({ group: `transcripts-${gene}` }),
-              data: hlodLayerData(positions),
+              data: hlodLayerData(positions, births),
               visible: visible && shown,
+              // Points streamed in on zoom/pan fade up instead of popping in.
+              extensions: [FADE_IN],
+              fadeShownAt: shownAt,
+              fadeUntil,
               opacity: pointOpacity,
               modelMatrix,
               getFillColor: color as [number, number, number],

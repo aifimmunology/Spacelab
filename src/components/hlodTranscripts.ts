@@ -17,6 +17,7 @@ import type { Box } from '../hlod/types';
 import type { HlodSource } from '../spatialdata/sidecars';
 import { invert } from '../spatialdata/transforms';
 import type { Affine2D } from '../utils/affine';
+import { FADE_S, fadeClock } from './fadeInPoints';
 
 const PARKED_GENES = 3;
 // Cached cells across every active and parked gene, split evenly between them.
@@ -29,6 +30,11 @@ export interface HlodLevel {
   level: number;
   positions: Float32Array; // [x, y, ...] in the points' units; see modelMatrix
   visible: boolean;
+  // Fade-in (see fadeInPoints.ts): when each point entered the buffer, when the
+  // level last turned visible, and when the last of its points finishes fading.
+  births: Float32Array | null;
+  shownAt: number;
+  fadeUntil: number;
 }
 
 // The view's bounding box in the points' units.
@@ -256,20 +262,44 @@ export const useHlodTranscripts = (
     [geneId, ask],
   );
 
+  // A deeper level hidden on zoom-out keeps its buffer, so zooming back in shows
+  // it whole: the time it turned visible fades it in. Keyed `gene:level`.
+  const shownRef = useRef(new Map<string, { visible: boolean; shownAt: number }>());
+
   // `version` is the change signal: the schedulers mutate in place.
   const levels = useMemo<HlodLevel[]>(() => {
     void version;
     const out: HlodLevel[] = [];
+    const now = fadeClock();
+    const shown = shownRef.current;
+    const seen = new Set<string>();
     for (const { label } of selection) {
       const s = active.current.get(label);
       if (!s) continue;
       for (let d = 0; d <= s.index.Dmax; d++) {
         const positions = s.levelData(d);
-        if (positions.length) {
-          out.push({ gene: label, level: d, positions, visible: d <= s.currentDepth });
-        }
+        if (!positions.length) continue;
+        const visible = d <= s.currentDepth;
+        const key = `${label}:${d}`;
+        seen.add(key);
+        const prev = shown.get(key);
+        // First sight is covered by the points' own entry times (or, for level 0,
+        // the gene's sweep-in); only a hidden -> visible flip fades the level.
+        const shownAt = prev && !prev.visible && visible ? now : (prev?.shownAt ?? 0);
+        shown.set(key, { visible, shownAt });
+        const fade = s.levelFade(d);
+        out.push({
+          gene: label,
+          level: d,
+          positions,
+          visible,
+          births: fade?.births ?? null,
+          shownAt,
+          fadeUntil: Math.max(fade?.until ?? 0, shownAt) + FADE_S,
+        });
       }
     }
+    for (const key of shown.keys()) if (!seen.has(key)) shown.delete(key);
     return out;
   }, [selection, version]);
 

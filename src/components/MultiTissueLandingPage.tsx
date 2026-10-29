@@ -252,6 +252,10 @@ const visuallyHidden = {
   border: 0,
 } as const;
 
+// A step behind the cards in each mode (white in light, ~#1e1e1e in dark), with a
+// slight cool cast so the neutral cards read as raised surfaces on it.
+const PAGE_BACKGROUND = { light: '#e9edf2', dark: '#0d0f13' } as const;
+
 // Read once at import, like App's SHARE_BASE. Keeping page size out of state
 // makes it immutable at runtime, which removes a whole class of stale-page bugs.
 const PAGE_SIZE = resolveTissuePageSize();
@@ -821,7 +825,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         // pager sat behind the address bar. App.tsx:481 already does this for the
         // viewer. Identical to vh on desktop.
         height: `calc(100dvh - ${HEADER_HEIGHT}px)`,
-        backgroundColor: mode === 'dark' ? theme.palette.background.default : '#f2f2f2',
+        backgroundColor: PAGE_BACKGROUND[mode],
         color: theme.palette.text.primary,
         overflow: 'hidden',
         ...enter(riseIn, { duration: 500, easing: EASE_OUT }),

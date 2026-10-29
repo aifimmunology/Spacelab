@@ -47,6 +47,17 @@ export interface LevelChange {
 interface CachedCell {
   data: Float32Array;
   lastUsed: number;
+  // When the cell last entered its level's buffer (clock() seconds), for fading
+  // its points in; kept while it stays in the buffer.
+  enteredAt: number;
+}
+
+interface Composed {
+  key: string;
+  cells: Set<number>;
+  data: Float32Array;
+  births: Float32Array; // per point: its cell's enteredAt
+  until: number; // the latest enteredAt in the buffer
 }
 
 interface Inflight {
@@ -56,6 +67,8 @@ interface Inflight {
 }
 
 const EMPTY = new Float32Array(0);
+
+const defaultClock = () => performance.now() / 1000;
 
 const center = (b: Box): [number, number] => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
 
@@ -71,7 +84,7 @@ export class GeneScheduler {
   private inflightCells = new Map<number, Set<number>>();
   private queue: { d: number; range: RowRange }[] = [];
   private wanted = new Map<number, number[]>();
-  private composed = new Map<number, { key: string; data: Float32Array }>();
+  private composed = new Map<number, Composed>();
   private clock = 0;
   private disposed = false;
   private started: Promise<void> | null = null;
@@ -82,6 +95,8 @@ export class GeneScheduler {
     private extent: Extent,
     opts: Partial<SchedulerOptions>,
     private onChange: (change: LevelChange) => void,
+    // Timestamps for the per-point fade-in; injectable for tests.
+    private clockSeconds: () => number = defaultClock,
   ) {
     this.opts = { ...DEFAULT_SCHEDULER_OPTIONS, ...opts };
   }
@@ -134,6 +149,13 @@ export class GeneScheduler {
   levelData(d: number): Float32Array {
     if (d === 0) return this.level0 ?? EMPTY;
     return this.composed.get(d)?.data ?? EMPTY;
+  }
+
+  // When each point of levelData(d) entered the buffer, and the latest of those;
+  // null for level 0, which loads once with the gene and is swept in instead.
+  levelFade(d: number): { births: Float32Array; until: number } | null {
+    const c = d === 0 ? undefined : this.composed.get(d);
+    return c ? { births: c.births, until: c.until } : null;
   }
 
   // Rows in the buffers of the visible levels.
@@ -206,17 +228,25 @@ export class GeneScheduler {
     const cached = this.loaded.get(d);
     const cells = (this.wanted.get(d) ?? []).filter((c) => cached?.has(c));
     const key = cells.join(',');
-    if (this.composed.get(d)?.key === key) return false;
+    const prev = this.composed.get(d);
+    if (prev?.key === key) return false;
+    const now = this.clockSeconds();
     let n = 0;
     for (const c of cells) n += (cached as Map<number, CachedCell>).get(c)!.data.length;
     const data = new Float32Array(n);
+    const births = new Float32Array(n / 2);
+    let until = 0;
     let o = 0;
     for (const c of cells) {
-      const cell = (cached as Map<number, CachedCell>).get(c)!.data;
-      data.set(cell, o);
-      o += cell.length;
+      const cell = (cached as Map<number, CachedCell>).get(c)!;
+      // New to the buffer (just landed, or panned back over): fade it in.
+      if (!prev?.cells.has(c)) cell.enteredAt = now;
+      data.set(cell.data, o);
+      births.fill(cell.enteredAt, o / 2, (o + cell.data.length) / 2);
+      until = Math.max(until, cell.enteredAt);
+      o += cell.data.length;
     }
-    this.composed.set(d, { key, data });
+    this.composed.set(d, { key, cells: new Set(cells), data, births, until });
     return true;
   }
 
@@ -265,7 +295,7 @@ export class GeneScheduler {
       const data = buf.slice(2 * (s - range.start), 2 * (e - range.start));
       const prev = cached.get(c);
       if (prev) this.bytes -= prev.data.byteLength;
-      cached.set(c, { data, lastUsed: this.clock });
+      cached.set(c, { data, lastUsed: this.clock, enteredAt: prev?.enteredAt ?? 0 });
       this.bytes += data.byteLength;
     }
     const changed = new Set<number>();

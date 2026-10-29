@@ -30,7 +30,6 @@ import ContinuousColorBar from '../components/ContinuousColorBar';
 import ProportionBarRow from '../components/ProportionBarRow';
 import ValueHistogram from '../components/ValueHistogram';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
-import AnimatedNumber from './AnimatedNumber';
 import { enter, slideInLeft, stagger } from './motion';
 
 // Setter shape returned by useCellsLayer's per-dataset state hook.
@@ -346,12 +345,10 @@ export function CellsLayerMenu({
                 sx={{ fontWeight: 'bold', minWidth: 0, ml: 'auto', textAlign: 'right' }}
               >
                 Total cell polygons:{' '}
-                <AnimatedNumber
-                  value={sumCellCountsOfVisibleGroups(
-                    cellsDataState.cellAnnotationsCodes,
-                    layerVisibility,
-                  )}
-                />
+                {sumCellCountsOfVisibleGroups(
+                  cellsDataState.cellAnnotationsCodes,
+                  layerVisibility,
+                ).toLocaleString()}
               </Typography>
             </Box>
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Box, useTheme } from '@mui/material';
 
 import CustomLoadingCircle from './Loading';
+import { EASE_OUT, enter, zoomIn } from './motion';
 
 // Messages cycled slowly while loading, in the rough order things resolve.
 const LOADING_MESSAGES = [
@@ -37,6 +38,7 @@ export default function TissueLoadingScreen({ heightOffset = 0 }: { heightOffset
         width: '100%',
         height: `calc(100vh - ${heightOffset}px)`,
         backgroundColor: theme.palette.background.default,
+        ...enter(zoomIn, { duration: 400, easing: EASE_OUT }),
       }}
     >
       <CustomLoadingCircle size={28} text={LOADING_MESSAGES[messageIndex]} />

@@ -1,6 +1,8 @@
 import type React from 'react';
 import { Box, Tooltip, Typography } from '@mui/material';
 
+import { EASE_OUT, enter, growX } from '../ui/motion';
+
 interface ProportionBarRowProps {
   label: string;
   // Text after the label, e.g. "(1,234) (12.3%)".
@@ -11,6 +13,8 @@ interface ProportionBarRowProps {
   // A hidden / inactive row: the bar and text fade.
   dimmed?: boolean;
   tooltip?: string;
+  // Delay (ms) of the bar's grow-in, for cascading a list of rows.
+  enterDelay?: number;
 }
 
 // One legend row's bar: a faint full-width track, a colored bar growing from the
@@ -23,6 +27,7 @@ const ProportionBarRow: React.FC<ProportionBarRowProps> = ({
   color,
   dimmed = false,
   tooltip,
+  enterDelay = 0,
 }) => {
   const [r, g, b] = color;
   const fill = `rgba(${r}, ${g}, ${b}, ${dimmed ? 0.2 : 0.6})`;
@@ -41,16 +46,18 @@ const ProportionBarRow: React.FC<ProportionBarRowProps> = ({
     >
       {/* full-width transparent grey track */}
       <Box sx={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(128,128,128,0.15)' }} />
-      {/* proportion bar growing from the left */}
+      {/* proportion bar growing from the left; scaled rather than sized so
+          count changes glide on the compositor */}
       <Box
         sx={{
           position: 'absolute',
-          left: 0,
-          top: 0,
-          bottom: 0,
-          width: `${widthPct}%`,
-          border: `2px solid ${fill}`,
+          inset: 0,
+          transformOrigin: 'left',
+          // Floor ≈ the 4px stub the old 2px border drew for tiny categories.
+          transform: `scaleX(${Math.min(1, Math.max(0.012, widthPct / 100))})`,
           backgroundColor: fill,
+          transition: `transform 500ms ${EASE_OUT}, background-color 200ms`,
+          ...enter(growX, { duration: 600, delay: enterDelay, easing: EASE_OUT }),
         }}
       />
 
@@ -61,6 +68,7 @@ const ProportionBarRow: React.FC<ProportionBarRowProps> = ({
           position: 'relative',
           width: '100%',
           opacity: dimmed ? 0.5 : 1,
+          transition: 'opacity 200ms',
           textAlign: 'right',
           whiteSpace: 'nowrap',
           overflow: 'hidden',

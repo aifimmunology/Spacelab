@@ -23,6 +23,7 @@ import {
   getTranscriptCounts,
 } from './BlendedHeatmap';
 import { affineModelMatrix, useHlodTranscripts } from './hlodTranscripts';
+import { revealProps } from './revealLayers';
 import { TranscriptsLayerMenu, TranscriptsLayerSettings } from '../ui/TranscriptsLayerMenu';
 import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
 
@@ -983,6 +984,7 @@ export const useTranscriptsLayer = (
             const color = transcriptColorOverrides[gene] || colorMap[gene] || [128, 128, 128];
             return new ScatterplotLayer({
               id: `transcripts-${gene}-L${level}`,
+              ...revealProps({ group: `transcripts-${gene}` }),
               data: hlodLayerData(positions),
               visible: visible && shown,
               opacity: pointOpacity,

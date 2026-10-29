@@ -24,11 +24,20 @@ import { keyframes } from '@mui/system';
 import { HEADER_HEIGHT, ICON_WIDTH, ICON_HEIGHT, ALLEN_COLORS } from '../config/constants';
 import InfoDrawer from './Drawer';
 import ShareLinkDialog from './ShareLinkDialog';
+import { EASE_SPRING, enter, popIn, spinIn } from './motion';
 
 // Dark mode keeps what MUI used to paint here (black plus its 9% white elevation
 // overlay = rgb(23, 23, 23)). Light mode is a step lighter: white text and icons
 // still sit at ~14:1 against it, so nothing on the header needs to change colour.
 const HEADER_BACKGROUND = { dark: '#171717', light: '#2a2a2a' } as const;
+
+// The dropdown caret on the header's menu buttons flips up while its menu is open.
+const caretSx = (open: boolean) => ({
+  '& .MuiButton-endIcon': {
+    transition: `transform 260ms ${EASE_SPRING}`,
+    transform: open ? 'rotate(180deg)' : 'none',
+  },
+});
 
 interface HeaderBarProps {
   theme: any;
@@ -260,6 +269,7 @@ export default function HeaderBar({
                 color: 'white',
                 minWidth: { xs: 'auto', sm: 64 },
                 '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
+                ...enter(popIn),
               }}
             >
               <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
@@ -291,6 +301,8 @@ export default function HeaderBar({
                   color: 'white',
                   minWidth: { xs: 'auto', sm: 64 },
                   '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
+                  ...caretSx(shareOpen),
+                  ...enter(popIn, { delay: 50 }),
                 }}
               >
                 <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
@@ -339,6 +351,10 @@ export default function HeaderBar({
                   color: 'white',
                   minWidth: { xs: 'auto', sm: 64 },
                   '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
+                  // The bookmark and download popovers hang off this button after
+                  // its menu closes, so the caret stays up while either is open.
+                  ...caretSx(saveOpen || !!bookmarkAnchor || !!downloadAnchor),
+                  ...enter(popIn, { delay: 75 }),
                 }}
               >
                 <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
@@ -456,7 +472,7 @@ export default function HeaderBar({
               <IconButton
                 onClick={onResetViewport}
                 aria-label="Reset view to full tissue"
-                sx={{ color: 'white' }}
+                sx={{ color: 'white', ...enter(popIn, { delay: 100 }) }}
               >
                 <Icon icon="material-symbols-light:zoom-out-rounded" height={ICON_HEIGHT} />
               </IconButton>
@@ -466,7 +482,11 @@ export default function HeaderBar({
           {/* Hide UI (clean view) */}
           {isTissueSelected && onHideUI && (
             <Tooltip title="Hide interface" arrow>
-              <IconButton onClick={onHideUI} aria-label="Hide interface" sx={{ color: 'white' }}>
+              <IconButton
+                onClick={onHideUI}
+                aria-label="Hide interface"
+                sx={{ color: 'white', ...enter(popIn, { delay: 150 }) }}
+              >
                 <Icon icon="material-symbols-light:fullscreen-rounded" height={ICON_HEIGHT} />
               </IconButton>
             </Tooltip>
@@ -493,14 +513,20 @@ export default function HeaderBar({
             aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             sx={{ color: 'white' }}
           >
-            <Icon
-              icon={
-                mode === 'dark'
-                  ? 'material-symbols-light:light-mode-outline'
-                  : 'material-symbols-light:dark-mode-outline'
-              }
-              height={ICON_HEIGHT}
-            />
+            <Box
+              component="span"
+              key={mode}
+              sx={{ display: 'flex', ...enter(spinIn, { duration: 450 }) }}
+            >
+              <Icon
+                icon={
+                  mode === 'dark'
+                    ? 'material-symbols-light:light-mode-outline'
+                    : 'material-symbols-light:dark-mode-outline'
+                }
+                height={ICON_HEIGHT}
+              />
+            </Box>
           </IconButton>
 
           {/* Help Button */}

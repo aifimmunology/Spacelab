@@ -17,7 +17,10 @@ import { Icon } from '@iconify/react';
 import { APP_VERSION, HEADER_HEIGHT, ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
 import type { ActiveSelectionType } from '../config/types';
 import { frostedPaper } from './frostedPanel';
+import { EASE_SPRING, badgeBump, enter, riseIn, slideInLeft, stagger } from './motion';
 import { type UmapColorOption, useIsMobile, useUmapStacked } from '../components/UmapPane';
+
+const BUMP = { '& .MuiBadge-badge:not(.MuiBadge-invisible)': enter(badgeBump, { duration: 420 }) };
 
 const UMAP_COLOR_GROUPS = [
   {
@@ -110,6 +113,19 @@ export default function SideBarMenu({
   React.useEffect(() => {
     if (!umapAvailable && activeSection === 'umap') setActiveSection(null);
   }, [umapAvailable, activeSection, setActiveSection]);
+  const railRef = React.useRef<HTMLDivElement>(null);
+  const [indicator, setIndicator] = React.useState({ top: 0, height: 48, shown: false });
+  React.useLayoutEffect(() => {
+    const btn = activeSection
+      ? railRef.current?.querySelector<HTMLElement>(`[data-section="${activeSection}"]`)
+      : null;
+    // Closing keeps the last position so the bar shrinks in place.
+    setIndicator((prev) =>
+      btn
+        ? { top: btn.offsetTop, height: btn.offsetHeight, shown: true }
+        : { ...prev, shown: false },
+    );
+  }, [activeSection]);
   const [displaySection, setDisplaySection] = React.useState<ActiveSelectionType>(activeSection);
   React.useEffect(() => {
     if (activeSection) setDisplaySection(activeSection);
@@ -136,6 +152,7 @@ export default function SideBarMenu({
     <>
       {/* ICON RAIL */}
       <Box
+        ref={railRef}
         sx={{
           position: 'absolute',
           top: 0,
@@ -153,6 +170,25 @@ export default function SideBarMenu({
           gap: 0,
         }}
       >
+        {/* One indicator that glides between sections instead of each button
+            drawing its own border. */}
+        <Box
+          aria-hidden
+          sx={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: 3,
+            height: indicator.height,
+            zIndex: 1,
+            pointerEvents: 'none',
+            bgcolor: 'primary.main',
+            borderRadius: '0 3px 3px 0',
+            boxShadow: `0 0 8px ${theme.palette.primary.main}`,
+            transform: `translateY(${indicator.top}px) scaleY(${indicator.shown ? 1 : 0})`,
+            transition: `transform 420ms ${EASE_SPRING}`,
+          }}
+        />
         <Tooltip title="Data info" placement="right" arrow>
           <IconButton
             onClick={() =>
@@ -160,12 +196,13 @@ export default function SideBarMenu({
             }
             aria-label="Data info"
             aria-pressed={activeSection === 'dataset-info'}
+            data-section="dataset-info"
             sx={{
               width: HEADER_HEIGHT,
               height: 48,
               borderRadius: 0,
               color: theme.palette.text.primary,
-              borderLeft: `3px solid ${activeSection === 'dataset-info' ? theme.palette.primary.main : 'transparent'}`,
+              borderLeft: '3px solid transparent',
               backgroundColor:
                 activeSection === 'dataset-info' ? theme.palette.action.selected : 'transparent',
               '&:hover': {
@@ -196,12 +233,13 @@ export default function SideBarMenu({
             onClick={() => setActiveSection(activeSection === 'tissue' ? null : 'tissue')}
             aria-label="Tissue image layer"
             aria-pressed={activeSection === 'tissue'}
+            data-section="tissue"
             sx={{
               width: HEADER_HEIGHT,
               height: 48,
               borderRadius: 0,
               color: theme.palette.text.primary,
-              borderLeft: `3px solid ${activeSection === 'tissue' ? theme.palette.primary.main : 'transparent'}`,
+              borderLeft: '3px solid transparent',
               backgroundColor:
                 activeSection === 'tissue' ? theme.palette.action.selected : 'transparent',
               '&:hover': {
@@ -209,7 +247,12 @@ export default function SideBarMenu({
               },
             }}
           >
-            <Badge badgeContent={tissueBadgeContent} color="primary">
+            <Badge
+              key={tissueBadgeContent}
+              badgeContent={tissueBadgeContent}
+              color="primary"
+              sx={BUMP}
+            >
               <Icon
                 icon="material-symbols-light:image-outline"
                 width={ICON_WIDTH}
@@ -235,12 +278,13 @@ export default function SideBarMenu({
               onClick={() => setActiveSection(activeSection === 'cells' ? null : 'cells')}
               aria-label="Cells layer"
               aria-pressed={activeSection === 'cells'}
+              data-section="cells"
               sx={{
                 width: HEADER_HEIGHT,
                 height: 48,
                 borderRadius: 0,
                 color: theme.palette.text.primary,
-                borderLeft: `3px solid ${activeSection === 'cells' ? theme.palette.primary.main : 'transparent'}`,
+                borderLeft: '3px solid transparent',
                 backgroundColor:
                   activeSection === 'cells' ? theme.palette.action.selected : 'transparent',
                 '&.Mui-disabled': {
@@ -251,7 +295,12 @@ export default function SideBarMenu({
                 },
               }}
             >
-              <Badge badgeContent={cellsAvailable ? cellsBadgeContent : 0} color="primary">
+              <Badge
+                key={cellsBadgeContent}
+                badgeContent={cellsAvailable ? cellsBadgeContent : 0}
+                color="primary"
+                sx={BUMP}
+              >
                 <Icon
                   icon="material-symbols-light:scatter-plot-outline"
                   width={ICON_WIDTH}
@@ -280,12 +329,13 @@ export default function SideBarMenu({
               }
               aria-label="Transcripts layer"
               aria-pressed={activeSection === 'transcripts'}
+              data-section="transcripts"
               sx={{
                 width: HEADER_HEIGHT,
                 height: 48,
                 borderRadius: 0,
                 color: theme.palette.text.primary,
-                borderLeft: `3px solid ${activeSection === 'transcripts' ? theme.palette.primary.main : 'transparent'}`,
+                borderLeft: '3px solid transparent',
                 backgroundColor:
                   activeSection === 'transcripts' ? theme.palette.action.selected : 'transparent',
                 '&.Mui-disabled': {
@@ -297,8 +347,10 @@ export default function SideBarMenu({
               }}
             >
               <Badge
+                key={transcriptSelectionCount}
                 badgeContent={transcriptsAvailable ? transcriptSelectionCount : 0}
                 color="primary"
+                sx={BUMP}
               >
                 <Icon
                   icon="material-symbols-light:genetics"
@@ -322,12 +374,13 @@ export default function SideBarMenu({
               onClick={() => setActiveSection(activeSection === 'umap' ? null : 'umap')}
               aria-label="UMAP plot"
               aria-pressed={activeSection === 'umap'}
+              data-section="umap"
               sx={{
                 width: HEADER_HEIGHT,
                 height: 48,
                 borderRadius: 0,
                 color: theme.palette.text.primary,
-                borderLeft: `3px solid ${activeSection === 'umap' ? theme.palette.primary.main : 'transparent'}`,
+                borderLeft: '3px solid transparent',
                 backgroundColor:
                   activeSection === 'umap' ? theme.palette.action.selected : 'transparent',
                 '&.Mui-disabled': {
@@ -377,12 +430,13 @@ export default function SideBarMenu({
               onClick={() => setActiveSection(activeSection === 'lasso' ? null : 'lasso')}
               aria-label="Lasso select"
               aria-pressed={activeSection === 'lasso'}
+              data-section="lasso"
               sx={{
                 width: HEADER_HEIGHT,
                 height: 48,
                 borderRadius: 0,
                 color: theme.palette.text.primary,
-                borderLeft: `3px solid ${activeSection === 'lasso' ? theme.palette.primary.main : 'transparent'}`,
+                borderLeft: '3px solid transparent',
                 backgroundColor:
                   activeSection === 'lasso' ? theme.palette.action.selected : 'transparent',
                 '&.Mui-disabled': {
@@ -470,7 +524,11 @@ export default function SideBarMenu({
                 }}
               >
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                  <Typography variant="h6">
+                  <Typography
+                    variant="h6"
+                    key={displaySection}
+                    sx={enter(slideInLeft, { duration: 360 })}
+                  >
                     {displaySection === 'dataset-info' && 'Data info'}
                     {displaySection === 'tissue' && 'Tissue Image Layer'}
                     {displaySection === 'cells' && 'Cells Layer'}
@@ -565,12 +623,14 @@ export default function SideBarMenu({
               </Box>
 
               <Box
+                key={displaySection}
                 sx={{
                   flex: 1,
                   overflow: 'hidden',
                   display: 'flex',
                   flexDirection: 'column',
                   p: 1,
+                  ...enter(riseIn, { duration: 380, delay: 40 }),
                 }}
               >
                 {displaySection === 'dataset-info' && (
@@ -716,7 +776,7 @@ export default function SideBarMenu({
                                 </Typography>
                                 <Box sx={{ flex: 1, height: '1px', bgcolor: 'divider', ml: 0.5 }} />
                               </Box>
-                              {options.map((o) => (
+                              {options.map((o, i) => (
                                 <ButtonBase
                                   key={o.key}
                                   onClick={o.onSelect}
@@ -734,7 +794,9 @@ export default function SideBarMenu({
                                     color: o.active ? 'text.primary' : 'text.secondary',
                                     fontWeight: o.active ? 600 : 400,
                                     backgroundColor: o.active ? 'action.selected' : 'transparent',
-                                    transition: 'background-color 120ms, color 120ms',
+                                    transition: `background-color 120ms, color 120ms, transform 180ms ${EASE_SPRING}`,
+                                    '&:active': { transform: 'scale(0.97)' },
+                                    ...enter(slideInLeft, { delay: stagger(i) }),
                                     '&:hover': {
                                       color: 'text.primary',
                                       backgroundColor: o.active
@@ -752,6 +814,8 @@ export default function SideBarMenu({
                                       border: '1.5px solid',
                                       borderColor: o.active ? 'primary.main' : 'text.disabled',
                                       backgroundColor: o.active ? 'primary.main' : 'transparent',
+                                      transform: o.active ? 'scale(1.3)' : 'none',
+                                      transition: `transform 260ms ${EASE_SPRING}, background-color 150ms`,
                                     }}
                                   />
                                   <Box
@@ -785,7 +849,7 @@ export default function SideBarMenu({
           <Collapse
             orientation="horizontal"
             in={settingsVisible}
-            timeout={{ enter: 10, exit: 180 }}
+            timeout={{ enter: 260, exit: 180 }}
             unmountOnExit
             sx={{
               height: '100%',
@@ -835,7 +899,10 @@ export default function SideBarMenu({
                 </Tooltip>
               </Box>
 
-              <Box sx={{ flex: 1, overflowY: 'auto', p: 1 }}>
+              <Box
+                key={displaySection}
+                sx={{ flex: 1, overflowY: 'auto', p: 1, ...enter(riseIn, { duration: 380 }) }}
+              >
                 {displaySection === 'cells' && renderCellsSettings()}
 
                 {displaySection === 'transcripts' && renderTranscriptSettings()}

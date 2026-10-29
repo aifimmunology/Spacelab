@@ -47,6 +47,7 @@ import {
   toMetadataValues,
   formatCellCount,
 } from '../utils/tissueFilter';
+import { EASE_OUT, enter, popIn, riseIn, slideInRight, stagger } from '../ui/motion';
 
 interface TissueThumbnailProps {
   uuid: string;
@@ -63,6 +64,7 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({
   // data/prep_spatialdata.py writes images/thumbnail.png), so a failed load gets
   // a labeled tile, not a broken-image icon.
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const path = dataSourceType === 'spatialData' ? SPATIALDATA_THUMBNAIL_PATH : 'thumbnail.png';
   const storeDir = dataSourceType === 'spatialData' ? `${uuid}.zarr` : `${uuid}-spatial-viz.zarr`;
   const src = `${rootUrl}/${storeDir}/${path}`;
@@ -94,7 +96,15 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({
           loading="lazy"
           decoding="async"
           onError={() => setFailed(true)}
-          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }}
+          onLoad={() => setLoaded(true)}
+          style={{
+            maxWidth: '100%',
+            maxHeight: '100%',
+            objectFit: 'contain',
+            display: 'block',
+            opacity: loaded ? 1 : 0,
+            transition: `opacity 400ms ease, transform 400ms ${EASE_OUT}`,
+          }}
         />
       )}
     </Box>
@@ -247,6 +257,8 @@ const visuallyHidden = {
 const PAGE_SIZE = resolveTissuePageSize();
 
 interface TissueCardProps {
+  // Position on the page, for the entrance cascade.
+  index: number;
   uuid: string;
   tissue: TissueEntry;
   rootUrl: string;
@@ -257,7 +269,7 @@ interface TissueCardProps {
 // page holds up to PAGE_SIZE of these. `tissue` is the manifest object by
 // reference, `rootUrl` a string and `onSelect` App's setSelectedDatasetUUID, so the
 // shallow compare actually bails out — don't add a prop built inline in the parent.
-const TissueCard = memo<TissueCardProps>(({ uuid, tissue, rootUrl, onSelect }) => (
+const TissueCard = memo<TissueCardProps>(({ index, uuid, tissue, rootUrl, onSelect }) => (
   <Card
     sx={{
       width: { xs: '100%', sm: 320 },
@@ -265,6 +277,9 @@ const TissueCard = memo<TissueCardProps>(({ uuid, tissue, rootUrl, onSelect }) =
       display: 'flex',
       flexDirection: 'column',
       boxShadow: 3,
+      ...enter(riseIn, { duration: 480, delay: stagger(index, 45, 12) }),
+      '&:hover': { transform: 'translateY(-4px)', boxShadow: 8 },
+      '&:hover img': { transform: 'scale(1.06)' },
     }}
   >
     <TissueThumbnail uuid={uuid} rootUrl={rootUrl} dataSourceType={tissue.dataSourceType} />
@@ -585,7 +600,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                   {metaKey}
                 </Typography>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                  {metaValues.map((val) => {
+                  {metaValues.map((val, i) => {
                     const isActive = activeFilters[metaKey] === val;
                     return (
                       <Chip
@@ -595,6 +610,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                         onClick={() => toggleFilter(metaKey, val)}
                         color={isActive ? color : 'default'}
                         variant={isActive ? 'filled' : 'outlined'}
+                        sx={enter(popIn, { delay: 80 * index + stagger(i, 20, 10) })}
                       />
                     );
                   })}
@@ -718,8 +734,16 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
       </Box>
 
       <Stack spacing={2}>
-        {visibleSavedViews.map((view) => (
-          <Card key={view.id} sx={{ boxShadow: 3 }}>
+        {visibleSavedViews.map((view, i) => (
+          <Card
+            key={view.id}
+            sx={{
+              boxShadow: 3,
+              overflow: 'hidden',
+              ...enter(slideInRight, { duration: 420, delay: stagger(i, 50, 8) }),
+              '&:hover': { transform: 'translateY(-3px)', boxShadow: 8 },
+            }}
+          >
             {view.thumbnail ? (
               <Box
                 component="img"
@@ -800,6 +824,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         backgroundColor: mode === 'dark' ? theme.palette.background.default : '#f2f2f2',
         color: theme.palette.text.primary,
         overflow: 'hidden',
+        ...enter(riseIn, { duration: 500, easing: EASE_OUT }),
       }}
     >
       {/* FILTERS PANEL — Drawer on a phone, inline Collapse from sm up */}
@@ -999,6 +1024,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 p: 4,
                 borderColor: 'divider',
                 borderRadius: 2,
+                ...enter(popIn, { duration: 420 }),
               }}
             >
               {/* Only when there's an existing connection to go back to — the
@@ -1146,7 +1172,10 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               <CircularProgress />
             </Box>
           ) : emptyKind !== 'none' ? (
-            <Stack spacing={1.5} sx={{ alignItems: 'center', mt: 8, textAlign: 'center', px: 2 }}>
+            <Stack
+              spacing={1.5}
+              sx={{ alignItems: 'center', mt: 8, textAlign: 'center', px: 2, ...enter(riseIn) }}
+            >
               <Icon icon="material-symbols-light:search-off" width={48} height={48} />
               <Typography variant="h6">{emptyCopy.primary}</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 460 }}>
@@ -1175,9 +1204,10 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             </Stack>
           ) : (
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
-              {visible.map((row) => (
+              {visible.map((row, i) => (
                 <TissueCard
                   key={row.uuid}
+                  index={i}
                   uuid={row.uuid}
                   tissue={row.entry}
                   rootUrl={rootUrl}

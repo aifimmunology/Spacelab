@@ -6,6 +6,7 @@ import {
   VIRIDIS_STOPS,
   formatContinuousValue,
 } from '../utils/functions';
+import { EASE_OUT, enter, growY } from '../ui/motion';
 
 interface ValueHistogramProps {
   values: Float32Array;
@@ -62,6 +63,9 @@ const ValueHistogram: React.FC<ValueHistogramProps> = ({
                 height: `${(c / maxCount) * 100}%`,
                 minHeight: c > 0 ? '1px' : 0,
                 backgroundColor: `rgb(${r}, ${g}, ${b})`,
+                transformOrigin: 'bottom',
+                transition: `height 450ms ${EASE_OUT}`,
+                ...enter(growY, { duration: 500, delay: Math.min(i, 40) * 10 }),
               }}
             />
           </Tooltip>

@@ -16,6 +16,7 @@ import type { Channel } from '../config/types';
 import { MAX_ACTIVE_CHANNELS } from '../config/constants';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 import { buildChannelOptions } from '../utils/channelGroups';
+import { enter, slideInLeft, stagger } from './motion';
 
 // Setter shape returned by useImageLayer's per-dataset state hook.
 type SetState<T> = (action: T | ((prev: T) => T)) => void;
@@ -160,7 +161,7 @@ export default function ImageLayerMenu({
 
       {/* Displayed markers */}
       <Box>
-        {activeList.map((channel: Channel) => {
+        {activeList.map((channel: Channel, i: number) => {
           const isVisible = channelVisibility[channel.channel_number] ?? true;
           const contrastRange = channelContrast[channel.channel_number] ?? [
             channel.contrast.defaultLower,
@@ -171,7 +172,10 @@ export default function ImageLayerMenu({
           const isIsolated = isolatedChannel === channel.channel_number;
 
           return (
-            <Box key={channel.channel_number} sx={{ mb: 2 }}>
+            <Box
+              key={channel.channel_number}
+              sx={{ mb: 2, ...enter(slideInLeft, { delay: stagger(i, 40) }) }}
+            >
               <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
                 <Tooltip title="Marker visibility">
                   <Checkbox

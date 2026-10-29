@@ -58,6 +58,7 @@ import {
   polygonResolutionLevels,
 } from '../utils/functions';
 import { getPolygonTooltip } from '../utils/tooltips';
+import { revealProps } from './revealLayers';
 import { CellsLayerMenu, CellsLayerSettings } from '../ui/CellsLayerMenu';
 import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
 
@@ -1498,6 +1499,7 @@ export const useCellsLayer = (
         return [
           new SolidPolygonLayer({
             id: 'cells-expression',
+            ...revealProps({ signature: colors }),
             data: polygonData(baseBinaryPolygonData['0']),
             visible: cellsLayerVisible,
             getLineColor: getExpressionColor,
@@ -1522,6 +1524,7 @@ export const useCellsLayer = (
       return [
         new PathLayer({
           id: 'cells-expression-outline',
+          ...revealProps({ signature: colors }),
           data: pathData(baseBinaryPolygonData['0']),
           _pathType: 'open',
           visible: cellsLayerVisible,
@@ -1577,6 +1580,7 @@ export const useCellsLayer = (
         layers.push(
           new SolidPolygonLayer({
             id: 'cells-continuous',
+            ...revealProps({ signature: colors }),
             data: polygonData(binaryPolygonData['0']),
             visible: cellsLayerVisible,
             getLineColor: getContinuousColor,
@@ -1601,6 +1605,7 @@ export const useCellsLayer = (
         layers.push(
           new PathLayer({
             id: 'cells-continuous-outline',
+            ...revealProps({ signature: colors }),
             data: pathData(binaryPolygonData['0']),
             _pathType: 'open',
             visible: cellsLayerVisible,
@@ -1637,6 +1642,7 @@ export const useCellsLayer = (
         layers.push(
           new SolidPolygonLayer({
             id: annotationValue,
+            ...revealProps({ signature: cellsDataState.cellAnnotationsSelection?.value }),
             data: polygonData(binaryPolygonData[dataKey]),
             visible: cellsLayerVisible,
             getLineColor: fillColor,
@@ -1657,6 +1663,7 @@ export const useCellsLayer = (
         layers.push(
           new PathLayer({
             id: `${annotationValue}-outline`,
+            ...revealProps({ signature: cellsDataState.cellAnnotationsSelection?.value }),
             data: pathData(binaryPolygonData[dataKey]),
             _pathType: 'open',
             visible: cellsLayerVisible,

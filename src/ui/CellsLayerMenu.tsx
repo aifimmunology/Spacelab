@@ -30,6 +30,8 @@ import ContinuousColorBar from '../components/ContinuousColorBar';
 import ProportionBarRow from '../components/ProportionBarRow';
 import ValueHistogram from '../components/ValueHistogram';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
+import AnimatedNumber from './AnimatedNumber';
+import { enter, slideInLeft, stagger } from './motion';
 
 // Setter shape returned by useCellsLayer's per-dataset state hook.
 type SetState<T> = (action: T | ((prev: T) => T)) => void;
@@ -344,10 +346,12 @@ export function CellsLayerMenu({
                 sx={{ fontWeight: 'bold', minWidth: 0, ml: 'auto', textAlign: 'right' }}
               >
                 Total cell polygons:{' '}
-                {sumCellCountsOfVisibleGroups(
-                  cellsDataState.cellAnnotationsCodes,
-                  layerVisibility,
-                ).toLocaleString()}
+                <AnimatedNumber
+                  value={sumCellCountsOfVisibleGroups(
+                    cellsDataState.cellAnnotationsCodes,
+                    layerVisibility,
+                  )}
+                />
               </Typography>
             </Box>
 
@@ -380,7 +384,7 @@ export function CellsLayerMenu({
                   0,
                 );
 
-                const renderLegendItem = (celltype: string, idx: number) => {
+                const renderLegendItem = (celltype: string, idx: number, order = 0) => {
                   const color = cellColorOverrides[celltype] ||
                     cellAnnotationsColorMap[celltype] || [128, 128, 128];
                   const positions = cellsDataState.cellAnnotationsCodes[idx];
@@ -397,6 +401,7 @@ export function CellsLayerMenu({
                         mb: 0.25,
                         display: 'flex',
                         alignItems: 'center',
+                        ...enter(slideInLeft, { delay: stagger(order) }),
                       }}
                     >
                       {/* controls — kept to the left of the bar */}
@@ -426,6 +431,7 @@ export function CellsLayerMenu({
                         color={color}
                         dimmed={!isVisible}
                         tooltip={`${celltype} (${count.toLocaleString()} | ${pct.toFixed(1)}%)`}
+                        enterDelay={stagger(order) + 60}
                       />
                     </Box>
                   );
@@ -438,7 +444,7 @@ export function CellsLayerMenu({
                   return cellsDataState.cellAnnotationsCats
                     .map((celltype: string, idx: number) => ({ celltype, idx }))
                     .sort((a, b) => countForIdx(b.idx) - countForIdx(a.idx))
-                    .map(({ celltype, idx }) => renderLegendItem(celltype, idx));
+                    .map(({ celltype, idx }, order) => renderLegendItem(celltype, idx, order));
                 }
 
                 const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
@@ -525,7 +531,9 @@ export function CellsLayerMenu({
                         groupedItems[parentKey]
                           .slice()
                           .sort((a, b) => countForIdx(b.idx) - countForIdx(a.idx))
-                          .map(({ celltype, idx }) => renderLegendItem(celltype, idx))}
+                          .map(({ celltype, idx }, order) =>
+                            renderLegendItem(celltype, idx, order),
+                          )}
                     </Box>
                   ));
               })()}

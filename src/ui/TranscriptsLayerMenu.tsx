@@ -26,6 +26,7 @@ import type { TranscriptsDropdownSelectionType, TranscriptsData } from '../confi
 import CustomLoadingCircle from './Loading';
 import ContinuousColorBar from '../components/ContinuousColorBar';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
+import { enter, slideInLeft, stagger } from './motion';
 
 // Type to narrow past the first GENE_OPTION_LIMIT matches.
 const GENE_OPTION_LIMIT = 200;
@@ -723,7 +724,7 @@ export function TranscriptsLayerMenu({
           )}
 
           <Box sx={{ mb: 2 }}>
-            {selection.map((selected) => {
+            {selection.map((selected, i) => {
               const name = selected.label;
               const info = transcriptsData?.[name];
 
@@ -777,6 +778,8 @@ export function TranscriptsLayerMenu({
                     borderRadius: '4px',
                     backgroundColor:
                       isFocused && isSingleGeneMode ? 'rgba(144, 202, 249, 0.1)' : 'transparent',
+                    transition: 'background-color 150ms',
+                    ...enter(slideInLeft, { delay: stagger(i, 24, 6) }),
                     '&:hover': {
                       backgroundColor:
                         isPairDisabled || isScoresMode ? 'transparent' : 'action.hover',
@@ -794,6 +797,7 @@ export function TranscriptsLayerMenu({
                           ? '2px solid #90caf9'
                           : '2px solid transparent',
                       borderRadius: '12px',
+                      transition: 'border-color 200ms',
                       pl: '2px', // slight padding to balance the border
                     }}
                   >

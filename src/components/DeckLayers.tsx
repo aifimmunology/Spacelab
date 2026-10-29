@@ -11,6 +11,7 @@ import SizeLegend from '../ui/SizeLegend';
 import { type Opaque, opaque } from '../utils/opaque';
 import type { UmapStatus } from './umapData';
 import UmapPane, { tissueFrame, useUmapStacked, type UmapSide } from './UmapPane';
+import { useRevealLayers } from './revealLayers';
 
 const EMPTY_UMAP = { coordinates: opaque(null), status: 'idle' as UmapStatus };
 
@@ -70,14 +71,11 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
   umap = EMPTY_UMAP,
   umapPointSize,
 }) => {
-  const layers = useMemo(
-    () => [
-      ...toLayerArray(cellsLayers),
-      ...toLayerArray(transcriptLayers),
-      ...toLayerArray(overlayLayers),
-    ],
-    [cellsLayers, transcriptLayers, overlayLayers],
+  const dataLayers = useMemo(
+    () => [...toLayerArray(cellsLayers), ...toLayerArray(transcriptLayers)],
+    [cellsLayers, transcriptLayers],
   );
+  const layers = [...useRevealLayers(dataLayers), ...toLayerArray(overlayLayers)];
 
   const tissueRef = useRef<HTMLDivElement>(null);
   const { setViewSize } = image;

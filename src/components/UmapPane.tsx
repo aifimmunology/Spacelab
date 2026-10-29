@@ -27,9 +27,9 @@ export interface UmapColorOption {
 
 export type UmapSide = 'left' | 'right';
 
-// The UMAP recolors often (every color-by click, every lasso), so its sweep is
-// a quicker, softer ripple: points barely dim and the ring only faintly glows.
-const UMAP_REVEAL = { duration: 550, dim: 0.6, glow: 0.15 };
+// The UMAP recolors often (every color-by click, every lasso), so its recolor
+// pop-in is quicker and softer: points barely fade and barely shrink.
+const UMAP_REVEAL = { duration: 500, recolorAlpha: 0.7, recolorScale: 0.9 };
 
 export const UMAP_PANE_WIDTH = '40vw';
 export const UMAP_PANE_HEIGHT = '40vh';

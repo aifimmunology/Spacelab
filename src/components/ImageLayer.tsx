@@ -16,11 +16,13 @@ import {
   MAX_ACTIVE_CHANNELS,
   DEFAULT_ACTIVE_CHANNELS,
   IMAGE_TILE_CACHE_BYTES,
+  CHANNEL_DEFAULT_COLORS,
 } from '../config/constants';
 import ImageLayerMenu from '../ui/ImageLayerMenu';
 import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
 import { describeDataLoadError } from '../utils/dataLoadError';
+import { colorsForAddedChannels } from '../utils/channelColors';
 
 const DTYPE_BYTES: Record<string, number> = {
   Uint8: 1,
@@ -580,6 +582,30 @@ export const useImageLayer = (
         if (toAdd.length === 0 || prev.length + toAdd.length > MAX_ACTIVE_CHANNELS) return prev;
         return [...prev, ...toAdd];
       });
+      // Each added marker gets a color no displayed marker has (see utils/channelColors).
+      const toAdd = channelNumbers.filter((n) => !activeChannels.includes(n));
+      if (toAdd.length > 0 && activeChannels.length + toAdd.length <= MAX_ACTIVE_CHANNELS) {
+        const defaults = new Map<number, [number, number, number]>(
+          (omeTiffConfig?.channels ?? []).map((ch: Channel) => [
+            ch.channel_number,
+            ch.color as [number, number, number],
+          ]),
+        );
+        const displayed = activeChannels.flatMap((n) => {
+          const c = channelColorOverrides[n] ?? defaults.get(n);
+          return c ? [c] : [];
+        });
+        const assigned = colorsForAddedChannels(
+          toAdd,
+          displayed,
+          defaults,
+          channelColorOverrides,
+          CHANNEL_DEFAULT_COLORS,
+        );
+        if (Object.keys(assigned).length > 0) {
+          setChannelColorOverrides((prev) => ({ ...prev, ...assigned }));
+        }
+      }
       if (isolatedChannel !== null) {
         // A marker is isolated: the newly added ones stay hidden for now, but are
         // recorded as visible in the restore snapshot so they appear once isolation
@@ -600,7 +626,16 @@ export const useImageLayer = (
         }));
       }
     },
-    [setActiveChannels, setChannelVisibility, isolatedChannel, setPreIsolationVisibility],
+    [
+      setActiveChannels,
+      setChannelVisibility,
+      isolatedChannel,
+      setPreIsolationVisibility,
+      activeChannels,
+      omeTiffConfig,
+      channelColorOverrides,
+      setChannelColorOverrides,
+    ],
   );
 
   const removeChannel = useCallback(
@@ -660,6 +695,7 @@ export const useImageLayer = (
   const renderControls = () => (
     <ImageLayerMenu
       channels={omeTiffConfig?.channels ?? []}
+      imageLevels={loader?.data ?? null}
       activeChannels={activeChannels}
       channelVisibility={channelVisibility}
       setChannelVisibility={setChannelVisibility}

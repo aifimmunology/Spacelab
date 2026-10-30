@@ -326,6 +326,22 @@ describe('cells slice guard', () => {
     ).toEqual({ annotation: 'a', hidden: ['x'] });
   });
 
+  it('keeps the secondary annotation, and drops a malformed one', () => {
+    expect(parseCellsSlice({ annotation: 'a', hidden: [], secondary: 'b' })).toEqual({
+      annotation: 'a',
+      hidden: [],
+      secondary: 'b',
+    });
+    expect(parseCellsSlice({ annotation: 'a', hidden: [], secondary: 7 })).toEqual({
+      annotation: 'a',
+      hidden: [],
+    });
+    expect(parseCellsSlice({ annotation: 'a', hidden: [], secondary: '' })).toEqual({
+      annotation: 'a',
+      hidden: [],
+    });
+  });
+
   it('keeps the selected alternative segmentation path', () => {
     expect(
       parseCellsSlice({ annotation: null, hidden: [], segmentation: 'baysor-cell-polygons' }),

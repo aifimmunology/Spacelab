@@ -22,6 +22,12 @@ import {
 } from '@mui/material';
 import { Icon as IconifyIcon } from '@iconify/react';
 
+import {
+  annotationFieldSx,
+  annotationPopupSlotProps,
+  dropdownInputSlotProps,
+} from './dropdownStyle';
+
 import type { TranscriptsDropdownSelectionType, TranscriptsData } from '../config/types';
 import CustomLoadingCircle from './Loading';
 import ContinuousColorBar from '../components/ContinuousColorBar';
@@ -495,6 +501,7 @@ export function TranscriptsLayerMenu({
                 label="Genes"
                 variant="outlined"
                 disabled={namesLoading}
+                slotProps={dropdownInputSlotProps(params, 'material-symbols-light:genetics')}
                 placeholder="Select or paste genes"
                 // Paste a delimited list to add every gene that matches the panel
                 // at once. Handles commas / semicolons / whitespace / newlines as
@@ -542,6 +549,8 @@ export function TranscriptsLayerMenu({
             disabled={namesLoading}
             fullWidth
             size="small"
+            sx={annotationFieldSx}
+            slotProps={annotationPopupSlotProps}
           />
         </FormControl>
 

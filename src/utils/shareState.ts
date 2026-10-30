@@ -413,6 +413,7 @@ export type PolygonResolution = 'auto' | 'low' | 'medium' | 'high';
 
 export interface CellsShareValue {
   annotation: string | null; // the cell-annotation dropdown value
+  secondary?: string; // the secondary-annotation column; absent = none selected
   hidden: string[]; // category NAMES whose layer is toggled off
   opacity?: number; // polygon opacity slider
   renderAs?: CellsRenderAs; // "view cells as": solid fill vs. outline
@@ -445,6 +446,8 @@ export function parseCellsSlice(value: unknown): CellsShareValue | null {
   if (lineWidth !== undefined) out.lineWidth = lineWidth;
   const colors = asColorMap(value.colors);
   if (colors) out.colors = colors;
+  if (typeof value.secondary === 'string' && value.secondary.length > 0)
+    out.secondary = value.secondary;
   if (typeof value.segmentation === 'string' && value.segmentation.length > 0)
     out.segmentation = value.segmentation;
   return out;

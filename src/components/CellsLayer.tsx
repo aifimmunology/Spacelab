@@ -1062,6 +1062,23 @@ export const useCellsLayer = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parsedCellsShare, cellAnnotationDropdownOptions]);
 
+  // The shared secondary annotation, once the column list is known. Independent of the
+  // primary: it is counted when the primary lands, and shown only if that is categorical.
+  const secondaryTriggeredRef = useRef(false);
+  useEffect(() => {
+    const secondary = parsedCellsShare?.secondary;
+    if (!secondary || secondaryTriggeredRef.current) return;
+    if (cellAnnotationDropdownOptions.length === 0) return; // wait for options to load
+    secondaryTriggeredRef.current = true;
+    if (!cellAnnotationDropdownOptions.some((o) => o.value === secondary)) {
+      setShareDropped((prev) => (prev.includes(secondary) ? prev : [...prev, secondary]));
+      return;
+    }
+    handleSecondaryAnnotationChange(secondary);
+    // handleSecondaryAnnotationChange is recreated each render; the once-flag guards it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parsedCellsShare, cellAnnotationDropdownOptions]);
+
   useEffect(() => {
     if (!parsedCellsShare || hiddenAppliedRef.current) return;
     const annotation = parsedCellsShare.annotation;
@@ -1182,6 +1199,7 @@ export const useCellsLayer = (
   const serializeCellsShare = useCallback(
     () => ({
       annotation: cellsDataState.cellAnnotationsSelection?.value ?? null,
+      ...(secondaryState.selection ? { secondary: secondaryState.selection.value } : {}),
       hidden: cellsDataState.cellAnnotationsCats.filter((_, i) => layerVisibility[i] === false),
       opacity: polygonOpacity,
       lineWidth: polygonLineWidth,
@@ -1196,6 +1214,7 @@ export const useCellsLayer = (
     }),
     [
       cellsDataState.cellAnnotationsSelection,
+      secondaryState.selection,
       cellsDataState.cellAnnotationsCats,
       layerVisibility,
       polygonOpacity,

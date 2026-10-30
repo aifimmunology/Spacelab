@@ -13,9 +13,7 @@ import {
   ToggleButton,
   MenuItem,
   Tooltip,
-  InputAdornment,
 } from '@mui/material';
-import { alpha, type Theme } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 
 import type {
@@ -34,6 +32,11 @@ import ProportionBarRow from '../components/ProportionBarRow';
 import ValueHistogram from '../components/ValueHistogram';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 import { enter, slideInLeft, stagger } from './motion';
+import {
+  annotationFieldSx,
+  annotationPopupSlotProps,
+  dropdownInputSlotProps,
+} from './dropdownStyle';
 
 // Setter shape returned by useCellsLayer's per-dataset state hook.
 type SetState<T> = (action: T | ((prev: T) => T)) => void;
@@ -127,69 +130,6 @@ interface CellsLayerMenuProps {
   segmentationAlert: { severity: 'error' | 'warning'; message: string } | null;
   secondaryAnnotation: SecondaryAnnotationProps;
 }
-
-// Shared look of the two annotation dropdowns: a softly tinted, rounded field with a
-// focus ring, and a rounded popup with pill-shaped options.
-const annotationFieldSx = (theme: Theme) => {
-  const ink = theme.palette.text.primary;
-  const accent = theme.palette.primary.main;
-  const ease = 'background-color 150ms, border-color 150ms, box-shadow 150ms';
-  return {
-    '& .MuiOutlinedInput-root': {
-      borderRadius: '10px',
-      backgroundColor: alpha(ink, 0.04),
-      transition: ease,
-      '& fieldset': { borderColor: alpha(ink, 0.12), transition: ease },
-      '&:hover': { backgroundColor: alpha(ink, 0.07) },
-      '&:hover fieldset': { borderColor: alpha(ink, 0.28) },
-      '&.Mui-focused': {
-        backgroundColor: 'transparent',
-        boxShadow: `0 0 0 3px ${alpha(accent, 0.18)}`,
-      },
-      '&.Mui-focused fieldset': { borderColor: accent, borderWidth: 1 },
-    },
-  };
-};
-
-const annotationPopupSlotProps = {
-  paper: {
-    sx: (theme: Theme) => ({
-      mt: 0.5,
-      borderRadius: '12px',
-      backgroundImage: 'none',
-      border: `1px solid ${alpha(theme.palette.text.primary, 0.08)}`,
-      boxShadow: `0 8px 24px ${alpha('#000', 0.18)}`,
-    }),
-  },
-  listbox: {
-    sx: (theme: Theme) => ({
-      p: 0.5,
-      '& .MuiAutocomplete-option': {
-        minHeight: 36,
-        borderRadius: '8px',
-        fontSize: '0.875rem',
-        '&.Mui-focused': { backgroundColor: alpha(theme.palette.text.primary, 0.06) },
-        '&[aria-selected="true"]': {
-          backgroundColor: alpha(theme.palette.primary.main, 0.14),
-          fontWeight: 600,
-        },
-        '&[aria-selected="true"].Mui-focused': {
-          backgroundColor: alpha(theme.palette.primary.main, 0.2),
-        },
-      },
-    }),
-  },
-};
-
-// The field's leading icon. The label stays raised so it never sits on top of it.
-const leadingIcon = (icon: string, existing?: React.ReactNode) => (
-  <>
-    <InputAdornment position="start" sx={{ mr: 0.75, color: 'text.secondary' }}>
-      <Icon icon={icon} width={20} height={20} />
-    </InputAdornment>
-    {existing}
-  </>
-);
 
 // Secondary categories listed under a group before "Show more".
 const BREAKDOWN_ROWS_SHOWN = 5;
@@ -306,26 +246,14 @@ export function CellsLayerMenu({
                 label="Cell annotations"
                 variant="outlined"
                 placeholder="Select annotations"
-                slotProps={{
-                  // Ensure we spread any top-level slotProps Autocomplete might be passing
-                  ...(params as any).slotProps,
-                  inputLabel: { ...(params as any).slotProps?.inputLabel, shrink: true },
-                  input: {
-                    ...inputBindings,
-                    startAdornment: leadingIcon(
-                      'material-symbols-light:palette-outline',
-                      inputBindings?.startAdornment,
-                    ),
-                    endAdornment: (
-                      <React.Fragment>
-                        {isLoadingAnnotations ? (
-                          <CircularProgress color="inherit" size={20} />
-                        ) : null}
-                        {inputBindings?.endAdornment}
-                      </React.Fragment>
-                    ),
-                  },
-                }}
+                slotProps={dropdownInputSlotProps(
+                  params,
+                  'material-symbols-light:palette-outline',
+                  <React.Fragment>
+                    {isLoadingAnnotations ? <CircularProgress color="inherit" size={20} /> : null}
+                    {inputBindings?.endAdornment}
+                  </React.Fragment>,
+                )}
               />
             );
           }}
@@ -352,29 +280,18 @@ export function CellsLayerMenu({
                 onChange={(_event, newValue) =>
                   secondaryAnnotation.onChange(newValue?.value ?? null)
                 }
-                renderInput={(params) => {
-                  const inputBindings =
-                    (params as any).slotProps?.input ?? (params as any).InputProps;
-                  return (
-                    <TextField
-                      {...params}
-                      label="Secondary annotation"
-                      variant="outlined"
-                      placeholder="Fraction within each group"
-                      slotProps={{
-                        ...(params as any).slotProps,
-                        inputLabel: { ...(params as any).slotProps?.inputLabel, shrink: true },
-                        input: {
-                          ...inputBindings,
-                          startAdornment: leadingIcon(
-                            'material-symbols-light:stacked-bar-chart',
-                            inputBindings?.startAdornment,
-                          ),
-                        },
-                      }}
-                    />
-                  );
-                }}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label="Secondary annotation"
+                    variant="outlined"
+                    placeholder="Fraction within each group"
+                    slotProps={dropdownInputSlotProps(
+                      params,
+                      'material-symbols-light:stacked-bar-chart',
+                    )}
+                  />
+                )}
                 fullWidth
                 size="small"
                 sx={annotationFieldSx}
@@ -509,7 +426,16 @@ export function CellsLayerMenu({
                 >
                   {cellsDataState.cellAnnotationsSelection?.label}
                 </Typography>
-                <Typography variant="body2" sx={{ fontWeight: 'inherit', flexShrink: 0 }}>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    flexShrink: 0,
+                    fontSize: '0.75rem',
+                    fontWeight: 'normal',
+                    color: 'text.secondary',
+                    alignSelf: 'center',
+                  }}
+                >
                   (
                   {sumCellCountsOfVisibleGroups(
                     cellsDataState.cellAnnotationsCodes,

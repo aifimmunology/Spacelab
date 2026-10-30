@@ -19,6 +19,11 @@ import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 import ChannelHistogram from '../components/ChannelHistogram';
 import { buildChannelOptions } from '../utils/channelGroups';
 import { enter, slideInLeft, stagger } from './motion';
+import {
+  annotationFieldSx,
+  annotationPopupSlotProps,
+  dropdownInputSlotProps,
+} from './dropdownStyle';
 
 // Setter shape returned by useImageLayer's per-dataset state hook.
 type SetState<T> = (action: T | ((prev: T) => T)) => void;
@@ -299,6 +304,7 @@ export default function ImageLayerMenu({
             label="Markers"
             value={atMax ? 'Maximum markers reached' : 'All available markers are displayed'}
             slotProps={{ inputLabel: { shrink: true } }}
+            sx={annotationFieldSx}
           />
         ) : (
           <Autocomplete
@@ -312,6 +318,8 @@ export default function ImageLayerMenu({
             onChange={(_, newValue) => {
               if (newValue) addChannels(newValue.missing);
             }}
+            sx={annotationFieldSx}
+            slotProps={annotationPopupSlotProps}
             getOptionDisabled={(option) => option.missing.length > freeSlots}
             isOptionEqualToValue={(option, val) => option.label === val.label}
             renderOption={({ key, ...optionProps }, option) => {
@@ -338,6 +346,7 @@ export default function ImageLayerMenu({
                 label="Add marker"
                 variant="outlined"
                 placeholder={atMax ? 'Maximum markers reached' : 'Select a marker to add…'}
+                slotProps={dropdownInputSlotProps(params, 'material-symbols-light:blur-on')}
               />
             )}
           />

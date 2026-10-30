@@ -810,9 +810,9 @@ const App: React.FC = () => {
   const [largeTilesDismissed, setLargeTilesDismissed] = useState<Set<string>>(new Set());
   const largeTileSize =
     selectedDatasetUUID &&
-    image.imageTileSize &&
-    image.imageTileSize > LARGE_IMAGE_TILE_PX &&
-    !largeTilesDismissed.has(selectedDatasetUUID)
+      image.imageTileSize &&
+      image.imageTileSize > LARGE_IMAGE_TILE_PX &&
+      !largeTilesDismissed.has(selectedDatasetUUID)
       ? image.imageTileSize
       : null;
   const dismissLargeTiles = () => {
@@ -968,7 +968,7 @@ const App: React.FC = () => {
           anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
         >
           <Alert severity="success" variant="filled" onClose={() => setSavedToastOpen(false)}>
-            View saved — You can view your saved views from the tissue select page.
+            View saved! You can view your saved views from the gallery page.
           </Alert>
         </Snackbar>
 

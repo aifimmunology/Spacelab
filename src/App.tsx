@@ -477,13 +477,25 @@ const App: React.FC = () => {
     return value.replace(/\s+v?\d.*$/i, '').trim() || value;
   }, [tissueManifestEntry]);
 
-  // Free-form label/value rows for the selected tissue, from the manifest.
-  // Shown in the Data info tab between Platform and Gene Panel Info.
-  const sampleInfo = useMemo(
-    () =>
-      Array.isArray(tissueManifestEntry?.sampleInfo) ? tissueManifestEntry!.sampleInfo : undefined,
-    [tissueManifestEntry],
-  );
+  // Label/value rows for the selected tissue, from the manifest. Shown in the Data info
+  // tab between Platform and Gene Panel Info. Without a `sampleInfo` the tissue's heading
+  // and its filterableMetadata stand in (platform is left out: it has its own section).
+  const sampleInfo = useMemo(() => {
+    const entry = tissueManifestEntry;
+    if (!entry) return undefined;
+    if (Array.isArray(entry.sampleInfo) && entry.sampleInfo.length > 0) return entry.sampleInfo;
+    const rows: { label: string; value: string }[] = [];
+    const heading = entry.majorLabel || entry.tissueID;
+    if (heading) rows.push({ label: 'Tissue', value: heading });
+    for (const [key, val] of Object.entries(entry.filterableMetadata ?? {})) {
+      if (key === 'platform') continue;
+      const value = Array.isArray(val) ? val.join(', ') : val;
+      if (!value) continue;
+      const label = key.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      rows.push({ label, value });
+    }
+    return rows.length > 0 ? rows : undefined;
+  }, [tissueManifestEntry]);
 
   const [dataVisibility, setDataVisibility] = usePerDatasetState<Record<string, boolean>>(
     selectedDatasetUUID,

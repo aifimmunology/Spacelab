@@ -242,8 +242,9 @@ export const allenTranscriptsSource = (rootUrl: string, uuid: string): ZarrGroup
 // at 1M), so it is held back until the tissue image is up and the app is
 // interactive, then streamed in behind it. Callers must treat "not loaded yet"
 // as a normal state, not a loading gate. `source` is the allen cells/ group or a
-// SpatialData shapes.zarr: uns/polygon_vertices plus a polygon_offset attr. An
-// alternative segmentation group keeps its vertices at `polygon_vertices`.
+// SpatialData shapes.zarr: a polygon_offset attr plus the vertex array at
+// `verticesPath` — uns/polygon_vertices for allen, polygon_vertices for shapes.zarr
+// and for an alternative segmentation group.
 export const usePolygonData = (
   source: ZarrGroupSource | null,
   uuid: string | null,

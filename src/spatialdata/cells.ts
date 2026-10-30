@@ -11,7 +11,7 @@ import { keyValue, openParquet, pandasIndexColumn, rowCount } from './parquet';
 import {
   type ParquetFile,
   type SpatialDataStore,
-  fetchJson,
+  fetchGroupAttrs,
   nodeAttrs,
   pickElement,
   resolveParquetFiles,
@@ -96,7 +96,7 @@ export const chooseJoin = (
   return nObs === nShapes ? { mode: 'order' } : { mode: 'none' };
 };
 
-// The layout data/prep_spatialdata.py recorded in shapes.zarr's attrs, used as
+// The layout data/prep_spatialdata.py recorded in shapes.zarr's zarr.json, used as
 // is when it still describes this store: then shapes.parquet is never read,
 // which matters on hosts whose CORS policy blocks the footer probe. Anything
 // missing or stale (table renamed, row count changed) falls back to the parquet.
@@ -106,8 +106,9 @@ const layoutFromSidecar = async (
   shapesName: string,
   requestedTable: string | null,
 ): Promise<CellsLayout | null> => {
-  const attrs = await fetchJson(`${store.url}/shapes/${shapesName}/shapes.zarr/.zattrs`);
-  const join = attrs?.join as CellJoin | undefined;
+  const attrs = await fetchGroupAttrs(`${store.url}/shapes/${shapesName}/shapes.zarr`);
+  if (!attrs) return null;
+  const join = attrs.join as CellJoin | undefined;
   if (!join || typeof attrs.number_cells !== 'number' || typeof attrs.n_shapes !== 'number') {
     return null; // absent, or written before prep recorded the layout
   }

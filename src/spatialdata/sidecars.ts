@@ -1,6 +1,6 @@
 // Prep-time sidecars written by data/prep_spatialdata.py next to a store's own
 // files, in the allen format's layouts so the allen readers can serve them:
-//   shapes/<shapes>/shapes.zarr   like cells/       (uns/polygon_vertices)
+//   shapes/<shapes>/shapes.zarr   zarr v3: polygon_vertices + polygon_offset attr
 //   points/<points>/points.zarr   a Hilbert LOD store (src/hlod), or, from older
 //                                 prep runs, like transcripts/ (positions, q_scores, density)
 //   images/thumbnail.png          the landing-page card
@@ -12,7 +12,7 @@ import type { SpatialDataElementNames, ZarrGroupSource } from '../config/types';
 import { HLOD_TRANSCRIPTS_ENABLED } from '../config/constants';
 import { probeHlodStore } from '../hlod/store';
 import { resolveCellsLayout } from './cells';
-import { elementToWorld, pickElement, type SpatialDataStore } from './store';
+import { elementToWorld, fetchGroupAttrs, pickElement, type SpatialDataStore } from './store';
 
 export const SPATIALDATA_THUMBNAIL_PATH = 'images/thumbnail.png';
 
@@ -45,7 +45,7 @@ const resolveCells = async (
   if (!layout) return null;
   const path = `shapes/${layout.shapesName}`;
   const url = `${store.url}/${path}/shapes.zarr`;
-  const attrs = await zattrs(url);
+  const attrs = await fetchGroupAttrs(url);
   if (!attrs) return null;
   // The sidecar is in cell (table) order; if the table changed since prep, or
   // the manifest picks another table, its rows no longer line up.

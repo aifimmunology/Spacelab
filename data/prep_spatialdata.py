@@ -12,7 +12,7 @@ format uses, and leaves every SpatialData file untouched:
 
   images/<image>/                checked: must be a multiscale pyramid viv tiles
   images/thumbnail.png           landing-page card preview
-  shapes/<shapes>/shapes.zarr    uns/polygon_vertices + polygon_offset, as cells/uns
+  shapes/<shapes>/shapes.zarr    polygon_vertices + polygon_offset attr (zarr v3 group)
   points/<points>/points.zarr    Hilbert LOD store (spacelab.hlod), streamed by viewport
   tables/<table>/X               checked: must be dense or CSC (reported, never rewritten)
   ../tissue-set-manifest.json    default entry for this store, added if its key is absent
@@ -26,8 +26,8 @@ SpatialData transform. Cells are written in the order the app indexes them
 (table order when the table joins the shapes; see src/spatialdata/cells.ts).
 
 Standalone (not part of prep_xenium_data.py) because SpatialData writes zarr v3
-and the prep environment pins zarr<3. shapes.zarr is zarr v2, like the standard
-format; points.zarr is zarr v3 with sharding.
+and the prep environment pins zarr<3. shapes.zarr and points.zarr are zarr v3; points.zarr
+uses sharding.
 """
 
 import argparse
@@ -37,13 +37,13 @@ import os
 import shutil
 import sys
 
-import numcodecs
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import shapely
 import zarr
 from PIL import Image
+from zarr.codecs import BloscCodec
 
 
 class PrepError(Exception):
@@ -57,34 +57,12 @@ def _ome(attrs) -> dict:
     return attrs.get("ome", attrs)
 
 
-def _write_v2_array(group, name, data, chunks=None, compressor=None, attrs=None):
-    arr = group.create_array(
-        name,
-        shape=data.shape,
-        dtype=data.dtype,
-        chunks=chunks or (data.shape if data.ndim else ()),
-        compressors=compressor,
-        fill_value=0,
-    )
-    if data.size:
-        arr[...] = data
-    if attrs:
-        arr.attrs.update(attrs)
-    return arr
-
-
 def _replace_dir(tmp: str, final: str):
     """Swap a finished sidecar in, so a failed run never leaves a half-written
     one where the app would read it."""
     if os.path.exists(final):
         shutil.rmtree(final)
     os.rename(tmp, final)
-
-
-def _open_v2_group(path: str):
-    if os.path.exists(path):
-        shutil.rmtree(path)
-    return zarr.open_group(path, mode="w", zarr_format=2)
 
 
 # --- 1. image: a pyramid viv can tile ---
@@ -265,7 +243,7 @@ def render_thumbnail(image) -> Image.Image:
 # Same cap as MAX_RING_VERTICES in src/spatialdata/wkbPolygons.ts: every cell
 # pays for the longest ring, so dense outlines are resampled down to this.
 MAX_RING_VERTICES = 64
-POLYGON_COMPRESSOR = numcodecs.Blosc(cname="lz4", clevel=5, shuffle=numcodecs.Blosc.SHUFFLE)
+POLYGON_COMPRESSOR = BloscCodec(cname="lz4", clevel=5, shuffle="shuffle")
 POLYGON_CHUNK = 259606  # floats, as the standard prep writes cells/uns/polygon_vertices
 
 
@@ -379,6 +357,17 @@ def flatten_rings(xy, starts, lengths, dest, n_cells):
     return out.reshape(-1), n_verts * 2, n_missing
 
 
+def write_shapes_group(path: str, vertices: np.ndarray, attrs: dict) -> None:
+    """The shapes.zarr sidecar: a zarr v3 group whose zarr.json carries `attrs`
+    (polygon_offset among them) and whose one array, `polygon_vertices`, is the
+    flat float32 [x0, y0, x1, y1, ...] of every cell's ring."""
+    if os.path.exists(path):
+        shutil.rmtree(path)
+    g = zarr.open_group(path, mode="w", zarr_format=3, attributes=attrs)
+    g.create_array("polygon_vertices", data=vertices.astype(np.float32, copy=False),
+                   chunks=(POLYGON_CHUNK,), compressors=POLYGON_COMPRESSOR)
+
+
 def write_shapes_zarr(root, store_path: str, shapes: str, table: str | None) -> dict:
     parquet = os.path.join(store_path, "shapes", shapes, "shapes.parquet")
     if not os.path.exists(parquet):
@@ -400,8 +389,7 @@ def write_shapes_zarr(root, store_path: str, shapes: str, table: str | None) -> 
 
     final = os.path.join(store_path, "shapes", shapes, "shapes.zarr")
     tmp = final + ".tmp"
-    g = _open_v2_group(tmp)
-    g.attrs.update({
+    write_shapes_group(tmp, vertices, {
         "polygon_offset": polygon_offset,
         "number_cells": n_cells,
         "cell_order": order,
@@ -414,13 +402,6 @@ def write_shapes_zarr(root, store_path: str, shapes: str, table: str | None) -> 
         "shapes_index_column": index_col,
         "spatial_units": "element",
     })
-    uns = g.create_group("uns")
-    uns.attrs.update({"encoding-type": "dict", "encoding-version": "0.1.0"})
-    _write_v2_array(uns, "polygon_vertices", vertices, chunks=(POLYGON_CHUNK,),
-                    compressor=POLYGON_COMPRESSOR,
-                    attrs={"encoding-type": "array", "encoding-version": "0.2.0"})
-    _write_v2_array(uns, "polygon_offset", np.array(polygon_offset, dtype=np.int64),
-                    attrs={"encoding-type": "numeric-scalar", "encoding-version": "0.2.0"})
     _replace_dir(tmp, final)
     return {"path": final, "n_cells": n_cells, "n_shapes": len(geoms),
             "polygon_offset": polygon_offset, "cells_without_outline": n_missing,

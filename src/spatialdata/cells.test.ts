@@ -70,13 +70,18 @@ const SIDECAR_ATTRS = {
   shapes_index_column: 'cell_id',
 };
 
-// Serves shapes.zarr/.zattrs; anything else (the parquet) is recorded and 404s.
+// Serves shapes.zarr/zarr.json (a zarr v3 group); anything else (the parquet) is
+// recorded and 404s.
 const stubFetch = (attrs: unknown) => {
   const other: string[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
-      if (url.endsWith('/shapes.zarr/.zattrs')) return new Response(JSON.stringify(attrs));
+      if (url.endsWith('/shapes.zarr/zarr.json')) {
+        return new Response(
+          JSON.stringify({ zarr_format: 3, node_type: 'group', attributes: attrs }),
+        );
+      }
       other.push(url);
       return new Response('', { status: 404 });
     }),
@@ -149,6 +154,24 @@ describe('resolveCellsLayout with a prepped shapes.zarr', () => {
     const { join: _join, ...old } = SIDECAR_ATTRS;
     const other = stubFetch(old);
     await resolveCellsLayout(fakeStore(3));
+    expect(other.some((u) => u.includes('shapes.parquet'))).toBe(true);
+  });
+});
+
+describe('resolveCellsLayout with a zarr v2 shapes.zarr', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('ignores the old sidecar (.zattrs only) and reads the parquet', async () => {
+    const other: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/shapes.zarr/.zattrs')) return new Response(JSON.stringify(SIDECAR_ATTRS));
+        other.push(url);
+        return new Response('', { status: 404 });
+      }),
+    );
+    expect(await resolveCellsLayout(fakeStore(3))).toBeNull(); // parquet 404s here
     expect(other.some((u) => u.includes('shapes.parquet'))).toBe(true);
   });
 });

@@ -357,6 +357,7 @@ export const useCellsLayer = (
     cellsZarr,
     cellsZarr ? selectedDatasetUUID : null,
     shouldFetch && !selectedSegmentation,
+    isSpatialData ? 'polygon_vertices' : 'uns/polygon_vertices',
   );
   const parquetPolygons = useSpatialDataPolygonData(
     rootUrl,

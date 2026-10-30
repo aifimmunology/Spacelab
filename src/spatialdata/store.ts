@@ -45,6 +45,13 @@ export const fetchJson = async (url: string): Promise<any | null> => {
   }
 };
 
+// A zarr v3 group's attributes (its zarr.json `attributes`), or null when the
+// group is absent or isn't v3 — e.g. a shapes.zarr sidecar prepped as zarr v2.
+export const fetchGroupAttrs = async (url: string): Promise<Record<string, any> | null> => {
+  const meta = await fetchJson(`${url}/zarr.json`);
+  return meta?.zarr_format === 3 && meta.node_type === 'group' ? (meta.attributes ?? {}) : null;
+};
+
 // zarr v2 consolidated metadata keys look like "shapes/x/.zattrs"; fold the
 // .zgroup/.zarray/.zattrs triplets into the v3-shaped NodeMeta.
 const nodesFromV2 = (metadata: Record<string, any>): Map<string, NodeMeta> => {

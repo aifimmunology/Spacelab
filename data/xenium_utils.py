@@ -61,39 +61,6 @@ def encode_int_to_cell_id(cell_id_int: int, suffix: str = "-1") -> str:
     return f"{shifted_str}-{suffix}"
 
 
-def build_hierarchy_from_obs(obs: "pd.DataFrame", level_cols: list[str]) -> dict:
-    """Build the cell-type hierarchy {parent: {level: [labels]}} from an obs table.
-
-    Raises ValueError when a child label appears under multiple parents
-    (a collision would make the hierarchy ambiguous in the app).
-    """
-    if not all(col in obs.columns for col in level_cols):
-        raise ValueError("Some level columns are missing in obs")
-
-    hierarchy = {}
-    level1_labels = obs[level_cols[0]].unique()
-
-    for parent in level1_labels:
-        hierarchy[parent] = {}
-        idx = obs[level_cols[0]] == parent
-        sub_obs = obs[idx]
-
-        for level in level_cols[1:]:
-            labels = sub_obs[level].unique()
-            labels = [lbl for lbl in labels if lbl is not None and not pd.isna(lbl)]
-
-            for lbl in labels:
-                for other_parent in hierarchy:
-                    if other_parent == parent:
-                        continue
-                    if level in hierarchy[other_parent] and lbl in hierarchy[other_parent][level]:
-                        raise ValueError(f"Collision: '{lbl}' in {level} appears under multiple parents")
-
-            hierarchy[parent][level] = list(labels)
-
-    return hierarchy
-
-
 def get_tissue_id_for_path(
     path: str,
     tissue_ids: list[str],

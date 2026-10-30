@@ -166,7 +166,8 @@ describe('resolveCellsLayout with a zarr v2 shapes.zarr', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        if (url.endsWith('/shapes.zarr/.zattrs')) return new Response(JSON.stringify(SIDECAR_ATTRS));
+        if (url.endsWith('/shapes.zarr/.zattrs'))
+          return new Response(JSON.stringify(SIDECAR_ATTRS));
         other.push(url);
         return new Response('', { status: 404 });
       }),

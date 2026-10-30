@@ -81,6 +81,11 @@ export interface TissueEntry {
   }[];
   dataSourceType?: DataSourceType;
   spatialDataElements?: SpatialDataElementNames;
+  // Cell-type hierarchy for the legend grouping; see utils/cellTypeHierarchy.ts.
+  cellTypeHierarchy?: {
+    levels: string[];
+    children: Record<string, Record<string, string[]>>;
+  };
 }
 
 export interface TissueSet {
@@ -214,9 +219,15 @@ export type CellAnnotationColumn =
   | { kind: 'categorical'; categories: string[]; codes: ArrayLike<number> }
   | { kind: 'numeric'; values: ArrayLike<number> };
 
+// The cell-type hierarchy as the legend grouping reads it: `keys` maps each value of
+// the first level to the cell types it holds in every finer level.
+export interface CelltypeHierarchy {
+  celltype_hierarchy_levels: string[];
+  keys: Record<string, Record<string, string[]>>;
+}
+
 export interface CellAnnotationOptions {
   options: string[]; // obs columns offered in the annotation dropdown, in order
-  hierarchy: Record<string, any>; // celltype_hierarchy ({} when the dataset has none)
 }
 
 export type CellsDataStateType = {

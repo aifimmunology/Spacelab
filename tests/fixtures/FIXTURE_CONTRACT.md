@@ -70,7 +70,7 @@ Group attrs: `major_version` **6** (warn-gated vs supportedXeniumVersions.ts),
 `minor_version` (0/1/2), `number_cells` (**required** — Info tab throws without
 it), `spatial_units`, `polygon_offset` (**floats per polygon** = 2 × vertices),
 `annotation_dropdown_options` (["None", ...obs cols]; sets the dropdown's order —
-obs columns it omits, from `obs/.zattrs` `column-order`, are appended), `celltype_hierarchy` ({} ok),
+obs columns it omits, from `obs/.zattrs` `column-order`, are appended),
 `X_gene_names` (column order of `X`).
 
 - `uns/polygon_vertices`: **required**, 1-D float32, length

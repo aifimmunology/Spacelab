@@ -32,7 +32,7 @@ Search covers, per manifest entry:
 | every `filterableMetadata` **key** and **value** (so `tissue type` matches `tissueType`) | `customColors` (obs column names and RGB values) |
 | `nCells`, as the rendered chip text (`300`, `1.2M` and `300 cells` all match) | metadata values of exactly `Unknown`, which the cards hide too |
 | `sampleInfo` labels and values | `segmentations` |
-| the dataset key, when a human named it (`TIS05392-001-008_R1`); a random UUID key needs at least 8 characters typed | |
+| the dataset key, when a human named it (`TIS05392-001-008_R1`); a random UUID key needs at least 8 characters typed | `cellTypeHierarchy` |
 
 So editing a tissue's `description`, `sampleInfo` or `filterableMetadata` (see
 {doc}`manifest`) is what makes it findable — the other manifest fields are

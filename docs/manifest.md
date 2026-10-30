@@ -52,6 +52,12 @@ rendered in the app:
 : Restricts the annotation dropdown to the listed obs columns. Omit the field
   entirely to show every available column.
 
+`cellTypeHierarchy`
+: A multi-level cell annotation (e.g. `label_L1` > `label_L2` > `label_L3`): which obs
+  columns are its levels, and which cell types sit under each top-level group. The
+  Cells layer legend then groups the cell types of a finer level under their parent.
+  Omit the field for no grouping. See [Cell type hierarchy](#cell-type-hierarchy).
+
 `segmentations`
 : Additional cell outlines, as a list of `{ "label", "path" }` entries. They are
   offered in a **Segmentation** dropdown at the top of the Cells layer menu, above
@@ -116,6 +122,13 @@ Example manifest file using all of the above fields:
     ],
 
     "obsColumnsToKeep": ["celltype_level_1", "celltype_level_2", "cluster_id", "conf_score"],
+    "cellTypeHierarchy": {
+      "levels": ["celltype_level_1", "celltype_level_2"],
+      "children": {
+        "Lymphoid": { "celltype_level_2": ["T cell", "B cell"] },
+        "Myeloid":  { "celltype_level_2": ["Macrophage", "DC"] }
+      }
+    },
     "customColors": {
       "cellType": {
         "continuous": false,
@@ -135,6 +148,66 @@ Example manifest file using all of the above fields:
 ```
 
 
+
+## Cell type hierarchy
+
+Cell types are often annotated at several resolutions, each in its own obs column: a
+coarse `label_L1` (Lymphoid, Myeloid, Stromal, ...), a finer `label_L2` (B cell, CD4 T
+cell, FRC, ...), and so on. `cellTypeHierarchy` tells the app how those columns nest.
+The manifest is the only place the app gets it from: it is written by hand, and never
+built from, or checked against, the data. It exists purely to group cells in the legend,
+so it can be as tidy or as rough as you like.
+
+```javascript
+"cellTypeHierarchy": {
+  "levels": ["label_L1", "label_L2", "label_L3"],
+  "children": {
+    "Stromal": {
+      "label_L2": ["Adipocyte", "FDC", "FRC", "VSMC"],
+      "label_L3": ["ACTA2 FRC", "Adipocyte", "FDC", "FRC", "VSMC"]
+    },
+    "Myeloid": {
+      "label_L2": ["Myeloid"],
+      "label_L3": ["Activated DC", "DC", "Macrophage"]
+    }
+  }
+}
+```
+
+`levels`
+: The obs columns, coarsest first. At least two. The first is the top level.
+
+`children`
+: One entry for each value of the top-level column (`Stromal`, `Myeloid`, ...). Under
+  it, for each of the finer `levels` you want grouped, list the cell types that fall
+  under that parent in that column. Spelling and case must match the obs values
+  exactly.
+
+In the app:
+
+- The `levels` columns are listed first in the Cells layer annotation dropdown, in the
+  order given, ahead of the other columns.
+- Plotting a finer level (`label_L2`, `label_L3`) groups its legend, and the legend on a
+  downloaded image, under the top-level parent. The groups appear in the order the
+  parents are listed in `children`, and cell types within a group are sorted by cell
+  count. Plotting the top level itself, or any column not in `levels`, is not grouped.
+- A cell type not listed under any parent is shown as a group of its own, after the
+  listed groups, so a missing entry is visible rather than lost.
+
+Notes:
+
+- The app does not validate the hierarchy against the data. Names that match no value in
+  the obs column are simply never used, and the same cell type may be listed under
+  several parents. The legend finds a cell type's group by name, so a name listed more
+  than once is placed under the first parent (in `children` order) that lists it.
+- Each tissue has its own entry, so list the cell types that tissue has, or copy the
+  same block into every entry.
+- The field is ignored, with no grouping, if `levels` has fewer than two columns or
+  `children` is empty. Malformed pieces inside it (non-string names, children listed
+  for a column that is not a level) are skipped individually.
+- A hierarchy stored in the data files is not read. The allen format's old
+  `celltype_hierarchy` zarr attribute, and `--cell-levels` in the prep scripts (now
+  ignored), no longer do anything: copy the groupings you want into `cellTypeHierarchy`.
 
 ## Alternative segmentations
 

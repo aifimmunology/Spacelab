@@ -10,6 +10,7 @@ import type {
   PolygonCullStateType,
   binaryPolygonDataType,
   CellAnnotationOptionType,
+  CelltypeHierarchy,
   DataSource,
   PolygonPickingInfo,
   SegmentationOption,
@@ -57,6 +58,7 @@ import {
   autoPolygonResolution,
   polygonResolutionLevels,
 } from '../utils/functions';
+import { parseCellTypeHierarchy } from '../utils/cellTypeHierarchy';
 import { getPolygonTooltip } from '../utils/tooltips';
 import { CellsLayerMenu, CellsLayerSettings } from '../ui/CellsLayerMenu';
 import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
@@ -112,6 +114,9 @@ const parseSegmentations = (raw: unknown): SegmentationOption[] =>
         )
         .map((s) => ({ label: s.label, path: s.path.replace(/^\/+|\/+$/g, '') }))
     : [];
+
+// No hierarchy: nothing is grouped.
+const NO_HIERARCHY: CelltypeHierarchy = { celltype_hierarchy_levels: [], keys: {} };
 
 // Stored as the segmentation choice when the user picks the Xenium outlines. null means
 // "no choice yet", which resolves to the manifest's first segmentation when it lists any,
@@ -206,7 +211,6 @@ export const useCellsLayer = (
       };
   const [collapsedCellGroups, setCollapsedCellGroups] = useState<Record<string, boolean>>({});
   const [isLoadingPolygonAnnotations, setIsLoadingPolygonAnnotations] = useState(false);
-  const [celltypeHierarchy, setCelltypeHierarchy] = useState<Record<string, string>>({});
   // Set when the picked column has too many categories to plot; shown under
   // the annotation dropdown until dismissed or another column is picked.
   const [categoryLimitAlert, setCategoryLimitAlert] = useState<string | null>(null);
@@ -410,10 +414,16 @@ export const useCellsLayer = (
   // dropdown (manifest key "obsColumnsToKeep"). null → show all columns.
   const [obsColumnsToKeep, setObsColumnsToKeep] = useState<string[] | null>(null);
 
+  // Optional per-tissue cell-type hierarchy (manifest key "cellTypeHierarchy"), used to
+  // group the legend. The manifest is its only source; nothing is read from the data.
+  const [manifestHierarchy, setManifestHierarchy] = useState<CelltypeHierarchy | null>(null);
+  const celltypeHierarchy = manifestHierarchy ?? NO_HIERARCHY;
+
   useEffect(() => {
     if (!selectedDatasetUUID) {
       setCustomColors({});
       setObsColumnsToKeep(null);
+      setManifestHierarchy(null);
       setSegmentations([]);
       return;
     }
@@ -429,6 +439,7 @@ export const useCellsLayer = (
         setObsColumnsToKeep(
           Array.isArray(keep) ? keep.filter((c: unknown) => typeof c === 'string') : null,
         );
+        setManifestHierarchy(parseCellTypeHierarchy(entry?.cellTypeHierarchy));
         setSegmentations(parseSegmentations(entry?.segmentations));
         setSegmentationsUuid(selectedDatasetUUID);
       })
@@ -436,6 +447,7 @@ export const useCellsLayer = (
         if (!cancelled) {
           setCustomColors({});
           setObsColumnsToKeep(null);
+          setManifestHierarchy(null);
           setSegmentations([]);
           setSegmentationsUuid(selectedDatasetUUID);
         }
@@ -513,21 +525,18 @@ export const useCellsLayer = (
       setIsLoadingAnnotations(true);
 
       try {
-        const { options, hierarchy } = await annotationLoaders.options(selectedDatasetUUID);
+        const { options } = await annotationLoaders.options(selectedDatasetUUID);
 
         if (isMounted) {
           // Every obs column the data has; the manifest's obsColumnsToKeep (below)
           // is the only filter.
           let visibleOptions = options;
 
-          // If the dataset declares a celltype hierarchy, surface those levels
+          // If the manifest declares a celltype hierarchy, surface its levels
           // first (in their declared order), then the remaining options as-is.
-          const hierarchyLevels = hierarchy?.celltype_hierarchy_levels;
-          if (Array.isArray(hierarchyLevels)) {
-            const ordered = hierarchyLevels.filter(
-              (lvl: unknown): lvl is string =>
-                typeof lvl === 'string' && visibleOptions.includes(lvl),
-            );
+          const hierarchyLevels = manifestHierarchy?.celltype_hierarchy_levels;
+          if (hierarchyLevels) {
+            const ordered = hierarchyLevels.filter((lvl) => visibleOptions.includes(lvl));
             const rest = visibleOptions.filter((cat: string) => !ordered.includes(cat));
             visibleOptions = [...ordered, ...rest];
           }
@@ -544,7 +553,6 @@ export const useCellsLayer = (
           }));
 
           setCellAnnotationDropdownOptions(formattedOptions);
-          setCelltypeHierarchy(hierarchy);
         }
       } catch (error) {
         console.error('Failed to load cell annotations from Zarr:', error);
@@ -560,7 +568,14 @@ export const useCellsLayer = (
     };
     // annotationLoaders is rebuilt every render; what it reads from is listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDatasetUUID, obsColumnsToKeep, rootUrl, isSpatialData, spatialDataElements]);
+  }, [
+    selectedDatasetUUID,
+    obsColumnsToKeep,
+    manifestHierarchy,
+    rootUrl,
+    isSpatialData,
+    spatialDataElements,
+  ]);
 
   const handleOpacityChange = useCallback(
     (_event: Event, value: number | number[]) => {

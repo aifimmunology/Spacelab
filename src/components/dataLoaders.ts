@@ -357,10 +357,7 @@ export const loadCellAnnotationOptions = async (
     // no obs group: the attr's list is all there is
   }
   const prepOrder: string[] = attrs.annotation_dropdown_options || [];
-  return {
-    options: [...new Set([...prepOrder, ...obsColumns])],
-    hierarchy: attrs.celltype_hierarchy || {},
-  };
+  return { options: [...new Set([...prepOrder, ...obsColumns])] };
 };
 
 // A categorical column is a group whose attrs hold `categories` (+ a `codes`

@@ -167,7 +167,7 @@ def build_table(src: Path, cell_attrs: dict) -> ad.AnnData:
     # The app reads a gene's per-cell column; CSC stores columns contiguously.
     x = adata.X[...] if not isinstance(adata.X, np.ndarray) else adata.X
     adata.X = sp.csc_matrix(np.asarray(x, dtype=np.float32))
-    for key in ("celltype_hierarchy", "segmentation_methods"):
+    for key in ("segmentation_methods",):
         if key in cell_attrs:
             adata.uns[key] = cell_attrs[key]
     return TableModel.parse(adata, region=SHAPES, region_key="region", instance_key="cell_id")

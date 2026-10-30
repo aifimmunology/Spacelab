@@ -22,6 +22,7 @@ import type {
   PolygonResolutionModeType,
   binaryPolygonDataType,
   CellAnnotationOptionType,
+  CelltypeHierarchy,
   SegmentationOption,
 } from '../config/types';
 import { sumCellCountsOfVisibleGroups } from '../utils/functions';
@@ -91,7 +92,7 @@ interface CellsLayerMenuProps {
   handleToggleAllCellGroups: () => void;
   collapsedCellGroups: Record<string, boolean>;
   setCollapsedCellGroups: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
-  celltypeHierarchy: Record<string, string>;
+  celltypeHierarchy: CelltypeHierarchy;
   cellAnnotationsColorMap: CellAnnotationsColorMapType;
   cellColorOverrides: Record<string, [number, number, number]>;
   setCellColorOverrides: SetState<Record<string, [number, number, number]>>;

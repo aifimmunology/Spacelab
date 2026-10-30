@@ -266,7 +266,6 @@ def write_cells(root: Path, rng: np.random.Generator, n_cells: int) -> None:
             "spatial_units": "microns",
             "polygon_offset": int(polygon_offset),
             "annotation_dropdown_options": ["None", "cell_type", "score"],
-            "celltype_hierarchy": {},
             "X_gene_names": GENES,
         }
     )

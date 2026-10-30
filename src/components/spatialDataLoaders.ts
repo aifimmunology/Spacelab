@@ -311,7 +311,7 @@ export const loadSpatialDataCellAnnotationOptions = async (
   const layout = await resolveCellsLayout(store, elements);
   // "None" first, as the allen prep script writes annotation_dropdown_options.
   const options = layout ? ['None', ...annotationColumns(store, layout)] : [];
-  return { options, hierarchy: {} };
+  return { options };
 };
 
 export const loadSpatialDataCellAnnotationColumn = async (

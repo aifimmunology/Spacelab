@@ -91,13 +91,176 @@ interface SecondaryAnnotationProps {
   // Cells per (primary code, secondary category), once counted for the current pair.
   breakdown: {
     label: string;
-    cats: string[];
-    counts: Uint32Array;
+    // Per primary group: its secondary categories largest first, and their total.
+    rows: BreakdownRow[][];
+    totals: number[];
     colors: Record<string, [number, number, number]>;
   } | null;
   // Prefix of the collapsedCellGroups key of each primary row's breakdown.
   breakdownKeyPrefix: string;
 }
+
+type BreakdownRow = { cat: string; count: number };
+const NO_BREAKDOWN_ROWS: BreakdownRow[] = [];
+
+interface SecondaryBreakdownProps {
+  rows: BreakdownRow[];
+  total: number;
+  label: string;
+  colors: Record<string, [number, number, number]>;
+  dimmed: boolean;
+  open: boolean;
+  showAll: boolean;
+  breakdownKey: string;
+  onToggleShowAll: (key: string) => void;
+}
+
+// One primary group's secondary breakdown. Memoized: the legend re-renders on every
+// pan and zoom, and a group's rows change only when its counts do.
+const SecondaryBreakdown = React.memo(function SecondaryBreakdown({
+  rows,
+  total,
+  label,
+  colors,
+  dimmed,
+  open,
+  showAll,
+  breakdownKey,
+  onToggleShowAll,
+}: SecondaryBreakdownProps) {
+  return (
+    <Box
+      // 4px in: the primary bar's own left margin
+      sx={{
+        gridColumn: 2,
+        ml: 0.5,
+        mt: 0.25,
+        mb: 0.75,
+        opacity: dimmed ? 0.5 : 1,
+      }}
+    >
+      {rows.length === 0 ? (
+        <Typography variant="caption" sx={{ opacity: 0.6 }}>
+          No {label} labels in this group
+        </Typography>
+      ) : (
+        <>
+          <Box
+            sx={{
+              display: 'flex',
+              gap: '2px',
+              height: 6,
+              mt: 0.25,
+            }}
+          >
+            {rows.map((row) => {
+              const share = (row.count / total) * 100;
+              const [r, g, b] = colors[row.cat] ?? [128, 128, 128];
+              return (
+                <Tooltip
+                  key={row.cat}
+                  title={`${row.cat}: ${row.count.toLocaleString()} (${share.toFixed(1)}%)`}
+                  placement="top"
+                  arrow
+                >
+                  <Box
+                    sx={{
+                      flexGrow: row.count,
+                      flexBasis: 0,
+                      minWidth: '3px',
+                      borderRadius: '3px',
+                      backgroundColor: `rgb(${r}, ${g}, ${b})`,
+                    }}
+                  />
+                </Tooltip>
+              );
+            })}
+          </Box>
+          {open && (
+            // pr: as far in as the primary bar's text, off the scrollbar
+            <Box sx={{ mt: 0.75, pr: 0.75 }}>
+              {(showAll ? rows : rows.slice(0, BREAKDOWN_ROWS_SHOWN)).map((row) => {
+                const share = (row.count / total) * 100;
+                const [r, g, b] = colors[row.cat] ?? [128, 128, 128];
+                return (
+                  <Box
+                    key={row.cat}
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 0.75,
+                      height: 18,
+                      [TOUCH]: { height: 28 },
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        flexShrink: 0,
+                        backgroundColor: `rgb(${r}, ${g}, ${b})`,
+                      }}
+                    />
+                    <Typography
+                      noWrap
+                      title={row.cat}
+                      sx={{ flex: 1, minWidth: 0, fontSize: '0.75rem' }}
+                    >
+                      {row.cat}
+                    </Typography>
+                    <Typography
+                      sx={{
+                        fontSize: '0.7rem',
+                        color: 'text.secondary',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {row.count.toLocaleString()}
+                    </Typography>
+                    <Typography
+                      sx={{
+                        width: 44,
+                        textAlign: 'right',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {share.toFixed(1)}%
+                    </Typography>
+                  </Box>
+                );
+              })}
+              {rows.length > BREAKDOWN_ROWS_SHOWN && (
+                <Typography
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onToggleShowAll(breakdownKey)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onToggleShowAll(breakdownKey);
+                    }
+                  }}
+                  sx={{
+                    mt: 0.25,
+                    fontSize: '0.7rem',
+                    color: 'primary.main',
+                    cursor: 'pointer',
+                    width: 'fit-content',
+                  }}
+                >
+                  {showAll ? 'Show fewer' : `Show ${rows.length - BREAKDOWN_ROWS_SHOWN} more`}
+                </Typography>
+              )}
+            </Box>
+          )}
+        </>
+      )}
+    </Box>
+  );
+});
 
 interface CellsLayerMenuProps {
   cellAnnotationDropdownOptions: CellAnnotationOptionType[];
@@ -176,8 +339,10 @@ export function CellsLayerMenu({
   const allLayersVisible = Object.values(layerVisibility).every((v) => v);
   // Groups whose secondary list shows every category, not just the top few.
   const [showAllBreakdowns, setShowAllBreakdowns] = React.useState<Record<string, boolean>>({});
-  const toggleShowAll = (key: string) =>
-    setShowAllBreakdowns((prev) => ({ ...prev, [key]: !prev[key] }));
+  const toggleShowAll = React.useCallback(
+    (key: string) => setShowAllBreakdowns((prev) => ({ ...prev, [key]: !prev[key] })),
+    [],
+  );
 
   return (
     <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -490,17 +655,9 @@ export function CellsLayerMenu({
                   // group would bury the primary rows.
                   const breakdownOpen = collapsedCellGroups[breakdownKey] === false;
                   const showAllBreakdown = !!showAllBreakdowns[breakdownKey];
-                  const breakdownRows = breakdown
-                    ? breakdown.cats
-                        .map((cat, s) => ({
-                          cat,
-                          count: breakdown.counts[idx * breakdown.cats.length + s],
-                        }))
-                        .filter((row) => row.count > 0)
-                        .sort((a, b) => b.count - a.count)
-                    : [];
+                  const breakdownRows = breakdown?.rows[idx] ?? NO_BREAKDOWN_ROWS;
                   // Relative to the group's cells that have a secondary label.
-                  const breakdownTotal = breakdownRows.reduce((sum, row) => sum + row.count, 0);
+                  const breakdownTotal = breakdown?.totals[idx] ?? 0;
 
                   return (
                     // Two columns: the controls (as wide as they are), then the bar. The
@@ -597,141 +754,17 @@ export function CellsLayerMenu({
                           thin, opaque, pill-shaped and cut into gapped segments, with no track
                           or text. */}
                       {breakdown && (
-                        <Box
-                          // 4px in: the primary bar's own left margin
-                          sx={{
-                            gridColumn: 2,
-                            ml: 0.5,
-                            mt: 0.25,
-                            mb: 0.75,
-                            opacity: isVisible ? 1 : 0.5,
-                          }}
-                        >
-                          {breakdownRows.length === 0 ? (
-                            <Typography variant="caption" sx={{ opacity: 0.6 }}>
-                              No {breakdown.label} labels in this group
-                            </Typography>
-                          ) : (
-                            <>
-                              <Box
-                                sx={{
-                                  display: 'flex',
-                                  gap: '2px',
-                                  height: 6,
-                                  mt: 0.25,
-                                }}
-                              >
-                                {breakdownRows.map((row) => {
-                                  const share = (row.count / breakdownTotal) * 100;
-                                  const [r, g, b] = breakdown.colors[row.cat] ?? [128, 128, 128];
-                                  return (
-                                    <Tooltip
-                                      key={row.cat}
-                                      title={`${row.cat}: ${row.count.toLocaleString()} (${share.toFixed(1)}%)`}
-                                      placement="top"
-                                      arrow
-                                    >
-                                      <Box
-                                        sx={{
-                                          flexGrow: row.count,
-                                          flexBasis: 0,
-                                          minWidth: '3px',
-                                          borderRadius: '3px',
-                                          backgroundColor: `rgb(${r}, ${g}, ${b})`,
-                                        }}
-                                      />
-                                    </Tooltip>
-                                  );
-                                })}
-                              </Box>
-                              {breakdownOpen && (
-                                // pr: as far in as the primary bar's text, off the scrollbar
-                                <Box sx={{ mt: 0.75, pr: 0.75 }}>
-                                  {(showAllBreakdown
-                                    ? breakdownRows
-                                    : breakdownRows.slice(0, BREAKDOWN_ROWS_SHOWN)
-                                  ).map((row) => {
-                                    const share = (row.count / breakdownTotal) * 100;
-                                    const [r, g, b] = breakdown.colors[row.cat] ?? [128, 128, 128];
-                                    return (
-                                      <Box
-                                        key={row.cat}
-                                        sx={{
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          gap: 0.75,
-                                          height: 18,
-                                          [TOUCH]: { height: 28 },
-                                        }}
-                                      >
-                                        <Box
-                                          sx={{
-                                            width: 8,
-                                            height: 8,
-                                            borderRadius: '50%',
-                                            flexShrink: 0,
-                                            backgroundColor: `rgb(${r}, ${g}, ${b})`,
-                                          }}
-                                        />
-                                        <Typography
-                                          noWrap
-                                          title={row.cat}
-                                          sx={{ flex: 1, minWidth: 0, fontSize: '0.75rem' }}
-                                        >
-                                          {row.cat}
-                                        </Typography>
-                                        <Typography
-                                          sx={{
-                                            fontSize: '0.7rem',
-                                            color: 'text.secondary',
-                                            fontVariantNumeric: 'tabular-nums',
-                                          }}
-                                        >
-                                          {row.count.toLocaleString()}
-                                        </Typography>
-                                        <Typography
-                                          sx={{
-                                            width: 44,
-                                            textAlign: 'right',
-                                            fontSize: '0.75rem',
-                                            fontWeight: 600,
-                                            fontVariantNumeric: 'tabular-nums',
-                                          }}
-                                        >
-                                          {share.toFixed(1)}%
-                                        </Typography>
-                                      </Box>
-                                    );
-                                  })}
-                                  {breakdownRows.length > BREAKDOWN_ROWS_SHOWN && (
-                                    <Typography
-                                      role="button"
-                                      tabIndex={0}
-                                      onClick={() => toggleShowAll(breakdownKey)}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
-                                          e.preventDefault();
-                                          toggleShowAll(breakdownKey);
-                                        }
-                                      }}
-                                      sx={{
-                                        mt: 0.25,
-                                        fontSize: '0.7rem',
-                                        color: 'primary.main',
-                                        cursor: 'pointer',
-                                        width: 'fit-content',
-                                      }}
-                                    >
-                                      {showAllBreakdown
-                                        ? 'Show fewer'
-                                        : `Show ${breakdownRows.length - BREAKDOWN_ROWS_SHOWN} more`}
-                                    </Typography>
-                                  )}
-                                </Box>
-                              )}
-                            </>
-                          )}
-                        </Box>
+                        <SecondaryBreakdown
+                          rows={breakdownRows}
+                          total={breakdownTotal}
+                          label={breakdown.label}
+                          colors={breakdown.colors}
+                          dimmed={!isVisible}
+                          open={breakdownOpen}
+                          showAll={showAllBreakdown}
+                          breakdownKey={breakdownKey}
+                          onToggleShowAll={toggleShowAll}
+                        />
                       )}
                     </Box>
                   );

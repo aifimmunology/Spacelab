@@ -82,7 +82,7 @@ const toRgb = (c: number[] | undefined): RGB =>
 export type LassoColor = [number, number, number];
 const DEFAULT_LASSO_COLOR: LassoColor = [255, 255, 255];
 const LASSO_FILL_ALPHA = 40;
-// Dash and gap lengths, in line widths, for the dashed outline.
+// In line widths: dash, gap.
 const LASSO_DASH: [number, number] = [4, 3];
 const DASH_EXTENSIONS = [new PathStyleExtension({ dash: true })];
 

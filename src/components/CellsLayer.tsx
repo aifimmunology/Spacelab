@@ -734,6 +734,14 @@ export const useCellsLayer = (
           // ascending) and remap each cell to that category's index, mirroring
           // the shape of a real categorical column.
           const synthesized = numericToCategoricalCodes(column.values as ArrayLike<number>);
+          // Past the limit the one-byte codes would wrap and mislabel cells.
+          if (synthesized.cats.length > MAX_PLOTTABLE_CATEGORIES) {
+            setCategoryLimitAlert(
+              `"${selectedKey}" has too many categories to plot (current limit is ${MAX_PLOTTABLE_CATEGORIES} unique categories).`,
+            );
+            setIsLoadingPolygonAnnotations(false);
+            return;
+          }
           cats = synthesized.cats;
           codeData = synthesized.codes;
         } else {
@@ -798,13 +806,15 @@ export const useCellsLayer = (
     if (continuous) {
       return { error: `"${key}" is continuous; the secondary annotation must be categorical.` };
     }
-    if (column.kind === 'numeric')
-      return numericToCategoricalCodes(column.values as ArrayLike<number>);
-    if (column.categories.length > MAX_PLOTTABLE_CATEGORIES) {
-      return {
-        error: `"${key}" has too many categories (current limit is ${MAX_PLOTTABLE_CATEGORIES} unique categories).`,
-      };
+    const tooMany = {
+      error: `"${key}" has too many categories (current limit is ${MAX_PLOTTABLE_CATEGORIES} unique categories).`,
+    };
+    if (column.kind === 'numeric') {
+      // Past the limit the one-byte codes would wrap and count cells in the wrong category.
+      const synthesized = numericToCategoricalCodes(column.values as ArrayLike<number>);
+      return synthesized.cats.length > MAX_PLOTTABLE_CATEGORIES ? tooMany : synthesized;
     }
+    if (column.categories.length > MAX_PLOTTABLE_CATEGORIES) return tooMany;
     return {
       cats: column.categories,
       codes: toCellCodes(column.codes, column.categories.length),
@@ -914,17 +924,46 @@ export const useCellsLayer = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [secondaryKey, secondaryState.cats, customColors]);
 
-  const secondaryBreakdown =
-    secondaryAvailable &&
-    secondaryState.counts &&
-    secondaryState.crossKey === `${primaryKey}|${secondaryKey}`
-      ? {
-          label: secondaryState.selection?.label ?? '',
-          cats: secondaryState.cats,
-          counts: secondaryState.counts,
-          colors: secondaryColorMap,
+  // Each primary group's secondary categories, largest first, with the group's total.
+  // Computed here, not per row on every render of the legend.
+  const secondaryBreakdown = useMemo(() => {
+    const counts = secondaryState.counts;
+    if (
+      !secondaryAvailable ||
+      !counts ||
+      secondaryState.crossKey !== `${primaryKey}|${secondaryKey}`
+    )
+      return null;
+    const { cats } = secondaryState;
+    const rows: { cat: string; count: number }[][] = [];
+    const totals: number[] = [];
+    for (let p = 0; p < cellsDataState.cellAnnotationsCats.length; p++) {
+      const row: { cat: string; count: number }[] = [];
+      let total = 0;
+      for (let k = 0; k < cats.length; k++) {
+        const count = counts[p * cats.length + k] ?? 0;
+        if (count > 0) {
+          row.push({ cat: cats[k], count });
+          total += count;
         }
-      : null;
+      }
+      rows.push(row.sort((a, b) => b.count - a.count));
+      totals.push(total);
+    }
+    return {
+      label: secondaryState.selection?.label ?? '',
+      rows,
+      totals,
+      colors: secondaryColorMap,
+    };
+  }, [
+    secondaryAvailable,
+    secondaryState,
+    primaryKey,
+    secondaryKey,
+    cellsDataState.cellAnnotationsCats,
+    secondaryColorMap,
+  ]);
 
   // Re-apply the color map when the manifest's customColors arrive (or change)
   // after an annotation is already selected — the fetch is async, so the user

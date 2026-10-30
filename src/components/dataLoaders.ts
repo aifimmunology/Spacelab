@@ -722,12 +722,6 @@ export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
       const omero = loader.metadata.omero;
 
       const channels = omero.channels.map((ch: any, idx: number) => {
-        // Convert the NGFF Hex "FF0000" string back to RGB [255, 0, 0] for Deck.gl
-        const hex = ch.color || 'FFFFFF';
-        const r = parseInt(hex.substring(0, 2), 16);
-        const g = parseInt(hex.substring(2, 4), 16);
-        const b = parseInt(hex.substring(4, 6), 16);
-
         // Prefer contrast values from tissue-set-manifest.json (manually tunable)
         // over the values baked into the OME-Zarr at prep time (the same goes for `active`).
         // Match by label rather than index so a reordered zarr doesn't silently
@@ -736,7 +730,9 @@ export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
         const win = mch?.window ?? ch.window;
         // Colour: manifest, then the app palette by channel index, then the dataset's own
         // omero colour for channels beyond the palette.
-        const color = parseHexColor(mch?.color) ?? CHANNEL_DEFAULT_COLORS[idx] ?? [r, g, b];
+        const color = parseHexColor(mch?.color) ??
+          CHANNEL_DEFAULT_COLORS[idx] ??
+          parseHexColor(ch.color) ?? [255, 255, 255];
 
         return {
           channel_number: idx,

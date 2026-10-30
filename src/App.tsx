@@ -25,7 +25,13 @@ import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';
 import { useLassoTool } from './components/LassoTool';
 import LassoOverlay from './components/LassoOverlay';
-import { ROOT_URL, HEADER_HEIGHT, ICON_HEIGHT, LARGE_IMAGE_TILE_PX } from './config/constants';
+import {
+  ROOT_URL,
+  HEADER_HEIGHT,
+  ICON_HEIGHT,
+  LARGE_IMAGE_TILE_PX,
+  VIEWER_BACKGROUND,
+} from './config/constants';
 import HeaderBar from './ui/Header';
 import TissueLoadingScreen from './ui/TissueLoadingScreen';
 import CustomLoadingCircle from './ui/Loading';
@@ -822,9 +828,9 @@ const App: React.FC = () => {
   const [largeTilesDismissed, setLargeTilesDismissed] = useState<Set<string>>(new Set());
   const largeTileSize =
     selectedDatasetUUID &&
-      image.imageTileSize &&
-      image.imageTileSize > LARGE_IMAGE_TILE_PX &&
-      !largeTilesDismissed.has(selectedDatasetUUID)
+    image.imageTileSize &&
+    image.imageTileSize > LARGE_IMAGE_TILE_PX &&
+    !largeTilesDismissed.has(selectedDatasetUUID)
       ? image.imageTileSize
       : null;
   const dismissLargeTiles = () => {
@@ -1060,6 +1066,7 @@ const App: React.FC = () => {
               position: 'relative',
               width: '100vw',
               height: `calc(100dvh - ${uiHidden ? 0 : HEADER_HEIGHT}px)`,
+              backgroundColor: VIEWER_BACKGROUND[mode],
               ...enter(zoomIn, { duration: 650, easing: EASE_OUT }),
             }}
           >

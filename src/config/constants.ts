@@ -13,6 +13,11 @@ export const ICON_WIDTH: number = 25;
 // Mouse-wheel zoom for the tissue and UMAP views: deck.gl's default speed is 0.01.
 export const SCROLL_ZOOM_SPEED = 0.0075;
 
+// Behind the tissue image, the UMAP and the gallery thumbnails.
+export const VIEWER_BACKGROUND = { light: '#e8e8e8', dark: '#000' } as const;
+// The page behind the cards and the viewer stage: a step behind white in light mode,
+// with a slight cool cast so white cards read as raised surfaces on it.
+export const PAGE_BACKGROUND = { light: '#e9edf2', dark: '#0d0f13' } as const;
 export const HEADER_HEIGHT = 55; // affects header height and vertical side menu width
 
 // data locations

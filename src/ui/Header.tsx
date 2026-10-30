@@ -28,8 +28,8 @@ import { EASE_SPRING, enter, popIn, spinIn } from './motion';
 
 // Dark mode keeps what MUI used to paint here (black plus its 9% white elevation
 // overlay = rgb(23, 23, 23)). Light mode is a step lighter: white text and icons
-// still sit at ~14:1 against it, so nothing on the header needs to change colour.
-const HEADER_BACKGROUND = { dark: '#171717', light: '#2a2a2a' } as const;
+// still sit at ~10:1 against it, so nothing on the header needs to change colour.
+const HEADER_BACKGROUND = { dark: '#171717', light: '#404040' } as const;
 
 // The dropdown caret on the header's menu buttons flips up while its menu is open.
 const caretSx = (open: boolean) => ({

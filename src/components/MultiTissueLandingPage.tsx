@@ -30,7 +30,7 @@ import { keyframes } from '@mui/system';
 import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
-import { DOCS_URL, HEADER_HEIGHT } from '../config/constants';
+import { DOCS_URL, HEADER_HEIGHT, PAGE_BACKGROUND, VIEWER_BACKGROUND } from '../config/constants';
 import type { DataSourceType, TissueEntry, TissueSet } from '../config/types';
 import { SPATIALDATA_THUMBNAIL_PATH } from '../spatialdata/sidecars';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
@@ -71,15 +71,15 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({
   useEffect(() => setFailed(false), [src]);
   return (
     <Box
-      sx={{
+      sx={(theme) => ({
         width: '100%',
         height: 180,
-        backgroundColor: '#000',
+        backgroundColor: VIEWER_BACKGROUND[theme.palette.mode],
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
-      }}
+      })}
     >
       {/* No display:none placeholder (and so no loading spinner overlay): an element
           with no layout box can never intersect the viewport, so it would deadlock
@@ -252,10 +252,6 @@ const visuallyHidden = {
   border: 0,
 } as const;
 
-// A step behind the cards in each mode (white in light, ~#1e1e1e in dark), with a
-// slight cool cast so the neutral cards read as raised surfaces on it.
-const PAGE_BACKGROUND = { light: '#e9edf2', dark: '#0d0f13' } as const;
-
 // Read once at import, like App's SHARE_BASE. Keeping page size out of state
 // makes it immutable at runtime, which removes a whole class of stale-page bugs.
 const PAGE_SIZE = resolveTissuePageSize();
@@ -269,21 +265,34 @@ interface TissueCardProps {
   onSelect: (uuid: string) => void;
 }
 
+const CARD_SHADOW_LIGHT = '0 1px 2px rgba(16, 19, 26, 0.06), 0 4px 16px rgba(16, 19, 26, 0.06)';
+const CARD_SHADOW_LIGHT_HOVER =
+  '0 2px 4px rgba(16, 19, 26, 0.08), 0 12px 32px rgba(16, 19, 26, 0.14)';
+
 // Memoized because a keystroke in the search box re-renders this page while a
 // page holds up to PAGE_SIZE of these. `tissue` is the manifest object by
 // reference, `rootUrl` a string and `onSelect` App's setSelectedDatasetUUID, so the
 // shallow compare actually bails out — don't add a prop built inline in the parent.
 const TissueCard = memo<TissueCardProps>(({ index, uuid, tissue, rootUrl, onSelect }) => (
   <Card
-    sx={{
-      width: { xs: '100%', sm: 320 },
-      maxWidth: 360,
-      display: 'flex',
-      flexDirection: 'column',
-      boxShadow: 3,
-      ...enter(riseIn, { duration: 480, delay: stagger(index, 45, 12) }),
-      '&:hover': { transform: 'translateY(-4px)', boxShadow: 8 },
-      '&:hover img': { transform: 'scale(1.06)' },
+    sx={(theme) => {
+      const light = theme.palette.mode === 'light';
+      return {
+        width: { xs: '100%', sm: 320 },
+        maxWidth: 360,
+        display: 'flex',
+        flexDirection: 'column',
+        // Light mode: layered soft shadows and a hairline border in place of MUI's
+        // heavier elevation shadow.
+        boxShadow: light ? CARD_SHADOW_LIGHT : 3,
+        ...(light && { border: '1px solid rgba(16, 19, 26, 0.06)', borderRadius: '16px' }),
+        ...enter(riseIn, { duration: 480, delay: stagger(index, 45, 12) }),
+        '&:hover': {
+          transform: 'translateY(-4px)',
+          boxShadow: light ? CARD_SHADOW_LIGHT_HOVER : 8,
+        },
+        '&:hover img': { transform: 'scale(1.06)' },
+      };
     }}
   >
     <TissueThumbnail uuid={uuid} rootUrl={rootUrl} dataSourceType={tissue.dataSourceType} />

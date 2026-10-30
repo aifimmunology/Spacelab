@@ -8,7 +8,7 @@ import DeckGL from '@deck.gl/react';
 import { Box, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
-import { HEADER_HEIGHT, SCROLL_ZOOM_SPEED } from '../config/constants';
+import { HEADER_HEIGHT, SCROLL_ZOOM_SPEED, VIEWER_BACKGROUND } from '../config/constants';
 import { formatContinuousValue, VIRIDIS_STOPS } from '../utils/functions';
 import type { Opaque } from '../utils/opaque';
 import { getPolygonTooltip, removeDeckTooltip } from '../utils/tooltips';
@@ -240,7 +240,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
         // The left icon rail overlays the page's left edge.
         paddingLeft: !stacked && side === 'left' && railVisible ? HEADER_HEIGHT : 0,
         boxSizing: 'border-box',
-        background: theme.palette.mode === 'dark' ? '#000' : '#fff',
+        background: VIEWER_BACKGROUND[theme.palette.mode],
         [stacked
           ? side === 'left'
             ? 'borderBottom'

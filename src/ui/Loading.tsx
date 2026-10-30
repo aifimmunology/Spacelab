@@ -1,6 +1,8 @@
 import { Box, Typography, useTheme } from '@mui/material';
 import { keyframes } from '@mui/system';
 
+import { EASE_SPRING, riseIn } from './motion';
+
 const spin = keyframes`
   0% { transform: rotate(0deg); }
   100% { transform: rotate(360deg); }
@@ -50,12 +52,14 @@ export default function CustomLoadingCircle({ size, text }: { size: number; text
       </Box>
 
       {/* Pulsing Text */}
+      {/* Keyed by text so a new status line rises in rather than swapping. */}
       <Typography
+        key={text}
         variant="body2"
         sx={{
           color: 'text.secondary',
           fontWeight: 500,
-          animation: `${pulse} 2s ease-in-out infinite`,
+          animation: `${riseIn} 360ms ${EASE_SPRING} backwards, ${pulse} 2s ease-in-out 360ms infinite`,
         }}
       >
         {text}

@@ -13,6 +13,8 @@ import { formatContinuousValue, VIRIDIS_STOPS } from '../utils/functions';
 import type { Opaque } from '../utils/opaque';
 import { getPolygonTooltip, removeDeckTooltip } from '../utils/tooltips';
 import CustomLoadingCircle from '../ui/Loading';
+import { EASE_OUT, enter, popIn, slideInLeft, slideInRight } from '../ui/motion';
+import { revealProps, useRevealLayers } from './revealLayers';
 import type { UmapStatus } from './umapData';
 
 export interface UmapColorOption {
@@ -24,6 +26,10 @@ export interface UmapColorOption {
 }
 
 export type UmapSide = 'left' | 'right';
+
+// The UMAP recolors often (every color-by click, every lasso), so its recolor
+// pop-in is quicker and softer: points barely fade and barely shrink.
+const UMAP_REVEAL = { duration: 500, recolorAlpha: 0.7, recolorScale: 0.9 };
 
 export const UMAP_PANE_WIDTH = '40vw';
 export const UMAP_PANE_HEIGHT = '40vh';
@@ -208,6 +214,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
             new ScatterplotLayer({
               id: 'umap-points',
               data,
+              ...revealProps({ signature: displayColors }),
               ...(displayColors ? {} : { getFillColor: [120, 120, 120, 200] }),
               pickable: true,
               onHover: (info: any) => {
@@ -222,9 +229,11 @@ const UmapPane: React.FC<UmapPaneProps> = ({
         : [],
     [data, displayColors, radiusMultipliers, pointSize, zoomScale, getTooltip],
   );
+  const revealedLayers = useRevealLayers(layers, UMAP_REVEAL);
 
   return (
-    <div
+    <Box
+      sx={enter(side === 'left' ? slideInLeft : slideInRight, { duration: 450, easing: EASE_OUT })}
       style={{
         position: 'relative',
         flex: `0 0 ${stacked ? UMAP_PANE_HEIGHT : UMAP_PANE_WIDTH}`,
@@ -247,7 +256,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
           viewState={viewState}
           onViewStateChange={({ viewState: vs }: { viewState: any }) => setViewState(vs)}
           controller={CONTROLLER}
-          layers={layers}
+          layers={revealedLayers}
         />
         <div
           style={{
@@ -269,13 +278,18 @@ const UmapPane: React.FC<UmapPaneProps> = ({
             UMAP
           </Typography>
           {colorLabel && (
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            <Typography
+              key={colorLabel}
+              variant="caption"
+              sx={{ color: 'text.secondary', ...enter(slideInLeft, { duration: 280 }) }}
+            >
               ({colorLabel})
             </Typography>
           )}
         </div>
         {expressionRange && (
-          <div
+          <Box
+            sx={enter(popIn)}
             style={{
               position: 'absolute',
               top: 12,
@@ -307,7 +321,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
               <span>{formatContinuousValue(expressionRange[1])}</span>
               <span>{formatContinuousValue(expressionRange[0])}</span>
             </div>
-          </div>
+          </Box>
         )}
         {status === 'loading' && (
           <Box
@@ -338,7 +352,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
           </Typography>
         )}
       </div>
-    </div>
+    </Box>
   );
 };
 

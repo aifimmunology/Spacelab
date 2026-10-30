@@ -19,6 +19,8 @@ import ContinuousColorBar from '../components/ContinuousColorBar';
 import ProportionBarRow from '../components/ProportionBarRow';
 import ValueHistogram from '../components/ValueHistogram';
 import { ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
+import AnimatedNumber from './AnimatedNumber';
+import { bump, enter } from './motion';
 
 export interface LassoBar {
   key: string;
@@ -162,9 +164,16 @@ const SelectionStat = ({ count, total }: { count: number; total: number }) => (
       <Typography component="span" noWrap sx={{ minWidth: 0 }}>
         <Box
           component="span"
-          sx={{ fontSize: '1.2rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+          key={count}
+          sx={{
+            display: 'inline-block',
+            fontSize: '1.2rem',
+            fontWeight: 700,
+            fontVariantNumeric: 'tabular-nums',
+            ...enter(bump, { duration: 420 }),
+          }}
         >
-          {count.toLocaleString()}
+          <AnimatedNumber value={count} />
         </Box>{' '}
         <Box component="span" sx={{ ...STAT_TEXT_SX, [COMPACT_QUERY]: { display: 'none' } }}>
           {count === 1 ? 'cell' : 'cells'} selected

@@ -55,6 +55,7 @@ import {
 import { resolveShareBase } from './utils/shareBase';
 import { resolveBucketUrl } from './utils/bucketUrl';
 import { removeDeckTooltip } from './utils/tooltips';
+import { EASE_OUT, EASE_SPRING, enter, popIn, riseIn, zoomIn } from './ui/motion';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
 
@@ -68,6 +69,11 @@ const INITIAL_DATA_VISIBILITY: Record<string, boolean> = {
 
 // Stands in while the format is unknown; nothing loads then (no uuid is passed).
 const ALLEN_DATA_SOURCE: DataSource = { type: 'allenSpatialData' };
+
+const PRESSABLE = {
+  transition: `background-color 150ms, color 150ms, border-color 150ms, transform 180ms ${EASE_SPRING}`,
+  '&:active': { transform: 'scale(0.9)' },
+};
 
 const getSystemTheme = (): 'light' | 'dark' =>
   window.matchMedia?.(DARK_MODE_QUERY).matches ? 'dark' : 'light';
@@ -180,6 +186,62 @@ const App: React.FC = () => {
           // menus, cards) — consistent instead of ad-hoc boxShadow values.
           MuiButton: {
             defaultProps: { disableElevation: true },
+            styleOverrides: { root: PRESSABLE },
+          },
+          // Game-feel micro-interactions: everything clickable squishes when
+          // pressed and springs back; icons perk up on hover. Transform-only, so
+          // these never trigger layout.
+          MuiIconButton: {
+            styleOverrides: {
+              root: {
+                ...PRESSABLE,
+                '& svg': { transition: `transform 220ms ${EASE_SPRING}` },
+                '&:hover svg': { transform: 'scale(1.12)' },
+              },
+            },
+          },
+          MuiToggleButton: { styleOverrides: { root: PRESSABLE } },
+          MuiChip: {
+            styleOverrides: {
+              root: {
+                transition: `background-color 150ms, border-color 150ms, box-shadow 150ms, transform 200ms ${EASE_SPRING}`,
+              },
+              clickable: {
+                '&:hover': { transform: 'translateY(-1px)' },
+                '&:active': { transform: 'scale(0.94)' },
+              },
+            },
+          },
+          // The thumb slides via transform; a spring makes it land with a bounce.
+          MuiSwitch: {
+            styleOverrides: {
+              switchBase: {
+                transitionDuration: '280ms',
+                transitionTimingFunction: EASE_SPRING,
+              },
+            },
+          },
+          MuiCheckbox: {
+            styleOverrides: {
+              root: { ...PRESSABLE, '&.Mui-checked svg': enter(popIn, { duration: 260 }) },
+            },
+          },
+          MuiRadio: {
+            styleOverrides: {
+              root: { ...PRESSABLE, '&.Mui-checked svg': enter(popIn, { duration: 260 }) },
+            },
+          },
+          MuiBadge: {
+            styleOverrides: {
+              badge: { transitionDuration: '260ms', transitionTimingFunction: EASE_SPRING },
+            },
+          },
+          MuiAlert: { styleOverrides: { root: enter(riseIn, { duration: 380 }) } },
+          MuiDialog: { styleOverrides: { paper: enter(popIn, { duration: 340 }) } },
+          MuiCard: {
+            styleOverrides: {
+              root: { transition: `transform 240ms ${EASE_SPRING}, box-shadow 240ms ${EASE_OUT}` },
+            },
           },
         },
       }),
@@ -981,10 +1043,12 @@ const App: React.FC = () => {
           <TissueLoadingScreen heightOffset={HEADER_HEIGHT} />
         ) : (
           <Box
+            key={selectedDatasetUUID}
             sx={{
               position: 'relative',
               width: '100vw',
               height: `calc(100dvh - ${uiHidden ? 0 : HEADER_HEIGHT}px)`,
+              ...enter(zoomIn, { duration: 650, easing: EASE_OUT }),
             }}
           >
             {/* Restore-UI button — only shown in the clean/hidden view. */}
@@ -1001,6 +1065,7 @@ const App: React.FC = () => {
                     color: 'white',
                     backgroundColor: 'rgba(0, 0, 0, 0.55)',
                     '&:hover': { backgroundColor: 'rgba(0, 0, 0, 0.75)' },
+                    ...enter(popIn, { delay: 150 }),
                   }}
                 >
                   <Icon
@@ -1019,6 +1084,8 @@ const App: React.FC = () => {
                   height: 'auto',
                   zIndex: 10,
                   pointerEvents: 'none',
+                  // On the frame: the pill's own transform centers it.
+                  ...enter(riseIn),
                 }}
               >
                 <Box

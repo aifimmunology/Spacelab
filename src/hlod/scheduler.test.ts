@@ -8,10 +8,16 @@ const setup = (opts = {}, n = 400_000, P = 2_000) => {
   const gene = fakeGene(n, P);
   const store = new FakeStore(gene.coords);
   const changes: LevelChange[] = [];
-  const s = new GeneScheduler(store, gene.index, gene.extent, { debounceMs: 0, ...opts }, (c) =>
-    changes.push(c),
+  const clock = { now: 0 };
+  const s = new GeneScheduler(
+    store,
+    gene.index,
+    gene.extent,
+    { debounceMs: 0, ...opts },
+    (c) => changes.push(c),
+    () => clock.now,
   );
-  return { gene, store, s, changes };
+  return { gene, store, s, changes, clock };
 };
 
 const box = (cx: number, cy: number, half: number): Box => [
@@ -174,5 +180,57 @@ describe('GeneScheduler', () => {
     s.flush();
     s.dispose();
     expect(store.requests.slice(1).every((r) => r.signal?.aborted)).toBe(true);
+  });
+
+  describe('fade-in times', () => {
+    // Every distinct entry time in level d's buffer.
+    const times = (s: GeneScheduler, d: number) => new Set(s.levelFade(d)!.births);
+
+    it('stamps points with when they entered the buffer, one time per point', async () => {
+      const { s, clock } = setup({ Pmax: 60_000 });
+      clock.now = 5;
+      const view = box(700, 300, 60);
+      s.update(view);
+      await s.start();
+      await loadAll(s, view);
+      const d = s.currentDepth;
+      const fade = s.levelFade(d)!;
+      expect(fade.births.length).toBe(s.levelData(d).length / 2);
+      expect(times(s, d)).toEqual(new Set([5]));
+      expect(fade.until).toBe(5);
+      expect(s.levelFade(0)).toBeNull();
+    });
+
+    it('keeps the time of points already shown when a pan adds cells', async () => {
+      const { s, clock } = setup({ Pmax: 60_000 });
+      clock.now = 5;
+      s.update(box(700, 300, 60));
+      await s.start();
+      await loadAll(s, box(700, 300, 60));
+      const d = s.currentDepth;
+      const before = s.levelData(d).length / 2;
+      clock.now = 9;
+      await loadAll(s, box(760, 300, 60));
+      expect(s.currentDepth).toBe(d);
+      // Old points stay at 5 (no re-fade); only the newly entered ones are at 9.
+      expect(times(s, d)).toEqual(new Set([5, 9]));
+      expect(s.levelFade(d)!.until).toBe(9);
+      expect(s.levelData(d).length / 2).not.toBe(before);
+    });
+
+    it('re-stamps cells that left the buffer and came back from cache', async () => {
+      const { s, clock } = setup({ Pmax: 60_000 });
+      clock.now = 5;
+      const home = box(700, 300, 60);
+      s.update(home);
+      await s.start();
+      await loadAll(s, home);
+      const d = s.currentDepth;
+      clock.now = 9;
+      await loadAll(s, box(1000, 300, 60)); // far enough that home leaves the halo
+      clock.now = 14;
+      await loadAll(s, home);
+      expect(times(s, d)).toEqual(new Set([14]));
+    });
   });
 });

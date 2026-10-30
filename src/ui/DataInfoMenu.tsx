@@ -1,6 +1,7 @@
 import type React from 'react';
 import { Box, Typography, Divider, Grid } from '@mui/material';
 import type { DataSetInfo, DataSetTranscriptsInfo } from '../config/types';
+import { cascadeChildren, riseIn } from './motion';
 
 interface DatasetInfoDisplayProps {
   datasetInfo: DataSetInfo;
@@ -119,7 +120,7 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
   ];
 
   return (
-    <Box sx={{ p: 1 }}>
+    <Box sx={{ p: 1, ...cascadeChildren(riseIn) }}>
       {/* Platform for the selected tissue, from the tissue-set manifest */}
       {platform && (
         <InfoSection title="Platform">

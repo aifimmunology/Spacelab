@@ -23,23 +23,24 @@ import {
   getTranscriptCounts,
 } from './BlendedHeatmap';
 import { affineModelMatrix, useHlodTranscripts } from './hlodTranscripts';
+import { revealProps } from './revealLayers';
+import { FADE_IN } from './fadeInPoints';
 import { TranscriptsLayerMenu, TranscriptsLayerSettings } from '../ui/TranscriptsLayerMenu';
 import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
 
-// Hilbert-path point radius in world units (image pixels), so points shrink as
-// the view zooms out, clamped to [MIN, MAX] screen pixels; all three scale with
-// the point-size slider. The clamp is applied on the GPU; zooming only changes
-// uniforms (via the zoomed-out scale below), never attributes.
+// Hilbert-path point radius in world units (image pixels), so points grow as the
+// view zooms in, clamped to [floor, MAX] screen pixels; all of it scales with the
+// point-size slider. The clamp is applied on the GPU; zooming only changes
+// uniforms (via the floor below), never attributes.
 const HLOD_POINT_RADIUS = 5; // ~1 µm in Xenium image pixels; the other paths use 5 too
-const HLOD_POINT_MIN_PX = 0.3;
 const HLOD_POINT_MAX_PX = 3;
-// On top of that, points are drawn this much larger than normal at the zoom that
-// fits the whole store on screen (and further out), easing back to normal size
-// over the next RAMP zoom levels, so they stay visible zoomed far out. Keyed to
-// the fit zoom rather than a fixed zoom so it behaves the same whatever the
-// image's pixel size.
-const HLOD_ZOOMED_OUT_SCALE = 1.5;
-const HLOD_ZOOMED_OUT_RAMP = 3;
+// The floor is HLOD_POINT_MIN_PX at the zoom that fits the whole store on screen
+// (and further out) and grows geometrically to MAX over the next RAMP zoom
+// levels. The world radius alone stays sub-pixel until a few levels past the
+// fit, which left points too small at intermediate zooms. Keyed to the fit zoom
+// rather than a fixed zoom so it behaves the same whatever the image's pixel size.
+const HLOD_POINT_MIN_PX = 0.45;
+const HLOD_POINT_FLOOR_RAMP = 5;
 
 const LEGACY_POINT_MIN_PX = 1;
 
@@ -47,7 +48,10 @@ const LEGACY_POINT_MIN_PX = 1;
 // each level's positions array maps to one data object for as long as it lives.
 type HlodLayerData = {
   length: number;
-  attributes: { getPosition: { value: Float32Array; size: number } };
+  attributes: {
+    getPosition: { value: Float32Array; size: number };
+    getFadeBirth?: { value: Float32Array; size: number };
+  };
 };
 const hlodDataCache = new WeakMap<Float32Array, HlodLayerData>();
 // Same for the per-gene paths, whose accessors read positions by index.
@@ -60,12 +64,16 @@ const legacyLayerData = (positions: ArrayLike<number>, length: number) => {
   }
   return d;
 };
-const hlodLayerData = (positions: Float32Array): HlodLayerData => {
+const hlodLayerData = (positions: Float32Array, births: Float32Array | null): HlodLayerData => {
   let data = hlodDataCache.get(positions);
   if (!data) {
     data = {
       length: positions.length / 2,
-      attributes: { getPosition: { value: positions, size: 2 } },
+      attributes: {
+        getPosition: { value: positions, size: 2 },
+        // Built alongside the positions, so one cache entry covers both.
+        ...(births ? { getFadeBirth: { value: births, size: 1 } } : {}),
+      },
     };
     hlodDataCache.set(positions, data);
   }
@@ -862,11 +870,11 @@ export const useTranscriptsLayer = (
   }, [hlodSource]);
   const rawZoom = (viewDetail as { zoom?: number | number[] } | undefined)?.zoom;
   const zoom = Array.isArray(rawZoom) ? rawZoom[0] : rawZoom;
-  // Quantized so the layers memo reruns a few dozen times across the ramp, not every frame.
-  const hlodSizeScale = useMemo(() => {
-    if (hlodFitZoom == null || zoom == null) return 1;
-    const t = Math.min(1, Math.max(0, (zoom - hlodFitZoom) / HLOD_ZOOMED_OUT_RAMP));
-    return Math.round((HLOD_ZOOMED_OUT_SCALE + (1 - HLOD_ZOOMED_OUT_SCALE) * t) * 50) / 50;
+  // Quantized (~5% steps) so the layers memo reruns a few dozen times across the ramp, not every frame.
+  const hlodMinPx = useMemo(() => {
+    if (hlodFitZoom == null || zoom == null) return HLOD_POINT_MIN_PX;
+    const t = Math.min(1, Math.max(0, (zoom - hlodFitZoom) / HLOD_POINT_FLOOR_RAMP));
+    return HLOD_POINT_MIN_PX * (HLOD_POINT_MAX_PX / HLOD_POINT_MIN_PX) ** (Math.round(t * 40) / 40);
   }, [hlodFitZoom, zoom]);
 
   // --- LAYERS ---
@@ -979,20 +987,25 @@ export const useTranscriptsLayer = (
         const modelMatrix = hlodModelMatrix;
         return hlodTranscripts.levels
           .filter(({ gene }) => !isolatedTranscript || gene === isolatedTranscript)
-          .map(({ gene, level, positions, visible: shown }) => {
+          .map(({ gene, level, positions, visible: shown, births, shownAt, fadeUntil }) => {
             const color = transcriptColorOverrides[gene] || colorMap[gene] || [128, 128, 128];
             return new ScatterplotLayer({
               id: `transcripts-${gene}-L${level}`,
-              data: hlodLayerData(positions),
+              ...revealProps({ group: `transcripts-${gene}` }),
+              data: hlodLayerData(positions, births),
               visible: visible && shown,
+              // Points streamed in on zoom/pan fade up instead of popping in.
+              extensions: [FADE_IN],
+              fadeShownAt: shownAt,
+              fadeUntil,
               opacity: pointOpacity,
               modelMatrix,
               getFillColor: color as [number, number, number],
               radiusUnits: 'common',
               getRadius: HLOD_POINT_RADIUS,
-              radiusScale: pointSize * hlodSizeScale,
-              radiusMinPixels: HLOD_POINT_MIN_PX * pointSize * hlodSizeScale,
-              radiusMaxPixels: HLOD_POINT_MAX_PX * pointSize * hlodSizeScale,
+              radiusScale: pointSize,
+              radiusMinPixels: hlodMinPx * pointSize,
+              radiusMaxPixels: HLOD_POINT_MAX_PX * pointSize,
               filled: true,
               pickable: false,
               updateTriggers: { getFillColor: [color] },
@@ -1060,7 +1073,7 @@ export const useTranscriptsLayer = (
     usesHlod,
     hlodTranscripts.levels,
     hlodModelMatrix,
-    hlodSizeScale,
+    hlodMinPx,
   ]);
 
   // --- Transcripts sidebar panel (see ui/TranscriptsLayerMenu) ---

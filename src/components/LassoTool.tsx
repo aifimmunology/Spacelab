@@ -450,9 +450,9 @@ export const useLassoTool = ({
       binRange,
       stops: VIRIDIS_STOPS,
       bins,
-      note:
-        `${summary.nonEmpty.toLocaleString()} of ${summary.squares.length.toLocaleString()} squares in the selected area contain ${expressionGene}.` +
-        (estimated ? ' Counts are scaled up from the points loaded (over the point cap).' : ''),
+      note: estimated
+        ? 'Counts are scaled up from the points loaded (over the point cap).'
+        : undefined,
     };
   }, [
     transcriptsAvailable,

@@ -36,31 +36,31 @@ export interface LassoBar {
 // select to get one.
 export type LassoChart =
   | {
-      kind: 'bars';
-      title: string;
-      // proportion: each bar is its share of the total; count: scaled to the largest.
-      mode: 'proportion' | 'count';
-      bars: LassoBar[];
-      note?: string;
-    }
+    kind: 'bars';
+    title: string;
+    // proportion: each bar is its share of the total; count: scaled to the largest.
+    mode: 'proportion' | 'count';
+    bars: LassoBar[];
+    note?: string;
+  }
   | {
-      kind: 'histogram';
-      title: string;
-      // The selected cells' values, binned over `range` and coloured along `stops`.
-      // The Cells tab passes the whole tissue's range and scale (the shape is the
-      // selection's, the colours are the tissue's); the Expression tab passes the
-      // selection's own.
-      values: Float32Array;
-      range: [number, number];
-      stops: [number, number, number][];
-      // Bin count; the default (40) when absent.
-      bins?: number;
-      // The range the bins span when it differs from `range` (whole-number counts use
-      // bins a whole number of levels wide, which can run slightly past the maximum);
-      // `range` still labels the colour bar.
-      binRange?: [number, number];
-      note?: string;
-    }
+    kind: 'histogram';
+    title: string;
+    // The selected cells' values, binned over `range` and coloured along `stops`.
+    // The Cells tab passes the whole tissue's range and scale (the shape is the
+    // selection's, the colours are the tissue's); the Expression tab passes the
+    // selection's own.
+    values: Float32Array;
+    range: [number, number];
+    stops: [number, number, number][];
+    // Bin count; the default (40) when absent.
+    bins?: number;
+    // The range the bins span when it differs from `range` (whole-number counts use
+    // bins a whole number of levels wide, which can run slightly past the maximum);
+    // `range` still labels the colour bar.
+    binRange?: [number, number];
+    note?: string;
+  }
   | { kind: 'hint'; text: string };
 
 const BarChart = ({ chart }: { chart: LassoChart }) => {
@@ -145,9 +145,8 @@ const STAT_TEXT_SX = { fontSize: '0.8rem', color: 'text.secondary' } as const;
 // text: the bold number is all the emphasis it needs.
 const SelectionStat = ({ count, total }: { count: number; total: number }) => (
   <Tooltip
-    title={`${count.toLocaleString()} ${count === 1 ? 'cell' : 'cells'} selected${
-      total > 0 ? ` of ${total.toLocaleString()}` : ''
-    }`}
+    title={`${count.toLocaleString()} ${count === 1 ? 'cell' : 'cells'} selected${total > 0 ? ` of ${total.toLocaleString()}` : ''
+      }`}
   >
     <Box
       sx={{
@@ -486,7 +485,7 @@ const LassoMenu = ({
             {expressionChart && (
               <Tab
                 value="expression"
-                label={<TabLabel>Expression</TabLabel>}
+                label={<TabLabel>Heatmap</TabLabel>}
                 icon={
                   <Icon
                     icon="material-symbols-light:insert-chart-outline-rounded"

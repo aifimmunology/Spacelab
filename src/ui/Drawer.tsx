@@ -88,8 +88,8 @@ function TissueViewerHelp({
 function ConnectDataSourceHelp() {
   return (
     <LayerSection icon="material-symbols-light:database-outline" title="Connect a Data Source">
-      Click the data barrel icon in the header and paste a link to a cloud storage folder containing a
-      tissue-set-manifest.json. Google Cloud Storage and Amazon S3 are both supported. Read the{' '}
+      Click the data barrel icon in the header and paste a link to a cloud storage folder containing
+      a tissue-set-manifest.json. Google Cloud Storage and Amazon S3 are both supported. Read the{' '}
       <Link href={`${DOCS_URL}getting-started.html`} target="_blank" rel="noopener noreferrer">
         docs
       </Link>{' '}

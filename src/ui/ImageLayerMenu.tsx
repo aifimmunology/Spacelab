@@ -19,6 +19,7 @@ import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 import ChannelHistogram from '../components/ChannelHistogram';
 import { buildChannelOptions } from '../utils/channelGroups';
 import { enter, slideInLeft, stagger } from './motion';
+import { TOUCH } from './touch';
 import {
   annotationFieldSx,
   annotationPopupSlotProps,
@@ -411,7 +412,7 @@ export default function ImageLayerMenu({
                       }))
                     }
                     size="small"
-                    sx={{ p: 0.25, ml: -0.5, mr: 0.25 }}
+                    sx={{ p: 0.25, ml: -0.5, mr: 0.25, [TOUCH]: { px: 0.375, py: 0.75, ml: -0.5 } }}
                   />
                 </Tooltip>
 
@@ -443,6 +444,7 @@ export default function ImageLayerMenu({
                     onClick={() => toggleIsolate(channel.channel_number)}
                     sx={{
                       color: 'text.primary',
+                      [TOUCH]: { px: 0.5, py: 1 },
                       ...(isIsolated ? { bgcolor: 'action.selected' } : {}),
                     }}
                   >
@@ -467,7 +469,7 @@ export default function ImageLayerMenu({
                       }))
                     }
                     // Open state is shown by the panel's outline tracing around it.
-                    sx={{ color: 'text.primary' }}
+                    sx={{ color: 'text.primary', [TOUCH]: { px: 0.5, py: 1 } }}
                   >
                     <IconifyIcon
                       icon="material-symbols-light:tune-rounded"
@@ -482,6 +484,7 @@ export default function ImageLayerMenu({
                     size="small"
                     aria-label={`Remove ${channel.channel_name}`}
                     onClick={() => removeChannel(channel.channel_number)}
+                    sx={{ [TOUCH]: { px: 0.5, py: 1 } }}
                   >
                     <IconifyIcon icon="material-symbols-light:close" width={20} height={20} />
                   </IconButton>

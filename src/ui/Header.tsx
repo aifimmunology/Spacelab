@@ -32,8 +32,10 @@ import { EASE_SPRING, enter, popIn, spinIn } from './motion';
 const HEADER_BACKGROUND = { dark: '#171717', light: '#404040' } as const;
 
 // The dropdown caret on the header's menu buttons flips up while its menu is open.
+// The caret is dropped on a phone, where the header has no room for it.
 const caretSx = (open: boolean) => ({
   '& .MuiButton-endIcon': {
+    display: { xs: 'none', sm: 'inherit' },
     transition: `transform 260ms ${EASE_SPRING}`,
     transform: open ? 'rotate(180deg)' : 'none',
   },
@@ -233,9 +235,14 @@ export default function HeaderBar({
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               fontSize: { xs: '0.95rem', sm: '1.25rem' },
+              // Squeezed to a stub beside the viewer's buttons on a phone: hidden there.
+              display: { xs: isTissueSelected ? 'none' : 'block', sm: 'block' },
             }}
           >
-            allen institute/
+            {/* The logo already says it; the room goes to the name on a phone. */}
+            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+              allen institute/
+            </Box>
             <PulsingText />
             spacelab
           </Typography>
@@ -268,6 +275,7 @@ export default function HeaderBar({
               sx={{
                 color: 'white',
                 minWidth: { xs: 'auto', sm: 64 },
+                px: { xs: 0.75, sm: 1 },
                 '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
                 ...enter(popIn),
               }}
@@ -300,6 +308,7 @@ export default function HeaderBar({
                 sx={{
                   color: 'white',
                   minWidth: { xs: 'auto', sm: 64 },
+                  px: { xs: 0.75, sm: 1 },
                   '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
                   ...caretSx(shareOpen),
                   ...enter(popIn, { delay: 50 }),
@@ -350,6 +359,7 @@ export default function HeaderBar({
                 sx={{
                   color: 'white',
                   minWidth: { xs: 'auto', sm: 64 },
+                  px: { xs: 0.75, sm: 1 },
                   '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
                   // The bookmark and download popovers hang off this button after
                   // its menu closes, so the caret stays up while either is open.
@@ -461,7 +471,7 @@ export default function HeaderBar({
               sx={{
                 alignSelf: 'center',
                 height: 24,
-                mx: 1,
+                mx: { xs: 0.5, sm: 1 },
                 borderLeft: '1px solid rgba(255, 255, 255, 0.12)',
               }}
             />
@@ -472,7 +482,7 @@ export default function HeaderBar({
               <IconButton
                 onClick={onResetViewport}
                 aria-label="Reset view to full tissue"
-                sx={{ color: 'white', ...enter(popIn, { delay: 100 }) }}
+                sx={{ color: 'white', p: { xs: 0.75, sm: 1 }, ...enter(popIn, { delay: 100 }) }}
               >
                 <Icon icon="material-symbols-light:zoom-out-rounded" height={ICON_HEIGHT} />
               </IconButton>
@@ -485,7 +495,7 @@ export default function HeaderBar({
               <IconButton
                 onClick={onHideUI}
                 aria-label="Hide interface"
-                sx={{ color: 'white', ...enter(popIn, { delay: 150 }) }}
+                sx={{ color: 'white', p: { xs: 0.75, sm: 1 }, ...enter(popIn, { delay: 150 }) }}
               >
                 <Icon icon="material-symbols-light:fullscreen-rounded" height={ICON_HEIGHT} />
               </IconButton>
@@ -498,7 +508,12 @@ export default function HeaderBar({
               <IconButton
                 onClick={onConnectDataSource}
                 aria-label="Connect a data source"
-                sx={{ color: 'white' }}
+                sx={{
+                  color: 'white',
+                  p: { xs: 0.75, sm: 1 },
+                  // No room beside the viewer's buttons on a phone; the gallery has it.
+                  ...(isTissueSelected && { display: { xs: 'none', sm: 'inline-flex' } }),
+                }}
               >
                 <Icon icon="material-symbols-light:database-outline" height={ICON_HEIGHT} />
               </IconButton>
@@ -511,7 +526,7 @@ export default function HeaderBar({
               setMode((prev: 'light' | 'dark') => (prev === 'light' ? 'dark' : 'light'))
             }
             aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            sx={{ color: 'white' }}
+            sx={{ color: 'white', p: { xs: 0.75, sm: 1 } }}
           >
             <Box
               component="span"

@@ -32,6 +32,7 @@ import ProportionBarRow from '../components/ProportionBarRow';
 import ValueHistogram from '../components/ValueHistogram';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 import { enter, slideInLeft, stagger } from './motion';
+import { TOUCH } from './touch';
 import {
   annotationFieldSx,
   annotationPopupSlotProps,
@@ -371,7 +372,7 @@ export function CellsLayerMenu({
                   <Tooltip title={allCellGroupsCollapsed ? 'Expand all' : 'Collapse all'}>
                     <IconButton
                       size="small"
-                      sx={{ p: 0.25 }}
+                      sx={{ p: 0.25, [TOUCH]: { p: 0.75 } }}
                       aria-label={allCellGroupsCollapsed ? 'Expand all' : 'Collapse all'}
                       onClick={handleToggleAllCellGroups}
                     >
@@ -391,7 +392,7 @@ export function CellsLayerMenu({
                   <IconButton
                     size="small"
                     // same padding as the row checkboxes, so the icons line up above them
-                    sx={{ p: 0.25 }}
+                    sx={{ p: 0.25, [TOUCH]: { p: 0.75 } }}
                     aria-label={allLayersVisible ? 'Uncheck all' : 'Check all'}
                     onClick={handleToggleAllCellLayers}
                   >
@@ -517,11 +518,19 @@ export function CellsLayerMenu({
                         ...enter(slideInLeft, { delay: stagger(order) }),
                       }}
                     >
-                      <Box sx={{ height: 22, display: 'flex', alignItems: 'center' }}>
+                      <Box
+                        sx={{
+                          height: 22,
+                          display: 'flex',
+                          alignItems: 'center',
+                          [TOUCH]: { height: 34 },
+                        }}
+                      >
                         {breakdown && (
                           <IconButton
                             size="small"
-                            sx={{ p: 0, mr: 0.25, flexShrink: 0 }}
+                            // Taller, not wider: the bars need the room.
+                            sx={{ p: 0, mr: 0.25, flexShrink: 0, [TOUCH]: { px: 0.25, py: 0.75 } }}
                             aria-expanded={breakdownOpen}
                             aria-label={`${breakdownOpen ? 'Collapse' : 'Expand'} ${breakdown.label} in ${celltype}`}
                             onClick={() =>
@@ -547,7 +556,12 @@ export function CellsLayerMenu({
                           checked={isVisible}
                           onChange={(e) => handleCellLayerVisibilityChange(idx, e.target.checked)}
                           size="small"
-                          sx={{ p: 0.25, mr: 0.25, flexShrink: 0 }}
+                          sx={{
+                            p: 0.25,
+                            mr: 0.25,
+                            flexShrink: 0,
+                            [TOUCH]: { px: 0.375, py: 0.75 },
+                          }}
                         />
                         <ColorSwatchPicker
                           color={color}
@@ -563,7 +577,9 @@ export function CellsLayerMenu({
                       </Box>
 
                       {/* proportion bar — fills the remaining width to the right */}
-                      <Box sx={{ height: 22, display: 'flex', minWidth: 0 }}>
+                      <Box
+                        sx={{ height: 22, display: 'flex', minWidth: 0, [TOUCH]: { height: 34 } }}
+                      >
                         <ProportionBarRow
                           label={celltype}
                           detail={`(${count.toLocaleString()}) (${pct.toFixed(1)}%)`}
@@ -645,6 +661,7 @@ export function CellsLayerMenu({
                                           alignItems: 'center',
                                           gap: 0.75,
                                           height: 18,
+                                          [TOUCH]: { height: 28 },
                                         }}
                                       >
                                         <Box
@@ -787,7 +804,13 @@ export function CellsLayerMenu({
                             }));
                           }
                         }}
-                        sx={{ display: 'flex', alignItems: 'center', cursor: 'pointer', mt: 1 }}
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          cursor: 'pointer',
+                          mt: 1,
+                          [TOUCH]: { minHeight: 36 },
+                        }}
                       >
                         {/* Decorative chevron — the row above is the real toggle control. */}
                         <IconButton size="small" tabIndex={-1} aria-hidden sx={{ p: 0, mr: 0.5 }}>

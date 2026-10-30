@@ -4,6 +4,7 @@ import { Box, IconButton, Tooltip } from '@mui/material';
 import { Icon as IconifyIcon } from '@iconify/react';
 import { useTheme } from '@mui/material/styles';
 import { rgbToHex, hexToRgb } from '../utils/functions';
+import { TOUCH } from '../ui/touch';
 
 interface ColorSwatchPickerProps {
   color: [number, number, number];
@@ -56,7 +57,7 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
             size="small"
             onClick={handleIconClick}
             aria-label={label}
-            sx={{ p: 0.25, mr: iconOnly ? 0 : 1 }}
+            sx={{ p: 0.25, mr: iconOnly ? 0 : 1, [TOUCH]: { px: 0.375, py: 0.75 } }}
           >
             <IconifyIcon icon="material-symbols-light:palette-outline" width={20} height={20} />
           </IconButton>

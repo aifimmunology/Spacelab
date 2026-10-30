@@ -151,7 +151,11 @@ export default function InfoDrawer({
 
   return (
     <>
-      <IconButton sx={{ color: 'white' }} onClick={toggleDrawer(true)} aria-label="Help">
+      <IconButton
+        sx={{ color: 'white', p: { xs: 0.75, sm: 1 } }}
+        onClick={toggleDrawer(true)}
+        aria-label="Help"
+      >
         <Icon icon="material-symbols-light:help-outline" height={ICON_HEIGHT} />
       </IconButton>
 

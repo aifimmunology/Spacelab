@@ -30,6 +30,7 @@ import { keyframes } from '@mui/system';
 import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
+import { TOUCH } from '../ui/touch';
 import { DOCS_URL, HEADER_HEIGHT, PAGE_BACKGROUND, VIEWER_BACKGROUND } from '../config/constants';
 import type { DataSourceType, TissueEntry, TissueSet } from '../config/types';
 import { SPATIALDATA_THUMBNAIL_PATH } from '../spatialdata/sidecars';
@@ -623,7 +624,10 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                         onClick={() => toggleFilter(metaKey, val)}
                         color={isActive ? color : 'default'}
                         variant={isActive ? 'filled' : 'outlined'}
-                        sx={enter(popIn, { delay: 80 * index + stagger(i, 20, 10) })}
+                        sx={{
+                          ...enter(popIn, { delay: 80 * index + stagger(i, 20, 10) }),
+                          [TOUCH]: { height: 32 },
+                        }}
                       />
                     );
                   })}

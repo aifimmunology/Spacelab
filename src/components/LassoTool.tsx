@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PathStyleExtension } from '@deck.gl/extensions';
 import { PolygonLayer, SolidPolygonLayer } from '@deck.gl/layers';
 
 import type {
@@ -81,6 +82,9 @@ const toRgb = (c: number[] | undefined): RGB =>
 export type LassoColor = [number, number, number];
 const DEFAULT_LASSO_COLOR: LassoColor = [255, 255, 255];
 const LASSO_FILL_ALPHA = 40;
+// Dash and gap lengths, in line widths, for the dashed outline.
+const LASSO_DASH: [number, number] = [4, 3];
+const DASH_EXTENSIONS = [new PathStyleExtension({ dash: true })];
 
 // Lasso selection: draw a region, find the cells inside it, hand out their
 // barcodes. Mirrors useCellsLayer / useTranscriptsLayer — owns its state and
@@ -106,6 +110,8 @@ export const useLassoTool = ({
   const [drawing, setDrawing] = useState(false);
   const [selection, setSelection] = useState<LassoSelection | null>(null);
   const [color, setColor] = useState<LassoColor>(DEFAULT_LASSO_COLOR);
+  const [clearFill, setClearFill] = useState(false);
+  const [dashed, setDashed] = useState(false);
   const [tab, setTab] = useState<ChartTab>('cells');
   // The gene the Expression tab shows; falls back to the first selected gene when
   // this one is no longer selected in the Transcripts layer.
@@ -495,14 +501,16 @@ export const useLassoTool = ({
         getPolygon: (d: [number, number][]) => d,
         filled: true,
         stroked: true,
-        getFillColor: [...color, heatmapLayers.length > 0 ? 0 : LASSO_FILL_ALPHA],
+        getFillColor: [...color, heatmapLayers.length > 0 || clearFill ? 0 : LASSO_FILL_ALPHA],
         getLineColor: [...color, 255],
         getLineWidth: 2,
         lineWidthUnits: 'pixels',
+        getDashArray: dashed ? LASSO_DASH : [0, 0],
+        extensions: DASH_EXTENSIONS,
         pickable: false,
       }),
     ];
-  }, [selection, color, heatmapLayers]);
+  }, [selection, color, heatmapLayers, clearFill, dashed]);
 
   // Density map beneath, outline on top.
   const layers = useMemo(
@@ -533,7 +541,16 @@ export const useLassoTool = ({
     />
   );
 
-  const renderSettings = () => <LassoSettings color={color} onColorChange={setColor} />;
+  const renderSettings = () => (
+    <LassoSettings
+      color={color}
+      onColorChange={setColor}
+      clearFill={clearFill}
+      onClearFillChange={setClearFill}
+      dashed={dashed}
+      onDashedChange={setDashed}
+    />
+  );
 
   return {
     layers,
@@ -541,6 +558,8 @@ export const useLassoTool = ({
     renderSettings,
     drawing: drawing && cellsReady,
     color,
+    clearFill,
+    dashed,
     complete,
     selectedCount: selection?.indices?.length ?? 0,
     selectedIndices: selection && selection.uuid === uuid ? selection.indices : null,

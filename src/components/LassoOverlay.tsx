@@ -19,6 +19,8 @@ interface LassoOverlayProps {
   // cell outlines live in).
   onComplete: (ring: number[]) => void;
   color: [number, number, number];
+  clearFill?: boolean;
+  dashed?: boolean;
   // The overlay covers only the tissue canvas, so a UMAP pane beside it is left out.
   umapSide?: UmapSide | null;
 }
@@ -46,6 +48,8 @@ export default function LassoOverlay({
   deckRef,
   onComplete,
   color,
+  clearFill = false,
+  dashed = false,
   umapSide = null,
 }: LassoOverlayProps) {
   // The ref is what pointer handlers read (always current); the state only
@@ -132,12 +136,17 @@ export default function LassoOverlay({
     >
       {points.length > 1 && (
         <>
-          <polygon points={path} fill={`rgba(${color.join(',')},0.15)`} stroke="none" />
+          <polygon
+            points={path}
+            fill={clearFill ? 'none' : `rgba(${color.join(',')},0.15)`}
+            stroke="none"
+          />
           <polyline
             points={path}
             fill="none"
             stroke={`rgb(${color.join(',')})`}
             strokeWidth={2}
+            strokeDasharray={dashed ? '8 6' : undefined}
             strokeLinejoin="round"
             strokeLinecap="round"
           />

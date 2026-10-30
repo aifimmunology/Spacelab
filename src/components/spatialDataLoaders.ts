@@ -31,7 +31,7 @@ import type {
   TranscriptsDropdownSelectionType,
   ZarrGroupSource,
 } from '../config/types';
-import { CHANNEL_DEFAULT_COLORS } from '../config/constants';
+import { CHANNEL_DEFAULT_COLORS, parseHexColor } from '../config/constants';
 import { finiteRange } from '../utils/cellScores';
 import { readDataFrameColumn, readDataFrameIndex } from '../spatialdata/annData';
 import { annotationColumns, displayCellCount, resolveCellsLayout } from '../spatialdata/cells';
@@ -799,7 +799,7 @@ export const useSpatialDataOMEZarrConfig = (
           return {
             channel_number: idx,
             channel_name: ch.label || `Channel ${idx}`,
-            color: CHANNEL_DEFAULT_COLORS[idx] ?? [255, 255, 255],
+            color: parseHexColor(mch?.color) ?? CHANNEL_DEFAULT_COLORS[idx] ?? [255, 255, 255],
             active: mch?.active ?? ch.active ?? true,
             contrast: {
               min: win?.min ?? 0,

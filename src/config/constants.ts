@@ -155,6 +155,15 @@ export const CHANNEL_DEFAULT_COLORS: [number, number, number][] = [
   [255, 0, 0], // red
 ];
 
+// "C7C7C7" / "#c7c7c7" -> [199, 199, 199]; undefined when it isn't a 6-digit hex colour.
+export const parseHexColor = (hex: unknown): [number, number, number] | undefined => {
+  if (typeof hex !== 'string') return undefined;
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return undefined;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
 // Max number of marker channels that can be displayed at once in the tissue image
 // layer. This is viv's hard shader limit (MAX_CHANNELS) — viv throws
 // ("N channels passed in, but only M are allowed") if more selections are passed.

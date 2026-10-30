@@ -18,7 +18,7 @@ import type {
   TranscriptsData,
   ZarrGroupSource,
 } from '../config/types';
-import { omeTiffScaleFactor, CHANNEL_DEFAULT_COLORS } from '../config/constants';
+import { omeTiffScaleFactor, CHANNEL_DEFAULT_COLORS, parseHexColor } from '../config/constants';
 import {
   TRANSCRIPTS_ZARR_MAJOR_VERSION,
   CELLS_ZARR_MAJOR_VERSION,
@@ -728,16 +728,15 @@ export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
         const g = parseInt(hex.substring(2, 4), 16);
         const b = parseInt(hex.substring(4, 6), 16);
 
-        // Prefer the app-level default palette (by channel index); fall back to the
-        // dataset's own omero color for channels beyond the palette.
-        const color = CHANNEL_DEFAULT_COLORS[idx] ?? [r, g, b];
-
         // Prefer contrast values from tissue-set-manifest.json (manually tunable)
         // over the values baked into the OME-Zarr at prep time (the same goes for `active`).
         // Match by label rather than index so a reordered zarr doesn't silently
         // apply the wrong contrast to the wrong channel.
         const mch = manifestChannels?.find((m: any) => m.label === ch.label);
         const win = mch?.window ?? ch.window;
+        // Colour: manifest, then the app palette by channel index, then the dataset's own
+        // omero colour for channels beyond the palette.
+        const color = parseHexColor(mch?.color) ?? CHANNEL_DEFAULT_COLORS[idx] ?? [r, g, b];
 
         return {
           channel_number: idx,

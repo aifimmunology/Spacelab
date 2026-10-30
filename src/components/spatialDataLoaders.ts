@@ -800,7 +800,7 @@ export const useSpatialDataOMEZarrConfig = (
             channel_number: idx,
             channel_name: ch.label || `Channel ${idx}`,
             color: CHANNEL_DEFAULT_COLORS[idx] ?? [255, 255, 255],
-            active: ch.active ?? true,
+            active: mch?.active ?? ch.active ?? true,
             contrast: {
               min: win?.min ?? 0,
               max: win?.max ?? 65535,

@@ -733,7 +733,7 @@ export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
         const color = CHANNEL_DEFAULT_COLORS[idx] ?? [r, g, b];
 
         // Prefer contrast values from tissue-set-manifest.json (manually tunable)
-        // over the values baked into the OME-Zarr at prep time.
+        // over the values baked into the OME-Zarr at prep time (the same goes for `active`).
         // Match by label rather than index so a reordered zarr doesn't silently
         // apply the wrong contrast to the wrong channel.
         const mch = manifestChannels?.find((m: any) => m.label === ch.label);
@@ -743,7 +743,7 @@ export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
           channel_number: idx,
           channel_name: ch.label || `Channel ${idx}`,
           color,
-          active: ch.active ?? true,
+          active: mch?.active ?? ch.active ?? true,
           contrast: {
             min: win?.min ?? 0,
             max: win?.max ?? 65535,

@@ -21,6 +21,8 @@ import {
   boundsContain,
   autoPolygonResolution,
   polygonResolutionLevels,
+  crossTabulate,
+  numericToCategoricalCodes,
 } from './functions';
 import cellIdVectors from '../../tests/fixtures/cell_id_vectors.json';
 
@@ -426,5 +428,34 @@ describe('polygonResolutionLevels', () => {
         expect(lvl).toEqual([0, 2]);
       }
     }
+  });
+});
+
+describe('crossTabulate', () => {
+  it('counts secondary categories within each primary group', () => {
+    // cells 0-5; primary: A = {0,1,2}, B = {3,4}; cell 5 in no group
+    const groups = { 0: [0, 1, 2], 1: [3, 4] };
+    const secondary = new Uint8Array([0, 1, 1, 2, 2, 0]);
+    const counts = crossTabulate(groups, secondary, 2, 3);
+    expect(Array.from(counts)).toEqual([1, 2, 0, 0, 0, 2]);
+  });
+
+  it('skips cells unlabeled in the secondary annotation', () => {
+    const groups = { 0: [0, 1, 2] };
+    const secondary = new Uint8Array([0, UNLABELED_CELL_CODE, 1]);
+    expect(Array.from(crossTabulate(groups, secondary, 1, 2))).toEqual([1, 1]);
+  });
+
+  it('leaves a row empty for a primary code with no cells', () => {
+    const counts = crossTabulate({ 1: [0] }, new Uint8Array([0]), 2, 1);
+    expect(Array.from(counts)).toEqual([0, 1]);
+  });
+});
+
+describe('numericToCategoricalCodes', () => {
+  it('numbers the distinct values ascending and marks NaN unlabeled', () => {
+    const { cats, codes } = numericToCategoricalCodes([10, 2, NaN, 10, 2]);
+    expect(cats).toEqual(['2', '10']);
+    expect(Array.from(codes)).toEqual([1, 0, UNLABELED_CELL_CODE, 1, 0]);
   });
 });

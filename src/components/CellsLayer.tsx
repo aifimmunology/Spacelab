@@ -12,6 +12,7 @@ import type {
   CellAnnotationOptionType,
   CelltypeHierarchy,
   DataSource,
+  SecondaryAnnotationState,
   PolygonPickingInfo,
   SegmentationOption,
   ZarrGroupSource,
@@ -44,9 +45,10 @@ import {
   MAX_PLOTTABLE_CATEGORIES,
 } from '../config/constants';
 import {
+  crossTabulate,
+  numericToCategoricalCodes,
   separateGroups,
   toCellCodes,
-  UNLABELED_CELL_CODE,
   valueToViridis,
   valueToScale,
   VIRIDIS_STOPS,
@@ -115,6 +117,17 @@ const parseSegmentations = (raw: unknown): SegmentationOption[] =>
         )
         .map((s) => ({ label: s.label, path: s.path.replace(/^\/+|\/+$/g, '') }))
     : [];
+
+const EMPTY_SECONDARY: SecondaryAnnotationState = {
+  selection: null,
+  cats: [],
+  crossKey: null,
+  counts: null,
+};
+
+// Prefix of the collapse keys of the secondary breakdown under each primary row, so
+// they share collapsedCellGroups (and expand/collapse all) with the hierarchy groups.
+const BREAKDOWN_KEY_PREFIX = '__secondary__:';
 
 // No hierarchy: nothing is grouped.
 const NO_HIERARCHY: CelltypeHierarchy = { celltype_hierarchy_levels: [], keys: {} };
@@ -232,6 +245,24 @@ export const useCellsLayer = (
       continuousRange: null,
     },
   );
+
+  const [secondaryState, setSecondaryState] = usePerDatasetState<SecondaryAnnotationState>(
+    selectedDatasetUUID,
+    EMPTY_SECONDARY,
+  );
+  const [isLoadingSecondary, setIsLoadingSecondary] = useState(false);
+  const [secondaryAlert, setSecondaryAlert] = useState<string | null>(null);
+  // The secondary column's per-cell codes for the open tissue only (a byte per cell),
+  // kept so a new primary annotation can be re-counted without refetching. The state
+  // holds just the small count matrix.
+  const secondaryCodesRef = useRef<{ uuid: string; key: string; codes: Uint8Array } | null>(null);
+  const currentUuidRef = useRef(selectedDatasetUUID);
+  currentUuidRef.current = selectedDatasetUUID;
+  useEffect(() => {
+    setSecondaryAlert(null);
+    setIsLoadingSecondary(false);
+    if (secondaryCodesRef.current?.uuid !== selectedDatasetUUID) secondaryCodesRef.current = null;
+  }, [selectedDatasetUUID]);
 
   const [polygonOpacity, setPolygonOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.6);
   // Outline line width (pixels), used when cells are shown as outlines.
@@ -702,21 +733,9 @@ export const useCellsLayer = (
           // `categories`, so build them from the distinct integer values (sorted
           // ascending) and remap each cell to that category's index, mirroring
           // the shape of a real categorical column.
-          const raw = column.values;
-
-          const uniqueSorted = Array.from(new Set(Array.from(raw as ArrayLike<number>)))
-            .filter((v) => Number.isFinite(v))
-            .sort((a, b) => a - b);
-          const codeOf = new Map<number, number>(uniqueSorted.map((v, i) => [v, i]));
-
-          cats = uniqueSorted.map((v) => String(v));
-          // Missing (NaN) values are unlabeled: hidden, not a category.
-          codeData = new Uint8Array(raw.length);
-          for (let i = 0; i < raw.length; i++) {
-            codeData[i] = Number.isFinite(raw[i])
-              ? (codeOf.get(raw[i]) ?? UNLABELED_CELL_CODE)
-              : UNLABELED_CELL_CODE;
-          }
+          const synthesized = numericToCategoricalCodes(column.values as ArrayLike<number>);
+          cats = synthesized.cats;
+          codeData = synthesized.codes;
         } else {
           cats = column.categories;
           // The allen loader passes stored codes through, -1 for a missing value.
@@ -758,6 +777,154 @@ export const useCellsLayer = (
       setIsLoadingPolygonAnnotations(false);
     }
   };
+
+  // ---- Secondary annotation ----
+  // A second categorical column, counted within each primary group and shown under
+  // the primary legend rows. It never colors the polygons: only the primary does.
+
+  // The column's categories and per-cell codes, or why it can't be used. Categorical
+  // is decided as for the primary annotation (see handleCellAnnotationsChange).
+  const loadSecondaryColumn = async (
+    uuid: string,
+    key: string,
+  ): Promise<{ cats: string[]; codes: Uint8Array } | { error: string }> => {
+    const column = await annotationLoaders.column(uuid, key);
+    const entry = customEntry(key);
+    const forceCategorical = entry?.continuous === false;
+    const forceContinuous = entry?.continuous === true;
+    const isCategorical = column.kind === 'categorical';
+    const continuous =
+      forceContinuous || (!forceCategorical && !isCategorical && !/cluster/i.test(key));
+    if (continuous) {
+      return { error: `"${key}" is continuous; the secondary annotation must be categorical.` };
+    }
+    if (column.kind === 'numeric')
+      return numericToCategoricalCodes(column.values as ArrayLike<number>);
+    if (column.categories.length > MAX_PLOTTABLE_CATEGORIES) {
+      return {
+        error: `"${key}" has too many categories (current limit is ${MAX_PLOTTABLE_CATEGORIES} unique categories).`,
+      };
+    }
+    return {
+      cats: column.categories,
+      codes: toCellCodes(column.codes, column.categories.length),
+    };
+  };
+
+  const handleSecondaryAnnotationChange = async (selectedKey: string | null) => {
+    setSecondaryAlert(null);
+    if (!selectedKey) {
+      secondaryCodesRef.current = null;
+      setSecondaryState(EMPTY_SECONDARY);
+      return;
+    }
+    const uuid = selectedDatasetUUID;
+    if (!uuid) return;
+    setIsLoadingSecondary(true);
+    try {
+      const loaded = await loadSecondaryColumn(uuid, selectedKey);
+      if (currentUuidRef.current !== uuid) return;
+      if ('error' in loaded) {
+        setSecondaryAlert(loaded.error);
+        return;
+      }
+      secondaryCodesRef.current = { uuid, key: selectedKey, codes: loaded.codes };
+      // crossKey/counts are filled in by the effect below, which also re-runs them
+      // when the primary annotation changes.
+      setSecondaryState({
+        selection: { label: selectedKey, value: selectedKey },
+        cats: loaded.cats,
+        crossKey: null,
+        counts: null,
+      });
+    } catch (error) {
+      console.error('Failed to fetch secondary annotation data:', error);
+      setSecondaryAlert(`Couldn't load "${selectedKey}".`);
+    } finally {
+      if (currentUuidRef.current === uuid) setIsLoadingSecondary(false);
+    }
+  };
+
+  const primaryKey = cellsDataState.cellAnnotationsSelection?.value;
+  // "None" is a single "All cells" group: nothing to break down.
+  const secondaryAvailable =
+    !!primaryKey && primaryKey !== 'None' && cellsDataState.annotationType !== 'continuous';
+  const secondaryKey = secondaryState.selection?.value;
+
+  // Count the secondary categories within each primary group, whenever either
+  // annotation changes. Only the counts are kept (a few KB), not per-cell arrays.
+  useEffect(() => {
+    const uuid = selectedDatasetUUID;
+    if (!uuid || !secondaryAvailable || !primaryKey || !secondaryKey) return;
+    const crossKey = `${primaryKey}|${secondaryKey}`;
+    if (secondaryState.crossKey === crossKey && secondaryState.counts) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        let held = secondaryCodesRef.current;
+        if (!held || held.uuid !== uuid || held.key !== secondaryKey) {
+          const loaded = await loadSecondaryColumn(uuid, secondaryKey);
+          if (cancelled || 'error' in loaded) return;
+          held = { uuid, key: secondaryKey, codes: loaded.codes };
+          secondaryCodesRef.current = held;
+        }
+        if (cancelled) return;
+        const counts = crossTabulate(
+          cellsDataState.cellAnnotationsCodes,
+          held.codes,
+          cellsDataState.cellAnnotationsCats.length,
+          secondaryState.cats.length,
+        );
+        setSecondaryState((prev) =>
+          prev.selection?.value === secondaryKey ? { ...prev, crossKey, counts } : prev,
+        );
+      } catch (error) {
+        console.error('Failed to count the secondary annotation:', error);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // loadSecondaryColumn is rebuilt every render; what it reads from is listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    selectedDatasetUUID,
+    secondaryAvailable,
+    primaryKey,
+    secondaryKey,
+    secondaryState.crossKey,
+    secondaryState.counts,
+    secondaryState.cats.length,
+    cellsDataState.cellAnnotationsCodes,
+    cellsDataState.cellAnnotationsCats.length,
+    rootUrl,
+  ]);
+
+  // Legend colors of the secondary categories: the manifest's colors for the column,
+  // else the default palette by position.
+  const secondaryColorMap = useMemo(() => {
+    const entry = customEntry(secondaryKey);
+    const custom = entry?.continuous === false ? asCategoryMap(entry.colors) : null;
+    const map: Record<string, [number, number, number]> = {};
+    secondaryState.cats.forEach((cat, i) => {
+      map[cat] =
+        (custom ? asRgb(custom[cat]) : null) ?? ANNOTATION_COLORS[i % ANNOTATION_COLORS.length];
+    });
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [secondaryKey, secondaryState.cats, customColors]);
+
+  const secondaryBreakdown =
+    secondaryAvailable &&
+    secondaryState.counts &&
+    secondaryState.crossKey === `${primaryKey}|${secondaryKey}`
+      ? {
+          label: secondaryState.selection?.label ?? '',
+          cats: secondaryState.cats,
+          counts: secondaryState.counts,
+          colors: secondaryColorMap,
+        }
+      : null;
 
   // Re-apply the color map when the manifest's customColors arrive (or change)
   // after an annotation is already selected — the fetch is async, so the user
@@ -1738,7 +1905,10 @@ export const useCellsLayer = (
       l1Keys.includes(cat),
     );
     const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
-    if (!shouldGroup) return [];
+    const breakdownKeys = secondaryBreakdown
+      ? cellsDataState.cellAnnotationsCats.map((cat: string) => BREAKDOWN_KEY_PREFIX + cat)
+      : [];
+    if (!shouldGroup) return breakdownKeys;
 
     const getParentL1 = (catName: string) => {
       for (const [l1, levels] of Object.entries(
@@ -1758,8 +1928,9 @@ export const useCellsLayer = (
       const parent = getParentL1(celltype);
       if (!parents.includes(parent)) parents.push(parent);
     });
-    return parents;
+    return [...parents, ...breakdownKeys];
   }, [
+    secondaryBreakdown,
     celltypeHierarchy,
     cellsDataState.cellAnnotationsSelection,
     cellsDataState.cellAnnotationsCats,
@@ -1767,12 +1938,18 @@ export const useCellsLayer = (
 
   const hasCellGroups = cellGroupParentKeys.length > 0;
 
+  // Hierarchy groups start expanded; a secondary breakdown starts collapsed (it is open
+  // only once set to false).
+  const isGroupCollapsed = (collapsed: Record<string, boolean>, key: string) =>
+    key.startsWith(BREAKDOWN_KEY_PREFIX) ? collapsed[key] !== false : !!collapsed[key];
+
   const allCellGroupsCollapsed =
-    cellGroupParentKeys.length > 0 && cellGroupParentKeys.every((key) => collapsedCellGroups[key]);
+    cellGroupParentKeys.length > 0 &&
+    cellGroupParentKeys.every((key) => isGroupCollapsed(collapsedCellGroups, key));
 
   const handleToggleAllCellGroups = useCallback(() => {
     setCollapsedCellGroups((prev) => {
-      const collapse = !cellGroupParentKeys.every((key) => prev[key]);
+      const collapse = !cellGroupParentKeys.every((key) => isGroupCollapsed(prev, key));
       const next = { ...prev };
       cellGroupParentKeys.forEach((key) => {
         next[key] = collapse;
@@ -1813,6 +1990,16 @@ export const useCellsLayer = (
       setCellColorOverrides={setCellColorOverrides}
       categoryLimitAlert={categoryLimitAlert}
       onDismissCategoryLimitAlert={() => setCategoryLimitAlert(null)}
+      secondaryAnnotation={{
+        selection: secondaryState.selection,
+        available: secondaryAvailable,
+        loading: isLoadingSecondary,
+        alert: secondaryAlert,
+        onDismissAlert: () => setSecondaryAlert(null),
+        onChange: handleSecondaryAnnotationChange,
+        breakdown: secondaryBreakdown,
+        breakdownKeyPrefix: BREAKDOWN_KEY_PREFIX,
+      }}
     />
   );
 

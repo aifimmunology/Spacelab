@@ -187,6 +187,47 @@ export const toCellCodes = (codes: ArrayLike<number>, nCategories: number): Uint
   return out;
 };
 
+// A numeric column colored as discrete categories (cluster ids, or a manifest
+// continuous:false override): one category per distinct integer value, ascending,
+// and each cell's code. Missing (NaN) values are unlabeled.
+export const numericToCategoricalCodes = (
+  raw: ArrayLike<number>,
+): { cats: string[]; codes: Uint8Array } => {
+  const uniqueSorted = Array.from(new Set(Array.from(raw)))
+    .filter((v) => Number.isFinite(v))
+    .sort((a, b) => a - b);
+  const codeOf = new Map<number, number>(uniqueSorted.map((v, i) => [v, i]));
+  const codes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    codes[i] = Number.isFinite(raw[i])
+      ? (codeOf.get(raw[i]) ?? UNLABELED_CELL_CODE)
+      : UNLABELED_CELL_CODE;
+  }
+  return { cats: uniqueSorted.map((v) => String(v)), codes };
+};
+
+// Cells per (primary group, secondary category), flat row-major: entry
+// [p * nSecondary + s]. `groups` is the primary annotation's cell indices by code;
+// cells unlabeled in the secondary annotation are not counted.
+export const crossTabulate = (
+  groups: Record<number, ArrayLike<number>>,
+  secondaryCodes: Uint8Array,
+  nPrimary: number,
+  nSecondary: number,
+): Uint32Array => {
+  const counts = new Uint32Array(nPrimary * nSecondary);
+  for (let p = 0; p < nPrimary; p++) {
+    const cells = groups[p];
+    if (!cells) continue;
+    const row = p * nSecondary;
+    for (let i = 0; i < cells.length; i++) {
+      const s = secondaryCodes[cells[i]];
+      if (s < nSecondary) counts[row + s]++;
+    }
+  }
+  return counts;
+};
+
 export function separateGroups(codes: Uint8Array): Record<number, number[]> {
   // separate array of cell codes by annotation group/label
   // codes is a int encoded label

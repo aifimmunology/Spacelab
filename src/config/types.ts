@@ -239,6 +239,17 @@ export type CellsDataStateType = {
   continuousRange?: [number, number] | null; // [min, max] of continuous values, ignoring NaN
 };
 
+// The cells layer's secondary annotation: a categorical column whose categories are
+// counted within each primary-annotation group. It never colors the polygons.
+export type SecondaryAnnotationState = {
+  selection: { label: string; value: string } | null;
+  cats: string[]; // secondary category labels, by code
+  // "<primary column>|<secondary column>" the counts were computed for; null until they are.
+  crossKey: string | null;
+  // Cells per (primary code, secondary code), flat row-major: [p * cats.length + s].
+  counts: Uint32Array | null;
+};
+
 export type polygonResolutionOptionsType = {
   low: [number, number];
   medium: [number, number];

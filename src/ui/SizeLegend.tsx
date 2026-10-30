@@ -1,4 +1,5 @@
 import type React from 'react';
+import { useTheme } from '@mui/material/styles';
 import { niceScaleBarDistance } from '../utils/functions';
 
 interface SizeLegendProps {
@@ -13,6 +14,9 @@ interface SizeLegendProps {
 const TARGET_PX = 150;
 
 const SizeLegend: React.FC<SizeLegendProps> = ({ viewState, omeTiffConfig }) => {
+  // Light mode: white box, black text and bar. Dark mode keeps the dark box.
+  const light = useTheme().palette.mode === 'light';
+  const ink = light ? 'black' : 'white';
   const zoom = viewState?.detail?.zoom;
   const ready = zoom !== undefined;
 
@@ -36,8 +40,8 @@ const SizeLegend: React.FC<SizeLegendProps> = ({ viewState, omeTiffConfig }) => 
         bottom: '10px',
         right: '10px',
         zIndex: '1',
-        color: 'white',
-        backgroundColor: 'rgba(0, 0, 0, 0.7)',
+        color: ink,
+        backgroundColor: light ? 'rgba(255, 255, 255, 0.8)' : 'rgba(0, 0, 0, 0.7)',
         padding: '5px 10px',
         borderRadius: '5px',
         fontSize: '14px',
@@ -50,7 +54,7 @@ const SizeLegend: React.FC<SizeLegendProps> = ({ viewState, omeTiffConfig }) => 
         style={{
           width: `${barWidthPx}px`,
           height: '4px',
-          backgroundColor: 'white',
+          backgroundColor: ink,
           borderRadius: '2px',
           // Smoothly grow/shrink the bar as the snapped distance steps between
           // nice values during zoom, instead of snapping instantly.

@@ -20,6 +20,7 @@ import {
   RadioGroup,
   createFilterOptions,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import { Icon as IconifyIcon } from '@iconify/react';
 
 import {
@@ -33,6 +34,7 @@ import CustomLoadingCircle from './Loading';
 import ContinuousColorBar from '../components/ContinuousColorBar';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 import { enter, slideInLeft, stagger } from './motion';
+import { TOUCH } from './touch';
 
 // Type to narrow past the first GENE_OPTION_LIMIT matches.
 const GENE_OPTION_LIMIT = 200;
@@ -257,7 +259,7 @@ function ViewTranscriptsAsToggle({
             value={transcriptQualityScoreThreshold}
             onChange={handleTranscriptQualityScoreThresholdChange}
             size="small"
-            sx={{ width: 75 }}
+            sx={[annotationFieldSx, { width: 75 }]}
           />
         </Box>
       )}
@@ -477,6 +479,26 @@ export function TranscriptsLayerMenu({
     () => transcriptNames.map((name, idx) => ({ label: name, value: idx })),
     [transcriptNames],
   );
+  // Genes already added are listed below the field, so the dropdown only offers the rest.
+  const addableGenes = React.useMemo(() => {
+    const added = new Set(selection.map((g) => g.value));
+    return geneOptions.filter((g) => !added.has(g.value));
+  }, [geneOptions, selection]);
+  const [geneInput, setGeneInput] = React.useState('');
+  // Transcripts per selected gene (once loaded), and their sum, for the total and the bars.
+  const { geneCounts, totalTranscripts } = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    let total = 0;
+    for (const sel of selection) {
+      const info = transcriptsData?.[sel.label];
+      if (!info) continue;
+      // Viewport-streamed genes report the whole gene, not what's drawn.
+      const n = viewportStreaming ? info.nTotalTranscripts : info.transcriptPositions.length / 2;
+      counts[sel.label] = n;
+      total += n;
+    }
+    return { geneCounts: counts, totalTranscripts: total };
+  }, [selection, transcriptsData, viewportStreaming]);
   if (!isAvailable) return null;
 
   const isPairedMode = viewType === 'paired';
@@ -488,11 +510,20 @@ export function TranscriptsLayerMenu({
       <Box sx={{ mb: 2 }}>
         <FormControl fullWidth size="small">
           <Autocomplete
-            multiple
-            options={geneOptions}
+            // Picking a gene adds it to the list below; the field never holds a selection.
+            options={addableGenes}
             filterOptions={filterGeneOptions}
-            value={selection}
-            onChange={(_, newValue) => setSelection(newValue)}
+            value={null}
+            inputValue={geneInput}
+            onInputChange={(_, text, reason) => setGeneInput(reason === 'reset' ? '' : text)}
+            onChange={(_, picked) => {
+              if (!picked) return;
+              // MUI only resets the text when it differs from the pick's name.
+              setGeneInput('');
+              setSelection((prev) =>
+                prev.some((g) => g.value === picked.value) ? prev : [...prev, picked],
+              );
+            }}
             getOptionLabel={(option) => option.label}
             isOptionEqualToValue={(option, value) => option.value === value.value}
             renderInput={(params) => (
@@ -502,7 +533,7 @@ export function TranscriptsLayerMenu({
                 variant="outlined"
                 disabled={namesLoading}
                 slotProps={dropdownInputSlotProps(params, 'material-symbols-light:genetics')}
-                placeholder="Select or paste genes"
+                placeholder="Search or paste genes to add"
                 // Paste a delimited list to add every gene that matches the panel
                 // at once. Handles commas / semicolons / whitespace / newlines as
                 // well as Python-style quoted lists, e.g. "AIM2", "MS4A1" or
@@ -653,19 +684,24 @@ export function TranscriptsLayerMenu({
             </Alert>
           )}
 
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, mb: 1 }}>
             <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-              Total transcripts:{' '}
-              {selection
-                .reduce((sum, sel) => {
-                  const info = transcriptsData?.[sel.label];
-                  if (!info) return sum;
-                  // Viewport-streamed genes report the whole gene, not what's drawn.
-                  if (viewportStreaming) return sum + info.nTotalTranscripts;
-                  return sum + info.transcriptPositions.length / 2;
-                }, 0)
-                .toLocaleString()}
+              Total transcripts
             </Typography>
+            <Typography variant="body2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>
+              ({totalTranscripts.toLocaleString()})
+            </Typography>
+            <Link
+              component="button"
+              variant="caption"
+              onClick={() => {
+                setSelection([]);
+                setPasteNotFound([]);
+              }}
+              sx={{ ml: 'auto', [TOUCH]: { py: 1 } }}
+            >
+              Clear all
+            </Link>
           </Box>
 
           {isScoresMode && (
@@ -744,6 +780,11 @@ export function TranscriptsLayerMenu({
               const isLoading = isPolygonLoading || isPointLoading;
 
               const color = transcriptColorOverrides[name] || colorMap[name] || [128, 128, 128];
+              const geneCount = geneCounts[name];
+              const share =
+                geneCount !== undefined && totalTranscripts > 0
+                  ? (geneCount / totalTranscripts) * 100
+                  : null;
 
               // Counts colors the cells by one gene; Points can show one transcript
               // alone. Either way the chosen row is highlighted and the others dim.
@@ -782,11 +823,16 @@ export function TranscriptsLayerMenu({
                     // than a plain row, so give those rows more breathing room to
                     // avoid vertical overlap; keep other modes compact.
                     mb: isScoresMode ? 1.5 : 0.25,
+                    minHeight: 32,
+                    [TOUCH]: { minHeight: 40 },
                     cursor: isScoresMode ? 'default' : isPairDisabled ? 'not-allowed' : 'pointer',
-                    p: '0px 8px',
-                    borderRadius: '4px',
+                    pl: 0.5,
+                    pr: 0.5,
+                    borderRadius: '8px',
                     backgroundColor:
-                      isFocused && isSingleGeneMode ? 'rgba(144, 202, 249, 0.1)' : 'transparent',
+                      isFocused && isSingleGeneMode
+                        ? (theme) => alpha(theme.palette.primary.main, 0.12)
+                        : 'transparent',
                     transition: 'background-color 150ms',
                     ...enter(slideInLeft, { delay: stagger(i, 24, 6) }),
                     '&:hover': {
@@ -795,16 +841,13 @@ export function TranscriptsLayerMenu({
                     },
                   }}
                 >
-                  {/* --- CHANGED: The Interactive Picker --- */}
-                  {/* I kept a wrapper Box to preserve your specific blue border focus logic from the original design */}
+                  {/* The ring marks the focused gene (Expression view / isolated points) */}
                   <Box
                     sx={{
                       display: 'flex',
                       alignItems: 'center',
-                      border:
-                        isFocused && isSingleGeneMode
-                          ? '2px solid #90caf9'
-                          : '2px solid transparent',
+                      border: '2px solid',
+                      borderColor: isFocused && isSingleGeneMode ? 'primary.main' : 'transparent',
                       borderRadius: '12px',
                       transition: 'border-color 200ms',
                       pl: '2px', // slight padding to balance the border
@@ -822,94 +865,153 @@ export function TranscriptsLayerMenu({
                     />
                   </Box>
 
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: isGreyedOut ? 'text.disabled' : 'text.primary',
-                      opacity: isGreyedOut ? 0.5 : 1,
-                      fontWeight: isFocused && isSingleGeneMode ? 600 : 400,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 0.5,
-                      flexGrow: 1,
-                      fontSize: '0.75rem',
-                      lineHeight: 1.2,
-                    }}
-                  >
-                    {isLoading ? (
-                      <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                        {name} (<CustomLoadingCircle size={12} text="Loading..." />)
-                      </Box>
-                    ) : (
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, width: '100%' }}>
-                        <span>{countsInfoText}</span>
+                  <Box sx={{ flexGrow: 1, minWidth: 0, py: 0.5 }}>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        color: isGreyedOut ? 'text.disabled' : 'text.primary',
+                        opacity: isGreyedOut ? 0.5 : 1,
+                        fontWeight: isFocused && isSingleGeneMode ? 600 : 400,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 0.5,
+                        flexGrow: 1,
+                        minWidth: 0,
+                        fontSize: '0.8125rem',
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      {isLoading ? (
+                        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                          {name} (<CustomLoadingCircle size={12} text="Loading..." />)
+                        </Box>
+                      ) : (
+                        <Box
+                          sx={{ display: 'flex', alignItems: 'center', gap: 0.5, width: '100%' }}
+                        >
+                          <span>{countsInfoText}</span>
 
-                        {info?.isDownsampled && (
-                          <Tooltip title="Downsampled for performance." arrow placement="right">
-                            <IconifyIcon
-                              icon="material-symbols-light:info-outline-rounded"
-                              width={20}
-                              height={20}
-                              style={{ color: isGreyedOut ? '#ccc' : '#90caf9' }}
+                          {info?.isDownsampled && (
+                            <Tooltip title="Downsampled for performance." arrow placement="right">
+                              <Box
+                                component="span"
+                                sx={{
+                                  display: 'flex',
+                                  color: isGreyedOut ? 'text.disabled' : 'primary.main',
+                                }}
+                              >
+                                <IconifyIcon
+                                  icon="material-symbols-light:info-outline-rounded"
+                                  width={20}
+                                  height={20}
+                                />
+                              </Box>
+                            </Tooltip>
+                          )}
+
+                          {isSingleGeneMode && isFocused && (
+                            <Typography
+                              component="span"
+                              sx={{
+                                fontStyle: 'italic',
+                                color: 'primary.main',
+                                fontSize: '0.75rem',
+                                ml: 0.5,
+                              }}
+                            >
+                              {isCountsMode ? '— Expression view' : '— Highlighted'}
+                            </Typography>
+                          )}
+
+                          {isPairedMode && (
+                            <Checkbox
+                              size="small"
+                              checked={isSelectedInPair}
+                              disabled={isPairDisabled}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => handlePairedTranscriptToggle(name)}
+                              sx={{ ml: 'auto', p: 0 }}
                             />
-                          </Tooltip>
-                        )}
+                          )}
 
-                        {isSingleGeneMode && isFocused && (
-                          <Typography
-                            component="span"
+                          {isScoresMode && (
+                            <TextField
+                              type="number"
+                              size="small"
+                              label="Weight"
+                              value={weightDrafts[name] ?? String(geneWeights[name] ?? 1)}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                setWeightDrafts((prev) => ({ ...prev, [name]: raw }));
+                                const v = parseFloat(raw);
+                                // commit only a valid number; leave geneWeights as-is while empty
+                                if (raw !== '' && Number.isFinite(v)) {
+                                  setGeneWeights((prev) => ({ ...prev, [name]: v }));
+                                }
+                              }}
+                              onBlur={() => {
+                                setWeightDrafts((prev) => {
+                                  const next = { ...prev };
+                                  delete next[name];
+                                  return next;
+                                });
+                              }}
+                              slotProps={{ htmlInput: { step: 0.1 } }}
+                              sx={[
+                                annotationFieldSx,
+                                { ml: 'auto', width: 90, '& input': { py: 0.5 } },
+                              ]}
+                            />
+                          )}
+                        </Box>
+                      )}
+                    </Typography>
+
+                    {/* Share of the selected transcripts: a thin bar, no text. Points view only. */}
+                    {viewType === 'points' && share !== null && (
+                      <Tooltip
+                        title={`${name}: ${share.toFixed(1)}% of selected transcripts`}
+                        placement="bottom-start"
+                        arrow
+                      >
+                        <Box
+                          sx={{
+                            height: 4,
+                            mt: 0.5,
+                            borderRadius: 2,
+                            overflow: 'hidden',
+                            backgroundColor: 'rgba(128, 128, 128, 0.15)',
+                          }}
+                        >
+                          <Box
                             sx={{
-                              fontStyle: 'italic',
-                              color: '#90caf9',
-                              fontSize: '0.75rem',
-                              ml: 0.5,
+                              height: '100%',
+                              width: `${Math.max(share, 1.5)}%`,
+                              borderRadius: 2,
+                              backgroundColor: `rgb(${color.join(',')})`,
+                              opacity: isGreyedOut ? 0.3 : 0.9,
+                              transition: 'width 400ms, opacity 200ms',
                             }}
-                          >
-                            {isCountsMode ? '— Expression view' : '— Highlighted'}
-                          </Typography>
-                        )}
-
-                        {isPairedMode && (
-                          <Checkbox
-                            size="small"
-                            checked={isSelectedInPair}
-                            disabled={isPairDisabled}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={() => handlePairedTranscriptToggle(name)}
-                            sx={{ ml: 'auto', p: 0 }}
                           />
-                        )}
-
-                        {isScoresMode && (
-                          <TextField
-                            type="number"
-                            size="small"
-                            label="Weight"
-                            value={weightDrafts[name] ?? String(geneWeights[name] ?? 1)}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              setWeightDrafts((prev) => ({ ...prev, [name]: raw }));
-                              const v = parseFloat(raw);
-                              // commit only a valid number; leave geneWeights as-is while empty
-                              if (raw !== '' && Number.isFinite(v)) {
-                                setGeneWeights((prev) => ({ ...prev, [name]: v }));
-                              }
-                            }}
-                            onBlur={() => {
-                              setWeightDrafts((prev) => {
-                                const next = { ...prev };
-                                delete next[name];
-                                return next;
-                              });
-                            }}
-                            slotProps={{ htmlInput: { step: 0.1 } }}
-                            sx={{ ml: 'auto', width: 90, '& input': { py: 0.5 } }}
-                          />
-                        )}
-                      </Box>
+                        </Box>
+                      </Tooltip>
                     )}
-                  </Typography>
+                  </Box>
+
+                  <Tooltip title="Remove gene" arrow>
+                    <IconButton
+                      size="small"
+                      aria-label={`Remove ${name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelection((prev) => prev.filter((g) => g.label !== name));
+                      }}
+                      sx={{ ml: 0.5, color: 'text.secondary', [TOUCH]: { px: 0.5, py: 1 } }}
+                    >
+                      <IconifyIcon icon="material-symbols-light:close" width={18} height={18} />
+                    </IconButton>
+                  </Tooltip>
                 </Box>
               );
             })}
@@ -987,6 +1089,7 @@ export function TranscriptsLayerMenu({
                             setPasteWeightsText('');
                           }
                         }}
+                        sx={annotationFieldSx}
                         slotProps={{
                           htmlInput: { style: { fontSize: '0.75rem', padding: '4px 8px' } },
                         }}

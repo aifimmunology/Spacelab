@@ -1162,6 +1162,9 @@ const App: React.FC = () => {
                 renderTissueControls={image.renderControls}
                 renderCellsControls={cells.renderControls}
                 renderCellsSettings={cells.renderSettings}
+                renderCellsHeatmap={cells.renderHeatmap}
+                heatmapOpen={cells.heatmapOpen}
+                setHeatmapOpen={cells.setHeatmapOpen}
                 renderTranscriptControls={renderTranscriptControls}
                 renderTranscriptSettings={renderTranscriptSettings}
                 renderLassoSettings={lasso.renderSettings}

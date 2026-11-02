@@ -589,7 +589,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             size="small"
             aria-label="Close filters panel"
           >
-            <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
+            <Icon
+              icon="material-symbols-light:left-panel-close-outline-rounded"
+              width={22}
+              height={22}
+            />
           </IconButton>
         </Tooltip>
       </Box>
@@ -661,7 +665,11 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               sx={{ mr: 1 }}
               aria-label="Close saved views panel"
             >
-              <Icon icon="material-symbols-light:right-panel-close" width={22} height={22} />
+              <Icon
+                icon="material-symbols-light:right-panel-close-outline-rounded"
+                width={22}
+                height={22}
+              />
             </IconButton>
           </Tooltip>
           <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>

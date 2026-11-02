@@ -1,4 +1,5 @@
 import React from 'react';
+import { downloadHeatmapImage } from '../utils/heatmapExport';
 import {
   ButtonBase,
   Box,
@@ -124,6 +125,9 @@ interface SideBarMenuProps {
   renderTissueControls: () => React.ReactNode;
   renderCellsControls: () => React.ReactNode;
   renderCellsSettings: () => React.ReactNode;
+  renderCellsHeatmap: () => React.ReactNode;
+  heatmapOpen: boolean;
+  setHeatmapOpen: (open: boolean) => void;
   renderTranscriptControls: () => React.ReactNode;
   renderTranscriptSettings: () => React.ReactNode;
   renderLassoSettings: () => React.ReactNode;
@@ -160,6 +164,9 @@ export default function SideBarMenu({
   renderTissueControls,
   renderCellsControls,
   renderCellsSettings,
+  renderCellsHeatmap,
+  heatmapOpen,
+  setHeatmapOpen,
   renderTranscriptControls,
   renderTranscriptSettings,
   renderLassoSettings,
@@ -210,6 +217,8 @@ export default function SideBarMenu({
       activeSection === 'transcripts' ||
       activeSection === 'lasso' ||
       activeSection === 'umap');
+
+  const heatmapVisible = heatmapOpen && activeSection === 'cells';
 
   // The data layers can be switched off (the toggle in the panel header); say so in
   // the title, since the panel's own controls still work on a hidden layer.
@@ -684,7 +693,7 @@ export default function SideBarMenu({
                       sx={{ color: theme.palette.text.secondary }}
                     >
                       <Icon
-                        icon="material-symbols-light:left-panel-close"
+                        icon="material-symbols-light:left-panel-close-outline-rounded"
                         width={ICON_WIDTH}
                         height={ICON_HEIGHT}
                       />
@@ -1022,6 +1031,77 @@ export default function SideBarMenu({
                   </Box>
                 )}
               </Box>
+            </Box>
+          </Collapse>
+
+          {/* HEATMAP PANEL — as wide as its plot needs */}
+          <Collapse
+            orientation="horizontal"
+            in={heatmapVisible}
+            timeout={{ enter: 260, exit: 180 }}
+            unmountOnExit
+            sx={{
+              height: '100%',
+              position: { xs: 'absolute', sm: 'static' },
+              top: 0,
+              left: 0,
+              zIndex: 3,
+            }}
+          >
+            <Box
+              sx={{
+                ...frostedPaper(theme),
+                borderRight: `1px solid ${theme.palette.divider}`,
+                boxShadow: 3,
+                // Sized to the plot: only as wide as its SVG needs, capped so it scrolls.
+                width: { xs: `calc(100vw - ${HEADER_HEIGHT}px)`, sm: 'max-content' },
+                minWidth: { xs: 0, sm: '300px' },
+                maxWidth: { xs: 'none', sm: '60vw' },
+                height: '100%',
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  p: 2,
+                }}
+              >
+                <Typography variant="h6">Annotation heatmap</Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                  <Tooltip title="Download heatmap image" placement="bottom" arrow>
+                    <IconButton
+                      onClick={() => void downloadHeatmapImage()}
+                      size="small"
+                      aria-label="Download heatmap image"
+                    >
+                      <Icon
+                        icon="material-symbols-light:photo-camera-outline"
+                        width={ICON_WIDTH}
+                        height={ICON_HEIGHT}
+                      />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Close heatmap" placement="bottom" arrow>
+                    <IconButton
+                      onClick={() => setHeatmapOpen(false)}
+                      size="small"
+                      aria-label="Close heatmap"
+                    >
+                      <Icon
+                        icon="material-symbols-light:close"
+                        width={ICON_WIDTH}
+                        height={ICON_HEIGHT}
+                      />
+                    </IconButton>
+                  </Tooltip>
+                </Box>
+              </Box>
+              <Box sx={{ flex: 1, overflow: 'auto', p: 1 }}>{renderCellsHeatmap()}</Box>
             </Box>
           </Collapse>
         </Box>

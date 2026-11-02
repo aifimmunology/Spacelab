@@ -13,7 +13,9 @@ import {
   ToggleButton,
   MenuItem,
   Tooltip,
+  Button,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 
 import type {
@@ -26,6 +28,7 @@ import type {
   SegmentationOption,
 } from '../config/types';
 import { sumCellCountsOfVisibleGroups } from '../utils/functions';
+import { legendGroups } from '../utils/legendOrder';
 import CustomLoadingCircle from './Loading';
 import ContinuousColorBar from '../components/ContinuousColorBar';
 import ProportionBarRow from '../components/ProportionBarRow';
@@ -98,6 +101,8 @@ interface SecondaryAnnotationProps {
   } | null;
   // Prefix of the collapsedCellGroups key of each primary row's breakdown.
   breakdownKeyPrefix: string;
+  heatmapOpen: boolean;
+  onToggleHeatmap: () => void;
 }
 
 type BreakdownRow = { cat: string; count: number };
@@ -438,7 +443,7 @@ export function CellsLayerMenu({
             Offered only once the primary annotation is categorical. */}
         {secondaryAnnotation.available && (
           <>
-            <Box sx={{ mt: 1.5 }}>
+            <Box sx={{ mt: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
               <Autocomplete<CellAnnotationOptionType, false, false, false>
                 options={cellAnnotationDropdownOptions.filter((o) => o.value !== 'None')}
                 loading={isLoadingAnnotations || secondaryAnnotation.loading}
@@ -464,6 +469,45 @@ export function CellsLayerMenu({
                 slotProps={annotationPopupSlotProps}
                 isOptionEqualToValue={(option, value) => option.value === value.value}
               />
+              <Button
+                disableElevation
+                disableRipple
+                disabled={!secondaryAnnotation.breakdown}
+                onClick={secondaryAnnotation.onToggleHeatmap}
+                aria-pressed={secondaryAnnotation.heatmapOpen}
+                startIcon={
+                  <Icon icon="material-symbols-light:left-panel-open-outline-rounded" width={18} />
+                }
+                sx={(theme) => {
+                  const ink = theme.palette.text.primary;
+                  const accent = theme.palette.primary.main;
+                  const open = secondaryAnnotation.heatmapOpen;
+                  return {
+                    flexShrink: 0,
+                    height: 40,
+                    px: 1.5,
+                    whiteSpace: 'nowrap',
+                    textTransform: 'none',
+                    fontSize: '0.8125rem',
+                    fontWeight: 500,
+                    borderRadius: '10px',
+                    color: open ? accent : theme.palette.text.secondary,
+                    backgroundColor: open ? alpha(accent, 0.12) : alpha(ink, 0.04),
+                    boxShadow: `inset 0 0 0 1px ${open ? alpha(accent, 0.4) : alpha(ink, 0.12)}`,
+                    transition: 'background-color 150ms, box-shadow 150ms, color 150ms',
+                    '& .MuiButton-startIcon': { mr: 0.75, ml: 0 },
+                    '&:hover': {
+                      backgroundColor: open ? alpha(accent, 0.18) : alpha(ink, 0.07),
+                      boxShadow: `inset 0 0 0 1px ${open ? accent : alpha(ink, 0.28)}`,
+                      color: open ? accent : ink,
+                    },
+                    '&:focus-visible': { boxShadow: `0 0 0 3px ${alpha(accent, 0.18)}` },
+                    '&.Mui-disabled': { opacity: 0.45, color: theme.palette.text.secondary },
+                  };
+                }}
+              >
+                View heatmap
+              </Button>
             </Box>
             {secondaryAnnotation.alert && (
               <Alert severity="warning" sx={{ mt: 1 }} onClose={secondaryAnnotation.onDismissAlert}>
@@ -621,18 +665,12 @@ export function CellsLayerMenu({
               }}
             >
               {(() => {
-                const hierarchyLevels: any = celltypeHierarchy.celltype_hierarchy_levels || [];
-                const hierarchyKeys = celltypeHierarchy.keys || {};
-                const l1Keys = Object.keys(hierarchyKeys);
-
-                const selectionValue = cellsDataState.cellAnnotationsSelection?.value;
-                const isHierarchyLevelSelected = selectionValue
-                  ? hierarchyLevels.includes(selectionValue)
-                  : false;
-                const isPlottingLevel1 = cellsDataState.cellAnnotationsCats.every((cat: string) =>
-                  l1Keys.includes(cat),
+                const { grouped: shouldGroup, groups } = legendGroups(
+                  cellsDataState.cellAnnotationsCats,
+                  cellsDataState.cellAnnotationsCodes,
+                  celltypeHierarchy,
+                  cellsDataState.cellAnnotationsSelection?.value,
                 );
-                const shouldGroup = isHierarchyLevelSelected && !isPlottingLevel1;
 
                 // total across all cell types, for per-row proportion bars
                 const totalCells = cellsDataState.cellAnnotationsCats.reduce(
@@ -770,111 +808,69 @@ export function CellsLayerMenu({
                   );
                 };
 
-                const countForIdx = (i: number) =>
-                  cellsDataState.cellAnnotationsCodes[i]?.length || 0;
-
                 if (!shouldGroup) {
-                  return cellsDataState.cellAnnotationsCats
-                    .map((celltype: string, idx: number) => ({ celltype, idx }))
-                    .sort((a, b) => countForIdx(b.idx) - countForIdx(a.idx))
-                    .map(({ celltype, idx }, order) => renderLegendItem(celltype, idx, order));
+                  return groups[0].items.map(({ celltype, idx }, order) =>
+                    renderLegendItem(celltype, idx, order),
+                  );
                 }
 
-                const groupedItems: Record<string, { celltype: string; idx: number }[]> = {};
-
-                // Level names vary per dataset (e.g. label_L2/label_L3 or
-                // label_coarse/label_medium/label_fine), so match catName against
-                // any child-level array under each top-level parent.
-                const getParentL1 = (catName: string) => {
-                  for (const [l1, levels] of Object.entries(
-                    hierarchyKeys as Record<string, Record<string, string[]>>,
-                  )) {
-                    for (const values of Object.values(levels)) {
-                      if (Array.isArray(values) && values.includes(catName)) {
-                        return l1;
+                return groups.map(({ parentKey, items }) => (
+                  <Box key={parentKey} sx={{ mb: 1.5 }}>
+                    <Box
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={!collapsedCellGroups[parentKey]}
+                      aria-label={`${collapsedCellGroups[parentKey] ? 'Expand' : 'Collapse'} ${parentKey}`}
+                      onClick={() =>
+                        setCollapsedCellGroups((prev) => ({
+                          ...prev,
+                          [parentKey]: !prev[parentKey],
+                        }))
                       }
-                    }
-                  }
-                  return catName;
-                };
-
-                cellsDataState.cellAnnotationsCats.forEach((celltype: string, idx: number) => {
-                  const parent = getParentL1(celltype);
-                  if (!groupedItems[parent]) {
-                    groupedItems[parent] = [];
-                  }
-                  groupedItems[parent].push({ celltype, idx });
-                });
-
-                return Object.keys(groupedItems)
-                  .sort((a, b) => {
-                    const aIdx = l1Keys.indexOf(a);
-                    const bIdx = l1Keys.indexOf(b);
-                    if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
-                    if (aIdx !== -1) return -1;
-                    if (bIdx !== -1) return 1;
-                    return a.localeCompare(b);
-                  })
-                  .map((parentKey) => (
-                    <Box key={parentKey} sx={{ mb: 1.5 }}>
-                      <Box
-                        role="button"
-                        tabIndex={0}
-                        aria-expanded={!collapsedCellGroups[parentKey]}
-                        aria-label={`${collapsedCellGroups[parentKey] ? 'Expand' : 'Collapse'} ${parentKey}`}
-                        onClick={() =>
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
                           setCollapsedCellGroups((prev) => ({
                             ...prev,
                             [parentKey]: !prev[parentKey],
-                          }))
+                          }));
                         }
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            setCollapsedCellGroups((prev) => ({
-                              ...prev,
-                              [parentKey]: !prev[parentKey],
-                            }));
+                      }}
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        cursor: 'pointer',
+                        mt: 1,
+                        [TOUCH]: { minHeight: 36 },
+                      }}
+                    >
+                      {/* Decorative chevron — the row above is the real toggle control. */}
+                      <IconButton size="small" tabIndex={-1} aria-hidden sx={{ p: 0, mr: 0.5 }}>
+                        <Icon
+                          icon={
+                            collapsedCellGroups[parentKey]
+                              ? 'material-symbols-light:chevron-right'
+                              : 'material-symbols-light:keyboard-arrow-down'
                           }
-                        }}
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          cursor: 'pointer',
-                          mt: 1,
-                          [TOUCH]: { minHeight: 36 },
-                        }}
-                      >
-                        {/* Decorative chevron — the row above is the real toggle control. */}
-                        <IconButton size="small" tabIndex={-1} aria-hidden sx={{ p: 0, mr: 0.5 }}>
-                          <Icon
-                            icon={
-                              collapsedCellGroups[parentKey]
-                                ? 'material-symbols-light:chevron-right'
-                                : 'material-symbols-light:keyboard-arrow-down'
-                            }
-                            width={20}
-                            height={20}
-                          />
-                        </IconButton>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
-                          {parentKey}{' '}
-                          <Box component="span" sx={{ fontWeight: 'normal', opacity: 0.7 }}>
-                            ({groupedItems[parentKey].length})
-                          </Box>
-                        </Typography>
-                      </Box>
-                      <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 1 }} />
-
-                      {!collapsedCellGroups[parentKey] &&
-                        groupedItems[parentKey]
-                          .slice()
-                          .sort((a, b) => countForIdx(b.idx) - countForIdx(a.idx))
-                          .map(({ celltype, idx }, order) =>
-                            renderLegendItem(celltype, idx, order),
-                          )}
+                          width={20}
+                          height={20}
+                        />
+                      </IconButton>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
+                        {parentKey}{' '}
+                        <Box component="span" sx={{ fontWeight: 'normal', opacity: 0.7 }}>
+                          ({items.length})
+                        </Box>
+                      </Typography>
                     </Box>
-                  ));
+                    <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 1 }} />
+
+                    {!collapsedCellGroups[parentKey] &&
+                      items.map(({ celltype, idx }, order) =>
+                        renderLegendItem(celltype, idx, order),
+                      )}
+                  </Box>
+                ));
               })()}
             </Box>
           </Box>

@@ -64,6 +64,8 @@ import { parseCellTypeHierarchy } from '../utils/cellTypeHierarchy';
 import { getPolygonTooltip } from '../utils/tooltips';
 import { revealProps } from './revealLayers';
 import { CellsLayerMenu, CellsLayerSettings } from '../ui/CellsLayerMenu';
+import SecondaryHeatmap from './SecondaryHeatmap';
+import { legendGroups } from '../utils/legendOrder';
 import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
 
 // Color of a segmentation drawn without annotations: its polygon count doesn't
@@ -251,6 +253,7 @@ export const useCellsLayer = (
     EMPTY_SECONDARY,
   );
   const [isLoadingSecondary, setIsLoadingSecondary] = useState(false);
+  const [heatmapOpen, setHeatmapOpen] = useState(false);
   const [secondaryAlert, setSecondaryAlert] = useState<string | null>(null);
   // The secondary column's per-cell codes for the open tissue only (a byte per cell),
   // kept so a new primary annotation can be re-counted without refetching. The state
@@ -923,6 +926,40 @@ export const useCellsLayer = (
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [secondaryKey, secondaryState.cats, customColors]);
+
+  const legendPrimaryOrder = useMemo(
+    () =>
+      legendGroups(
+        cellsDataState.cellAnnotationsCats,
+        cellsDataState.cellAnnotationsCodes,
+        celltypeHierarchy,
+        cellsDataState.cellAnnotationsSelection?.value,
+      ).groups.flatMap((g) => g.items.map((item) => item.idx)),
+    [
+      cellsDataState.cellAnnotationsCats,
+      cellsDataState.cellAnnotationsCodes,
+      cellsDataState.cellAnnotationsSelection,
+      celltypeHierarchy,
+    ],
+  );
+
+  const primaryCounts = useMemo(
+    () =>
+      cellsDataState.cellAnnotationsCats.map(
+        (_, i) => cellsDataState.cellAnnotationsCodes[i]?.length || 0,
+      ),
+    [cellsDataState.cellAnnotationsCats, cellsDataState.cellAnnotationsCodes],
+  );
+  const primaryColors = useMemo(
+    () =>
+      cellsDataState.cellAnnotationsCats.map(
+        (cat) =>
+          cellColorOverrides[cat] ||
+          cellAnnotationsColorMap[cat] ||
+          ([128, 128, 128] as [number, number, number]),
+      ),
+    [cellsDataState.cellAnnotationsCats, cellColorOverrides, cellAnnotationsColorMap],
+  );
 
   // Each primary group's secondary categories, largest first, with the group's total.
   // Computed here, not per row on every render of the legend.
@@ -2057,9 +2094,24 @@ export const useCellsLayer = (
         onChange: handleSecondaryAnnotationChange,
         breakdown: secondaryBreakdown,
         breakdownKeyPrefix: BREAKDOWN_KEY_PREFIX,
+        heatmapOpen,
+        onToggleHeatmap: () => setHeatmapOpen((open) => !open),
       }}
     />
   );
+
+  const renderHeatmap = () =>
+    secondaryBreakdown && cellsDataState.cellAnnotationsSelection ? (
+      <SecondaryHeatmap
+        primaryLabel={cellsDataState.cellAnnotationsSelection.label}
+        secondaryLabel={secondaryBreakdown.label}
+        primaryCats={cellsDataState.cellAnnotationsCats}
+        breakdown={secondaryBreakdown}
+        primaryOrder={legendPrimaryOrder}
+        primaryCounts={primaryCounts}
+        primaryColors={primaryColors}
+      />
+    ) : null;
 
   // ---- Cells settings panel (see ui/CellsLayerMenu) ----
   const renderSettings = () => (
@@ -2081,6 +2133,9 @@ export const useCellsLayer = (
     layers: polygonLayers,
     renderControls,
     renderSettings,
+    renderHeatmap,
+    heatmapOpen: heatmapOpen && !!secondaryBreakdown,
+    setHeatmapOpen,
     // Background progress, NOT a gate: the tissue page renders without waiting on
     // it. Drives the on-canvas indicator so cells appearing late is legible.
     cellsGeometryLoading,

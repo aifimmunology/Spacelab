@@ -454,7 +454,7 @@ export function CellsLayerMenu({
                     placeholder="Fraction within each group"
                     slotProps={dropdownInputSlotProps(
                       params,
-                      'material-symbols-light:stacked-bar-chart',
+                      'material-symbols-light:full-stacked-bar-chart-rounded',
                     )}
                   />
                 )}

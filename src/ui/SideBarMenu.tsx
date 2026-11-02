@@ -258,6 +258,10 @@ export default function SideBarMenu({
       activeSection === 'umap');
 
   const heatmapVisible = heatmapOpen && activeSection === 'cells';
+  // Built only while the pane is open; the last one is kept so it doesn't empty out as it
+  // slides closed.
+  const heatmapContent = React.useRef<React.ReactNode>(null);
+  if (heatmapVisible) heatmapContent.current = renderCellsHeatmap();
 
   // The data layers can be switched off (the toggle in the panel header); say so in
   // the title, since the panel's own controls still work on a hidden layer.
@@ -1129,7 +1133,7 @@ export default function SideBarMenu({
                   </Tooltip>
                 </Box>
               </Box>
-              <Box sx={{ flex: 1, overflow: 'auto', p: 1 }}>{renderCellsHeatmap()}</Box>
+              <Box sx={{ flex: 1, overflow: 'auto', p: 1 }}>{heatmapContent.current}</Box>
             </Box>
           </Collapse>
         </Box>

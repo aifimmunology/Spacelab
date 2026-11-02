@@ -1,7 +1,7 @@
 import React from 'react';
 import { Box, Checkbox, FormControlLabel, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { HEATMAP_SVG_ID } from '../utils/heatmapExport';
+import { registerHeatmapExporter } from '../utils/heatmapExport';
 import { VIRIDIS_STOPS, viridisColor } from '../utils/functions';
 
 export interface HeatmapBreakdown {
@@ -38,9 +38,17 @@ const LEGEND_LINE_H = 14;
 const LEGEND_GAP = 12;
 // Bar, its tick labels and the margin to the pane edge.
 const LEGEND_W = LEGEND_GAP + LEGEND_TITLE_W + 8;
+const BAR_CHART_H = 90;
+const BAR_CHART_GAP = 10;
+const EXPORT_PAD = 12;
+// Browsers cap a canvas side near 16k px; a wide heatmap is drawn at a lower pixel ratio.
+const MAX_CANVAS_SIDE = 16000;
+// Round axis tops so the single tick label is readable.
+const AXIS_TOPS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1];
 
 const truncate = (s: string) =>
   s.length > LABEL_MAX_CHARS ? `${s.slice(0, LABEL_MAX_CHARS - 1)}…` : s;
+
 // Word-wraps to `max` characters a line; a single longer word (cell_type_L3) is cut.
 const wrapText = (text: string, max: number): string[] => {
   const lines: string[] = [];
@@ -62,11 +70,201 @@ const wrapText = (text: string, max: number): string[] => {
   if (line) lines.push(line);
   return lines;
 };
-const BAR_CHART_H = 90;
-const BAR_CHART_GAP = 10;
-// Round axis tops so the single tick label is readable.
-const AXIS_TOPS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1];
 const fraction = (v: number) => Number(v.toFixed(2)).toString();
+const widest = (labels: string[]) => Math.max(...labels.map((l) => l.length)) * CHAR_PX;
+
+interface Model {
+  columns: number[];
+  rowCats: string[];
+  values: Float32Array;
+  max: number;
+  abundance: number[];
+  abundanceTop: number;
+}
+
+interface Layout {
+  width: number;
+  height: number;
+  topMargin: number;
+  leftMargin: number;
+  gridW: number;
+  gridH: number;
+  angled: boolean;
+  colLabels: string[];
+  legendX: number;
+  legendTop: number;
+  legendTitleLines: string[];
+  chartTop: number;
+}
+
+function computeLayout(
+  model: Model,
+  primaryCats: string[],
+  primaryLabel: string,
+  secondaryLabel: string,
+): Layout {
+  const { columns, rowCats } = model;
+  const colLabels = columns.map((p) => truncate(primaryCats[p]));
+  const angled = colLabels.some((l) => l.length > FLAT_LABEL_CHARS);
+  const rad = (LABEL_ANGLE * Math.PI) / 180;
+  const topMargin = angled ? Math.ceil(widest(colLabels) * Math.sin(rad)) + 24 : 36;
+  const leftMargin = Math.ceil(widest(rowCats.map(truncate)) * 0.92) + 24;
+  const gridW = columns.length * CELL;
+  const gridH = rowCats.length * CELL;
+  // An angled label runs up and to the right past its column.
+  const overhang = angled ? Math.ceil(widest(colLabels) * Math.cos(rad)) - CELL : 0;
+  const width = leftMargin + gridW + Math.max(overhang, LEGEND_W);
+  const legendTitleLines = wrapText(
+    `Fraction of ${secondaryLabel} in ${primaryLabel}`,
+    Math.floor(LEGEND_TITLE_W / (LEGEND_FONT * 0.55)),
+  );
+  const legendTitleH = legendTitleLines.length * LEGEND_LINE_H + 4;
+  const chartTop = topMargin + gridH + BAR_CHART_GAP;
+  const height = Math.max(
+    chartTop + BAR_CHART_H + 26,
+    topMargin + LEGEND_BAR_H + 8 + legendTitleH + 8,
+  );
+  return {
+    width,
+    height,
+    topMargin,
+    leftMargin,
+    gridW,
+    gridH,
+    angled,
+    colLabels,
+    // Right of the grid, its bar starting level with the grid's top edge.
+    legendX: leftMargin + gridW + LEGEND_GAP,
+    legendTop: topMargin,
+    legendTitleLines,
+    chartTop,
+  };
+}
+
+interface DrawStyle {
+  ink: string;
+  background: string | null;
+  fontFamily: string;
+  scaleMax: number;
+}
+
+interface DrawInputs {
+  model: Model;
+  layout: Layout;
+  primaryCats: string[];
+  primaryColors: [number, number, number][];
+  primaryLabel: string;
+  secondaryLabel: string;
+}
+
+function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, 2);
+  else ctx.rect(x, y, w, h);
+  ctx.fill();
+}
+
+// The whole plot in CSS-pixel coordinates. The same routine paints the pane and the
+// exported PNG, so the two can't drift apart.
+function drawHeatmap(
+  ctx: CanvasRenderingContext2D,
+  inputs: DrawInputs,
+  { ink, background, fontFamily, scaleMax }: DrawStyle,
+) {
+  const { model, layout, primaryColors, primaryLabel, secondaryLabel } = inputs;
+  const { columns, rowCats, values, abundance, abundanceTop } = model;
+  const { leftMargin, topMargin, gridW, gridH, chartTop, legendX, legendTop } = layout;
+
+  if (background) {
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, layout.width, layout.height);
+  }
+  ctx.fillStyle = ink;
+  ctx.textBaseline = 'alphabetic';
+
+  // Axis titles, centered on the grid.
+  ctx.font = `600 11px ${fontFamily}`;
+  ctx.textAlign = 'center';
+  ctx.fillText(primaryLabel, leftMargin + gridW / 2, 12);
+  ctx.save();
+  ctx.translate(12, topMargin + gridH / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText(secondaryLabel, 0, 0);
+  ctx.restore();
+
+  ctx.font = `10px ${fontFamily}`;
+  columns.forEach((_, c) => {
+    const x = leftMargin + c * CELL + CELL / 2;
+    ctx.save();
+    ctx.translate(x, topMargin - 6);
+    if (layout.angled) {
+      ctx.rotate((-LABEL_ANGLE * Math.PI) / 180);
+      ctx.textAlign = 'left';
+    } else {
+      ctx.textAlign = 'center';
+    }
+    ctx.fillText(layout.colLabels[c], 0, 0);
+    ctx.restore();
+  });
+
+  ctx.textAlign = 'right';
+  rowCats.forEach((cat, r) => {
+    ctx.fillText(truncate(cat), leftMargin - 6, topMargin + r * CELL + CELL / 2 + 3);
+  });
+
+  for (let r = 0; r < rowCats.length; r++) {
+    for (let c = 0; c < columns.length; c++) {
+      const v = values[r * columns.length + c];
+      const [cr, cg, cb] = viridisColor(scaleMax > 0 ? v / scaleMax : 0);
+      ctx.fillStyle = `rgb(${cr}, ${cg}, ${cb})`;
+      roundedRect(ctx, leftMargin + c * CELL, topMargin + r * CELL, CELL - GAP, CELL - GAP);
+    }
+  }
+
+  // Abundance bars hang down from the grid: 0 at its bottom edge, the axis top at the
+  // chart's lower edge.
+  ctx.strokeStyle = ink;
+  ctx.globalAlpha = 0.35;
+  ctx.beginPath();
+  ctx.moveTo(leftMargin, chartTop);
+  ctx.lineTo(leftMargin + gridW, chartTop);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  columns.forEach((p, c) => {
+    const [br, bg, bb] = primaryColors[p] ?? [128, 128, 128];
+    ctx.fillStyle = `rgb(${br}, ${bg}, ${bb})`;
+    roundedRect(
+      ctx,
+      leftMargin + c * CELL,
+      chartTop,
+      CELL - GAP,
+      (abundance[c] / abundanceTop) * BAR_CHART_H,
+    );
+  });
+  ctx.fillStyle = ink;
+  ctx.textAlign = 'right';
+  ctx.fillText('0', leftMargin - 6, chartTop + 3);
+  ctx.fillText(fraction(abundanceTop), leftMargin - 6, chartTop + BAR_CHART_H + 3);
+  ctx.font = `600 11px ${fontFamily}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('Fraction of total', leftMargin + gridW / 2, chartTop + BAR_CHART_H + 18);
+
+  // Legend: a vertical viridis bar, brightest at the top.
+  const gradient = ctx.createLinearGradient(0, legendTop + LEGEND_BAR_H, 0, legendTop);
+  VIRIDIS_STOPS.forEach(([r, g, b], i) => {
+    gradient.addColorStop(i / (VIRIDIS_STOPS.length - 1), `rgb(${r}, ${g}, ${b})`);
+  });
+  ctx.fillStyle = gradient;
+  roundedRect(ctx, legendX, legendTop, LEGEND_BAR_W, LEGEND_BAR_H);
+  ctx.fillStyle = ink;
+  ctx.font = `${LEGEND_FONT}px ${fontFamily}`;
+  ctx.textAlign = 'left';
+  ctx.fillText(fraction(scaleMax), legendX + LEGEND_BAR_W + 4, legendTop + 10);
+  ctx.fillText('0', legendX + LEGEND_BAR_W + 4, legendTop + LEGEND_BAR_H);
+  layout.legendTitleLines.forEach((line, i) => {
+    ctx.fillText(line, legendX, legendTop + LEGEND_BAR_H + 8 + LEGEND_FONT + i * LEGEND_LINE_H);
+  });
+}
 
 // Primary groups across, secondary categories down; each box is the share of the primary
 // group's secondary-labelled cells that carry that secondary label.
@@ -81,8 +279,9 @@ function SecondaryHeatmap({
 }: SecondaryHeatmapProps) {
   const theme = useTheme();
   const [scaleToMax, setScaleToMax] = React.useState(true);
+  const canvasRef = React.useRef<HTMLCanvasElement>(null);
 
-  const model = React.useMemo(() => {
+  const model = React.useMemo<Model>(() => {
     const columns: number[] = [];
     const secondaryUsed = new Set<string>();
     // Rows follow the legend too: each group's secondary categories are already largest
@@ -113,8 +312,78 @@ function SecondaryHeatmap({
     return { columns, rowCats, values, max, abundance, abundanceTop };
   }, [breakdown, primaryOrder, primaryCounts]);
 
-  const { columns, rowCats, values, max, abundance, abundanceTop } = model;
-  if (columns.length === 0 || rowCats.length === 0) {
+  const empty = model.columns.length === 0 || model.rowCats.length === 0;
+  const layout = React.useMemo(
+    () => (empty ? null : computeLayout(model, primaryCats, primaryLabel, secondaryLabel)),
+    [empty, model, primaryCats, primaryLabel, secondaryLabel],
+  );
+  const inputs = React.useMemo<DrawInputs | null>(
+    () =>
+      layout && {
+        model,
+        layout,
+        primaryCats,
+        primaryColors,
+        primaryLabel,
+        secondaryLabel,
+      },
+    [layout, model, primaryCats, primaryColors, primaryLabel, secondaryLabel],
+  );
+
+  const scaleMax = scaleToMax ? model.max : 1;
+  const ink = theme.palette.text.primary;
+  const fontFamily = theme.typography.fontFamily ?? 'sans-serif';
+
+  React.useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx || !inputs) return;
+    const { width, height } = inputs.layout;
+    const ratio = Math.min(
+      window.devicePixelRatio || 1,
+      MAX_CANVAS_SIDE / width,
+      MAX_CANVAS_SIDE / height,
+    );
+    canvas.width = Math.ceil(width * ratio);
+    canvas.height = Math.ceil(height * ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    drawHeatmap(ctx, inputs, { ink, background: null, fontFamily, scaleMax });
+  }, [inputs, ink, fontFamily, scaleMax]);
+
+  // The header's download button asks for a white-background copy at 2x.
+  React.useEffect(() => {
+    if (!inputs) return;
+    return registerHeatmapExporter(() => {
+      const { width, height } = inputs.layout;
+      const scale = Math.min(
+        2,
+        MAX_CANVAS_SIDE / (width + EXPORT_PAD * 2),
+        MAX_CANVAS_SIDE / (height + EXPORT_PAD * 2),
+      );
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil((width + EXPORT_PAD * 2) * scale);
+      canvas.height = Math.ceil((height + EXPORT_PAD * 2) * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.scale(scale, scale);
+      ctx.translate(EXPORT_PAD, EXPORT_PAD);
+      // Background first, covering the pad around the plot.
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-EXPORT_PAD, -EXPORT_PAD, width + EXPORT_PAD * 2, height + EXPORT_PAD * 2);
+      drawHeatmap(ctx, inputs, {
+        ink: '#111111',
+        background: null,
+        fontFamily,
+        scaleMax,
+      });
+      return {
+        canvas,
+        filename: `heatmap-${secondaryLabel}-in-${primaryLabel}`.replaceAll(' ', '-'),
+      };
+    });
+  }, [inputs, fontFamily, scaleMax, primaryLabel, secondaryLabel]);
+
+  if (!inputs || !layout) {
     return (
       <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>
         No cells carry both annotations, so there is nothing to plot.
@@ -122,216 +391,23 @@ function SecondaryHeatmap({
     );
   }
 
-  const scaleMax = scaleToMax ? max : 1;
-  const text = theme.palette.text.primary;
-  const colLabels = columns.map((p) => truncate(primaryCats[p]));
-  const angled = colLabels.some((l) => l.length > FLAT_LABEL_CHARS);
-  const widest = (labels: string[]) => Math.max(...labels.map((l) => l.length)) * CHAR_PX;
-
-  const rad = (LABEL_ANGLE * Math.PI) / 180;
-  const labelsH = angled ? Math.ceil(widest(colLabels) * Math.sin(rad)) + 24 : 36;
-  const topMargin = labelsH;
-  const leftMargin = Math.ceil(widest(rowCats.map(truncate)) * 0.92) + 24;
-  const gridW = columns.length * CELL;
-  const gridH = rowCats.length * CELL;
-  // An angled label runs up and to the right past its column.
-  const overhang = angled ? Math.ceil(widest(colLabels) * Math.cos(rad)) - CELL : 0;
-  const width = leftMargin + gridW + Math.max(overhang, LEGEND_W);
-  const legendTitle = `Fraction of ${secondaryLabel} in ${primaryLabel}`;
-  const legendTitleLines = wrapText(legendTitle, Math.floor(LEGEND_TITLE_W / (LEGEND_FONT * 0.55)));
-  const legendTitleH = legendTitleLines.length * LEGEND_LINE_H + 4;
-  const chartTop = topMargin + gridH + BAR_CHART_GAP;
-  const height = Math.max(
-    chartTop + BAR_CHART_H + 8,
-    topMargin + LEGEND_BAR_H + 8 + legendTitleH + 8,
-  );
-  const abundanceTitle = 'Fraction of total';
-  // Right of the grid, its bar starting level with the grid's top edge.
-  const legendX = leftMargin + gridW + LEGEND_GAP;
-  const legendTop = topMargin;
-
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <FormControlLabel
         control={
           <Checkbox size="small" checked={scaleToMax} onChange={(_, v) => setScaleToMax(v)} />
         }
-        label={<Typography variant="body2">Normalize columns</Typography>}
+        label={<Typography variant="body2">Scale color to max value</Typography>}
         sx={{ ml: 0 }}
       />
-      <svg
-        width={width}
-        height={height}
-        id={HEATMAP_SVG_ID}
-        data-filename={`heatmap-${secondaryLabel}-in-${primaryLabel}`.replaceAll(' ', '-')}
-        role="img"
-        aria-label={`Heatmap of ${secondaryLabel} share within each ${primaryLabel} group`}
-      >
-        <defs>
-          <linearGradient id="heatmap-legend" x1="0" y1="1" x2="0" y2="0">
-            {VIRIDIS_STOPS.map(([r, g, b], i) => (
-              <stop
-                key={`${r}-${g}-${b}`}
-                offset={i / (VIRIDIS_STOPS.length - 1)}
-                stopColor={`rgb(${r}, ${g}, ${b})`}
-              />
-            ))}
-          </linearGradient>
-        </defs>
-
-        <text fontSize={LEGEND_FONT} fill={text}>
-          {legendTitleLines.map((line, i) => {
-            const y = legendTop + LEGEND_BAR_H + 8 + LEGEND_FONT + i * LEGEND_LINE_H;
-            return (
-              <tspan key={y} x={legendX} y={y}>
-                {line}
-              </tspan>
-            );
-          })}
-        </text>
-        <rect
-          x={legendX}
-          y={legendTop}
-          width={LEGEND_BAR_W}
-          height={LEGEND_BAR_H}
-          rx={2}
-          fill="url(#heatmap-legend)"
+      <Box sx={{ position: 'relative', width: layout.width, height: layout.height }}>
+        <canvas
+          ref={canvasRef}
+          role="img"
+          aria-label={`Heatmap of ${secondaryLabel} share within each ${primaryLabel} group`}
+          style={{ width: layout.width, height: layout.height, display: 'block' }}
         />
-        <text x={legendX + LEGEND_BAR_W + 4} y={legendTop + 10} fontSize={LEGEND_FONT} fill={text}>
-          {fraction(scaleMax)}
-        </text>
-        <text
-          x={legendX + LEGEND_BAR_W + 4}
-          y={legendTop + LEGEND_BAR_H}
-          fontSize={LEGEND_FONT}
-          fill={text}
-        >
-          0
-        </text>
-
-        <text
-          x={leftMargin + gridW / 2}
-          y={12}
-          textAnchor="middle"
-          fontSize={11}
-          fontWeight={600}
-          fill={text}
-        >
-          {primaryLabel}
-        </text>
-        <text
-          textAnchor="middle"
-          fontSize={11}
-          fontWeight={600}
-          fill={text}
-          transform={`translate(12, ${topMargin + gridH / 2}) rotate(-90)`}
-        >
-          {secondaryLabel}
-        </text>
-
-        {columns.map((p, c) => {
-          const x = leftMargin + c * CELL + CELL / 2;
-          return (
-            <text
-              key={`col-${p}`}
-              fontSize={10}
-              fill={text}
-              textAnchor={angled ? undefined : 'middle'}
-              transform={
-                angled
-                  ? `translate(${x}, ${topMargin - 6}) rotate(-${LABEL_ANGLE})`
-                  : `translate(${x}, ${topMargin - 6})`
-              }
-            >
-              <title>{primaryCats[p]}</title>
-              {colLabels[c]}
-            </text>
-          );
-        })}
-
-        {rowCats.map((cat, r) => (
-          <text
-            key={`row-${cat}`}
-            x={leftMargin - 6}
-            y={topMargin + r * CELL + CELL / 2 + 3}
-            fontSize={10}
-            fill={text}
-            textAnchor="end"
-          >
-            <title>{cat}</title>
-            {truncate(cat)}
-          </text>
-        ))}
-
-        {/* Abundance of each primary group, hanging down from the grid: 0 at the grid's
-            bottom edge, the axis top at the chart's lower edge. */}
-        <line
-          x1={leftMargin}
-          x2={leftMargin + gridW}
-          y1={chartTop}
-          y2={chartTop}
-          stroke={text}
-          strokeOpacity={0.35}
-        />
-        {columns.map((p, c) => {
-          const h = (abundance[c] / abundanceTop) * BAR_CHART_H;
-          const [br, bg, bb] = primaryColors[p] ?? [128, 128, 128];
-          return (
-            <rect
-              key={`bar-${p}`}
-              x={leftMargin + c * CELL}
-              y={chartTop}
-              width={CELL - GAP}
-              height={h}
-              rx={2}
-              fill={`rgb(${br}, ${bg}, ${bb})`}
-            >
-              <title>{`${primaryCats[p]}: ${abundance[c].toFixed(3)} of all cells`}</title>
-            </rect>
-          );
-        })}
-        <text x={leftMargin - 6} y={chartTop + 3} fontSize={10} fill={text} textAnchor="end">
-          0
-        </text>
-        <text
-          x={leftMargin - 6}
-          y={chartTop + BAR_CHART_H + 3}
-          fontSize={10}
-          fill={text}
-          textAnchor="end"
-        >
-          {fraction(abundanceTop)}
-        </text>
-        <text
-          textAnchor="middle"
-          fontSize={11}
-          fontWeight={600}
-          fill={text}
-          transform={`translate(12, ${chartTop + BAR_CHART_H / 2}) rotate(-90)`}
-        >
-          {abundanceTitle}
-        </text>
-
-        {rowCats.map((cat, r) =>
-          columns.map((p, c) => {
-            const v = values[r * columns.length + c];
-            const [cr, cg, cb] = viridisColor(scaleMax > 0 ? v / scaleMax : 0);
-            return (
-              <rect
-                key={`${cat}-${p}`}
-                x={leftMargin + c * CELL}
-                y={topMargin + r * CELL}
-                width={CELL - GAP}
-                height={CELL - GAP}
-                rx={2}
-                fill={`rgb(${cr}, ${cg}, ${cb})`}
-              >
-                <title>{`${primaryCats[p]} · ${cat}: ${v.toFixed(3)} of ${primaryCats[p]}`}</title>
-              </rect>
-            );
-          }),
-        )}
-      </svg>
+      </Box>
     </Box>
   );
 }

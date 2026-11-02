@@ -120,6 +120,8 @@ const parseSegmentations = (raw: unknown): SegmentationOption[] =>
         .map((s) => ({ label: s.label, path: s.path.replace(/^\/+|\/+$/g, '') }))
     : [];
 
+const NO_INDICES: number[] = [];
+const NO_COLORS: [number, number, number][] = [];
 const EMPTY_SECONDARY: SecondaryAnnotationState = {
   selection: null,
   cats: [],
@@ -927,40 +929,6 @@ export const useCellsLayer = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [secondaryKey, secondaryState.cats, customColors]);
 
-  const legendPrimaryOrder = useMemo(
-    () =>
-      legendGroups(
-        cellsDataState.cellAnnotationsCats,
-        cellsDataState.cellAnnotationsCodes,
-        celltypeHierarchy,
-        cellsDataState.cellAnnotationsSelection?.value,
-      ).groups.flatMap((g) => g.items.map((item) => item.idx)),
-    [
-      cellsDataState.cellAnnotationsCats,
-      cellsDataState.cellAnnotationsCodes,
-      cellsDataState.cellAnnotationsSelection,
-      celltypeHierarchy,
-    ],
-  );
-
-  const primaryCounts = useMemo(
-    () =>
-      cellsDataState.cellAnnotationsCats.map(
-        (_, i) => cellsDataState.cellAnnotationsCodes[i]?.length || 0,
-      ),
-    [cellsDataState.cellAnnotationsCats, cellsDataState.cellAnnotationsCodes],
-  );
-  const primaryColors = useMemo(
-    () =>
-      cellsDataState.cellAnnotationsCats.map(
-        (cat) =>
-          cellColorOverrides[cat] ||
-          cellAnnotationsColorMap[cat] ||
-          ([128, 128, 128] as [number, number, number]),
-      ),
-    [cellsDataState.cellAnnotationsCats, cellColorOverrides, cellAnnotationsColorMap],
-  );
-
   // Each primary group's secondary categories, largest first, with the group's total.
   // Computed here, not per row on every render of the legend.
   const secondaryBreakdown = useMemo(() => {
@@ -1001,6 +969,53 @@ export const useCellsLayer = (
     cellsDataState.cellAnnotationsCats,
     secondaryColorMap,
   ]);
+
+  // The heatmap's inputs are built only while its pane is open.
+  const heatmapActive = heatmapOpen && !!secondaryBreakdown;
+  const legendPrimaryOrder = useMemo(
+    () =>
+      heatmapActive
+        ? legendGroups(
+            cellsDataState.cellAnnotationsCats,
+            cellsDataState.cellAnnotationsCodes,
+            celltypeHierarchy,
+            cellsDataState.cellAnnotationsSelection?.value,
+          ).groups.flatMap((g) => g.items.map((item) => item.idx))
+        : NO_INDICES,
+    [
+      heatmapActive,
+      cellsDataState.cellAnnotationsCats,
+      cellsDataState.cellAnnotationsCodes,
+      cellsDataState.cellAnnotationsSelection,
+      celltypeHierarchy,
+    ],
+  );
+  const primaryCounts = useMemo(
+    () =>
+      heatmapActive
+        ? cellsDataState.cellAnnotationsCats.map(
+            (_, i) => cellsDataState.cellAnnotationsCodes[i]?.length || 0,
+          )
+        : NO_INDICES,
+    [heatmapActive, cellsDataState.cellAnnotationsCats, cellsDataState.cellAnnotationsCodes],
+  );
+  const primaryColors = useMemo(
+    () =>
+      heatmapActive
+        ? cellsDataState.cellAnnotationsCats.map(
+            (cat) =>
+              cellColorOverrides[cat] ||
+              cellAnnotationsColorMap[cat] ||
+              ([128, 128, 128] as [number, number, number]),
+          )
+        : NO_COLORS,
+    [
+      heatmapActive,
+      cellsDataState.cellAnnotationsCats,
+      cellColorOverrides,
+      cellAnnotationsColorMap,
+    ],
+  );
 
   // Re-apply the color map when the manifest's customColors arrive (or change)
   // after an annotation is already selected — the fetch is async, so the user
@@ -2134,7 +2149,7 @@ export const useCellsLayer = (
     renderControls,
     renderSettings,
     renderHeatmap,
-    heatmapOpen: heatmapOpen && !!secondaryBreakdown,
+    heatmapOpen: heatmapActive,
     setHeatmapOpen,
     // Background progress, NOT a gate: the tissue page renders without waiting on
     // it. Drives the on-canvas indicator so cells appearing late is legible.

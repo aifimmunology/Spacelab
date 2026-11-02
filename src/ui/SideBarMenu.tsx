@@ -668,26 +668,26 @@ export default function SideBarMenu({
                     displaySection === 'transcripts' ||
                     displaySection === 'lasso' ||
                     displaySection === 'umap') && (
-                      <Tooltip title="Settings" placement="bottom" arrow>
-                        <IconButton
-                          onClick={() => setSettingsOpen((prev) => !prev)}
-                          size="small"
-                          aria-label="Settings"
-                          aria-pressed={settingsOpen}
-                          sx={{
-                            color: settingsOpen
-                              ? theme.palette.primary.main
-                              : theme.palette.text.secondary,
-                          }}
-                        >
-                          <Icon
-                            icon="material-symbols-light:settings-outline"
-                            width={ICON_WIDTH}
-                            height={ICON_HEIGHT}
-                          />
-                        </IconButton>
-                      </Tooltip>
-                    )}
+                    <Tooltip title="Settings" placement="bottom" arrow>
+                      <IconButton
+                        onClick={() => setSettingsOpen((prev) => !prev)}
+                        size="small"
+                        aria-label="Settings"
+                        aria-pressed={settingsOpen}
+                        sx={{
+                          color: settingsOpen
+                            ? theme.palette.primary.main
+                            : theme.palette.text.secondary,
+                        }}
+                      >
+                        <Icon
+                          icon="material-symbols-light:settings-outline"
+                          width={ICON_WIDTH}
+                          height={ICON_HEIGHT}
+                        />
+                      </IconButton>
+                    </Tooltip>
+                  )}
 
                   {displaySection &&
                     displaySection !== 'dataset-info' &&

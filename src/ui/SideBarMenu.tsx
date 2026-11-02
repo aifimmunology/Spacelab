@@ -21,6 +21,44 @@ import { frostedPaper } from './frostedPanel';
 import { EASE_SPRING, badgeBump, enter, popIn, riseIn, slideInLeft, stagger } from './motion';
 import { type UmapColorOption, useIsMobile, useUmapStacked } from '../components/UmapPane';
 
+// A hidden layer swaps its count bubble for an eye-off icon, so it reads as hidden from the rail.
+const HIDDEN_BADGE = {
+  '& .MuiBadge-badge': {
+    backgroundColor: 'transparent',
+    color: 'text.secondary',
+    padding: 0,
+    minWidth: 0,
+    height: 'auto',
+    lineHeight: 0,
+  },
+};
+
+function LayerBadge({
+  hidden,
+  count,
+  children,
+}: {
+  hidden: boolean;
+  count: number;
+  children: React.ReactNode;
+}) {
+  if (hidden) {
+    return (
+      <Badge
+        badgeContent={<Icon icon={HIDE_LAYER_ICON} width={16} height={16} />}
+        sx={HIDDEN_BADGE}
+      >
+        {children}
+      </Badge>
+    );
+  }
+  return (
+    <Badge key={count} badgeContent={count} color="primary" sx={BUMP}>
+      {children}
+    </Badge>
+  );
+}
+
 const BUMP = { '& .MuiBadge-badge:not(.MuiBadge-invisible)': enter(badgeBump, { duration: 420 }) };
 
 // A hidden layer's controls stay on screen but out of the way: blurred, dimmed
@@ -35,7 +73,8 @@ const mutedSx = (muted: boolean) => ({
   }),
 });
 
-const SHOW_LAYER_ICON = 'material-symbols-light:layers-outline';
+const SHOW_LAYER_ICON = 'material-symbols-light:visibility-outline-rounded';
+const HIDE_LAYER_ICON = 'material-symbols-light:visibility-off-outline-rounded';
 
 function HiddenLayerNotice({ onUnhide }: { onUnhide: () => void }) {
   return (
@@ -327,18 +366,13 @@ export default function SideBarMenu({
               },
             }}
           >
-            <Badge
-              key={tissueBadgeContent}
-              badgeContent={tissueBadgeContent}
-              color="primary"
-              sx={BUMP}
-            >
+            <LayerBadge hidden={!dataVisibility.tissue} count={tissueBadgeContent}>
               <Icon
                 icon="material-symbols-light:image-outline"
                 width={ICON_WIDTH}
                 height={ICON_HEIGHT}
               />
-            </Badge>
+            </LayerBadge>
           </IconButton>
         </Tooltip>
 
@@ -375,18 +409,16 @@ export default function SideBarMenu({
                 },
               }}
             >
-              <Badge
-                key={cellsBadgeContent}
-                badgeContent={cellsAvailable ? cellsBadgeContent : 0}
-                color="primary"
-                sx={BUMP}
+              <LayerBadge
+                hidden={cellsAvailable && !dataVisibility.cells}
+                count={cellsAvailable ? cellsBadgeContent : 0}
               >
                 <Icon
                   icon="material-symbols-light:scatter-plot-outline"
                   width={ICON_WIDTH}
                   height={ICON_HEIGHT}
                 />
-              </Badge>
+              </LayerBadge>
             </IconButton>
           </span>
         </Tooltip>
@@ -426,18 +458,16 @@ export default function SideBarMenu({
                 },
               }}
             >
-              <Badge
-                key={transcriptSelectionCount}
-                badgeContent={transcriptsAvailable ? transcriptSelectionCount : 0}
-                color="primary"
-                sx={BUMP}
+              <LayerBadge
+                hidden={transcriptsAvailable && !dataVisibility.transcripts}
+                count={transcriptsAvailable ? transcriptSelectionCount : 0}
               >
                 <Icon
                   icon="material-symbols-light:genetics"
                   width={ICON_WIDTH}
                   height={ICON_HEIGHT}
                 />
-              </Badge>
+              </LayerBadge>
             </IconButton>
           </span>
         </Tooltip>
@@ -634,26 +664,26 @@ export default function SideBarMenu({
                     displaySection === 'transcripts' ||
                     displaySection === 'lasso' ||
                     displaySection === 'umap') && (
-                    <Tooltip title="Settings" placement="bottom" arrow>
-                      <IconButton
-                        onClick={() => setSettingsOpen((prev) => !prev)}
-                        size="small"
-                        aria-label="Settings"
-                        aria-pressed={settingsOpen}
-                        sx={{
-                          color: settingsOpen
-                            ? theme.palette.primary.main
-                            : theme.palette.text.secondary,
-                        }}
-                      >
-                        <Icon
-                          icon="material-symbols-light:settings-outline"
-                          width={ICON_WIDTH}
-                          height={ICON_HEIGHT}
-                        />
-                      </IconButton>
-                    </Tooltip>
-                  )}
+                      <Tooltip title="Settings" placement="bottom" arrow>
+                        <IconButton
+                          onClick={() => setSettingsOpen((prev) => !prev)}
+                          size="small"
+                          aria-label="Settings"
+                          aria-pressed={settingsOpen}
+                          sx={{
+                            color: settingsOpen
+                              ? theme.palette.primary.main
+                              : theme.palette.text.secondary,
+                          }}
+                        >
+                          <Icon
+                            icon="material-symbols-light:settings-outline"
+                            width={ICON_WIDTH}
+                            height={ICON_HEIGHT}
+                          />
+                        </IconButton>
+                      </Tooltip>
+                    )}
 
                   {displaySection &&
                     displaySection !== 'dataset-info' &&
@@ -674,9 +704,7 @@ export default function SideBarMenu({
                         >
                           <Icon
                             icon={
-                              dataVisibility[displaySection]
-                                ? 'material-symbols-light:layers-clear-outline-rounded'
-                                : SHOW_LAYER_ICON
+                              dataVisibility[displaySection] ? HIDE_LAYER_ICON : SHOW_LAYER_ICON
                             }
                             width={ICON_WIDTH}
                             height={ICON_HEIGHT}
@@ -778,7 +806,7 @@ export default function SideBarMenu({
                           justifyContent: 'space-between',
                         }}
                       >
-                        <Typography variant="subtitle2">Add UMAP plot to view</Typography>
+                        <Typography variant="subtitle2">Select position to add UMAP:</Typography>
                         <ToggleButtonGroup
                           exclusive
                           size="small"

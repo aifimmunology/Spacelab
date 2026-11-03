@@ -1,6 +1,7 @@
 import type React from 'react';
 import { Box, Typography, Divider, Grid } from '@mui/material';
 import type { DataSetInfo, DataSetTranscriptsInfo } from '../config/types';
+import { cascadeChildren, riseIn } from './motion';
 
 interface DatasetInfoDisplayProps {
   datasetInfo: DataSetInfo;
@@ -23,6 +24,10 @@ const formatKey = (key: string): string => {
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 };
+
+// The SpatialData loader files its software version under this key of the gene panel
+// record; it describes the store, not the panel, so it gets its own "Data" section.
+const SPATIALDATA_VERSION_KEY = 'SpatialData';
 
 const formatNumber = (num: number): string => {
   return num.toLocaleString();
@@ -118,8 +123,13 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
     },
   ];
 
+  const spatialDataVersion = datasetGenePanelInfo[SPATIALDATA_VERSION_KEY];
+  const genePanelEntries = Object.entries(datasetGenePanelInfo).filter(
+    ([key]) => key !== SPATIALDATA_VERSION_KEY,
+  );
+
   return (
-    <Box sx={{ p: 1 }}>
+    <Box sx={{ p: 1, ...cascadeChildren(riseIn) }}>
       {/* Platform for the selected tissue, from the tissue-set manifest */}
       {platform && (
         <InfoSection title="Platform">
@@ -140,10 +150,16 @@ export const DatasetInfoDisplay: React.FC<DatasetInfoDisplayProps> = ({
         </InfoSection>
       )}
 
+      {spatialDataVersion !== undefined && (
+        <InfoSection title="Data">
+          <InfoRow label="SpatialData Version" value={spatialDataVersion} />
+        </InfoSection>
+      )}
+
       {/* Gene Panel Info - Dynamic since keys are unknown/variable */}
       <InfoSection title="Gene Panel Info">
-        {Object.entries(datasetGenePanelInfo).length > 0 ? (
-          Object.entries(datasetGenePanelInfo).map(([key, value]) => (
+        {genePanelEntries.length > 0 ? (
+          genePanelEntries.map(([key, value]) => (
             <InfoRow key={key} label={formatKey(key)} value={value} />
           ))
         ) : (

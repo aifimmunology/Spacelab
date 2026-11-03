@@ -4,6 +4,7 @@ import { describeDataLoadError } from '../utils/dataLoadError';
 import { createCellScoreAccumulator, resolveScoreGenes } from '../utils/cellScores';
 
 import { toNumberArray } from '../utils/functions';
+import { readDataFrameIndex } from '../spatialdata/annData';
 import { scaleAffine, transformFlatInPlace } from '../utils/affine';
 
 import type {
@@ -17,11 +18,41 @@ import type {
   TranscriptsData,
   ZarrGroupSource,
 } from '../config/types';
-import { omeTiffScaleFactor, CHANNEL_DEFAULT_COLORS } from '../config/constants';
+import { omeTiffScaleFactor, CHANNEL_DEFAULT_COLORS, parseHexColor } from '../config/constants';
 import {
   TRANSCRIPTS_ZARR_MAJOR_VERSION,
   CELLS_ZARR_MAJOR_VERSION,
 } from '../config/supportedXeniumVersions';
+
+// Cells actually in the dataset: the rows of the obs index (polygons and obs rows
+// are in lockstep). The cells/ `number_cells` attr is NOT reliable: it is the source
+// run's count, and older prep runs kept it after dropping the cells that had no
+// label (e.g. 84,665 recorded against 67,778 real). A metadata-only read; null if
+// the obs index can't be read, so the caller falls back to the attr.
+export const loadCellRowCount = async (rootUrl: string, uuid: string): Promise<number | null> => {
+  try {
+    const obsUrl = `${rootUrl}/${uuid}-spatial-viz.zarr/cells/obs`;
+    const obs = await zarr.open(new zarr.FetchStore(`${obsUrl}/`), { kind: 'group' });
+    const indexKey = String((obs.attrs as Record<string, any>)._index ?? '_index');
+    const index = await zarr.open(new zarr.FetchStore(`${obsUrl}/${indexKey}/`), {
+      kind: 'array',
+    });
+    const rows = index.shape[0];
+    return Number.isFinite(rows) && rows > 0 ? rows : null;
+  } catch {
+    return null;
+  }
+};
+
+// The cells/ group's attrs, with `number_cells` corrected to the real cell count.
+export const loadCellsInfo = async (rootUrl: string, uuid: string): Promise<DataSetInfo> => {
+  const group = await zarr.open(new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`), {
+    kind: 'group',
+  });
+  const attrs = group.attrs as unknown as DataSetInfo;
+  const rows = await loadCellRowCount(rootUrl, uuid);
+  return rows === null ? attrs : { ...attrs, number_cells: rows };
+};
 
 export const useDatssetInfo = (uuid: string | null, rootUrl: string) => {
   const [datasetInfo, setDatasetInfo] = useState<DataSetInfo>({
@@ -57,10 +88,7 @@ export const useDatssetInfo = (uuid: string | null, rootUrl: string) => {
 
     // get cells.zarr attrs
     const fetchCellAttrs = async () => {
-      const store = new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`);
-      const attrsGroup = await zarr.open(store, { kind: 'group' });
-      const attrs = attrsGroup.attrs;
-      setDatasetInfo(attrs as unknown as DataSetInfo);
+      setDatasetInfo(await loadCellsInfo(rootUrl, uuid));
       setCellsAvailable(true);
     };
 
@@ -214,8 +242,9 @@ export const allenTranscriptsSource = (rootUrl: string, uuid: string): ZarrGroup
 // at 1M), so it is held back until the tissue image is up and the app is
 // interactive, then streamed in behind it. Callers must treat "not loaded yet"
 // as a normal state, not a loading gate. `source` is the allen cells/ group or a
-// SpatialData shapes.zarr: uns/polygon_vertices plus a polygon_offset attr. An
-// alternative segmentation group keeps its vertices at `polygon_vertices`.
+// SpatialData shapes.zarr: a polygon_offset attr plus the vertex array at
+// `verticesPath` — uns/polygon_vertices for allen, polygon_vertices for shapes.zarr
+// and for an alternative segmentation group.
 export const usePolygonData = (
   source: ZarrGroupSource | null,
   uuid: string | null,
@@ -328,10 +357,7 @@ export const loadCellAnnotationOptions = async (
     // no obs group: the attr's list is all there is
   }
   const prepOrder: string[] = attrs.annotation_dropdown_options || [];
-  return {
-    options: [...new Set([...prepOrder, ...obsColumns])],
-    hierarchy: attrs.celltype_hierarchy || {},
-  };
+  return { options: [...new Set([...prepOrder, ...obsColumns])] };
 };
 
 // A categorical column is a group whose attrs hold `categories` (+ a `codes`
@@ -364,12 +390,33 @@ export const loadCellAnnotationColumn = async (
   };
 };
 
-// Cell count for the "None" (all cells) annotation.
-export const loadCellCount = async (rootUrl: string, uuid: string): Promise<number> => {
-  const store = new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/`);
-  const group = await zarr.open(store, { kind: 'group' });
-  return (group.attrs as Record<string, any>).number_cells;
+// The UMAP embedding (cells/obsm/X_umap, float32 [n_cells, 2], obs order) is read
+// by the UMAP worker as interleaved [x0, y0, x1, y1, ...] — the layout deck.gl's
+// binary position attribute takes directly.
+export const umapUrl = (rootUrl: string, uuid: string) =>
+  `${rootUrl}/${uuid}-spatial-viz.zarr/cells/obsm/X_umap/`;
+
+// Whether the tissue has a 2-column cells/obsm/X_umap. Reads only the array's
+// metadata, not its values.
+export const hasUmapCoordinates = async (rootUrl: string, uuid: string): Promise<boolean> => {
+  try {
+    const arr = await zarr.open(new zarr.FetchStore(umapUrl(rootUrl, uuid)), { kind: 'array' });
+    return arr.shape.length === 2 && arr.shape[1] === 2;
+  } catch {
+    return false;
+  }
 };
+
+// Cell count for the "None" (all cells) annotation.
+export const loadCellCount = async (rootUrl: string, uuid: string): Promise<number> =>
+  (await loadCellsInfo(rootUrl, uuid)).number_cells;
+
+// Cell barcodes: the obs index (cells/obs/cell_id), one per polygon, in the
+// same order as the vertex array.
+export const loadCellBarcodes = (rootUrl: string, uuid: string): Promise<string[]> =>
+  readDataFrameIndex(
+    zarr.root(new zarr.FetchStore(`${rootUrl}/${uuid}-spatial-viz.zarr/cells/obs`)),
+  );
 
 // `source` is the allen transcripts/ group or a SpatialData points.zarr:
 // positions/<i> + q_scores/<i> per gene.
@@ -516,6 +563,8 @@ const loadCellExpressionGeneNames = async (ROOT_URL: string, uuid: string): Prom
 // its [min, max] range (ignoring non-finite values). Cleared when uuid/gene is
 // null (e.g. leaving counts mode). Gene names are cached per uuid to avoid
 // re-fetching the index on every gene change.
+const EXPRESSION_COLUMN_CACHE_LIMIT = 4;
+
 export const useCellExpressionData = (
   ROOT_URL: string,
   uuid: string | null,
@@ -524,7 +573,14 @@ export const useCellExpressionData = (
   const [expressionValues, setExpressionValues] = useState<Float32Array | null>(null);
   const [expressionRange, setExpressionRange] = useState<[number, number] | null>(null);
   const [loading, setLoading] = useState(false);
+  // Which column the values belong to, so a gene or tissue switch never exposes the old one.
+  const [valuesKey, setValuesKey] = useState<string | null>(null);
   const geneNamesRef = useRef<{ uuid: string | null; names: string[] }>({ uuid: null, names: [] });
+  // A column read can touch every row chunk of X, so revisiting a gene (e.g. flipping
+  // between UMAP colorings) must not re-read it. Capped: each column is ~4 MB at 1M cells.
+  const columnCacheRef = useRef(
+    new Map<string, { values: Float32Array; range: [number, number] }>(),
+  );
 
   useEffect(() => {
     if (!uuid || !geneName) {
@@ -549,7 +605,22 @@ export const useCellExpressionData = (
         // gene not present in cells.X (e.g. expression matrix wasn't attached)
         if (!cancelled) {
           setExpressionValues(null);
+          setValuesKey(`${ROOT_URL}\0${uuid}\0${geneName}`);
           setExpressionRange(null);
+          setLoading(false);
+        }
+        return;
+      }
+
+      const cacheKey = `${ROOT_URL}\0${uuid}\0${geneName}`;
+      const cached = columnCacheRef.current.get(cacheKey);
+      if (cached) {
+        columnCacheRef.current.delete(cacheKey);
+        columnCacheRef.current.set(cacheKey, cached); // re-insert: Map order doubles as LRU order
+        if (!cancelled) {
+          setExpressionValues(cached.values);
+          setValuesKey(cacheKey);
+          setExpressionRange(cached.range);
           setLoading(false);
         }
         return;
@@ -570,9 +641,15 @@ export const useCellExpressionData = (
         }
       }
 
+      const range: [number, number] = min <= max ? [min, max] : [0, 1];
+      columnCacheRef.current.set(cacheKey, { values, range });
+      while (columnCacheRef.current.size > EXPRESSION_COLUMN_CACHE_LIMIT) {
+        columnCacheRef.current.delete(columnCacheRef.current.keys().next().value!);
+      }
       if (!cancelled) {
         setExpressionValues(values);
-        setExpressionRange(min <= max ? [min, max] : [0, 1]);
+        setValuesKey(cacheKey);
+        setExpressionRange(range);
         setLoading(false);
       }
     };
@@ -581,6 +658,7 @@ export const useCellExpressionData = (
       console.error('Failed to load cell expression data:', err);
       if (!cancelled) {
         setExpressionValues(null);
+        setValuesKey(`${ROOT_URL}\0${uuid}\0${geneName}`);
         setExpressionRange(null);
         setLoading(false);
       }
@@ -591,7 +669,14 @@ export const useCellExpressionData = (
     };
   }, [ROOT_URL, uuid, geneName]);
 
-  return { expressionValues, expressionRange, loading };
+  const fresh = !!uuid && !!geneName && valuesKey === `${ROOT_URL}\0${uuid}\0${geneName}`;
+  return {
+    expressionValues: fresh ? expressionValues : null,
+    expressionRange: fresh ? expressionRange : null,
+    loading,
+    // The load for this exact gene and tissue has finished (found or not).
+    settled: fresh,
+  };
 };
 
 // Per-cell weighted gene score from cells/X for the transcripts "Scores" view
@@ -637,28 +722,23 @@ export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
       const omero = loader.metadata.omero;
 
       const channels = omero.channels.map((ch: any, idx: number) => {
-        // Convert the NGFF Hex "FF0000" string back to RGB [255, 0, 0] for Deck.gl
-        const hex = ch.color || 'FFFFFF';
-        const r = parseInt(hex.substring(0, 2), 16);
-        const g = parseInt(hex.substring(2, 4), 16);
-        const b = parseInt(hex.substring(4, 6), 16);
-
-        // Prefer the app-level default palette (by channel index); fall back to the
-        // dataset's own omero color for channels beyond the palette.
-        const color = CHANNEL_DEFAULT_COLORS[idx] ?? [r, g, b];
-
         // Prefer contrast values from tissue-set-manifest.json (manually tunable)
-        // over the values baked into the OME-Zarr at prep time.
+        // over the values baked into the OME-Zarr at prep time (the same goes for `active`).
         // Match by label rather than index so a reordered zarr doesn't silently
         // apply the wrong contrast to the wrong channel.
         const mch = manifestChannels?.find((m: any) => m.label === ch.label);
         const win = mch?.window ?? ch.window;
+        // Colour: manifest, then the app palette by channel index, then the dataset's own
+        // omero colour for channels beyond the palette.
+        const color = parseHexColor(mch?.color) ??
+          CHANNEL_DEFAULT_COLORS[idx] ??
+          parseHexColor(ch.color) ?? [255, 255, 255];
 
         return {
           channel_number: idx,
           channel_name: ch.label || `Channel ${idx}`,
           color,
-          active: ch.active ?? true,
+          active: mch?.active ?? ch.active ?? true,
           contrast: {
             min: win?.min ?? 0,
             max: win?.max ?? 65535,

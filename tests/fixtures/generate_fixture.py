@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate the synthetic test dataset under tests/fixtures/synthetic-data/.
 
-The dataset is git-ignored, not committed (it is hundreds of zarr files): run
-this (or `bun run fixture`) before the e2e suite or `DATA_DIR=...` dev runs.
+The dataset is committed; rerun this (or `bun run fixture`) after changing it, and
+commit the result. It is what the e2e suite and `DATA_DIR=...` dev runs serve.
 
 The output is a minimal but complete *_app_ready directory the app can serve as
 DATA_DIR, with one tissue per supported format:
@@ -266,7 +266,6 @@ def write_cells(root: Path, rng: np.random.Generator, n_cells: int) -> None:
             "spatial_units": "microns",
             "polygon_offset": int(polygon_offset),
             "annotation_dropdown_options": ["None", "cell_type", "score"],
-            "celltype_hierarchy": {},
             "X_gene_names": GENES,
         }
     )

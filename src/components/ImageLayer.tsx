@@ -12,11 +12,28 @@ import {
 import type { Channel, DataSource, OmeTiffDataType } from '../config/types';
 import { useOMEZarrConfig } from './dataLoaders';
 import { loadSpatialDataImage, useSpatialDataOMEZarrConfig } from './spatialDataLoaders';
-import { MAX_ACTIVE_CHANNELS, DEFAULT_ACTIVE_CHANNELS } from '../config/constants';
+import {
+  MAX_ACTIVE_CHANNELS,
+  DEFAULT_ACTIVE_CHANNELS,
+  IMAGE_TILE_CACHE_BYTES,
+  CHANNEL_DEFAULT_COLORS,
+} from '../config/constants';
 import ImageLayerMenu from '../ui/ImageLayerMenu';
 import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
 import { describeDataLoadError } from '../utils/dataLoadError';
+import { colorsForAddedChannels } from '../utils/channelColors';
+
+const DTYPE_BYTES: Record<string, number> = {
+  Uint8: 1,
+  Int8: 1,
+  Uint16: 2,
+  Int16: 2,
+  Uint32: 4,
+  Int32: 4,
+  Float32: 4,
+  Float64: 8,
+};
 
 const NO_DROPPED: string[] = []; // image channels are uuid-stable, so nothing is ever dropped
 
@@ -78,6 +95,12 @@ export const useImageLayer = (
   );
   const omeTiffConfig = isSpatialData ? spatialDataConfig : allenConfig;
   const [viewState, setViewState] = useState<any>(null);
+  // Pixel size of the tissue canvas; shrinks below the window when a UMAP pane
+  // shares the screen, and the minimap's red bounds box must follow it.
+  const [viewSize, setViewSize] = useState({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
   // Set when the OME-Zarr tissue image fails to load (bad/incomplete zarr data
   // at the connected location) — surfaced by App as a dismissible alert. This is
   // the one resource every tissue must have, so its failure isn't a normal
@@ -206,16 +229,13 @@ export const useImageLayer = (
   const boundingBoxLayer = useMemo(() => {
     if (!viewState?.detail) return null;
 
-    const viewport = new OrthographicViewport({
-      ...viewState.detail,
-      width: window.innerWidth,
-      height: window.innerHeight,
-    });
+    const { width, height } = viewSize;
+    const viewport = new OrthographicViewport({ ...viewState.detail, width, height });
 
     const tl = viewport.unproject([0, 0]);
-    const tr = viewport.unproject([window.innerWidth, 0]);
-    const br = viewport.unproject([window.innerWidth, window.innerHeight]);
-    const bl = viewport.unproject([0, window.innerHeight]);
+    const tr = viewport.unproject([width, 0]);
+    const br = viewport.unproject([width, height]);
+    const bl = viewport.unproject([0, height]);
 
     return new PathLayer({
       id: 'minimap-bounding-box',
@@ -228,7 +248,7 @@ export const useImageLayer = (
         getPath: [viewState.detail],
       },
     });
-  }, [viewState]);
+  }, [viewState, viewSize]);
 
   // On-screen size of the minimap (OverviewView) box, so we can draw a border
   // around the whole box. Mirrors viv's sizing: the longer side is clamped to
@@ -476,6 +496,14 @@ export const useImageLayer = (
   // each to its view by id; the bounding box is returned separately.
   const imageLayers = useMemo(() => {
     if (!loader) return [];
+    // A tile count, not deck.gl's maxCacheByteSize: that reads tile.content.byteLength,
+    // which viv's tiles don't have. Visible tiles are never evicted, whatever the cap.
+    const base = loader.data?.[0];
+    const tileBytes =
+      (base?.tileSize ?? 512) ** 2 *
+      Math.max(1, imageChannelProps.selections?.length ?? 1) *
+      (DTYPE_BYTES[base?.dtype] ?? 2);
+    const maxCacheSize = Math.max(8, Math.floor(IMAGE_TILE_CACHE_BYTES / tileBytes));
     return [
       new MultiscaleImageLayer({
         id: 'multiscale-image-layer',
@@ -498,6 +526,7 @@ export const useImageLayer = (
         // net so the indicator can never stick when onViewportLoad doesn't fire.
         onTileLoad: handleTileLoad,
         onViewportLoad: endTileLoad,
+        maxCacheSize,
       } as any),
 
       new MultiscaleImageLayer({
@@ -512,6 +541,7 @@ export const useImageLayer = (
         // Overview/minimap shares the same loader; gate it too so hiding the
         // tissue layer halts ALL tile fetching, not just the detail view.
         visible: tissueLayerVisible,
+        maxCacheSize,
       } as any),
     ];
   }, [loader, imageChannelProps, extensions, tissueLayerVisible, handleTileLoad, endTileLoad]);
@@ -552,6 +582,30 @@ export const useImageLayer = (
         if (toAdd.length === 0 || prev.length + toAdd.length > MAX_ACTIVE_CHANNELS) return prev;
         return [...prev, ...toAdd];
       });
+      // Each added marker gets a color no displayed marker has (see utils/channelColors).
+      const toAdd = channelNumbers.filter((n) => !activeChannels.includes(n));
+      if (toAdd.length > 0 && activeChannels.length + toAdd.length <= MAX_ACTIVE_CHANNELS) {
+        const defaults = new Map<number, [number, number, number]>(
+          (omeTiffConfig?.channels ?? []).map((ch: Channel) => [
+            ch.channel_number,
+            ch.color as [number, number, number],
+          ]),
+        );
+        const displayed = activeChannels.flatMap((n) => {
+          const c = channelColorOverrides[n] ?? defaults.get(n);
+          return c ? [c] : [];
+        });
+        const assigned = colorsForAddedChannels(
+          toAdd,
+          displayed,
+          defaults,
+          channelColorOverrides,
+          CHANNEL_DEFAULT_COLORS,
+        );
+        if (Object.keys(assigned).length > 0) {
+          setChannelColorOverrides((prev) => ({ ...prev, ...assigned }));
+        }
+      }
       if (isolatedChannel !== null) {
         // A marker is isolated: the newly added ones stay hidden for now, but are
         // recorded as visible in the restore snapshot so they appear once isolation
@@ -572,7 +626,16 @@ export const useImageLayer = (
         }));
       }
     },
-    [setActiveChannels, setChannelVisibility, isolatedChannel, setPreIsolationVisibility],
+    [
+      setActiveChannels,
+      setChannelVisibility,
+      isolatedChannel,
+      setPreIsolationVisibility,
+      activeChannels,
+      omeTiffConfig,
+      channelColorOverrides,
+      setChannelColorOverrides,
+    ],
   );
 
   const removeChannel = useCallback(
@@ -632,6 +695,7 @@ export const useImageLayer = (
   const renderControls = () => (
     <ImageLayerMenu
       channels={omeTiffConfig?.channels ?? []}
+      imageLevels={loader?.data ?? null}
       activeChannels={activeChannels}
       channelVisibility={channelVisibility}
       setChannelVisibility={setChannelVisibility}
@@ -655,6 +719,8 @@ export const useImageLayer = (
   return {
     imageLayers,
     boundingBoxLayer,
+    viewSize,
+    setViewSize,
     minimapBox,
     loader,
     viewState,

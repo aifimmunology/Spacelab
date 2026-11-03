@@ -1,6 +1,6 @@
 # /// script
 # requires-python = "==3.11.*"
-# dependencies = ["spatialdata==0.7.3", "pillow", "numcodecs"]
+# dependencies = ["spatialdata==0.7.3", "pillow", "numcodecs", "pyarrow"]
 # ///
 """Write the synthetic SpatialData tissue of the generated test fixture.
 
@@ -16,13 +16,18 @@ a Xenium run converted to SpatialData:
                              by `cell_id`
 
 Shapes and points carry a um -> px scale to the shared `global` coordinate
-system, so the app's transform handling is exercised. No prep sidecars
-(shapes.zarr, points.zarr) are written: the app reads the parquet directly.
-Two extras sit outside SpatialData's own elements, at paths the app reads:
+system, so the app's transform handling is exercised. Extras outside
+SpatialData's own elements, at paths the app reads:
 
   images/thumbnail.png               landing-page card
   shapes/cell_boundaries/alt-cells/  flat alternative segmentation (zarr v2
                                      group), in cell order, in the shapes' um
+  points/transcripts/points.zarr     the Hilbert LOD transcript store `spacelab
+                                     prep` writes (spacelab.hlod), so the app
+                                     streams transcripts by viewport; the parquet
+                                     stays, read with `?hlod=off`
+
+There is no shapes.zarr sidecar, so cells are read from the GeoParquet.
 
 Called by generate_fixture.py; standalone it is
 
@@ -35,6 +40,7 @@ llvmlite build for 3.12 at the time of writing.
 import argparse
 import importlib.util
 import shutil
+import sys
 import warnings
 from pathlib import Path
 
@@ -42,6 +48,7 @@ import anndata as ad
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 import spatialdata as sd
 from shapely.geometry import Polygon
 from spatialdata.models import Image2DModel, PointsModel, ShapesModel, TableModel
@@ -55,6 +62,15 @@ fx = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fx)
 
 IMAGE, SHAPES, POINTS, TABLE = "morphology", "cell_boundaries", "transcripts", "table"
+
+# The builder `spacelab prep` uses, from the source tree.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "py" / "src"))
+from spacelab.hlod.build import build as build_hlod  # noqa: E402
+
+# prep's settings except the sizes: with prep's P every fixture gene (150-300
+# transcripts) would sit in level 0, so a small P gives each gene 2-3 levels for
+# the e2e journeys to stream, and small chunks/shards make reads cross shards.
+HLOD_OPTIONS = {"P": 64, "chunk": 512, "shard": 2048}
 
 
 def build(rng: np.random.Generator, n_cells: int) -> tuple[sd.SpatialData, list]:
@@ -155,6 +171,26 @@ def main() -> None:
     fx.write_flat_segmentation(
         args.out / "shapes" / SHAPES / fx.ALT_SEGMENTATION["path"], alt_rings
     )
+    points_dir = args.out / "points" / POINTS
+    # Passed as a table, with the source recorded relative to the element: a path
+    # would put this machine's absolute path into the committed fixture.
+    table = pq.read_table(points_dir / "points.parquet")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # zarr's consolidated-metadata notice
+        build_hlod(
+            table,
+            str(points_dir / "points.zarr"),
+            gene_col="feature_name",
+            x_col="x",
+            y_col="y",
+            columns=["qv"],
+            extra_attrs={
+                "source_element": f"points/{POINTS}",
+                "source": {"path": "points.parquet", "rows": table.num_rows},
+            },
+            log=lambda _: None,
+            **HLOD_OPTIONS,
+        )
     print(f"Wrote SpatialData store {args.out}")
 
 

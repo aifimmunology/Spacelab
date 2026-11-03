@@ -1,6 +1,6 @@
 import type { OrthographicViewState } from '@deck.gl/core';
 
-export const APP_VERSION = '0.26.0';
+export const APP_VERSION = '0.28.0';
 
 // GitHub Pages redeploys the docs on every push to main (docs.yml), so this always
 // shows the latest docs. Update it if the repo is renamed.
@@ -10,6 +10,14 @@ export const DOCS_URL = 'https://aifimmunology.github.io/Spacelab/';
 export const ICON_HEIGHT: number = 25;
 export const ICON_WIDTH: number = 25;
 
+// Mouse-wheel zoom for the tissue and UMAP views: deck.gl's default speed is 0.01.
+export const SCROLL_ZOOM_SPEED = 0.0075;
+
+// Behind the tissue image, the UMAP and the gallery thumbnails.
+export const VIEWER_BACKGROUND = { light: '#e8e8e8', dark: '#000' } as const;
+// The page behind the cards and the viewer stage: a step behind white in light mode,
+// with a slight cool cast so white cards read as raised surfaces on it.
+export const PAGE_BACKGROUND = { light: '#e9edf2', dark: '#0d0f13' } as const;
 export const HEADER_HEIGHT = 55; // affects header height and vertical side menu width
 
 // data locations
@@ -23,6 +31,18 @@ export const ROOT_URL =
       (window.location.port ? `:${window.location.port}` : '') +
       window.location.pathname.replace(/\/+$/, '')
     : '';
+// SpatialData points.zarr written as a Hilbert LOD store (src/hlod) streams
+// transcripts by viewport. `?hlod=off` in the URL ignores it and falls back to
+// the whole-gene parquet path, for comparing the two.
+export const HLOD_TRANSCRIPTS_ENABLED =
+  typeof window === 'undefined' ||
+  new URLSearchParams(window.location.search).get('hlod') !== 'off';
+
+// Decoded image tiles kept for panning back, per image layer; each tile is held
+// once in JS and again as GPU textures. deck.gl's default (5x the visible tiles,
+// no byte cap) reached several hundred MB on 4-channel 1024px tiles.
+export const IMAGE_TILE_CACHE_BYTES = 256 * 1024 * 1024;
+
 export const IMAGE_URL = 'http://localhost:8000/LuCa-7color_Scan.ome.tif';
 export const H5AD_PATH = 'xenium_TIS02790-001_adata_scvi_cellcharter.h5ad';
 
@@ -139,6 +159,15 @@ export const CHANNEL_DEFAULT_COLORS: [number, number, number][] = [
   [0, 255, 255], // cyan
   [255, 0, 0], // red
 ];
+
+// "C7C7C7" / "#c7c7c7" -> [199, 199, 199]; undefined when it isn't a 6-digit hex colour.
+export const parseHexColor = (hex: unknown): [number, number, number] | undefined => {
+  if (typeof hex !== 'string') return undefined;
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return undefined;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
 
 // Max number of marker channels that can be displayed at once in the tissue image
 // layer. This is viv's hard shader limit (MAX_CHANNELS) — viv throws

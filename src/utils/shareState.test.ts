@@ -326,6 +326,22 @@ describe('cells slice guard', () => {
     ).toEqual({ annotation: 'a', hidden: ['x'] });
   });
 
+  it('keeps the secondary annotation, and drops a malformed one', () => {
+    expect(parseCellsSlice({ annotation: 'a', hidden: [], secondary: 'b' })).toEqual({
+      annotation: 'a',
+      hidden: [],
+      secondary: 'b',
+    });
+    expect(parseCellsSlice({ annotation: 'a', hidden: [], secondary: 7 })).toEqual({
+      annotation: 'a',
+      hidden: [],
+    });
+    expect(parseCellsSlice({ annotation: 'a', hidden: [], secondary: '' })).toEqual({
+      annotation: 'a',
+      hidden: [],
+    });
+  });
+
   it('keeps the selected alternative segmentation path', () => {
     expect(
       parseCellsSlice({ annotation: null, hidden: [], segmentation: 'baysor-cell-polygons' }),
@@ -338,15 +354,19 @@ describe('cells slice guard', () => {
 });
 
 describe('transcripts slice guard', () => {
-  it('accepts points / heatmap / paired', () => {
+  it('accepts points / paired, and opens legacy density links as points', () => {
     expect(parseTranscriptsSlice({ genes: ['A'], viewType: 'points' })).toEqual({
       genes: ['A'],
       viewType: 'points',
     });
-    expect(parseTranscriptsSlice({ genes: ['A', 'B'], viewType: 'heatmap' })).toEqual({
-      genes: ['A', 'B'],
-      viewType: 'heatmap',
-    });
+    expect(parseTranscriptsSlice({ genes: ['A', 'B'], viewType: 'heatmap', focused: 'B' })).toEqual(
+      {
+        genes: ['A', 'B'],
+        viewType: 'points',
+        focused: 'B',
+        isolated: 'B',
+      },
+    );
     expect(
       parseTranscriptsSlice({ genes: ['A', 'B'], viewType: 'paired', paired: ['A', 'B'] }),
     ).toEqual({
@@ -369,8 +389,9 @@ describe('transcripts slice guard', () => {
     expect(
       parseTranscriptsSlice({
         genes: ['A', 'B'],
-        viewType: 'heatmap',
+        viewType: 'counts',
         focused: 'B',
+        isolated: 'A',
         pointSize: 2,
         maxPoints: 1000,
         qScore: 15,
@@ -381,8 +402,9 @@ describe('transcripts slice guard', () => {
       }),
     ).toEqual({
       genes: ['A', 'B'],
-      viewType: 'heatmap',
+      viewType: 'counts',
       focused: 'B',
+      isolated: 'A',
       pointSize: 2,
       maxPoints: 1000,
       qScore: 15,

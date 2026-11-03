@@ -30,7 +30,8 @@ import { keyframes } from '@mui/system';
 import { Icon } from '@iconify/react';
 
 import ShareLinkDialog from '../ui/ShareLinkDialog';
-import { DOCS_URL, HEADER_HEIGHT } from '../config/constants';
+import { TOUCH } from '../ui/touch';
+import { DOCS_URL, HEADER_HEIGHT, PAGE_BACKGROUND, VIEWER_BACKGROUND } from '../config/constants';
 import type { DataSourceType, TissueEntry, TissueSet } from '../config/types';
 import { SPATIALDATA_THUMBNAIL_PATH } from '../spatialdata/sidecars';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
@@ -45,7 +46,9 @@ import {
   resolveTissuePageSize,
   resultSummary,
   toMetadataValues,
+  formatCellCount,
 } from '../utils/tissueFilter';
+import { EASE_OUT, enter, popIn, riseIn, slideInRight, stagger } from '../ui/motion';
 
 interface TissueThumbnailProps {
   uuid: string;
@@ -62,21 +65,22 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({
   // data/prep_spatialdata.py writes images/thumbnail.png), so a failed load gets
   // a labeled tile, not a broken-image icon.
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const path = dataSourceType === 'spatialData' ? SPATIALDATA_THUMBNAIL_PATH : 'thumbnail.png';
   const storeDir = dataSourceType === 'spatialData' ? `${uuid}.zarr` : `${uuid}-spatial-viz.zarr`;
   const src = `${rootUrl}/${storeDir}/${path}`;
   useEffect(() => setFailed(false), [src]);
   return (
     <Box
-      sx={{
+      sx={(theme) => ({
         width: '100%',
         height: 180,
-        backgroundColor: '#000',
+        backgroundColor: VIEWER_BACKGROUND[theme.palette.mode],
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
-      }}
+      })}
     >
       {/* No display:none placeholder (and so no loading spinner overlay): an element
           with no layout box can never intersect the viewport, so it would deadlock
@@ -93,7 +97,15 @@ export const TissueThumbnail: React.FC<TissueThumbnailProps> = ({
           loading="lazy"
           decoding="async"
           onError={() => setFailed(true)}
-          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }}
+          onLoad={() => setLoaded(true)}
+          style={{
+            maxWidth: '100%',
+            maxHeight: '100%',
+            objectFit: 'contain',
+            display: 'block',
+            opacity: loaded ? 1 : 0,
+            transition: `opacity 400ms ease, transform 400ms ${EASE_OUT}`,
+          }}
         />
       )}
     </Box>
@@ -246,24 +258,42 @@ const visuallyHidden = {
 const PAGE_SIZE = resolveTissuePageSize();
 
 interface TissueCardProps {
+  // Position on the page, for the entrance cascade.
+  index: number;
   uuid: string;
   tissue: TissueEntry;
   rootUrl: string;
   onSelect: (uuid: string) => void;
 }
 
+const CARD_SHADOW_LIGHT = '0 1px 2px rgba(16, 19, 26, 0.06), 0 4px 16px rgba(16, 19, 26, 0.06)';
+const CARD_SHADOW_LIGHT_HOVER =
+  '0 2px 4px rgba(16, 19, 26, 0.08), 0 12px 32px rgba(16, 19, 26, 0.14)';
+
 // Memoized because a keystroke in the search box re-renders this page while a
 // page holds up to PAGE_SIZE of these. `tissue` is the manifest object by
 // reference, `rootUrl` a string and `onSelect` App's setSelectedDatasetUUID, so the
 // shallow compare actually bails out — don't add a prop built inline in the parent.
-const TissueCard = memo<TissueCardProps>(({ uuid, tissue, rootUrl, onSelect }) => (
+const TissueCard = memo<TissueCardProps>(({ index, uuid, tissue, rootUrl, onSelect }) => (
   <Card
-    sx={{
-      width: { xs: '100%', sm: 320 },
-      maxWidth: 360,
-      display: 'flex',
-      flexDirection: 'column',
-      boxShadow: 3,
+    sx={(theme) => {
+      const light = theme.palette.mode === 'light';
+      return {
+        width: { xs: '100%', sm: 320 },
+        maxWidth: 360,
+        display: 'flex',
+        flexDirection: 'column',
+        // Light mode: layered soft shadows and a hairline border in place of MUI's
+        // heavier elevation shadow.
+        boxShadow: light ? CARD_SHADOW_LIGHT : 3,
+        ...(light && { border: '1px solid rgba(16, 19, 26, 0.06)', borderRadius: '16px' }),
+        ...enter(riseIn, { duration: 480, delay: stagger(index, 45, 12) }),
+        '&:hover': {
+          transform: 'translateY(-4px)',
+          boxShadow: light ? CARD_SHADOW_LIGHT_HOVER : 8,
+        },
+        '&:hover img': { transform: 'scale(1.06)' },
+      };
     }}
   >
     <TissueThumbnail uuid={uuid} rootUrl={rootUrl} dataSourceType={tissue.dataSourceType} />
@@ -282,7 +312,9 @@ const TissueCard = memo<TissueCardProps>(({ uuid, tissue, rootUrl, onSelect }) =
               .map((v) => <Chip key={`${mKey}-${v}`} label={v} size="small" variant="outlined" />),
           )}
 
-        {tissue.nCells && <Chip label={`${tissue.nCells} Cells`} size="small" variant="outlined" />}
+        {tissue.nCells && (
+          <Chip label={`${formatCellCount(tissue.nCells)} Cells`} size="small" variant="outlined" />
+        )}
       </Box>
 
       {tissue.description && (
@@ -551,13 +583,17 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
           Filters
         </Typography>
-        <Tooltip enterDelay={250} title="Close filters panel" arrow>
+        <Tooltip title="Close filters panel" arrow>
           <IconButton
             onClick={() => setFiltersHidden(true)}
             size="small"
             aria-label="Close filters panel"
           >
-            <Icon icon="material-symbols-light:left-panel-close" width={22} height={22} />
+            <Icon
+              icon="material-symbols-light:left-panel-close-outline-rounded"
+              width={22}
+              height={22}
+            />
           </IconButton>
         </Tooltip>
       </Box>
@@ -582,7 +618,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                   {metaKey}
                 </Typography>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                  {metaValues.map((val) => {
+                  {metaValues.map((val, i) => {
                     const isActive = activeFilters[metaKey] === val;
                     return (
                       <Chip
@@ -592,6 +628,10 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                         onClick={() => toggleFilter(metaKey, val)}
                         color={isActive ? color : 'default'}
                         variant={isActive ? 'filled' : 'outlined'}
+                        sx={{
+                          ...enter(popIn, { delay: 80 * index + stagger(i, 20, 10) }),
+                          [TOUCH]: { height: 32 },
+                        }}
                       />
                     );
                   })}
@@ -618,14 +658,18 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
     >
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          <Tooltip enterDelay={250} title="Close saved views panel" arrow>
+          <Tooltip title="Close saved views panel" arrow>
             <IconButton
               onClick={() => setSavedViewsHidden(true)}
               size="small"
               sx={{ mr: 1 }}
               aria-label="Close saved views panel"
             >
-              <Icon icon="material-symbols-light:right-panel-close" width={22} height={22} />
+              <Icon
+                icon="material-symbols-light:right-panel-close-outline-rounded"
+                width={22}
+                height={22}
+              />
             </IconButton>
           </Tooltip>
           <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
@@ -715,8 +759,16 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
       </Box>
 
       <Stack spacing={2}>
-        {visibleSavedViews.map((view) => (
-          <Card key={view.id} sx={{ boxShadow: 3 }}>
+        {visibleSavedViews.map((view, i) => (
+          <Card
+            key={view.id}
+            sx={{
+              boxShadow: 3,
+              overflow: 'hidden',
+              ...enter(slideInRight, { duration: 420, delay: stagger(i, 50, 8) }),
+              '&:hover': { transform: 'translateY(-3px)', boxShadow: 8 },
+            }}
+          >
             {view.thumbnail ? (
               <Box
                 component="img"
@@ -758,7 +810,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 Load View
               </Button>
               <Box>
-                <Tooltip enterDelay={250} title="Copy a shareable link to this view" arrow>
+                <Tooltip title="Copy a shareable link to this view" arrow>
                   <IconButton
                     onClick={() => handleCopyLink(view.blob)}
                     size="small"
@@ -767,7 +819,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                     <Icon icon="material-symbols-light:link-2" width={22} height={22} />
                   </IconButton>
                 </Tooltip>
-                <Tooltip enterDelay={250} title="Delete this saved view" arrow>
+                <Tooltip title="Delete this saved view" arrow>
                   <IconButton
                     onClick={() => onDeleteSavedView(view.id)}
                     size="small"
@@ -794,9 +846,10 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         // pager sat behind the address bar. App.tsx:481 already does this for the
         // viewer. Identical to vh on desktop.
         height: `calc(100dvh - ${HEADER_HEIGHT}px)`,
-        backgroundColor: mode === 'dark' ? theme.palette.background.default : '#f2f2f2',
+        backgroundColor: PAGE_BACKGROUND[mode],
         color: theme.palette.text.primary,
         overflow: 'hidden',
+        ...enter(riseIn, { duration: 500, easing: EASE_OUT }),
       }}
     >
       {/* FILTERS PANEL — Drawer on a phone, inline Collapse from sm up */}
@@ -931,7 +984,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             {/* The only way into the panels now that both start closed, so they sit
                 with the search rather than on the old edge rails (which cost ~57px
                 of column width on a phone to show one chevron). */}
-            <Tooltip enterDelay={250} title={filtersHidden ? 'Show filters' : 'Hide filters'} arrow>
+            <Tooltip title={filtersHidden ? 'Show filters' : 'Hide filters'} arrow>
               <IconButton
                 color={filtersHidden ? 'default' : 'primary'}
                 onClick={() => setFiltersHidden((v) => !v)}
@@ -951,11 +1004,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             </Tooltip>
 
             {savedViewsColumnHasContent && (
-              <Tooltip
-                enterDelay={250}
-                title={savedViewsHidden ? 'Show saved views' : 'Hide saved views'}
-                arrow
-              >
+              <Tooltip title={savedViewsHidden ? 'Show saved views' : 'Hide saved views'} arrow>
                 <IconButton
                   color={savedViewsHidden ? 'default' : 'primary'}
                   onClick={() => setSavedViewsHidden((v) => !v)}
@@ -1000,12 +1049,13 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                 p: 4,
                 borderColor: 'divider',
                 borderRadius: 2,
+                ...enter(popIn, { duration: 420 }),
               }}
             >
               {/* Only when there's an existing connection to go back to — the
                   "no data at all" case has nothing to cancel out of. */}
               {availableTissues && (
-                <Tooltip enterDelay={250} title="Cancel" arrow>
+                <Tooltip title="Cancel" arrow>
                   <IconButton
                     onClick={() => setShowBucketPrompt(false)}
                     aria-label="Cancel"
@@ -1147,7 +1197,10 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               <CircularProgress />
             </Box>
           ) : emptyKind !== 'none' ? (
-            <Stack spacing={1.5} sx={{ alignItems: 'center', mt: 8, textAlign: 'center', px: 2 }}>
+            <Stack
+              spacing={1.5}
+              sx={{ alignItems: 'center', mt: 8, textAlign: 'center', px: 2, ...enter(riseIn) }}
+            >
               <Icon icon="material-symbols-light:search-off" width={48} height={48} />
               <Typography variant="h6">{emptyCopy.primary}</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 460 }}>
@@ -1176,9 +1229,10 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             </Stack>
           ) : (
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
-              {visible.map((row) => (
+              {visible.map((row, i) => (
                 <TissueCard
                   key={row.uuid}
+                  index={i}
                   uuid={row.uuid}
                   tissue={row.entry}
                   rootUrl={rootUrl}

@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Drawer, IconButton, Box, Typography, Link, Divider, Stack } from '@mui/material';
 import { Icon } from '@iconify/react';
 import { DOCS_URL, ICON_HEIGHT } from '../config/constants';
+import { frostedPaper } from './frostedPanel';
 
 type LayerSectionProps = {
   icon: string;
@@ -87,8 +88,8 @@ function TissueViewerHelp({
 function ConnectDataSourceHelp() {
   return (
     <LayerSection icon="material-symbols-light:database-outline" title="Connect a Data Source">
-      Click the cloud icon in the header and paste a link to a cloud storage folder containing a
-      tissue-set-manifest.json. Google Cloud Storage and Amazon S3 are both supported. Read the{' '}
+      Click the data barrel icon in the header and paste a link to a cloud storage folder containing
+      a tissue-set-manifest.json. Google Cloud Storage and Amazon S3 are both supported. Read the{' '}
       <Link href={`${DOCS_URL}getting-started.html`} target="_blank" rel="noopener noreferrer">
         docs
       </Link>{' '}
@@ -106,7 +107,7 @@ function TissueGalleryHelp() {
       </Typography>
 
       <Stack spacing={2.5} sx={{ mt: 2, flexGrow: 1 }}>
-        <LayerSection icon="material-symbols-light:left-panel-open" title="Filter Tissues">
+        <LayerSection icon="material-symbols-light:filter-list-rounded" title="Filter Tissues">
           Use the metadata chips to the left of the page to narrow the gallery. Click a chip to
           apply a filter and click it again to clear it.
         </LayerSection>
@@ -121,7 +122,7 @@ function TissueGalleryHelp() {
           available data for the selected tissue.
         </LayerSection>
 
-        <LayerSection icon="material-symbols-light:right-panel-open" title="Saved views">
+        <LayerSection icon="material-symbols-light:bookmarks-outline" title="Saved views">
           Views you saved with the bookmark button in the viewer appear in a panel on the right,
           each with a thumbnail. Click a saved view (or its load icon) to reopen it exactly as you
           left it, or the trash icon to delete it.
@@ -150,11 +151,24 @@ export default function InfoDrawer({
 
   return (
     <>
-      <IconButton sx={{ color: 'white' }} onClick={toggleDrawer(true)} aria-label="Help">
+      <IconButton
+        sx={{ color: 'white', p: { xs: 0.75, sm: 1 } }}
+        onClick={toggleDrawer(true)}
+        aria-label="Help"
+      >
         <Icon icon="material-symbols-light:help-outline" height={ICON_HEIGHT} />
       </IconButton>
 
-      <Drawer anchor="right" open={open} onClose={toggleDrawer(false)}>
+      <Drawer
+        anchor="right"
+        open={open}
+        onClose={toggleDrawer(false)}
+        slotProps={{
+          // Same frosted look as the layer panels; dark mode's elevation overlay
+          // would otherwise tint it differently.
+          paper: { sx: (theme) => ({ ...frostedPaper(theme), backgroundImage: 'none' }) },
+        }}
+      >
         <Box
           sx={{
             width: { xs: 300, sm: 360 },

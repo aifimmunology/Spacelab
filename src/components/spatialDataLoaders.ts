@@ -7,9 +7,9 @@
 //   annotations tables/<table>/obs — anndata 0.2.0 encodings
 //   expression  tables/<table>/X — dense or CSC (CSR is refused)
 //   transcripts points/<name>/points.parquet — one unsorted table of all genes
-// A store run through data/prep_spatialdata.py also has shapes.zarr and
-// points.zarr sidecars in the allen layouts (useSpatialDataSidecars); layers
-// then read those with the allen hooks, and the parquet hooks here sit idle.
+// A store run through data/prep_spatialdata.py also has a shapes.zarr sidecar
+// in the allen layout and a points.zarr Hilbert LOD store (useSpatialDataSidecars);
+// layers then read those, and the parquet hooks here sit idle.
 // Heavy reads (polygons, transcript scans, the expression matrix) run in
 // workers; see the spatialdata*.worker.ts files. Cells are in TABLE order
 // everywhere (see spatialdata/cells).
@@ -31,10 +31,10 @@ import type {
   TranscriptsDropdownSelectionType,
   ZarrGroupSource,
 } from '../config/types';
-import { CHANNEL_DEFAULT_COLORS } from '../config/constants';
+import { CHANNEL_DEFAULT_COLORS, parseHexColor } from '../config/constants';
 import { finiteRange } from '../utils/cellScores';
 import { readDataFrameColumn, readDataFrameIndex } from '../spatialdata/annData';
-import { annotationColumns, resolveCellsLayout } from '../spatialdata/cells';
+import { annotationColumns, displayCellCount, resolveCellsLayout } from '../spatialdata/cells';
 import { channelWindow } from '../spatialdata/channelWindow';
 import { openParquet, rowCount } from '../spatialdata/parquet';
 import { resolveSidecars, type SpatialDataSidecars } from '../spatialdata/sidecars';
@@ -68,8 +68,13 @@ const parseVersion = (v: unknown): [number, number] => {
 };
 
 type SidecarsState = SpatialDataSidecars & { resolved: boolean };
-const UNRESOLVED_SIDECARS: SidecarsState = { resolved: false, cells: null, transcripts: null };
-const NO_SIDECARS: SpatialDataSidecars = { cells: null, transcripts: null };
+const UNRESOLVED_SIDECARS: SidecarsState = {
+  resolved: false,
+  cells: null,
+  transcripts: null,
+  hlod: null,
+};
+const NO_SIDECARS: SpatialDataSidecars = { cells: null, transcripts: null, hlod: null };
 
 // Which prep sidecars this store has. Until `resolved`, a layer should start
 // neither reader — the parquet fallback is the expensive one to start by mistake.
@@ -162,13 +167,15 @@ export const useSpatialDataDatasetInfo = (
         panel.Reader = store.rootAttrs.spatialdata_io_reader;
       if (!cancelled) setDatasetGenePanelInfo(panel);
 
-      const cells = resolveCellsLayout(store, elements).then((layout) => {
+      const cells = resolveCellsLayout(store, elements).then(async (layout) => {
         if (cancelled || !layout) return;
+        const nCells = await displayCellCount(store, layout, elements);
+        if (cancelled) return;
         setDatasetInfo({
           major_version: major,
           minor_version: minor,
           name: layout.shapesName,
-          number_cells: layout.nCells,
+          number_cells: nCells,
           spatial_units: 'microns',
         });
         setCellsAvailable(true);
@@ -178,7 +185,8 @@ export const useSpatialDataDatasetInfo = (
       const transcripts = (async () => {
         if (!pointsName) return;
         // points.zarr records the count; otherwise sum every part's footer.
-        let numberRnas = (await resolveSidecars(store, elements)).transcripts?.numberRnas;
+        const sidecars = await resolveSidecars(store, elements);
+        let numberRnas = sidecars.transcripts?.numberRnas || sidecars.hlod?.numberRnas;
         if (!numberRnas) {
           const files = await resolveParquetFiles(
             `${store.url}/points/${pointsName}/points.parquet`,
@@ -303,7 +311,7 @@ export const loadSpatialDataCellAnnotationOptions = async (
   const layout = await resolveCellsLayout(store, elements);
   // "None" first, as the allen prep script writes annotation_dropdown_options.
   const options = layout ? ['None', ...annotationColumns(store, layout)] : [];
-  return { options, hierarchy: {} };
+  return { options };
 };
 
 export const loadSpatialDataCellAnnotationColumn = async (
@@ -316,6 +324,47 @@ export const loadSpatialDataCellAnnotationColumn = async (
   const layout = await resolveCellsLayout(store, elements);
   if (!layout?.tableName) throw new Error('This SpatialData store has no cell table');
   return readDataFrameColumn(tableLocation(store, layout.tableName).resolve('obs'), key);
+};
+
+// Cell barcodes: the joined table's obs index, in table order — the order the
+// polygon worker indexes cells in. A store with no joined table has none.
+export const loadSpatialDataCellBarcodes = async (
+  rootUrl: string,
+  uuid: string,
+  elements?: SpatialDataElementNames,
+): Promise<string[]> => {
+  const store = await openSpatialDataStore(rootUrl, uuid, elements);
+  const layout = await resolveCellsLayout(store, elements);
+  if (!layout?.tableName) throw new Error('This SpatialData store has no cell table');
+  return readDataFrameIndex(tableLocation(store, layout.tableName).resolve('obs'));
+};
+
+// UMAP embedding of the joined cell table (tables/<table>/obsm/X_umap), in table
+// order — the order the polygon worker indexes cells in. Availability is read
+// from the consolidated metadata, so it costs no request.
+const umapNodePath = (tableName: string) => `tables/${tableName}/obsm/X_umap`;
+
+export const hasSpatialDataUmap = async (
+  rootUrl: string,
+  uuid: string,
+  elements?: SpatialDataElementNames,
+): Promise<boolean> => {
+  const store = await openSpatialDataStore(rootUrl, uuid, elements);
+  const layout = await resolveCellsLayout(store, elements);
+  if (!layout?.tableName) return false;
+  const shape = store.nodes.get(umapNodePath(layout.tableName))?.shape;
+  return shape?.length === 2 && shape[1] === 2;
+};
+
+// URL of the embedding array, for the UMAP worker to read; null when the store has none.
+export const resolveSpatialDataUmapUrl = async (
+  rootUrl: string,
+  uuid: string,
+  elements?: SpatialDataElementNames,
+): Promise<string | null> => {
+  const store = await openSpatialDataStore(rootUrl, uuid, elements);
+  const layout = await resolveCellsLayout(store, elements);
+  return layout?.tableName ? `${store.url}/${umapNodePath(layout.tableName)}/` : null;
 };
 
 // The cells' shapes element (where alternative segmentations sit) and its
@@ -595,6 +644,8 @@ export const useSpatialDataCellExpression = (
   const [expressionValues, setExpressionValues] = useState<Float32Array | null>(null);
   const [expressionRange, setExpressionRange] = useState<[number, number] | null>(null);
   const [loading, setLoading] = useState(false);
+  // Which column the values belong to, so a gene or tissue switch never exposes the old one.
+  const [valuesKey, setValuesKey] = useState<string | null>(null);
 
   const workerRef = useRef<Worker | null>(null);
   const requestsRef = useRef(
@@ -654,12 +705,14 @@ export const useSpatialDataCellExpression = (
       .then(({ values }: { values: Float32Array | null }) => {
         if (cancelled) return;
         setExpressionValues(values);
+        setValuesKey(`${rootUrl}\0${uuid}\0${geneName}`);
         setExpressionRange(values ? (finiteRange(values) ?? [0, 1]) : null);
       })
       .catch((err) => {
         if (cancelled) return;
         console.error('Failed to load cell expression data:', err);
         setExpressionValues(null);
+        setValuesKey(`${rootUrl}\0${uuid}\0${geneName}`);
         setExpressionRange(null);
       })
       .finally(() => {
@@ -668,7 +721,7 @@ export const useSpatialDataCellExpression = (
     return () => {
       cancelled = true;
     };
-  }, [uuid, geneName, request]);
+  }, [rootUrl, uuid, geneName, request]);
 
   const loadScores = useCallback(
     (genes: string[], weights: Record<string, number>, useZScore = false): Promise<ScoresResult> =>
@@ -680,7 +733,15 @@ export const useSpatialDataCellExpression = (
     [request],
   );
 
-  return { expressionValues, expressionRange, loading, loadScores };
+  const fresh = !!uuid && !!geneName && valuesKey === `${rootUrl}\0${uuid}\0${geneName}`;
+  return {
+    expressionValues: fresh ? expressionValues : null,
+    expressionRange: fresh ? expressionRange : null,
+    loading,
+    // The load for this exact gene and tissue has finished (found or not).
+    settled: fresh,
+    loadScores,
+  };
 };
 
 // --- Image ---
@@ -738,8 +799,8 @@ export const useSpatialDataOMEZarrConfig = (
           return {
             channel_number: idx,
             channel_name: ch.label || `Channel ${idx}`,
-            color: CHANNEL_DEFAULT_COLORS[idx] ?? [255, 255, 255],
-            active: ch.active ?? true,
+            color: parseHexColor(mch?.color) ?? CHANNEL_DEFAULT_COLORS[idx] ?? [255, 255, 255],
+            active: mch?.active ?? ch.active ?? true,
             contrast: {
               min: win?.min ?? 0,
               max: win?.max ?? 65535,

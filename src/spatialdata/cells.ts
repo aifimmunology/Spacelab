@@ -11,7 +11,7 @@ import { keyValue, openParquet, pandasIndexColumn, rowCount } from './parquet';
 import {
   type ParquetFile,
   type SpatialDataStore,
-  fetchJson,
+  fetchGroupAttrs,
   nodeAttrs,
   pickElement,
   resolveParquetFiles,
@@ -43,10 +43,44 @@ const obsColumns = (store: SpatialDataStore, table: string): string[] => {
   return Array.isArray(attrs['column-order']) ? attrs['column-order'] : [];
 };
 
-export const tableRowCount = (store: SpatialDataStore, table: string): number => {
+// The array holding an obs column's rows: the column itself, or for anndata's
+// group encodings the child sized like it (categorical: codes; nullable-*: values).
+const columnRowsPath = (store: SpatialDataStore, path: string): string => {
+  const encoding = store.nodes.get(path)?.attributes?.['encoding-type'];
+  if (encoding === 'categorical') return `${path}/codes`;
+  if (typeof encoding === 'string' && encoding.startsWith('nullable-')) return `${path}/values`;
+  return path;
+};
+
+const obsIndexPath = (store: SpatialDataStore, table: string): string => {
   const obs = store.nodes.get(`tables/${table}/obs`)?.attributes ?? {};
-  const index = String(obs._index ?? '_index');
-  return store.nodes.get(`tables/${table}/obs/${index}`)?.shape?.[0] ?? 0;
+  return `tables/${table}/obs/${String(obs._index ?? '_index')}`;
+};
+
+export const tableRowCount = (store: SpatialDataStore, table: string): number =>
+  store.nodes.get(columnRowsPath(store, obsIndexPath(store, table)))?.shape?.[0] ?? 0;
+
+// Without consolidated metadata, fetches the nodes tableRowCount reads.
+const loadTableRowNodes = async (store: SpatialDataStore, table: string) => {
+  await nodeAttrs(store, `tables/${table}/obs`);
+  const index = obsIndexPath(store, table);
+  await nodeAttrs(store, index);
+  const rows = columnRowsPath(store, index);
+  if (rows !== index) await nodeAttrs(store, rows);
+};
+
+// Cells as the data counts them, for display (the tissue's Data Info): the rows
+// of the cell table when the store has one, whether or not its rows could be
+// joined to the outlines, else the outlines. Drawing uses layout.nCells instead.
+export const displayCellCount = async (
+  store: SpatialDataStore,
+  layout: CellsLayout,
+  elements?: SpatialDataElementNames,
+): Promise<number> => {
+  const table = pickElement(store, 'tables', elements?.table);
+  if (!table) return layout.nShapes;
+  await loadTableRowNodes(store, table);
+  return tableRowCount(store, table) || layout.nShapes;
 };
 
 export const chooseJoin = (
@@ -62,7 +96,7 @@ export const chooseJoin = (
   return nObs === nShapes ? { mode: 'order' } : { mode: 'none' };
 };
 
-// The layout data/prep_spatialdata.py recorded in shapes.zarr's attrs, used as
+// The layout data/prep_spatialdata.py recorded in shapes.zarr's zarr.json, used as
 // is when it still describes this store: then shapes.parquet is never read,
 // which matters on hosts whose CORS policy blocks the footer probe. Anything
 // missing or stale (table renamed, row count changed) falls back to the parquet.
@@ -72,16 +106,16 @@ const layoutFromSidecar = async (
   shapesName: string,
   requestedTable: string | null,
 ): Promise<CellsLayout | null> => {
-  const attrs = await fetchJson(`${store.url}/shapes/${shapesName}/shapes.zarr/.zattrs`);
-  const join = attrs?.join as CellJoin | undefined;
+  const attrs = await fetchGroupAttrs(`${store.url}/shapes/${shapesName}/shapes.zarr`);
+  if (!attrs) return null;
+  const join = attrs.join as CellJoin | undefined;
   if (!join || typeof attrs.number_cells !== 'number' || typeof attrs.n_shapes !== 'number') {
     return null; // absent, or written before prep recorded the layout
   }
   const tableName: string | null = join.mode === 'none' ? null : (attrs.table ?? null);
   if (tableName !== null && tableName !== requestedTable) return null;
   if (tableName) {
-    const obs = await nodeAttrs(store, `tables/${tableName}/obs`);
-    await nodeAttrs(store, `tables/${tableName}/obs/${obs._index ?? '_index'}`);
+    await loadTableRowNodes(store, tableName);
     if (tableRowCount(store, tableName) !== attrs.number_cells) return null;
   }
   return {
@@ -132,8 +166,7 @@ const resolve = async (
   if (tableName) {
     // No-ops with consolidated metadata; otherwise fetches what tableRowCount reads.
     await nodeAttrs(store, `tables/${tableName}`);
-    const obs = await nodeAttrs(store, `tables/${tableName}/obs`);
-    await nodeAttrs(store, `tables/${tableName}/obs/${obs._index ?? '_index'}`);
+    await loadTableRowNodes(store, tableName);
   }
   const nObs = tableName ? tableRowCount(store, tableName) : 0;
   // A table annotating several regions (e.g. concatenated samples) holds rows

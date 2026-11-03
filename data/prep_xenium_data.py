@@ -21,7 +21,6 @@ import zarr
 from PIL import Image
 
 from xenium_utils import (
-    build_hierarchy_from_obs,
     decode_cell_id_to_int,
     encode_int_to_cell_id,
     format_cell_count,
@@ -80,11 +79,6 @@ def match_cell_labs_based_on_id(id_to_lab_hash: dict, lab_key: str, zarr_ids: np
     return output_labels, indices_to_drop
     
 
-def build_celltype_hierarchy(data_obj: sc.AnnData, level_cols: list[str]) -> dict:
-    """Build the cell-type hierarchy from adata.obs (see xenium_utils.build_hierarchy_from_obs)."""
-    return build_hierarchy_from_obs(data_obj.obs, level_cols)
-
-
 def run_self_tests():
     logger.info("=== Running prep_xenium_data.py Self-Tests ===")
     
@@ -128,42 +122,6 @@ def run_self_tests():
     assert get_tissue_id_for_path("/some/random/file.csv", ["TIS_ONLY"], [], [], []) == "TIS_ONLY"
     logger.info("get_tissue_id_for_path passed.")
     
-    # 4. Test build_celltype_hierarchy
-    logger.info("Testing build_celltype_hierarchy...")
-    import pandas as pd
-    import scanpy as sc
-    import scipy.sparse
-    
-    obs_data = {
-        'level1': ['T-cell', 'T-cell', 'B-cell', 'B-cell'],
-        'level2': ['CD4+ T', 'CD8+ T', 'Naive B', 'Memory B']
-    }
-    df = pd.DataFrame(obs_data, index=['cell1', 'cell2', 'cell3', 'cell4'])
-    adata_test = sc.AnnData(X=scipy.sparse.csr_matrix((4, 1), dtype=np.float32), obs=df)
-    
-    hierarchy = build_celltype_hierarchy(adata_test, ['level1', 'level2'])
-    expected = {
-        'T-cell': {'level2': ['CD4+ T', 'CD8+ T']},
-        'B-cell': {'level2': ['Naive B', 'Memory B']}
-    }
-    assert hierarchy == expected
-    
-    # Test collision check
-    obs_col_data = {
-        'level1': ['T-cell', 'T-cell', 'B-cell', 'B-cell'],
-        'level2': ['CD4+ T', 'CD8+ T', 'CD4+ T', 'Memory B'] # CD4+ T under both T-cell and B-cell
-    }
-    df_col = pd.DataFrame(obs_col_data, index=['cell1', 'cell2', 'cell3', 'cell4'])
-    adata_col = sc.AnnData(X=scipy.sparse.csr_matrix((4, 1), dtype=np.float32), obs=df_col)
-    
-    try:
-        build_celltype_hierarchy(adata_col, ['level1', 'level2'])
-        collision_detected = False
-    except ValueError:
-        collision_detected = True
-    assert collision_detected, "Collision detection in hierarchy failed"
-    
-    logger.info("build_celltype_hierarchy passed.")
     logger.info("=== All Self-Tests Passed Successfully ===")
 
 
@@ -329,7 +287,7 @@ def add_clustering_and_umap_from_analysis(
     return adata
 
 
-def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: str, label_arg: str = None, hierarchy_levels: list | None = None, input_dir: str | None = None, cellcharter_present: bool = True) -> int:
+def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: str, label_arg: str = None, input_dir: str | None = None, cellcharter_present: bool = True) -> int:
     """Generates cells INSIDE the master OME-Zarr directory."""
     logger.info(f"[{uuid}] Generating cells inside master Zarr...")
     
@@ -546,7 +504,12 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
     try:
         z_out = zarr.open(out_zarr_path, mode='a')
         z_out.attrs.update(z_cells.attrs)
-        
+
+        # The line above copied the SOURCE run's number_cells, but cells without a
+        # label were dropped above (indices_to_drop), so it overshoots the cells
+        # actually written. The app and the fixture contract expect it to equal the
+        # obs rows / polygon count.
+        z_out.attrs['number_cells'] = int(adata.n_obs)
         z_out.attrs['polygon_offset'] = polygon_offset
         z_out.attrs['obs_groups'] = adata.obs.columns.tolist()
         z_out.attrs['n_unique_obs'] = n_unique_obs
@@ -560,17 +523,7 @@ def generate_cell_info_zarr(uuid: str, cells_zarr_path: str, master_zarr_dir: st
                 cats = z_out.obs[obs].categories[:]
                 z_out.obs[obs].attrs['categories'] = cats.tolist()
             except AttributeError:
-                pass 
-
-        if hierarchy_levels:
-            try:
-                celltype_hierarchy = build_celltype_hierarchy(adata, hierarchy_levels)
-                z_out.attrs['celltype_hierarchy'] = {'celltype_hierarchy_levels': hierarchy_levels, 'keys': celltype_hierarchy}
-            except Exception as e:
-                logger.error(f"[{uuid}] Failed to build celltype hierarchy: {e}")
-                z_out.attrs['celltype_hierarchy'] = {'celltype_hierarchy_levels': [], 'keys': {}}
-        else:
-            z_out.attrs['celltype_hierarchy'] = {'celltype_hierarchy_levels': [], 'keys': {}}
+                pass
     except Exception as e:
         logger.error(f"[{uuid}] Failed to open or update metadata on the created cells zarr: {e}")
         return 0
@@ -1384,13 +1337,15 @@ def main():
     parser.add_argument("-a", "--anndata", required=False, help="path to a single AnnData object (.h5ad) containing all tissues; split into per-tissue objects by the 'sample' obs column and mapped to each --dirs input")
     parser.add_argument("-l", "--cell-labels", required=False, help="path to celltypist (or custom) CSV file in format /path/=cell_id")
     parser.add_argument("-g", "--gene-panel", nargs='+', required=False, help="list of paths to gene panel json files")
-    parser.add_argument("--cell-levels", nargs='+', required=False, help="list of cell level names (ex: aifi_l1 aifi_l2 aifi_l3) must be in --cell-labels")
+    parser.add_argument("--cell-levels", nargs='+', required=False, help="deprecated and ignored: the cell-type hierarchy is set by hand in the manifest (cellTypeHierarchy), not built from the data")
     parser.add_argument("--manifest", required=False, help="path to an already-processed app-ready directory; regenerates ONLY tissue-set-manifest.json (no data conversion or other writes) and exits")
     parser.add_argument("--description", required=False, default="", help="optional description shown on every tissue card; if omitted, no description is shown")
     parser.add_argument("--test", action='store_true', required=False, help="Run self-tests and exit")
 
 
     args = parser.parse_args()
+    if args.cell_levels:
+        logger.warning("--cell-levels is ignored: set the cell-type hierarchy in the manifest (cellTypeHierarchy).")
 
     if args.test:
         # only run the tests
@@ -1645,7 +1600,6 @@ def main():
                 "description": args.description,
                 "input_dir": uuid_to_dir[uuid],
                 "labels": os.path.join(base_dir, uuid, "custom_labels.csv") + "=cell_id",
-                "cell_levels": args.cell_levels,
             }
         )
     
@@ -1710,7 +1664,6 @@ def main():
             labels_arg = args.cell_labels
         else:
             labels_arg = custom_labels
-        cell_levels = tissue.get("cell_levels")
 
         # Did this tissue have a cellcharter h5ad? If not, generate_cell_info_zarr
         # builds the cells AnnData from cell_feature_matrix. On reruns where files
@@ -1747,7 +1700,7 @@ def main():
 
         if cells_zarr:
             n_cells = generate_cell_info_zarr(
-                uuid, cells_zarr, master_zarr_dir, labels_arg, cell_levels,
+                uuid, cells_zarr, master_zarr_dir, labels_arg,
                 input_dir=input_dir, cellcharter_present=cellcharter_present
             )
         else:

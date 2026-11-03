@@ -7,6 +7,7 @@ import {
   clampPage,
   emptyStateKind,
   filterTissueIndex,
+  formatCellCount,
   matchesFilters,
   matchesTokens,
   metadataFilterOptions,
@@ -98,6 +99,11 @@ describe('buildTissueIndex', () => {
     expect(matchesTokens(row, ['300', 'cells'])).toBe(true);
     const [big] = buildTissueIndex(makeSet({ a: { nCells: '1.2M' } }));
     expect(matchesTokens(big, ['1.2m'])).toBe(true);
+  });
+
+  it('indexes a bare cell count as the shortened chip text', () => {
+    const [row] = buildTissueIndex(makeSet({ a: { nCells: '170057' } }));
+    expect(matchesTokens(row, ['170k', 'cells'])).toBe(true);
   });
 
   it('indexes sampleInfo labels and values, skipping rows with a falsy label', () => {
@@ -438,5 +444,23 @@ describe('resolveTissuePageSize', () => {
 
   it('ignores an unrelated query string', () => {
     expect(resolveTissuePageSize('?share=abc')).toBe(DEFAULT_TISSUE_PAGE_SIZE);
+  });
+});
+
+describe('formatCellCount', () => {
+  it('shortens a bare count the way the prep scripts do', () => {
+    expect(formatCellCount('5')).toBe('5');
+    expect(formatCellCount('999')).toBe('999');
+    expect(formatCellCount('1000')).toBe('1k');
+    expect(formatCellCount('1500')).toBe('1.5k');
+    expect(formatCellCount('12345')).toBe('12.3k');
+    expect(formatCellCount('162254')).toBe('162.2k');
+    expect(formatCellCount('170057')).toBe('170k');
+    expect(formatCellCount('1000000')).toBe('1M');
+    expect(formatCellCount('2500000')).toBe('2.5M');
+  });
+
+  it('leaves an already formatted or non-numeric value as written', () => {
+    for (const v of ['120k', '1.2M', 'n/a', '300 cells']) expect(formatCellCount(v)).toBe(v);
   });
 });

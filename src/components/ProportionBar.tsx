@@ -1,5 +1,6 @@
 import type React from 'react';
 import { Box, Tooltip } from '@mui/material';
+import { EASE_OUT, enter, growX } from '../ui/motion';
 
 export interface ProportionSegment {
   label: string;
@@ -29,6 +30,8 @@ const ProportionBar: React.FC<ProportionBarProps> = ({ segments, height = 16 }) 
         overflow: 'hidden',
         boxShadow: 1,
         marginBottom: 2,
+        transformOrigin: 'left',
+        ...enter(growX, { duration: 600, easing: EASE_OUT }),
       }}
     >
       {segments.map((seg, i) => {
@@ -46,6 +49,7 @@ const ProportionBar: React.FC<ProportionBarProps> = ({ segments, height = 16 }) 
                 flex: `0 0 ${pct}%`,
                 height: '100%',
                 backgroundColor: `rgb(${r}, ${g}, ${b})`,
+                transition: `flex-basis 500ms ${EASE_OUT}`,
                 cursor: 'pointer',
                 '&:hover': { filter: 'brightness(1.2)' },
               }}

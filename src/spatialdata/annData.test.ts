@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { MAX_PLOTTABLE_CATEGORIES } from '../config/constants';
-import { MISSING_CATEGORY, normalizeCategorical, toNumbers, valuesToCategorical } from './annData';
+import { UNLABELED_CELL_CODE } from '../utils/functions';
+import { normalizeCategorical, toNumbers, valuesToCategorical } from './annData';
 
 describe('normalizeCategorical', () => {
   it('passes valid codes through', () => {
@@ -12,10 +13,15 @@ describe('normalizeCategorical', () => {
     });
   });
 
-  it('sends missing (-1) codes to a trailing NA category', () => {
-    const col = normalizeCategorical(['a', 'b'], Int8Array.from([0, -1, 1]));
-    expect(col.kind === 'categorical' && col.categories).toEqual(['a', 'b', MISSING_CATEGORY]);
-    expect(col.kind === 'categorical' && Array.from(col.codes)).toEqual([0, 2, 1]);
+  it('marks missing (-1) and out-of-range codes unlabeled, adding no category', () => {
+    const col = normalizeCategorical(['a', 'b'], Int8Array.from([0, -1, 1, 7]));
+    expect(col.kind === 'categorical' && col.categories).toEqual(['a', 'b']);
+    expect(col.kind === 'categorical' && Array.from(col.codes)).toEqual([
+      0,
+      UNLABELED_CELL_CODE,
+      1,
+      UNLABELED_CELL_CODE,
+    ]);
   });
 
   it('returns every stored category, leaving the plot limit to the cells layer', () => {
@@ -41,10 +47,14 @@ describe('valuesToCategorical', () => {
     expect(col.kind === 'categorical' && col.categories).toEqual(['1', '9', '10']);
   });
 
-  it('treats masked and empty entries as missing', () => {
+  it('marks masked and empty entries unlabeled', () => {
     const col = valuesToCategorical(['a', '', 'b'], [false, false, true]);
-    expect(col.kind === 'categorical' && col.categories).toEqual(['a', MISSING_CATEGORY]);
-    expect(col.kind === 'categorical' && Array.from(col.codes)).toEqual([0, 1, 1]);
+    expect(col.kind === 'categorical' && col.categories).toEqual(['a']);
+    expect(col.kind === 'categorical' && Array.from(col.codes)).toEqual([
+      0,
+      UNLABELED_CELL_CODE,
+      UNLABELED_CELL_CODE,
+    ]);
   });
 
   it('turns booleans into false/true categories', () => {

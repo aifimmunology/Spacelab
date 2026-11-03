@@ -1,6 +1,12 @@
 import React from 'react';
-import { Box } from '@mui/material';
-import { interpolateStops, VIRIDIS_STOPS, formatContinuousValue } from '../utils/functions';
+import { Box, Tooltip } from '@mui/material';
+import {
+  histogramBinIndex,
+  interpolateStops,
+  VIRIDIS_STOPS,
+  formatContinuousValue,
+} from '../utils/functions';
+import { EASE_OUT, enter, growY } from '../ui/motion';
 
 interface ValueHistogramProps {
   values: Float32Array;
@@ -27,14 +33,10 @@ const ValueHistogram: React.FC<ValueHistogramProps> = ({
   const counts = React.useMemo(() => {
     const out = new Array(bins).fill(0);
     if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return out;
-    const span = max - min;
     for (let i = 0; i < values.length; i++) {
       const v = values[i];
       if (!Number.isFinite(v)) continue;
-      let bi = Math.floor(((v - min) / span) * bins);
-      if (bi < 0) bi = 0;
-      if (bi >= bins) bi = bins - 1;
-      out[bi] += 1;
+      out[histogramBinIndex(v, min, max, bins)] += 1;
     }
     return out;
   }, [values, min, max, bins]);
@@ -51,16 +53,22 @@ const ValueHistogram: React.FC<ValueHistogramProps> = ({
         const binLo = min + (i / bins) * (max - min);
         const binHi = min + ((i + 1) / bins) * (max - min);
         return (
-          <Box
+          <Tooltip
             key={i}
             title={`${formatContinuousValue(binLo)}–${formatContinuousValue(binHi)}: ${c.toLocaleString()}`}
-            sx={{
-              flex: 1,
-              height: `${(c / maxCount) * 100}%`,
-              minHeight: c > 0 ? '1px' : 0,
-              backgroundColor: `rgb(${r}, ${g}, ${b})`,
-            }}
-          />
+          >
+            <Box
+              sx={{
+                flex: 1,
+                height: `${(c / maxCount) * 100}%`,
+                minHeight: c > 0 ? '1px' : 0,
+                backgroundColor: `rgb(${r}, ${g}, ${b})`,
+                transformOrigin: 'bottom',
+                transition: `height 450ms ${EASE_OUT}`,
+                ...enter(growY, { duration: 500, delay: Math.min(i, 40) * 10 }),
+              }}
+            />
+          </Tooltip>
         );
       })}
     </Box>

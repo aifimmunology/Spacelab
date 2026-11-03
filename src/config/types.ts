@@ -10,7 +10,14 @@ export interface AppProps {
 
 export type ColorOption = keyof typeof COLOR_OPTIONS;
 
-export type ActiveSelectionType = 'dataset-info' | 'tissue' | 'cells' | 'transcripts' | null;
+export type ActiveSelectionType =
+  | 'dataset-info'
+  | 'tissue'
+  | 'cells'
+  | 'transcripts'
+  | 'lasso'
+  | 'umap'
+  | null;
 
 // tissue-set manifest
 // Which on-disk layout a tissue's `<uuid>-spatial-viz.zarr` uses, and so which
@@ -74,6 +81,11 @@ export interface TissueEntry {
   }[];
   dataSourceType?: DataSourceType;
   spatialDataElements?: SpatialDataElementNames;
+  // Cell-type hierarchy for the legend grouping; see utils/cellTypeHierarchy.ts.
+  cellTypeHierarchy?: {
+    levels: string[];
+    children: Record<string, Record<string, string[]>>;
+  };
 }
 
 export interface TissueSet {
@@ -191,6 +203,8 @@ export type binaryPolygonDataType = {
     // per-cell coloring/tooltips must go through this mapping.
     cellIndices: Uint32Array;
     length: number;
+    // Triangle vertex indices, present when built for a filled layer.
+    indices?: Uint32Array;
   };
 };
 
@@ -205,9 +219,15 @@ export type CellAnnotationColumn =
   | { kind: 'categorical'; categories: string[]; codes: ArrayLike<number> }
   | { kind: 'numeric'; values: ArrayLike<number> };
 
+// The cell-type hierarchy as the legend grouping reads it: `keys` maps each value of
+// the first level to the cell types it holds in every finer level.
+export interface CelltypeHierarchy {
+  celltype_hierarchy_levels: string[];
+  keys: Record<string, Record<string, string[]>>;
+}
+
 export interface CellAnnotationOptions {
   options: string[]; // obs columns offered in the annotation dropdown, in order
-  hierarchy: Record<string, any>; // celltype_hierarchy ({} when the dataset has none)
 }
 
 export type CellsDataStateType = {
@@ -217,6 +237,17 @@ export type CellsDataStateType = {
   annotationType?: 'categorical' | 'continuous'; // categorical (codes/categories) vs continuous (numeric array)
   continuousValues?: Float32Array | null; // per-cell numeric values (cell-indexed) for continuous annotations
   continuousRange?: [number, number] | null; // [min, max] of continuous values, ignoring NaN
+};
+
+// The cells layer's secondary annotation: a categorical column whose categories are
+// counted within each primary-annotation group. It never colors the polygons.
+export type SecondaryAnnotationState = {
+  selection: { label: string; value: string } | null;
+  cats: string[]; // secondary category labels, by code
+  // "<primary column>|<secondary column>" the counts were computed for; null until they are.
+  crossKey: string | null;
+  // Cells per (primary code, secondary code), flat row-major: [p * cats.length + s].
+  counts: Uint32Array | null;
 };
 
 export type polygonResolutionOptionsType = {

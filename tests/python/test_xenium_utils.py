@@ -8,10 +8,8 @@ with the app-side tests (src/utils/functions.test.ts).
 import json
 from pathlib import Path
 
-import pandas as pd
 import pytest
 from xenium_utils import (
-    build_hierarchy_from_obs,
     decode_cell_id_to_int,
     encode_int_to_cell_id,
     format_cell_count,
@@ -100,45 +98,3 @@ class TestGetTissueIdForPath:
     def test_empty_tissue_ids_raises(self):
         with pytest.raises(ValueError):
             get_tissue_id_for_path("/x.csv", [], [], [], [])
-
-
-class TestBuildHierarchy:
-    def test_two_level_hierarchy(self):
-        obs = pd.DataFrame(
-            {
-                "level1": ["T-cell", "T-cell", "B-cell", "B-cell"],
-                "level2": ["CD4+ T", "CD8+ T", "Naive B", "Memory B"],
-            },
-            index=["cell1", "cell2", "cell3", "cell4"],
-        )
-        assert build_hierarchy_from_obs(obs, ["level1", "level2"]) == {
-            "T-cell": {"level2": ["CD4+ T", "CD8+ T"]},
-            "B-cell": {"level2": ["Naive B", "Memory B"]},
-        }
-
-    def test_collision_detection(self):
-        obs = pd.DataFrame(
-            {
-                "level1": ["T-cell", "T-cell", "B-cell", "B-cell"],
-                # CD4+ T under both T-cell and B-cell
-                "level2": ["CD4+ T", "CD8+ T", "CD4+ T", "Memory B"],
-            }
-        )
-        with pytest.raises(ValueError, match="Collision"):
-            build_hierarchy_from_obs(obs, ["level1", "level2"])
-
-    def test_missing_column_raises(self):
-        obs = pd.DataFrame({"level1": ["a"]})
-        with pytest.raises(ValueError, match="missing"):
-            build_hierarchy_from_obs(obs, ["level1", "level2"])
-
-    def test_nan_children_dropped(self):
-        obs = pd.DataFrame(
-            {
-                "level1": ["T-cell", "T-cell"],
-                "level2": ["CD4+ T", None],
-            }
-        )
-        assert build_hierarchy_from_obs(obs, ["level1", "level2"]) == {
-            "T-cell": {"level2": ["CD4+ T"]}
-        }

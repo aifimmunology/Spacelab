@@ -18,13 +18,29 @@ import {
   FormLabel,
   Radio,
   RadioGroup,
+  createFilterOptions,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import { Icon as IconifyIcon } from '@iconify/react';
+
+import {
+  annotationFieldSx,
+  annotationPopupSlotProps,
+  dropdownInputSlotProps,
+} from './dropdownStyle';
 
 import type { TranscriptsDropdownSelectionType, TranscriptsData } from '../config/types';
 import CustomLoadingCircle from './Loading';
 import ContinuousColorBar from '../components/ContinuousColorBar';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
+import { enter, slideInLeft, stagger } from './motion';
+import { TOUCH } from './touch';
+
+// Type to narrow past the first GENE_OPTION_LIMIT matches.
+const GENE_OPTION_LIMIT = 200;
+const filterGeneOptions = createFilterOptions<{ label: string; value: number }>({
+  limit: GENE_OPTION_LIMIT,
+});
 
 // Setter shape returned by useTranscriptsLayer's per-dataset state hook.
 type SetState<T> = (action: T | ((prev: T) => T)) => void;
@@ -38,9 +54,10 @@ interface ViewTranscriptsAsToggleProps {
   setHeatmapGridSize?: React.Dispatch<React.SetStateAction<number>>;
   transcriptPointSize?: number;
   setTranscriptPointSize?: React.Dispatch<React.SetStateAction<number>>;
+  transcriptPointOpacity?: number;
+  setTranscriptPointOpacity?: React.Dispatch<React.SetStateAction<number>>;
   maxPointsPerTranscript: number;
   setMaxPointsPerTranscript: React.Dispatch<React.SetStateAction<number>>;
-  transcriptHeatmapCountRange: [number, number];
   transcriptsMenuAlignment: string;
   handleTranscriptsMenuTypeChange: (
     event: React.MouseEvent<HTMLElement>,
@@ -54,46 +71,21 @@ interface ViewTranscriptsAsToggleProps {
     value: number | number[],
   ) => void;
   pairedTranscripts: string[];
+  // Points stream by viewport from a Hilbert LOD store: the max-points slider
+  // is the on-screen budget across genes, and there is no Q-score filtering.
+  viewportStreaming?: boolean;
 }
 
-interface TranscriptHeatmapColorBarProps {
-  transcriptHeatmapCountRange: [number, number];
-  transcriptsMenuAlignment: string;
-  blendedHeatmapUpperBound?: number;
-  handleBlendedHeatmapUpperBoundChange?: (
-    event: Event | React.SyntheticEvent<Element, Event>,
-    newValue: number | number[],
-  ) => void;
-  height?: number;
-  width?: number;
+interface PairedColorBarProps {
   pairedTranscripts: string[];
 }
 
-// The color bar for the heatmap and an alert explaining the heatmap
-const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
-  transcriptsMenuAlignment = 'points',
-  height = 30,
-  width = 175,
-  pairedTranscripts = [],
-}) => {
+// The 2D legend for the paired view: two genes' expression blended on one grid.
+const PairedColorBar: React.FC<PairedColorBarProps> = ({ pairedTranscripts = [] }) => {
   // Sort alphabetically to perfectly match the deterministic X/Y axes in your WebGL layer
   const sortedNames = [...pairedTranscripts].sort();
   const name1 = sortedNames[0] || '';
   const name2 = sortedNames[1] || '';
-
-  // 1D Gradient Setup
-  const colorRange = [
-    [68, 1, 84],
-    [62, 74, 137],
-    [38, 130, 142],
-    [39, 176, 105],
-    [224, 227, 30],
-  ];
-
-  const linearGradient = React.useMemo(() => {
-    const rgbaColors = colorRange.map(([r, g, b]) => `rgba(${r}, ${g}, ${b}, 1)`);
-    return `linear-gradient(to right, ${rgbaColors.join(', ')})`;
-  }, []);
 
   // 2D Blended Gradient Setup (Mimics the bilinear interpolation)
   const blendedGradient = `
@@ -104,7 +96,7 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
   `;
 
   // The paired explanation is rendered higher up (above "Total transcripts") in
-  // TranscriptsLayer, so only the non-paired heatmap notice is shown here.
+  // TranscriptsLayer, so only the legend is shown here.
 
   return (
     <Box>
@@ -115,120 +107,81 @@ const TranscriptHeatmapColorBar: React.FC<TranscriptHeatmapColorBarProps> = ({
           Transcript density
         </Typography>
 
-        {transcriptsMenuAlignment === 'paired' ? (
-          <>
-            {/* --- 2D PAIRED BLENDED LEGEND --- */}
-            <Box sx={{ display: 'flex', mt: 1, ml: 1 }}>
-              {/* Y-axis container (Feature 2) */}
-              <Box
-                sx={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  mr: 1,
-                  height: 120,
-                  mt: 'auto',
-                }}
-              >
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ lineHeight: 1, fontSize: '10px' }}
-                >
-                  Low
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{
-                    writingMode: 'vertical-rl',
-                    textAlign: 'center',
-                    flexGrow: 1,
-                    transform: 'rotate(180deg)',
-                  }}
-                >
-                  {name2} {/* <-- Dynamic Y-axis name */}
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ lineHeight: 1, fontSize: '10px' }}
-                >
-                  High
-                </Typography>
-              </Box>
-
-              {/* Grid and X-axis container (Feature 1) */}
-              <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                {/* horizontal text (Now placed ABOVE the grid) */}
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5, width: 120 }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>
-                    Low
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {name1}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>
-                    High
-                  </Typography>
-                </Box>
-
-                {/* The Blended Grid */}
-                <Box
-                  sx={{
-                    width: 120,
-                    height: 120,
-                    borderRadius: 1,
-                    background: blendedGradient,
-                    backgroundBlendMode: 'screen',
-                    boxShadow: 1,
-                  }}
-                />
-              </Box>
-            </Box>
-          </>
-        ) : (
-          // --- 1D STANDARD LEGEND ---
+        {/* --- 2D PAIRED BLENDED LEGEND --- */}
+        <Box sx={{ display: 'flex', mt: 1, ml: 1 }}>
+          {/* Y-axis container (Feature 2) */}
           <Box
             sx={{
               display: 'flex',
               flexDirection: 'column',
-              alignItems: 'center',
-              width: width + 10, // leave room for labels
+              justifyContent: 'space-between',
+              mr: 1,
+              height: 120,
+              mt: 'auto',
             }}
           >
-            <Box
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ lineHeight: 1, fontSize: '10px' }}
+            >
+              Low
+            </Typography>
+            <Typography
+              variant="caption"
+              color="text.secondary"
               sx={{
-                width,
-                height,
-                borderRadius: 1,
-                background: linearGradient,
-                boxShadow: 1,
-              }}
-            />
-            <Box
-              sx={{
-                width,
-                display: 'flex',
-                justifyContent: 'space-between',
-                mt: 0.5,
+                writingMode: 'vertical-rl',
+                textAlign: 'center',
+                flexGrow: 1,
+                transform: 'rotate(180deg)',
               }}
             >
-              <Typography variant="caption" color="text.secondary">
+              {name2} {/* <-- Dynamic Y-axis name */}
+            </Typography>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ lineHeight: 1, fontSize: '10px' }}
+            >
+              High
+            </Typography>
+          </Box>
+
+          {/* Grid and X-axis container (Feature 1) */}
+          <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+            {/* horizontal text (Now placed ABOVE the grid) */}
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5, width: 120 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>
                 Low
               </Typography>
               <Typography variant="caption" color="text.secondary">
+                {name1}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>
                 High
               </Typography>
             </Box>
+
+            {/* The Blended Grid */}
+            <Box
+              sx={{
+                width: 120,
+                height: 120,
+                borderRadius: 1,
+                background: blendedGradient,
+                backgroundBlendMode: 'screen',
+                boxShadow: 1,
+              }}
+            />
           </Box>
-        )}
+        </Box>
       </Box>
     </Box>
   );
 };
 
-// The main toggle component for heatmap/points
+// Point and paired-view settings
 function ViewTranscriptsAsToggle({
   heatmapOpacity = 0.8,
   setHeatmapOpacity = () => {},
@@ -236,6 +189,8 @@ function ViewTranscriptsAsToggle({
   setHeatmapGridSize = () => {},
   transcriptPointSize = 2,
   setTranscriptPointSize = () => {},
+  transcriptPointOpacity = 0.75,
+  setTranscriptPointOpacity = () => {},
   maxPointsPerTranscript,
   setMaxPointsPerTranscript,
   transcriptsMenuAlignment = 'points',
@@ -243,6 +198,7 @@ function ViewTranscriptsAsToggle({
   setTranscriptQualityScoreThreshold,
   blendedHeatmapUpperBound,
   handleBlendedHeatmapUpperBoundChange,
+  viewportStreaming = false,
 }: ViewTranscriptsAsToggleProps) {
   const handleOpacityChange = React.useCallback(
     (_event: Event, newValue: number | number[]) => {
@@ -256,6 +212,13 @@ function ViewTranscriptsAsToggle({
       setTranscriptPointSize(Array.isArray(newValue) ? newValue[0] : newValue);
     },
     [setTranscriptPointSize],
+  );
+
+  const handlePointOpacityChange = React.useCallback(
+    (_event: Event, newValue: number | number[]) => {
+      setTranscriptPointOpacity(Array.isArray(newValue) ? newValue[0] : newValue);
+    },
+    [setTranscriptPointOpacity],
   );
 
   const handleMaxPointsPerTranscript = React.useCallback(
@@ -287,32 +250,38 @@ function ViewTranscriptsAsToggle({
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Typography variant="body2" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-          Transcript Q-score threshold
-        </Typography>
-        <TextField
-          type="number"
-          label=""
-          value={transcriptQualityScoreThreshold}
-          onChange={handleTranscriptQualityScoreThresholdChange}
-          size="small"
-          sx={{ width: 75 }}
-        />
-      </Box>
+      {!viewportStreaming && (
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
+          <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Q-score threshold</Typography>
+          <TextField
+            type="number"
+            label=""
+            value={transcriptQualityScoreThreshold}
+            onChange={handleTranscriptQualityScoreThresholdChange}
+            size="small"
+            sx={[annotationFieldSx, { width: 75 }]}
+          />
+        </Box>
+      )}
 
       {transcriptsMenuAlignment === 'points' ? (
-        <Box sx={{ mt: 2, justifyContent: 'space-between' }}>
+        <>
           <Box
-            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}
+            // As the first row (no Q-score field above), leave room for the
+            // slider's value label, which the scrolling settings panel would clip.
+            sx={{ display: 'flex', alignItems: 'center', mt: 2, pt: viewportStreaming ? 2 : 0 }}
           >
             <Tooltip
-              title="Down sample transcripts that have more counts than this threshold for better performance"
+              title={
+                viewportStreaming
+                  ? 'Points drawn in view, shared by the selected genes. Zooming in loads finer levels until this budget is reached.'
+                  : 'Down sample transcripts that have more counts than this threshold for better performance'
+              }
               placement="top"
               arrow
             >
-              <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-                Max points per transcript
+              <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                {viewportStreaming ? 'Max points on screen' : 'Max points per gene'}
               </Typography>
             </Tooltip>
             <Slider
@@ -323,15 +292,11 @@ function ViewTranscriptsAsToggle({
               step={10000}
               min={10000}
               max={1000000}
-              sx={{ width: '100%' }}
+              sx={{ flexGrow: 1 }}
             />
           </Box>
-          <Box
-            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0 }}
-          >
-            <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-              Transcript Point Size
-            </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+            <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Point size</Typography>
             <Slider
               value={transcriptPointSize}
               onChange={handlePointSizeChange}
@@ -340,68 +305,70 @@ function ViewTranscriptsAsToggle({
               step={0.1}
               min={0.1}
               max={5}
-              sx={{ width: '100%' }}
+              sx={{ flexGrow: 1 }}
             />
           </Box>
-        </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+            <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Opacity</Typography>
+            <Slider
+              value={transcriptPointOpacity}
+              onChange={handlePointOpacityChange}
+              aria-label="Transcript point opacity"
+              valueLabelDisplay="auto"
+              valueLabelFormat={formatOpacityValue}
+              step={0.05}
+              min={0.05}
+              max={1}
+              sx={{ flexGrow: 1 }}
+            />
+          </Box>
+        </>
       ) : (
-        <Box sx={{ mt: 2, width: 300, mb: 1 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb: 1 }}>
-            <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-              Heatmap Opacity
-            </Typography>
+        <>
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+            <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Opacity</Typography>
             <Slider
               value={heatmapOpacity}
               onChange={handleOpacityChange}
+              aria-label="Paired opacity"
               min={0.1}
               max={1}
               step={0.1}
               valueLabelDisplay="auto"
               valueLabelFormat={formatOpacityValue}
-              sx={{ width: '100%' }}
+              sx={{ flexGrow: 1 }}
             />
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0, mb: 1 }}>
-            <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-              Heatmap bin size ({transcriptsMenuAlignment === 'paired' ? 'μm' : 'pixels'})
-            </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+            <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Bin size (μm)</Typography>
             <Slider
               value={heatmapGridSize}
               onChangeCommitted={handleGridSizeChange}
+              aria-label="Paired bin size"
               min={10}
               max={100}
               step={5}
               valueLabelDisplay="auto"
-              sx={{ width: '100%' }}
+              sx={{ flexGrow: 1 }}
             />
           </Box>
 
           {transcriptsMenuAlignment === 'paired' && (
-            <Box
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                mt: 0,
-                width: '100%',
-              }}
-            >
-              <Typography sx={{ mr: 1, whiteSpace: 'nowrap' }} variant="body2">
-                Blended Heatmap Upper Bound
-              </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+              <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Blend upper bound</Typography>
               <Slider
                 value={blendedHeatmapUpperBound}
                 onChangeCommitted={handleBlendedHeatmapUpperBoundChange}
-                aria-label="Blended heatmap upper bound"
+                aria-label="Paired blend upper bound"
                 valueLabelDisplay="auto"
                 step={1}
                 min={1}
                 max={100}
-                sx={{ width: '100%' }}
+                sx={{ flexGrow: 1 }}
               />
             </Box>
           )}
-        </Box>
+        </>
       )}
     </Box>
   );
@@ -429,6 +396,7 @@ interface TranscriptsLayerMenuProps {
   pairedData: Record<string, { polygons: Uint32Array; counts: Uint8Array }>;
   handlePairedTranscriptToggle: (name: string) => void;
   focusedTranscript: string | null;
+  isolatedTranscript: string | null;
   handleTranscriptClick: (name: string) => void;
   colorMap: Record<string, number[]>;
   transcriptColorOverrides: Record<string, [number, number, number]>;
@@ -452,7 +420,8 @@ interface TranscriptsLayerMenuProps {
   pasteWeightsText: string;
   setPasteWeightsText: React.Dispatch<React.SetStateAction<string>>;
   applyPastedWeights: (text: string) => void;
-  heatmapCountRange: [number, number];
+  // Genes stream by viewport (Hilbert LOD store): show whole-gene counts.
+  viewportStreaming?: boolean;
 }
 
 // ---- Transcripts sidebar panel (gene picker, view-as modes, gene legend) ----
@@ -478,6 +447,7 @@ export function TranscriptsLayerMenu({
   pairedData,
   handlePairedTranscriptToggle,
   focusedTranscript,
+  isolatedTranscript,
   handleTranscriptClick,
   colorMap,
   transcriptColorOverrides,
@@ -501,8 +471,34 @@ export function TranscriptsLayerMenu({
   pasteWeightsText,
   setPasteWeightsText,
   applyPastedWeights,
-  heatmapCountRange,
+  viewportStreaming = false,
 }: TranscriptsLayerMenuProps) {
+  // Panels can hold 10k+ genes: build the options once per gene list (this menu
+  // re-renders on every pan/zoom frame), and cap what the dropdown renders.
+  const geneOptions = React.useMemo(
+    () => transcriptNames.map((name, idx) => ({ label: name, value: idx })),
+    [transcriptNames],
+  );
+  // Genes already added are listed below the field, so the dropdown only offers the rest.
+  const addableGenes = React.useMemo(() => {
+    const added = new Set(selection.map((g) => g.value));
+    return geneOptions.filter((g) => !added.has(g.value));
+  }, [geneOptions, selection]);
+  const [geneInput, setGeneInput] = React.useState('');
+  // Transcripts per selected gene (once loaded), and their sum, for the total and the bars.
+  const { geneCounts, totalTranscripts } = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    let total = 0;
+    for (const sel of selection) {
+      const info = transcriptsData?.[sel.label];
+      if (!info) continue;
+      // Viewport-streamed genes report the whole gene, not what's drawn.
+      const n = viewportStreaming ? info.nTotalTranscripts : info.transcriptPositions.length / 2;
+      counts[sel.label] = n;
+      total += n;
+    }
+    return { geneCounts: counts, totalTranscripts: total };
+  }, [selection, transcriptsData, viewportStreaming]);
   if (!isAvailable) return null;
 
   const isPairedMode = viewType === 'paired';
@@ -514,10 +510,20 @@ export function TranscriptsLayerMenu({
       <Box sx={{ mb: 2 }}>
         <FormControl fullWidth size="small">
           <Autocomplete
-            multiple
-            options={transcriptNames.map((name, idx) => ({ label: name, value: idx }))}
-            value={selection}
-            onChange={(_, newValue) => setSelection(newValue)}
+            // Picking a gene adds it to the list below; the field never holds a selection.
+            options={addableGenes}
+            filterOptions={filterGeneOptions}
+            value={null}
+            inputValue={geneInput}
+            onInputChange={(_, text, reason) => setGeneInput(reason === 'reset' ? '' : text)}
+            onChange={(_, picked) => {
+              if (!picked) return;
+              // MUI only resets the text when it differs from the pick's name.
+              setGeneInput('');
+              setSelection((prev) =>
+                prev.some((g) => g.value === picked.value) ? prev : [...prev, picked],
+              );
+            }}
             getOptionLabel={(option) => option.label}
             isOptionEqualToValue={(option, value) => option.value === value.value}
             renderInput={(params) => (
@@ -526,7 +532,8 @@ export function TranscriptsLayerMenu({
                 label="Genes"
                 variant="outlined"
                 disabled={namesLoading}
-                placeholder="Select or paste genes"
+                slotProps={dropdownInputSlotProps(params, 'material-symbols-light:genetics')}
+                placeholder="Search or paste genes to add"
                 // Paste a delimited list to add every gene that matches the panel
                 // at once. Handles commas / semicolons / whitespace / newlines as
                 // well as Python-style quoted lists, e.g. "AIM2", "MS4A1" or
@@ -573,6 +580,8 @@ export function TranscriptsLayerMenu({
             disabled={namesLoading}
             fullWidth
             size="small"
+            sx={annotationFieldSx}
+            slotProps={annotationPopupSlotProps}
           />
         </FormControl>
 
@@ -607,9 +616,9 @@ export function TranscriptsLayerMenu({
           <Box sx={{ mb: 2 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
               <Typography variant="body2" color="text.secondary">
-                View transcripts as:
+                View genes as:
               </Typography>
-              {(viewType === 'heatmap' || isPairedMode || isCountsMode || isScoresMode) && (
+              {(isPairedMode || isCountsMode || isScoresMode) && (
                 <Tooltip title={showModeHelp ? 'Hide info' : 'About this view'} arrow>
                   <IconButton
                     size="small"
@@ -633,7 +642,7 @@ export function TranscriptsLayerMenu({
               value={menuAlignment}
               exclusive
               onChange={handleMenuChange}
-              aria-label="View transcripts as"
+              aria-label="View genes as"
               size="small"
               fullWidth
               sx={{
@@ -645,27 +654,23 @@ export function TranscriptsLayerMenu({
                 },
               }}
             >
-              <ToggleButton value="points">Points</ToggleButton>
-              <ToggleButton value="heatmap">Heatmap</ToggleButton>
-              <ToggleButton value="paired">Paired</ToggleButton>
-              <ToggleButton value="counts">Counts</ToggleButton>
-              <ToggleButton value="scores">Scores</ToggleButton>
+              <ToggleButton value="points">Transcript points</ToggleButton>
+              <ToggleButton value="paired">Paired heatmap</ToggleButton>
+              <ToggleButton value="counts">Expression</ToggleButton>
+              <ToggleButton value="scores">Gene scores</ToggleButton>
             </ToggleButtonGroup>
           </Box>
 
           {/* Mode-specific help notice, revealed by the info button above. */}
-          {showModeHelp &&
-            (isPairedMode || viewType === 'heatmap' || isCountsMode || isScoresMode) && (
-              <Alert severity="info" onClose={() => setShowModeHelp(false)} sx={{ mb: 1, py: 0 }}>
-                {isPairedMode
-                  ? 'The paired heatmap bins and normalizes counts for each gene to show overlaping regions of high expression. Increasing the bin size or decreasing the upper bound in the settings may help visualize weaker signals.'
-                  : viewType === 'heatmap'
-                    ? 'The heatmap aggregates counts in real-time to show local transcript density based on the current view.'
-                    : isScoresMode
-                      ? "Cell polygons are colored by a per-cell gene score: the weighted mean of the selected genes' expression (or Z scores). Adjust each gene's weight below, then click Calculate."
-                      : "Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the Cells layer settings."}
-              </Alert>
-            )}
+          {showModeHelp && (isPairedMode || isCountsMode || isScoresMode) && (
+            <Alert severity="info" onClose={() => setShowModeHelp(false)} sx={{ mb: 1, py: 0 }}>
+              {isPairedMode
+                ? 'The paired view bins and normalizes counts for each gene to show overlapping regions of high expression. Increasing the bin size or decreasing the upper bound in the settings may help visualize weaker signals.'
+                : isScoresMode
+                  ? "Cell polygons are colored by a per-cell gene score: the weighted mean of the selected genes' expression (or Z scores). Adjust each gene's weight below, then click Calculate."
+                  : "Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the Cells layer settings."}
+            </Alert>
+          )}
           {/* Paired selection status stays visible (it's live feedback, not help). */}
           {isPairedMode && !dismissedAlerts.paired && (
             <Alert
@@ -673,20 +678,30 @@ export function TranscriptsLayerMenu({
               onClose={() => dismissAlert('paired')}
               sx={{ mb: 1, py: 0, alignItems: 'center' }}
             >
-              {pairCount === 2 ? '2 genes selected.' : 'Select 2 genes to view paired heatmap.'}
+              {pairCount === 2
+                ? '2 genes selected.'
+                : 'Select 2 genes to blend in the paired view.'}
             </Alert>
           )}
 
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, mb: 1 }}>
             <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-              Total transcripts:{' '}
-              {selection
-                .reduce((sum, sel) => {
-                  const info = transcriptsData?.[sel.label];
-                  return sum + (info ? info.transcriptPositions.length / 2 : 0);
-                }, 0)
-                .toLocaleString()}
+              Total transcripts
             </Typography>
+            <Typography variant="body2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>
+              ({totalTranscripts.toLocaleString()})
+            </Typography>
+            <Link
+              component="button"
+              variant="caption"
+              onClick={() => {
+                setSelection([]);
+                setPasteNotFound([]);
+              }}
+              sx={{ ml: 'auto', [TOUCH]: { py: 1 } }}
+            >
+              Clear all
+            </Link>
           </Box>
 
           {isScoresMode && (
@@ -754,7 +769,7 @@ export function TranscriptsLayerMenu({
           )}
 
           <Box sx={{ mb: 2 }}>
-            {selection.map((selected) => {
+            {selection.map((selected, i) => {
               const name = selected.label;
               const info = transcriptsData?.[name];
 
@@ -765,12 +780,21 @@ export function TranscriptsLayerMenu({
               const isLoading = isPolygonLoading || isPointLoading;
 
               const color = transcriptColorOverrides[name] || colorMap[name] || [128, 128, 128];
+              const geneCount = geneCounts[name];
+              const share =
+                geneCount !== undefined && totalTranscripts > 0
+                  ? (geneCount / totalTranscripts) * 100
+                  : null;
 
-              const isHeatmapMode = viewType === 'heatmap';
-              // Heatmap and counts are both single-gene "focused" modes — they
-              // share the focus highlight / click-to-show legend behavior.
-              const isSingleGeneMode = isHeatmapMode || isCountsMode;
-              const isFocused = focusedTranscript === name;
+              // Counts colors the cells by one gene; Points can show one transcript
+              // alone. Either way the chosen row is highlighted and the others dim.
+              const focusName = isCountsMode
+                ? focusedTranscript
+                : viewType === 'points'
+                  ? isolatedTranscript
+                  : null;
+              const isSingleGeneMode = isCountsMode || (viewType === 'points' && !!focusName);
+              const isFocused = focusName === name;
 
               const isSelectedInPair = pairedTranscripts.includes(name);
               const isPairDisabled = isPairedMode && pairCount >= 2 && !isSelectedInPair;
@@ -799,28 +823,33 @@ export function TranscriptsLayerMenu({
                     // than a plain row, so give those rows more breathing room to
                     // avoid vertical overlap; keep other modes compact.
                     mb: isScoresMode ? 1.5 : 0.25,
+                    minHeight: 32,
+                    [TOUCH]: { minHeight: 40 },
                     cursor: isScoresMode ? 'default' : isPairDisabled ? 'not-allowed' : 'pointer',
-                    p: '0px 8px',
-                    borderRadius: '4px',
+                    pl: 0.5,
+                    pr: 0.5,
+                    borderRadius: '8px',
                     backgroundColor:
-                      isFocused && isSingleGeneMode ? 'rgba(144, 202, 249, 0.1)' : 'transparent',
+                      isFocused && isSingleGeneMode
+                        ? (theme) => alpha(theme.palette.primary.main, 0.12)
+                        : 'transparent',
+                    transition: 'background-color 150ms',
+                    ...enter(slideInLeft, { delay: stagger(i, 24, 6) }),
                     '&:hover': {
                       backgroundColor:
                         isPairDisabled || isScoresMode ? 'transparent' : 'action.hover',
                     },
                   }}
                 >
-                  {/* --- CHANGED: The Interactive Picker --- */}
-                  {/* I kept a wrapper Box to preserve your specific blue border focus logic from the original design */}
+                  {/* The ring marks the focused gene (Expression view / isolated points) */}
                   <Box
                     sx={{
                       display: 'flex',
                       alignItems: 'center',
-                      border:
-                        isFocused && isSingleGeneMode
-                          ? '2px solid #90caf9'
-                          : '2px solid transparent',
+                      border: '2px solid',
+                      borderColor: isFocused && isSingleGeneMode ? 'primary.main' : 'transparent',
                       borderRadius: '12px',
+                      transition: 'border-color 200ms',
                       pl: '2px', // slight padding to balance the border
                     }}
                   >
@@ -836,98 +865,153 @@ export function TranscriptsLayerMenu({
                     />
                   </Box>
 
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: isGreyedOut ? 'text.disabled' : 'text.primary',
-                      opacity: isGreyedOut ? 0.5 : 1,
-                      fontWeight: isFocused && isSingleGeneMode ? 600 : 400,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 0.5,
-                      flexGrow: 1,
-                      fontSize: '0.75rem',
-                      lineHeight: 1.2,
-                    }}
-                  >
-                    {isLoading ? (
-                      <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                        {name} (<CustomLoadingCircle size={12} text="Loading..." />)
-                      </Box>
-                    ) : (
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, width: '100%' }}>
-                        <span>{countsInfoText}</span>
+                  <Box sx={{ flexGrow: 1, minWidth: 0, py: 0.5 }}>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        color: isGreyedOut ? 'text.disabled' : 'text.primary',
+                        opacity: isGreyedOut ? 0.5 : 1,
+                        fontWeight: isFocused && isSingleGeneMode ? 600 : 400,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 0.5,
+                        flexGrow: 1,
+                        minWidth: 0,
+                        fontSize: '0.8125rem',
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      {isLoading ? (
+                        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                          {name} (<CustomLoadingCircle size={12} text="Loading..." />)
+                        </Box>
+                      ) : (
+                        <Box
+                          sx={{ display: 'flex', alignItems: 'center', gap: 0.5, width: '100%' }}
+                        >
+                          <span>{countsInfoText}</span>
 
-                        {info?.isDownsampled && (
-                          <Tooltip
-                            title="Downsampled for performance. Click to view heatmap."
-                            arrow
-                            placement="right"
-                          >
-                            <IconifyIcon
-                              icon="material-symbols-light:info-outline-rounded"
-                              width={20}
-                              height={20}
-                              style={{ color: isGreyedOut ? '#ccc' : '#90caf9' }}
+                          {info?.isDownsampled && (
+                            <Tooltip title="Downsampled for performance." arrow placement="right">
+                              <Box
+                                component="span"
+                                sx={{
+                                  display: 'flex',
+                                  color: isGreyedOut ? 'text.disabled' : 'primary.main',
+                                }}
+                              >
+                                <IconifyIcon
+                                  icon="material-symbols-light:info-outline-rounded"
+                                  width={20}
+                                  height={20}
+                                />
+                              </Box>
+                            </Tooltip>
+                          )}
+
+                          {isSingleGeneMode && isFocused && (
+                            <Typography
+                              component="span"
+                              sx={{
+                                fontStyle: 'italic',
+                                color: 'primary.main',
+                                fontSize: '0.75rem',
+                                ml: 0.5,
+                              }}
+                            >
+                              {isCountsMode ? '— Expression view' : '— Highlighted'}
+                            </Typography>
+                          )}
+
+                          {isPairedMode && (
+                            <Checkbox
+                              size="small"
+                              checked={isSelectedInPair}
+                              disabled={isPairDisabled}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => handlePairedTranscriptToggle(name)}
+                              sx={{ ml: 'auto', p: 0 }}
                             />
-                          </Tooltip>
-                        )}
+                          )}
 
-                        {isSingleGeneMode && isFocused && (
-                          <Typography
-                            component="span"
+                          {isScoresMode && (
+                            <TextField
+                              type="number"
+                              size="small"
+                              label="Weight"
+                              value={weightDrafts[name] ?? String(geneWeights[name] ?? 1)}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                setWeightDrafts((prev) => ({ ...prev, [name]: raw }));
+                                const v = parseFloat(raw);
+                                // commit only a valid number; leave geneWeights as-is while empty
+                                if (raw !== '' && Number.isFinite(v)) {
+                                  setGeneWeights((prev) => ({ ...prev, [name]: v }));
+                                }
+                              }}
+                              onBlur={() => {
+                                setWeightDrafts((prev) => {
+                                  const next = { ...prev };
+                                  delete next[name];
+                                  return next;
+                                });
+                              }}
+                              slotProps={{ htmlInput: { step: 0.1 } }}
+                              sx={[
+                                annotationFieldSx,
+                                { ml: 'auto', width: 90, '& input': { py: 0.5 } },
+                              ]}
+                            />
+                          )}
+                        </Box>
+                      )}
+                    </Typography>
+
+                    {/* Share of the selected transcripts: a thin bar, no text. Points view only. */}
+                    {viewType === 'points' && share !== null && (
+                      <Tooltip
+                        title={`${name}: ${share.toFixed(1)}% of selected transcripts`}
+                        placement="bottom-start"
+                        arrow
+                      >
+                        <Box
+                          sx={{
+                            height: 4,
+                            mt: 0.5,
+                            borderRadius: 2,
+                            overflow: 'hidden',
+                            backgroundColor: 'rgba(128, 128, 128, 0.15)',
+                          }}
+                        >
+                          <Box
                             sx={{
-                              fontStyle: 'italic',
-                              color: '#90caf9',
-                              fontSize: '0.75rem',
-                              ml: 0.5,
+                              height: '100%',
+                              width: `${Math.max(share, 1.5)}%`,
+                              borderRadius: 2,
+                              backgroundColor: `rgb(${color.join(',')})`,
+                              opacity: isGreyedOut ? 0.3 : 0.9,
+                              transition: 'width 400ms, opacity 200ms',
                             }}
-                          >
-                            {isCountsMode ? '— Expression view' : '— Heatmap view'}
-                          </Typography>
-                        )}
-
-                        {isPairedMode && (
-                          <Checkbox
-                            size="small"
-                            checked={isSelectedInPair}
-                            disabled={isPairDisabled}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={() => handlePairedTranscriptToggle(name)}
-                            sx={{ ml: 'auto', p: 0 }}
                           />
-                        )}
-
-                        {isScoresMode && (
-                          <TextField
-                            type="number"
-                            size="small"
-                            label="Weight"
-                            value={weightDrafts[name] ?? String(geneWeights[name] ?? 1)}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              setWeightDrafts((prev) => ({ ...prev, [name]: raw }));
-                              const v = parseFloat(raw);
-                              // commit only a valid number; leave geneWeights as-is while empty
-                              if (raw !== '' && Number.isFinite(v)) {
-                                setGeneWeights((prev) => ({ ...prev, [name]: v }));
-                              }
-                            }}
-                            onBlur={() => {
-                              setWeightDrafts((prev) => {
-                                const next = { ...prev };
-                                delete next[name];
-                                return next;
-                              });
-                            }}
-                            slotProps={{ htmlInput: { step: 0.1 } }}
-                            sx={{ ml: 'auto', width: 90, '& input': { py: 0.5 } }}
-                          />
-                        )}
-                      </Box>
+                        </Box>
+                      </Tooltip>
                     )}
-                  </Typography>
+                  </Box>
+
+                  <Tooltip title="Remove gene" arrow>
+                    <IconButton
+                      size="small"
+                      aria-label={`Remove ${name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelection((prev) => prev.filter((g) => g.label !== name));
+                      }}
+                      sx={{ ml: 0.5, color: 'text.secondary', [TOUCH]: { px: 0.5, py: 1 } }}
+                    >
+                      <IconifyIcon icon="material-symbols-light:close" width={18} height={18} />
+                    </IconButton>
+                  </Tooltip>
                 </Box>
               );
             })}
@@ -949,7 +1033,7 @@ export function TranscriptsLayerMenu({
                 </Box>
               ) : focusedTranscript && !dismissedAlerts.countsNoExpr ? (
                 <Alert severity="info" onClose={() => dismissAlert('countsNoExpr')}>
-                  No per-cell gene expression found for this data set. Consider using the heat map.
+                  No per-cell gene expression found for this data set.
                 </Alert>
               ) : null}
             </Box>
@@ -1005,6 +1089,7 @@ export function TranscriptsLayerMenu({
                             setPasteWeightsText('');
                           }
                         }}
+                        sx={annotationFieldSx}
                         slotProps={{
                           htmlInput: { style: { fontSize: '0.75rem', padding: '4px 8px' } },
                         }}
@@ -1045,13 +1130,7 @@ export function TranscriptsLayerMenu({
               )}
             </Box>
           ) : (
-            menuAlignment !== 'points' && (
-              <TranscriptHeatmapColorBar
-                transcriptHeatmapCountRange={heatmapCountRange}
-                transcriptsMenuAlignment={menuAlignment}
-                pairedTranscripts={pairedTranscripts}
-              />
-            )
+            menuAlignment !== 'points' && <PairedColorBar pairedTranscripts={pairedTranscripts} />
           )}
         </>
       )}
@@ -1061,7 +1140,6 @@ export function TranscriptsLayerMenu({
 
 interface TranscriptsLayerSettingsProps {
   isAvailable: boolean;
-  selection: TranscriptsDropdownSelectionType;
   isCountsMode: boolean;
   isScoresMode: boolean;
   dismissedAlerts: Record<string, boolean>;
@@ -1073,9 +1151,10 @@ interface TranscriptsLayerSettingsProps {
   setHeatmapGridSize: SetState<number>;
   pointSize: number;
   setPointSize: SetState<number>;
+  pointOpacity: number;
+  setPointOpacity: SetState<number>;
   maxPoints: number;
   setMaxPoints: SetState<number>;
-  heatmapCountRange: [number, number];
   menuAlignment: string;
   handleMenuChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
   qScoreThreshold: number;
@@ -1086,12 +1165,12 @@ interface TranscriptsLayerSettingsProps {
     value: number | number[],
   ) => void;
   pairedTranscripts: string[];
+  viewportStreaming?: boolean;
 }
 
 // Settings (sliders + button groups) rendered in the separate settings panel.
 export function TranscriptsLayerSettings({
   isAvailable,
-  selection,
   isCountsMode,
   isScoresMode,
   dismissedAlerts,
@@ -1103,9 +1182,10 @@ export function TranscriptsLayerSettings({
   setHeatmapGridSize,
   pointSize,
   setPointSize,
+  pointOpacity,
+  setPointOpacity,
   maxPoints,
   setMaxPoints,
-  heatmapCountRange,
   menuAlignment,
   handleMenuChange,
   qScoreThreshold,
@@ -1113,8 +1193,10 @@ export function TranscriptsLayerSettings({
   blendedHeatmapUpperBound,
   handleBlendedHeatmapUpperBoundChange,
   pairedTranscripts,
+  viewportStreaming,
 }: TranscriptsLayerSettingsProps) {
-  if (!isAvailable || selection.length === 0) return null;
+  // Shown with no gene selected too, so the budget/size can be set up front.
+  if (!isAvailable) return null;
   // Counts mode has no transcript-specific settings — the relevant controls
   // (polygon opacity / outline / resolution) live in the Cells layer settings.
   if (isCountsMode || isScoresMode) {
@@ -1122,8 +1204,8 @@ export function TranscriptsLayerSettings({
     return (
       <Box sx={{ p: 1 }}>
         <Alert severity="info" onClose={() => dismissAlert('settingsInfo')}>
-          {isScoresMode ? 'Scores' : 'Counts'} mode colors the cell polygons by expression. Adjust
-          opacity, outline, and resolution in the Cells layer settings.
+          {isScoresMode ? 'Gene scores' : 'Expression'} mode colors the cell polygons by expression.
+          Adjust opacity, outline, and resolution in the Cells layer settings.
         </Alert>
       </Box>
     );
@@ -1138,9 +1220,10 @@ export function TranscriptsLayerSettings({
         setHeatmapGridSize={setHeatmapGridSize}
         transcriptPointSize={pointSize}
         setTranscriptPointSize={setPointSize}
+        transcriptPointOpacity={pointOpacity}
+        setTranscriptPointOpacity={setPointOpacity}
         maxPointsPerTranscript={maxPoints}
         setMaxPointsPerTranscript={setMaxPoints}
-        transcriptHeatmapCountRange={heatmapCountRange}
         transcriptsMenuAlignment={menuAlignment}
         handleTranscriptsMenuTypeChange={handleMenuChange}
         transcriptQualityScoreThreshold={qScoreThreshold}
@@ -1148,6 +1231,7 @@ export function TranscriptsLayerSettings({
         blendedHeatmapUpperBound={blendedHeatmapUpperBound}
         handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
         pairedTranscripts={pairedTranscripts}
+        viewportStreaming={viewportStreaming}
       />
     </Box>
   );

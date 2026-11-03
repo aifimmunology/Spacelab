@@ -81,3 +81,18 @@ body {
   overflow: hidden;
   height: 100%;
 }
+
+/* Motion is decoration here; drop it for anyone who has asked their OS for less.
+   !important is the point: it has to beat every component's own animation. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: must override component styles */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: must override component styles */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: must override component styles */
+    transition-duration: 0.01ms !important;
+  }
+}

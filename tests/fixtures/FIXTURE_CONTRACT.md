@@ -6,12 +6,14 @@ reading the app loaders (authoritative files noted per section). The generator
 validates the generated output against it. If a loader changes its on-disk
 expectations, update all three together.
 
-The fixture is generated, not committed (`bun run fixture`; git-ignored). It has
+The fixture is generated and committed (`bun run fixture` regenerates it). It has
 one tissue per format: `synthetic-tissue-01` in the
 allen format below, and `synthetic-tissue-02` as a SpatialData store (see
 [SpatialData tissues](#spatialdata-tissues)), written by
 `generate_spatialdata_fixture.py` with `spatialdata` 0.7.3 (zarr v3, consolidated
-metadata, points as a directory of parquet parts, no prep sidecars). Both list a
+metadata, points as a directory of parquet parts). Its only prep sidecar is the
+Hilbert LOD transcript store `points/transcripts/points.zarr`, built with a small
+`P` (64) so each gene has levels to stream; cells are read from the parquet. Both list a
 flat alternative segmentation in the manifest's `segmentations`:
 `cells/uns/alt-cells/` and `shapes/cell_boundaries/alt-cells/`, a zarr v2 group
 of `polygon_vertices` + `polygon_offset` attr holding closed rings with 6-12
@@ -68,7 +70,7 @@ Group attrs: `major_version` **6** (warn-gated vs supportedXeniumVersions.ts),
 `minor_version` (0/1/2), `number_cells` (**required** — Info tab throws without
 it), `spatial_units`, `polygon_offset` (**floats per polygon** = 2 × vertices),
 `annotation_dropdown_options` (["None", ...obs cols]; sets the dropdown's order —
-obs columns it omits, from `obs/.zattrs` `column-order`, are appended), `celltype_hierarchy` ({} ok),
+obs columns it omits, from `obs/.zattrs` `column-order`, are appended),
 `X_gene_names` (column order of `X`).
 
 - `uns/polygon_vertices`: **required**, 1-D float32, length
@@ -90,7 +92,7 @@ Group attrs: `major_version` **5**, `minor_version` 0, `number_genes` and
 - `positions/<i>`: **2-D `(N, 2)` float32** (shape[0] is used as the count; a
   flat 1-D array breaks the worker). `q_scores/<i>`: 1-D `(N,)` float32.
 - **q_scores must be ≥ 30** — the default quality threshold drops anything below.
-- `density/gene/`: CSR grid for the blended-heatmap ("Paired") mode. `.zattrs`
+- `density/gene/`: CSR grid for the blended ("Paired") mode. `.zattrs`
   (raw URL): `{origin:{x,y}, gene_names, rows, cols}`. `indptr` int32 length
   `n_genes*rows + 1` (genes stacked vertically), `indices` int32 in `[0, cols)`,
   `data` int counts. Bins are 10 µm.
@@ -143,13 +145,17 @@ kinds used (first in sorted order unless `spatialDataElements` picks one):
 - Every element's `coordinateTransformations` (identity/scale/translation/affine/
   sequence) must reach a coordinate system the image also has (`global` preferred).
 - The server must support HTTP `Range` requests (parquet footers and columns).
-- Optional sidecars from `data/prep_spatialdata.py` (zarr v2, in the allen
-  layouts above, coordinates in the element's own units, mapped by its
-  transform). Each is used when present, else the parquet above is read:
+- Optional sidecars from `data/prep_spatialdata.py` (coordinates in the element's
+  own units, mapped by its transform). Each is used when present, else the
+  parquet above is read:
   - `shapes/<name>/shapes.zarr`: like `cells/` — attrs `polygon_offset`,
     `number_cells` (must equal the app's cell count, else ignored),
     `uns/polygon_vertices` in table order, NaN for a cell without an outline.
-  - `points/<name>/points.zarr`: like `transcripts/` — `positions/<i>`,
-    `q_scores/<i>` (gene list in `positions` attrs `gene_names`),
-    `density/gene` CSR, root attr `number_rnas`.
+  - `points/<name>/points.zarr`: the Hilbert LOD transcript store (zarr v3,
+    sharded; root attr `format: "hilbert-lod-points"`, `format_version` 1;
+    layout in `docs/transcript-lod.md`), streamed by viewport. The gene list
+    is its `genes` attr; there is no Q-score filtering. `?hlod=off` ignores it.
+    Stores from older prep runs are instead zarr v2 like `transcripts/` —
+    `positions/<i>`, `q_scores/<i>` (gene list in `positions` attrs
+    `gene_names`), `density/gene` CSR, root attr `number_rnas` — and still load.
   - `images/thumbnail.png`: the landing-page card (optional; "No preview" without it).

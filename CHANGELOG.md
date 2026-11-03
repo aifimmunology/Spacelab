@@ -5,6 +5,28 @@ All notable changes to SpaceLab are documented in this file.
 The version numbers track the **SpaceLab** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
+### 0.28.0
+- UMAP plot: a pane beside (or above, on narrow screens) the tissue, colored by the cell annotation or a gene's expression, linked to the lasso selection, with its own point size and color-by controls in the sidebar.
+- Secondary annotation: pick a second categorical column in the Cells layer to see its share inside each primary group, and open "View heatmap" for a plot of primary groups against secondary categories with a "Fraction of total" abundance chart and a PNG download.
+- Cell type hierarchy is read from the tissue manifest, grouping finer annotation levels under their top-level parents in the legend.
+- Lasso tool: area and outline-width settings, and clearer text.
+- Tissue image layer: improved multiplexed-IF marker controls, and fixes so the manifest's active-channel and color settings are honored.
+- Interface polish: subtler animations, restyled dropdowns and sidebar, clearer hidden-layer indicators with new visibility icons, better light mode and mobile layouts, and updated help text. The Data Info tab shows the SpatialData version.
+- Data prep: legacy-to-SpatialData conversion scripts and v3 `shapes.zarr` support; fixed cell counts in `obs` for the prep step.
+
+### 0.27.0
+- New transcript store for SpatialData tissues (`points/<name>/points.zarr`): every transcript stored once in zoom levels with a spatial index, so the app loads only a gene's coarse sample plus the detail in view instead of whole genes. Point size scales with zoom, the "Max points on screen" budget is shared by the selected genes, and `?hlod=off` falls back to the parquet reader. See `docs/transcript-lod.md`.
+- New `spacelab hlod build | verify | fixtures` commands (optional `hlod` extra) to build, check and read the store, with a Python reader for gene, level and region queries.
+- Lasso tool: draw a region to select cells, copy or download their barcodes, and chart the selection's cell types (or a histogram for continuous annotations), transcript counts per gene, and a local expression heatmap. With the new store, lasso transcript counts are exact.
+- Transcript point opacity slider (default 0.75), and transcript settings restyled to match the cells settings.
+- Performance: the gene picker stays responsive on 10k-gene panels; image tile and transcript caches are capped by memory; cell outlines are triangulated in the background worker, so panning and changing cell opacity or colors no longer stall the view.
+- Cells with no value in the selected annotation (e.g. filtered out in QC) are now hidden instead of grouped as "NA".
+- Tissue cards and the Data Info tab count cells from the cell table, falling back to the outlines; bare counts are shortened (170057 → 170k).
+- A tissue's manifest segmentation now opens by default, with the Xenium outlines listed last; tooltips wait 500 ms before showing; default cell opacity is 0.6; UI polish throughout.
+- SpatialData tables written by newer anndata (nullable string columns) now load annotations and join cells correctly.
+- Data prep: `spacelab prep` writes the new transcript store, handles newer anndata tables, and writes the card's cell count from the cell table, shortened.
+- Data prep: the synthetic test fixture's SpatialData tissue carries the new transcript store, and a generator for a 1M-cell, 10,001-gene mock dataset was added for scale testing.
+
 ### 0.26.0
 - Added PyPI publishing support for the `spacelab` package: docs, workflows, and bundling.
 - Added support for SpatialData (scverse) datasets, with a performance patch.

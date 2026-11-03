@@ -18,6 +18,18 @@ export const TISSUE_PAGE_SIZE_PARAM = 'tissuePageSize';
 // separately, and only from this many characters, so short hex fragments like
 // "ad" don't collide across hundreds of keys.
 const MIN_ID_TOKEN_LENGTH = 8;
+
+// A manifest nCells as the card shows it. A bare count ("170057", as older
+// prep_spatialdata.py runs wrote) is shortened the way the prep scripts format
+// it (xenium_utils.format_cell_count: one decimal, truncated: 170k, 162.2k,
+// 1.2M); anything else ("120k", "n/a") is shown as written.
+export const formatCellCount = (nCells: string): string => {
+  if (!/^\d+$/.test(nCells)) return nCells;
+  const n = Number(nCells);
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${Math.floor(n / 100) / 10}k`;
+  return `${Math.floor(n / 100_000) / 10}M`;
+};
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Normalize a metadata value to an array so single values and lists are
@@ -73,7 +85,7 @@ export function buildTissueIndex(tissues: TissueSet | null): TissueIndexRow[] {
 
     // The rendered chip text, so "300", "1.2M" and "300 cells" all match from one
     // push. Unlike 'Unknown', an "n/a" cell count is really shown on the card.
-    if (entry.nCells) push(`${entry.nCells} Cells`);
+    if (entry.nCells) push(`${formatCellCount(entry.nCells)} Cells`);
 
     for (const row of entry.sampleInfo ?? []) {
       // Rows without a label are skipped by Info.tsx too.

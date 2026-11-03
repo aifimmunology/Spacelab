@@ -22,7 +22,6 @@ Config
 ------
   {
     "anndata": "combined_tissues.h5ad",
-    "cell_levels": ["label_L1", "label_L2", "label_L3"],
     "description": "LN aging cohort",
     "tissues": [
       {"tissue_id": "TIS10736-002-001",
@@ -40,8 +39,9 @@ Config
     ]
   }
 
-anndata, cell_labels, cell_levels and description at the top level are defaults
-every tissue inherits; the same key on a tissue overrides it. Only tissue_id and
+anndata, cell_labels and description at the top level are defaults every tissue
+inherits; the same key on a tissue overrides it. (cell_levels is still accepted
+but ignored: the cell-type hierarchy is set in the manifest, as cellTypeHierarchy.) Only tissue_id and
 xenium_dir are required. A bare JSON list of tissues works too, when there are
 no shared defaults.
 
@@ -304,7 +304,8 @@ def convert(job, a, app_ready, log_dir):
             if job.get(key):
                 cmd += [flag, os.path.expanduser(job[key])]
         if job.get("cell_levels"):
-            cmd += ["--cell-levels", *job["cell_levels"]]
+            print(f"  [{tis}] cell_levels is ignored: set cellTypeHierarchy in the manifest",
+                  flush=True)
         run(cmd, log_path, "prep_xenium_data.py")
 
         uuid = find_uuid(app_ready, tis)

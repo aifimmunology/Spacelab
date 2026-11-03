@@ -103,7 +103,6 @@ confirmed. Never write a pairing the user has not seen.
 {
   "anndata": "combined_tissues.h5ad",
   "cell_labels": "labels.csv=cell_id",
-  "cell_levels": ["label_L1", "label_L2", "label_L3"],
   "description": "LN aging cohort",
   "tissues": [
     {"tissue_id": "TIS10736-002-001",
@@ -128,7 +127,7 @@ Rules the loader enforces — get these right or it exits:
 | | |
 | --- | --- |
 | Required per tissue | `tissue_id`, `xenium_dir` |
-| Top level, allowed | `tissues`, `anndata`, `cell_labels`, `cell_levels`, `description` — **anything else is rejected**, so no comments or extra keys |
+| Top level, allowed | `tissues`, `anndata`, `cell_labels`, `description` (and `cell_levels`, accepted but ignored) — **anything else is rejected**, so no comments or extra keys |
 | Inheritance | the four shared keys at top level are defaults; the same key on a tissue overrides it |
 | `tissue_id` | must be unique; duplicates are rejected |
 | Bare list | a JSON array of tissues works when there are no shared defaults |

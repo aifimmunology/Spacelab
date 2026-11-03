@@ -52,12 +52,19 @@ rendered in the app:
 : Restricts the annotation dropdown to the listed obs columns. Omit the field
   entirely to show every available column.
 
+`cellTypeHierarchy`
+: A multi-level cell annotation (e.g. `label_L1` > `label_L2` > `label_L3`): which obs
+  columns are its levels, and which cell types sit under each top-level group. The
+  Cells layer legend then groups the cell types of a finer level under their parent.
+  Omit the field for no grouping. See [Cell type hierarchy](#cell-type-hierarchy).
+
 `segmentations`
-: Alternative cell outlines, as a list of `{ "label", "path" }` entries. They are
+: Additional cell outlines, as a list of `{ "label", "path" }` entries. They are
   offered in a **Segmentation** dropdown at the top of the Cells layer menu, above
-  the cell annotations. The tissue's normal outlines stay available as "Xenium
-  segmentations", and the dropdown only appears when the list is non-empty. Entries without a
-  string `label` or a non-empty `path` are skipped. See
+  the cell annotations, in the order listed here. The **first entry is what the tissue
+  opens with**; the tissue's own outlines come last, as "Xenium segmentations", and are
+  what the tissue opens with when the list is empty. The dropdown only appears when the
+  list is non-empty. Entries without a string `label` or a non-empty `path` are skipped. See
   [Alternative segmentations](#alternative-segmentations) for where the files go
   and how they must be structured.
 
@@ -73,7 +80,7 @@ rendered in the app:
   The `continuous` flag also overrides the app's automatic type detection — set
   `continuous: false` to color a numeric column (like an integer ID) as discrete
   categories. Custom gradients apply to continuous cell annotations only; the
-  gene-expression ("view as counts") overlay and transcript heatmap stay viridis.
+  gene-expression ("view as counts") overlay stays viridis.
   Colors are `[R, G, B]` integers in `0–255`; malformed values are ignored
   individually and fall back to the default.
 
@@ -115,6 +122,13 @@ Example manifest file using all of the above fields:
     ],
 
     "obsColumnsToKeep": ["celltype_level_1", "celltype_level_2", "cluster_id", "conf_score"],
+    "cellTypeHierarchy": {
+      "levels": ["celltype_level_1", "celltype_level_2"],
+      "children": {
+        "Lymphoid": { "celltype_level_2": ["T cell", "B cell"] },
+        "Myeloid":  { "celltype_level_2": ["Macrophage", "DC"] }
+      }
+    },
     "customColors": {
       "cellType": {
         "continuous": false,
@@ -135,13 +149,75 @@ Example manifest file using all of the above fields:
 
 
 
+## Cell type hierarchy
+
+Cell types are often annotated at several resolutions, each in its own obs column: a
+coarse `label_L1` (Lymphoid, Myeloid, Stromal, ...), a finer `label_L2` (B cell, CD4 T
+cell, FRC, ...), and so on. `cellTypeHierarchy` tells the app how those columns nest.
+The manifest is the only place the app gets it from: it is written by hand, and never
+built from, or checked against, the data. It exists purely to group cells in the legend,
+so it can be as tidy or as rough as you like.
+
+```javascript
+"cellTypeHierarchy": {
+  "levels": ["label_L1", "label_L2", "label_L3"],
+  "children": {
+    "Stromal": {
+      "label_L2": ["Adipocyte", "FDC", "FRC", "VSMC"],
+      "label_L3": ["ACTA2 FRC", "Adipocyte", "FDC", "FRC", "VSMC"]
+    },
+    "Myeloid": {
+      "label_L2": ["Myeloid"],
+      "label_L3": ["Activated DC", "DC", "Macrophage"]
+    }
+  }
+}
+```
+
+`levels`
+: The obs columns, coarsest first. At least two. The first is the top level.
+
+`children`
+: One entry for each value of the top-level column (`Stromal`, `Myeloid`, ...). Under
+  it, for each of the finer `levels` you want grouped, list the cell types that fall
+  under that parent in that column. Spelling and case must match the obs values
+  exactly.
+
+In the app:
+
+- The `levels` columns are listed first in the Cells layer annotation dropdown, in the
+  order given, ahead of the other columns.
+- Plotting a finer level (`label_L2`, `label_L3`) groups its legend, and the legend on a
+  downloaded image, under the top-level parent. The groups appear in the order the
+  parents are listed in `children`, and cell types within a group are sorted by cell
+  count. Plotting the top level itself, or any column not in `levels`, is not grouped.
+- A cell type not listed under any parent is shown as a group of its own, after the
+  listed groups, so a missing entry is visible rather than lost.
+
+Notes:
+
+- The app does not validate the hierarchy against the data. Names that match no value in
+  the obs column are simply never used, and the same cell type may be listed under
+  several parents. The legend finds a cell type's group by name, so a name listed more
+  than once is placed under the first parent (in `children` order) that lists it.
+- Each tissue has its own entry, so list the cell types that tissue has, or copy the
+  same block into every entry.
+- The field is ignored, with no grouping, if `levels` has fewer than two columns or
+  `children` is empty. Malformed pieces inside it (non-string names, children listed
+  for a column that is not a level) are skipped individually.
+- A hierarchy stored in the data files is not read. The allen format's old
+  `celltype_hierarchy` zarr attribute, and `--cell-levels` in the prep scripts (now
+  ignored), no longer do anything: copy the groupings you want into `cellTypeHierarchy`.
+
 ## Alternative segmentations
 
 Each `segmentations` entry's `path` names a flat polygon zarr group inside the
 tissue's `cells/uns/` directory. The group holds a `polygon_vertices` float32
 array with the same number of vertices for every cell, and a `.zattrs` with
 `polygon_offset` (2 × vertices per cell). Cell *i* of the group must be row *i*
-of the tissue's obs table.
+of the tissue's obs table. Because the first entry is shown by default, its cell
+count should match the obs table: with a different count the cells cannot be
+coloured by annotation, and a lasso cannot name their barcodes.
 
 To make one from a GeoJSON file (for example Baysor output), run
 `scripts/geojson_to_flat_zarr.py` on it and use the output directory name as

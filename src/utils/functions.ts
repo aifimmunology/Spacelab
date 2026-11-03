@@ -84,8 +84,8 @@ export const rgbToHex = (r: number, g: number, b: number): string => {
 };
 
 /**
- * 5-stop viridis palette (dark purple -> yellow). Shared by the transcripts
- * density heatmap and continuous cell-annotation coloring/legends.
+ * 5-stop viridis palette (dark purple -> yellow). Shared by the lasso
+ * density map and continuous cell-annotation coloring/legends.
  */
 export const VIRIDIS_STOPS: [number, number, number][] = [
   [68, 1, 84],
@@ -125,6 +125,22 @@ export const viridisColor = (t: number): [number, number, number] =>
   interpolateStops(t, VIRIDIS_STOPS);
 
 /**
+ * Which of `bins` equal-width bins over [min, max] a value falls in (clamped to the
+ * ends). The tiny tolerance keeps a value that sits exactly on a bin edge, such as a
+ * whole-number count against whole-number bin widths, from dropping into the lower
+ * bin through floating-point error in (v - min) / span * bins.
+ */
+export const histogramBinIndex = (
+  value: number,
+  min: number,
+  max: number,
+  bins: number,
+): number => {
+  const b = Math.floor(((value - min) / (max - min)) * bins + 1e-9);
+  return b < 0 ? 0 : b >= bins ? bins - 1 : b;
+};
+
+/**
  * Map a continuous value to a color over [min, max] using the given stops
  * (viridis by default). Returns gray for NaN/non-finite values; uses the mid
  * color when min === max.
@@ -154,6 +170,64 @@ export const hexToRgb = (hex: string): [number, number, number] => {
   return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255];
 };
 
+// The code of a cell with no label in the selected annotation (a missing value,
+// e.g. a cell filtered out in QC). It belongs to no group, so it is not drawn,
+// listed in the legend or counted. Categories are capped well below it
+// (MAX_PLOTTABLE_CATEGORIES).
+export const UNLABELED_CELL_CODE = 255;
+
+// Per-cell category codes as the cells layer stores them: valid codes kept,
+// anything else (negative, past the categories, non-integer) unlabeled.
+export const toCellCodes = (codes: ArrayLike<number>, nCategories: number): Uint8Array => {
+  const out = new Uint8Array(codes.length);
+  for (let i = 0; i < codes.length; i++) {
+    const c = codes[i];
+    out[i] = Number.isInteger(c) && c >= 0 && c < nCategories ? c : UNLABELED_CELL_CODE;
+  }
+  return out;
+};
+
+// A numeric column colored as discrete categories (cluster ids, or a manifest
+// continuous:false override): one category per distinct integer value, ascending,
+// and each cell's code. Missing (NaN) values are unlabeled.
+export const numericToCategoricalCodes = (
+  raw: ArrayLike<number>,
+): { cats: string[]; codes: Uint8Array } => {
+  const uniqueSorted = Array.from(new Set(Array.from(raw)))
+    .filter((v) => Number.isFinite(v))
+    .sort((a, b) => a - b);
+  const codeOf = new Map<number, number>(uniqueSorted.map((v, i) => [v, i]));
+  const codes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    codes[i] = Number.isFinite(raw[i])
+      ? (codeOf.get(raw[i]) ?? UNLABELED_CELL_CODE)
+      : UNLABELED_CELL_CODE;
+  }
+  return { cats: uniqueSorted.map((v) => String(v)), codes };
+};
+
+// Cells per (primary group, secondary category), flat row-major: entry
+// [p * nSecondary + s]. `groups` is the primary annotation's cell indices by code;
+// cells unlabeled in the secondary annotation are not counted.
+export const crossTabulate = (
+  groups: Record<number, ArrayLike<number>>,
+  secondaryCodes: Uint8Array,
+  nPrimary: number,
+  nSecondary: number,
+): Uint32Array => {
+  const counts = new Uint32Array(nPrimary * nSecondary);
+  for (let p = 0; p < nPrimary; p++) {
+    const cells = groups[p];
+    if (!cells) continue;
+    const row = p * nSecondary;
+    for (let i = 0; i < cells.length; i++) {
+      const s = secondaryCodes[cells[i]];
+      if (s < nSecondary) counts[row + s]++;
+    }
+  }
+  return counts;
+};
+
 export function separateGroups(codes: Uint8Array): Record<number, number[]> {
   // separate array of cell codes by annotation group/label
   // codes is a int encoded label
@@ -162,6 +236,7 @@ export function separateGroups(codes: Uint8Array): Record<number, number[]> {
 
   for (let i = 0, len = codes.length; i < len; i++) {
     const value = codes[i];
+    if (value === UNLABELED_CELL_CODE) continue;
     indexObj[value] ??= [];
     indexObj[value].push(i);
   }

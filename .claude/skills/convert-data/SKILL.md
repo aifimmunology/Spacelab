@@ -186,12 +186,12 @@ that plainly instead of improvising one — then give them the real options:
 
 | Symptom | Cause / fix |
 | --- | --- |
-| `unknown top-level key(s)` | Only `tissues`, `anndata`, `cell_labels`, `cell_levels`, `description` are legal at the top level, and JSON takes no comments. |
+| `unknown top-level key(s)` | Only `tissues`, `anndata`, `cell_labels`, `description` (and `cell_levels`, accepted but ignored) are legal at the top level, and JSON takes no comments. |
 | `prep wrote no manifest entry for <id>` | prep failed earlier, or `tissue_id` does not match the AnnData `sample` value. Read `<output>_logs/<id>.log`. |
 | App stuck on the loading screen | The image is missing or unreadable — it is the one hard requirement. Run the validator. |
 | Tissue card exists, canvas empty | Coordinate units (pixels written where microns are expected), or polygon vertices truncated. The validator catches both. |
 | No transcripts layer | The run had no `transcripts.parquet`. Expected, not a failure. |
-| Cell annotations flat / missing | `cell_levels` names must exist as columns in `cell_labels` or the AnnData obs. |
+| Cell annotations flat / missing | Annotation columns come from `cell_labels` or the AnnData obs. Grouping them into a hierarchy is the manifest's `cellTypeHierarchy`. |
 | Fewer cells than the run has | Cells absent from the labels CSV are dropped by prep. |
 | Image is offset from the cells | A round that needed an alignment matrix was converted without one. |
 | H&E looks like a colour negative | `invert: true` on an RGB round. Remove it. |

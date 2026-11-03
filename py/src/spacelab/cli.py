@@ -1,4 +1,5 @@
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -26,16 +27,40 @@ def prep(args: list[str]) -> None:
         sys.exit(130)
 
 
+def hlod(args: list[str]) -> None:
+    try:
+        import numpy, pyarrow, zarr  # noqa: F401, E401
+    except ImportError:
+        # Same trick as prep: let uv supply the hlod extra's dependencies.
+        uv = shutil.which("uv")
+        if not uv:
+            sys.exit("error: `spacelab hlod` needs the hlod extra: pip install 'spacelab[hlod]'")
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).parent.parent)}
+        cmd = [uv, "run", "--no-project", "--with", "numpy>=1.26", "--with", "pyarrow>=14",
+               "--with", "zarr>=3.1", "python", "-m", "spacelab.hlod", *args]
+        try:
+            sys.exit(subprocess.call(cmd, env=env))
+        except KeyboardInterrupt:
+            sys.exit(130)
+    from spacelab.hlod.cli import main as hlod_main
+
+    sys.exit(hlod_main(args))
+
+
 def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     # Handled before argparse: the serve command's optional positional would swallow "prep".
     if argv and argv[0] == "prep":
         prep(argv[1:])
         return
+    if argv and argv[0] == "hlod":
+        hlod(argv[1:])
+        return
     parser = argparse.ArgumentParser(
         prog="spacelab",
         description="Serve a converted spatial dataset in the browser. "
-        "Run `spacelab prep --help` to add fast-loading sidecars to a SpatialData store.",
+        "Run `spacelab prep --help` to add fast-loading sidecars to a SpatialData store, "
+        "or `spacelab hlod --help` for the transcript LOD store.",
     )
     parser.add_argument(
         "data_dir", nargs="?", default=".", help="*_app_ready directory (default: cwd)"

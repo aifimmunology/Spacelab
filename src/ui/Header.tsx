@@ -24,6 +24,22 @@ import { keyframes } from '@mui/system';
 import { HEADER_HEIGHT, ICON_WIDTH, ICON_HEIGHT, ALLEN_COLORS } from '../config/constants';
 import InfoDrawer from './Drawer';
 import ShareLinkDialog from './ShareLinkDialog';
+import { EASE_SPRING, enter, popIn, spinIn } from './motion';
+
+// Dark mode keeps what MUI used to paint here (black plus its 9% white elevation
+// overlay = rgb(23, 23, 23)). Light mode is a step lighter: white text and icons
+// still sit at ~10:1 against it, so nothing on the header needs to change colour.
+const HEADER_BACKGROUND = { dark: '#171717', light: '#404040' } as const;
+
+// The dropdown caret on the header's menu buttons flips up while its menu is open.
+// The caret is dropped on a phone, where the header has no room for it.
+const caretSx = (open: boolean) => ({
+  '& .MuiButton-endIcon': {
+    display: { xs: 'none', sm: 'inherit' },
+    transition: `transform 260ms ${EASE_SPRING}`,
+    transform: open ? 'rotate(180deg)' : 'none',
+  },
+});
 
 interface HeaderBarProps {
   theme: any;
@@ -188,11 +204,15 @@ export default function HeaderBar({
       position="static"
       sx={{
         height: HEADER_HEIGHT,
-        backgroundColor: '#000000',
+        // Pinned per mode, with MUI's dark-mode elevation overlay switched off so
+        // the colour is exactly what is set here (light mode has no overlay and
+        // would otherwise come out pure black).
+        backgroundColor: HEADER_BACKGROUND[mode],
+        backgroundImage: 'none',
         justifyContent: 'center',
-        // The header is always dark (black bg), so use a light divider for the
-        // thin outline — matches the sidebar's divider rule and stays visible in
-        // both light and dark mode. (theme.palette.header was undefined → no border.)
+        // The header is always dark, so use a light divider for the thin outline —
+        // matches the sidebar's divider rule and stays visible in both light and
+        // dark mode. (theme.palette.header was undefined → no border.)
         borderBottom: '1px solid rgba(255, 255, 255, 0.12)',
       }}
     >
@@ -215,9 +235,14 @@ export default function HeaderBar({
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               fontSize: { xs: '0.95rem', sm: '1.25rem' },
+              // Squeezed to a stub beside the viewer's buttons on a phone: hidden there.
+              display: { xs: isTissueSelected ? 'none' : 'block', sm: 'block' },
             }}
           >
-            allen institute/
+            {/* The logo already says it; the room goes to the name on a phone. */}
+            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+              allen institute/
+            </Box>
             <PulsingText />
             spacelab
           </Typography>
@@ -250,7 +275,9 @@ export default function HeaderBar({
               sx={{
                 color: 'white',
                 minWidth: { xs: 'auto', sm: 64 },
+                px: { xs: 0.75, sm: 1 },
                 '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
+                ...enter(popIn),
               }}
             >
               <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
@@ -281,7 +308,10 @@ export default function HeaderBar({
                 sx={{
                   color: 'white',
                   minWidth: { xs: 'auto', sm: 64 },
+                  px: { xs: 0.75, sm: 1 },
                   '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
+                  ...caretSx(shareOpen),
+                  ...enter(popIn, { delay: 50 }),
                 }}
               >
                 <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
@@ -329,7 +359,12 @@ export default function HeaderBar({
                 sx={{
                   color: 'white',
                   minWidth: { xs: 'auto', sm: 64 },
+                  px: { xs: 0.75, sm: 1 },
                   '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
+                  // The bookmark and download popovers hang off this button after
+                  // its menu closes, so the caret stays up while either is open.
+                  ...caretSx(saveOpen || !!bookmarkAnchor || !!downloadAnchor),
+                  ...enter(popIn, { delay: 75 }),
                 }}
               >
                 <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
@@ -436,18 +471,18 @@ export default function HeaderBar({
               sx={{
                 alignSelf: 'center',
                 height: 24,
-                mx: 1,
+                mx: { xs: 0.5, sm: 1 },
                 borderLeft: '1px solid rgba(255, 255, 255, 0.12)',
               }}
             />
           )}
 
           {isTissueSelected && onResetViewport && (
-            <Tooltip enterDelay={250} title="Reset view to full tissue" arrow>
+            <Tooltip title="Reset view to full tissue" arrow>
               <IconButton
                 onClick={onResetViewport}
                 aria-label="Reset view to full tissue"
-                sx={{ color: 'white' }}
+                sx={{ color: 'white', p: { xs: 0.75, sm: 1 }, ...enter(popIn, { delay: 100 }) }}
               >
                 <Icon icon="material-symbols-light:zoom-out-rounded" height={ICON_HEIGHT} />
               </IconButton>
@@ -456,8 +491,12 @@ export default function HeaderBar({
 
           {/* Hide UI (clean view) */}
           {isTissueSelected && onHideUI && (
-            <Tooltip enterDelay={250} title="Hide interface" arrow>
-              <IconButton onClick={onHideUI} aria-label="Hide interface" sx={{ color: 'white' }}>
+            <Tooltip title="Hide interface" arrow>
+              <IconButton
+                onClick={onHideUI}
+                aria-label="Hide interface"
+                sx={{ color: 'white', p: { xs: 0.75, sm: 1 }, ...enter(popIn, { delay: 150 }) }}
+              >
                 <Icon icon="material-symbols-light:fullscreen-rounded" height={ICON_HEIGHT} />
               </IconButton>
             </Tooltip>
@@ -465,11 +504,16 @@ export default function HeaderBar({
 
           {/* Connect a data source (switch/reconnect a bucket) */}
           {onConnectDataSource && (
-            <Tooltip enterDelay={250} title="Connect a data source" arrow>
+            <Tooltip title="Connect a data source" arrow>
               <IconButton
                 onClick={onConnectDataSource}
                 aria-label="Connect a data source"
-                sx={{ color: 'white' }}
+                sx={{
+                  color: 'white',
+                  p: { xs: 0.75, sm: 1 },
+                  // No room beside the viewer's buttons on a phone; the gallery has it.
+                  ...(isTissueSelected && { display: { xs: 'none', sm: 'inline-flex' } }),
+                }}
               >
                 <Icon icon="material-symbols-light:database-outline" height={ICON_HEIGHT} />
               </IconButton>
@@ -482,16 +526,22 @@ export default function HeaderBar({
               setMode((prev: 'light' | 'dark') => (prev === 'light' ? 'dark' : 'light'))
             }
             aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            sx={{ color: 'white' }}
+            sx={{ color: 'white', p: { xs: 0.75, sm: 1 } }}
           >
-            <Icon
-              icon={
-                mode === 'dark'
-                  ? 'material-symbols-light:light-mode-outline'
-                  : 'material-symbols-light:dark-mode-outline'
-              }
-              height={ICON_HEIGHT}
-            />
+            <Box
+              component="span"
+              key={mode}
+              sx={{ display: 'flex', ...enter(spinIn, { duration: 450 }) }}
+            >
+              <Icon
+                icon={
+                  mode === 'dark'
+                    ? 'material-symbols-light:light-mode-outline'
+                    : 'material-symbols-light:dark-mode-outline'
+                }
+                height={ICON_HEIGHT}
+              />
+            </Box>
           </IconButton>
 
           {/* Help Button */}

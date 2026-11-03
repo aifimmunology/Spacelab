@@ -125,13 +125,15 @@ for (const tissue of TISSUES) {
 
     // ---------------------------------------------------------------- cells
     test.describe('cells layer', () => {
-      test('lists the tissue outlines and the alternative segmentation', async ({ page }) => {
+      test('opens on the manifest segmentation, with the tissue outlines listed last', async ({
+        page,
+      }) => {
         await openTissue(page, tissue.name);
         await openCells(page);
-        await expect(segmentationSelect(page)).toHaveText(DEFAULT_SEGMENTATION);
+        await expect(segmentationSelect(page)).toHaveText(ALT_SEGMENTATION);
         await segmentationSelect(page).click();
         const options = page.getByRole('option');
-        await expect(options).toHaveText([DEFAULT_SEGMENTATION, ALT_SEGMENTATION]);
+        await expect(options).toHaveText([ALT_SEGMENTATION, DEFAULT_SEGMENTATION]);
         await page.keyboard.press('Escape');
       });
 
@@ -176,8 +178,7 @@ for (const tissue of TISSUES) {
           await openTissue(page, tissue.name);
           await showCells(page, segmentation);
           const shown = await canvasShot(page);
-          // each legend row is titled "<category> (<count> | <pct>%)"
-          await page.locator(`[title^="${CELL_TYPES[0]} ("]`).getByRole('checkbox').uncheck();
+          await page.locator(`[data-celltype="${CELL_TYPES[0]}"]`).getByRole('checkbox').uncheck();
           await expectCanvasChange(page, shown, `hiding ${CELL_TYPES[0]}`);
         });
       }
@@ -262,21 +263,24 @@ for (const tissue of TISSUES) {
         await expectCanvasChange(page, before, 'GENEA points');
       });
 
-      test('Heatmap', async ({ page }) => {
+      test('Points: clicking a gene shows only that gene, again shows all', async ({ page }) => {
         await openTissue(page, tissue.name);
         await addGene(page, 'GENEA');
+        await addGene(page, 'GENEB');
         await expect(page.getByText(/Total transcripts: [1-9]/)).toBeVisible({ timeout: 30_000 });
-        const points = await canvasShot(page);
-        await viewTranscriptsAs(page).getByRole('button', { name: 'Heatmap' }).click();
-        await expect(page.getByText(/Heatmap view/)).toBeVisible({ timeout: 30_000 });
-        await expectCanvasChange(page, points, 'heatmap');
+        const both = await canvasShot(page);
+        await page.getByText(/^GENEA \(/).click();
+        await expect(page.getByText(/Highlighted/)).toBeVisible({ timeout: 30_000 });
+        await expectCanvasChange(page, both, 'GENEA alone');
+        await page.getByText(/^GENEA \(/).click();
+        await expect(page.getByText(/Highlighted/)).toBeHidden();
       });
 
       test('Paired: asks for two genes, then draws the pair', async ({ page }) => {
         await openTissue(page, tissue.name);
         await addGene(page, 'GENEA');
-        await viewTranscriptsAs(page).getByRole('button', { name: 'Paired' }).click();
-        await expect(page.getByText('Select 2 genes to view paired heatmap.')).toBeVisible();
+        await viewTranscriptsAs(page).getByRole('button', { name: 'Paired heatmap' }).click();
+        await expect(page.getByText('Select 2 genes to blend in the paired view.')).toBeVisible();
         const one = await canvasShot(page);
         await addGene(page, 'GENEB');
         // each gene row carries an unlabeled "use in the pair" checkbox
@@ -288,7 +292,7 @@ for (const tissue of TISSUES) {
             .check();
         }
         await expect(page.getByText('2 genes selected.')).toBeVisible({ timeout: 30_000 });
-        await expectCanvasChange(page, one, 'paired heatmap');
+        await expectCanvasChange(page, one, 'paired view');
       });
 
       for (const segmentation of SEGMENTATIONS) {
@@ -298,7 +302,7 @@ for (const tissue of TISSUES) {
           await expectCellsSettled(page);
           await addGene(page, 'GENEA');
           const before = await canvasShot(page);
-          await viewTranscriptsAs(page).getByRole('button', { name: 'Counts' }).click();
+          await viewTranscriptsAs(page).getByRole('button', { name: 'Expression' }).click();
           await expect(page.getByText(/Expression view/)).toBeVisible({ timeout: 30_000 });
           await expectCanvasChange(page, before, `counts on ${segmentation}`);
         });
@@ -310,7 +314,7 @@ for (const tissue of TISSUES) {
           await addGene(page, 'GENEA');
           await addGene(page, 'GENEB');
           const before = await canvasShot(page);
-          await viewTranscriptsAs(page).getByRole('button', { name: 'Scores' }).click();
+          await viewTranscriptsAs(page).getByRole('button', { name: 'Gene scores' }).click();
           await page.getByRole('button', { name: 'Calculate gene scores' }).click();
           await expectCanvasChange(page, before, `scores on ${segmentation}`);
         });

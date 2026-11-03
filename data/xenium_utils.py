@@ -9,8 +9,6 @@ tests/fixtures/cell_id_vectors.json.
 
 import os
 
-import pandas as pd
-
 
 def format_cell_count(n: int) -> str:
     """Formats cell counts to a clean string, e.g., 103, 1k, 999.9k, 2.3M."""

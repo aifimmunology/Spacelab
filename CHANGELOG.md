@@ -5,6 +5,15 @@ All notable changes to SpaceLab are documented in this file.
 The version numbers track the **SpaceLab** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
+### 0.28.0
+- UMAP plot: a pane beside (or above, on narrow screens) the tissue, colored by the cell annotation or a gene's expression, linked to the lasso selection, with its own point size and color-by controls in the sidebar.
+- Secondary annotation: pick a second categorical column in the Cells layer to see its share inside each primary group, and open "View heatmap" for a plot of primary groups against secondary categories with a "Fraction of total" abundance chart and a PNG download.
+- Cell type hierarchy is read from the tissue manifest, grouping finer annotation levels under their top-level parents in the legend.
+- Lasso tool: area and outline-width settings, and clearer text.
+- Tissue image layer: improved multiplexed-IF marker controls, and fixes so the manifest's active-channel and color settings are honored.
+- Interface polish: subtler animations, restyled dropdowns and sidebar, clearer hidden-layer indicators with new visibility icons, better light mode and mobile layouts, and updated help text. The Data Info tab shows the SpatialData version.
+- Data prep: legacy-to-SpatialData conversion scripts and v3 `shapes.zarr` support; fixed cell counts in `obs` for the prep step.
+
 ### 0.27.0
 - New transcript store for SpatialData tissues (`points/<name>/points.zarr`): every transcript stored once in zoom levels with a spatial index, so the app loads only a gene's coarse sample plus the detail in view instead of whole genes. Point size scales with zoom, the "Max points on screen" budget is shared by the selected genes, and `?hlod=off` falls back to the parquet reader. See `docs/transcript-lod.md`.
 - New `spacelab hlod build | verify | fixtures` commands (optional `hlod` extra) to build, check and read the store, with a Python reader for gene, level and region queries.

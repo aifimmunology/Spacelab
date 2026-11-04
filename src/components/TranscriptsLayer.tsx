@@ -27,7 +27,9 @@ import { revealProps } from './revealLayers';
 import { FADE_IN } from './fadeInPoints';
 import { TranscriptsLayerMenu, TranscriptsLayerSettings } from '../ui/TranscriptsLayerMenu';
 import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
-import { type GeneGroup, parseGeneGroups } from '../utils/geneGroups';
+import { type GeneGroup, parseGeneGroups, resolveGeneGroups } from '../utils/geneGroups';
+
+const NO_GROUPS: GeneGroup[] = [];
 
 // Hilbert-path point radius in world units (image pixels), so points grow as the
 // view zooms in, clamped to [floor, MAX] screen pixels; all of it scales with the
@@ -229,15 +231,23 @@ export const useTranscriptsLayer = (
   );
 
   // The manifest's optional "geneGroups" (see utils/geneGroups.ts), shown as toggleable groups.
-  const [geneGroups, setGeneGroups] = useState<GeneGroup[]>([]);
+  // Tagged with its tissue so a slow fetch or a tissue switch never applies the wrong groups.
+  const [geneGroupsState, setGeneGroups] = useState<{ uuid: string; groups: GeneGroup[] } | null>(
+    null,
+  );
+  const geneGroups = useMemo(
+    () => (geneGroupsState?.uuid === selectedDatasetUUID ? geneGroupsState.groups : NO_GROUPS),
+    [geneGroupsState, selectedDatasetUUID],
+  );
   useEffect(() => {
-    setGeneGroups([]);
     if (!selectedDatasetUUID) return;
     let cancelled = false;
     fetch(`${rootUrl}/tissue-set-manifest.json`)
       .then((res) => res.json())
       .then((data) => {
-        if (!cancelled) setGeneGroups(parseGeneGroups(data?.[selectedDatasetUUID]?.geneGroups));
+        if (cancelled) return;
+        const groups = parseGeneGroups(data?.[selectedDatasetUUID]?.geneGroups);
+        setGeneGroups({ uuid: selectedDatasetUUID, groups });
       })
       .catch(() => {});
     return () => {
@@ -606,6 +616,34 @@ export const useTranscriptsLayer = (
     setHeatmapGridSize,
     setBlendedHeatmapUpperBound,
     setTranscriptColorOverrides,
+  ]);
+
+  // Genes of the manifest's "active" gene groups are turned on when a tissue first opens.
+  // Once per tissue, so going back to it keeps whatever the user left; a shared link
+  // brings its own selection, so it wins.
+  const activatedGroupsRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!selectedDatasetUUID || activatedGroupsRef.current.has(selectedDatasetUUID)) return;
+    if (geneGroupsState?.uuid !== selectedDatasetUUID) return; // manifest not read yet
+    if (namesLoading || !transcriptNames || transcriptNames.length === 0) return;
+    activatedGroupsRef.current.add(selectedDatasetUUID);
+    if (parsedTranscriptsShare) return;
+    const initial = resolveGeneGroups(
+      geneGroupsState.groups.filter((g) => g.active),
+      transcriptNames,
+    ).flatMap((g) => g.genes);
+    if (initial.length === 0) return;
+    setSelection((prev) => {
+      const have = new Set(prev.map((g) => g.value));
+      return [...prev, ...initial.filter((g) => !have.has(g.value) && have.add(g.value))];
+    });
+  }, [
+    selectedDatasetUUID,
+    geneGroupsState,
+    namesLoading,
+    transcriptNames,
+    parsedTranscriptsShare,
+    setSelection,
   ]);
 
   // Serializes the gene selection (by label) + view type + the paired/focused

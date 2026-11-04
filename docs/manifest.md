@@ -59,17 +59,20 @@ rendered in the app:
   Omit the field for no grouping. See [Cell type hierarchy](#cell-type-hierarchy).
 
 `geneGroups`
-: Named lists of genes, as `{ "group name": ["GENE1", "GENE2"] }`. Each group appears in the
-  Transcripts menu in the order listed here, with a switch that turns all of its genes on or
-  off at once (expand a group to toggle its genes one by one). Selected genes are listed under
-  their group. Groups start off. Gene names are matched to the panel without regard to case;
-  names the panel does not have are skipped and counted in the expanded group. Non-string
-  entries and empty groups are ignored. Omit the field for no groups.
+: Named lists of genes. Each group appears in the Transcripts menu in the order listed here,
+  with a checkbox that turns all of its genes on or off at once (expand a group to toggle its
+  genes one by one). Selected genes are listed under their group. A group is either a plain
+  list of genes, or an object with the list under `genes` and an optional boolean `active`;
+  the tissue opens with the genes of every `"active": true` group already on. Other groups
+  start off. Gene names are matched to the panel without regard to case; names the panel
+  does not have are skipped and counted in the expanded group. Non-string entries and empty
+  groups are ignored. A shared link restores its own gene selection instead of the active
+  groups. Omit the field for no groups.
 
   ```json
   "geneGroups": {
     "T cell": ["CD3E", "CD4", "CD8A"],
-    "Myeloid": ["CD14", "CD68"]
+    "Myeloid": { "genes": ["CD14", "CD68"], "active": true }
   }
   ```
 

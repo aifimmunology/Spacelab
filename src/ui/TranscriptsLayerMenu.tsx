@@ -649,44 +649,37 @@ export function TranscriptsLayerMenu({
         </Box>
       ) : (
         <>
-          <Box sx={{ mb: 2 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
-              <Typography variant="body2" color="text.secondary">
-                View genes as:
-              </Typography>
-              {(isPairedMode || isCountsMode || isScoresMode) && (
-                <Tooltip title={showModeHelp ? 'Hide info' : 'About this view'} arrow>
-                  <IconButton
-                    size="small"
-                    onClick={() => setShowModeHelp((v) => !v)}
-                    color={showModeHelp ? 'primary' : 'default'}
-                    aria-label={showModeHelp ? 'Hide info about this view' : 'About this view'}
-                    aria-pressed={showModeHelp}
-                    sx={{ ml: 0.5, p: 0.25 }}
-                  >
-                    <IconifyIcon
-                      icon="material-symbols-light:info-outline"
-                      width={16}
-                      height={16}
-                    />
-                  </IconButton>
-                </Tooltip>
-              )}
-            </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1.5 }}>
             <ToggleButtonGroup
-              color="primary"
-              value={menuAlignment}
               exclusive
+              value={menuAlignment}
               onChange={handleMenuChange}
               aria-label="View genes as"
               size="small"
-              fullWidth
               sx={{
-                '& .MuiToggleButton-root': {
-                  fontSize: '0.7rem',
-                  textTransform: 'none',
-                  py: 0.5,
+                flexGrow: 1,
+                p: '3px',
+                gap: '2px',
+                borderRadius: '10px',
+                backgroundColor: 'action.hover',
+                '& .MuiToggleButtonGroup-grouped': {
+                  border: 0,
+                  borderRadius: '8px !important',
                   flex: 1,
+                  py: 0.375,
+                  px: 0.5,
+                  fontSize: '0.7rem',
+                  lineHeight: 1.25,
+                  textTransform: 'none',
+                  color: 'text.secondary',
+                  transition: 'background-color 150ms, color 150ms, box-shadow 150ms',
+                },
+                '& .MuiToggleButtonGroup-grouped.Mui-selected': {
+                  color: 'text.primary',
+                  fontWeight: 600,
+                  backgroundColor: 'background.paper',
+                  boxShadow: 1,
+                  '&:hover': { backgroundColor: 'background.paper' },
                 },
               }}
             >
@@ -695,6 +688,20 @@ export function TranscriptsLayerMenu({
               <ToggleButton value="counts">Expression</ToggleButton>
               <ToggleButton value="scores">Gene scores</ToggleButton>
             </ToggleButtonGroup>
+            {(isPairedMode || isCountsMode || isScoresMode) && (
+              <Tooltip title={showModeHelp ? 'Hide info' : 'About this view'} arrow>
+                <IconButton
+                  size="small"
+                  onClick={() => setShowModeHelp((v) => !v)}
+                  color={showModeHelp ? 'primary' : 'default'}
+                  aria-label={showModeHelp ? 'Hide info about this view' : 'About this view'}
+                  aria-pressed={showModeHelp}
+                  sx={{ p: 0.25 }}
+                >
+                  <IconifyIcon icon="material-symbols-light:info-outline" width={18} height={18} />
+                </IconButton>
+              </Tooltip>
+            )}
           </Box>
 
           {/* Mode-specific help notice, revealed by the info button above. */}

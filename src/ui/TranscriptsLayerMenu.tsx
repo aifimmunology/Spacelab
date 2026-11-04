@@ -627,29 +627,15 @@ export function TranscriptsLayerMenu({
         )}
       </Box>
 
-      {resolvedGroups.length > 0 && (
-        <GeneGroups groups={resolvedGroups} selection={selection} setSelection={setSelection} />
-      )}
-
-      {!hasSelection ? (
-        <Box
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            py: 4,
-            opacity: 0.6,
-          }}
-        >
-          <IconifyIcon icon="material-symbols-light:genetics" width={40} height={40} />
-          <Typography variant="body2" sx={{ mt: 1 }}>
-            Select or paste genes above to view transcripts
-          </Typography>
-        </Box>
-      ) : (
+      {hasSelection && (
         <>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.5 }}>
+            <Typography
+              variant="caption"
+              sx={{ flexShrink: 0, color: 'text.secondary', fontWeight: 600 }}
+            >
+              View as
+            </Typography>
             <ToggleButtonGroup
               exclusive
               value={menuAlignment}
@@ -670,6 +656,8 @@ export function TranscriptsLayerMenu({
                   px: 0.5,
                   fontSize: '0.7rem',
                   lineHeight: 1.25,
+                  whiteSpace: 'nowrap',
+                  minWidth: 0,
                   textTransform: 'none',
                   color: 'text.secondary',
                   transition: 'background-color 150ms, color 150ms, box-shadow 150ms',
@@ -683,10 +671,18 @@ export function TranscriptsLayerMenu({
                 },
               }}
             >
-              <ToggleButton value="points">Transcript points</ToggleButton>
-              <ToggleButton value="paired">Paired heatmap</ToggleButton>
-              <ToggleButton value="counts">Expression</ToggleButton>
-              <ToggleButton value="scores">Gene scores</ToggleButton>
+              <ToggleButton value="points" aria-label="Transcript points">
+                Points
+              </ToggleButton>
+              <ToggleButton value="paired" aria-label="Paired heatmap">
+                Paired
+              </ToggleButton>
+              <ToggleButton value="counts" aria-label="Expression">
+                Expression
+              </ToggleButton>
+              <ToggleButton value="scores" aria-label="Gene scores">
+                Scores
+              </ToggleButton>
             </ToggleButtonGroup>
             {(isPairedMode || isCountsMode || isScoresMode) && (
               <Tooltip title={showModeHelp ? 'Hide info' : 'About this view'} arrow>
@@ -714,6 +710,31 @@ export function TranscriptsLayerMenu({
                   : "Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the Cells layer settings."}
             </Alert>
           )}
+        </>
+      )}
+
+      {resolvedGroups.length > 0 && (
+        <GeneGroups groups={resolvedGroups} selection={selection} setSelection={setSelection} />
+      )}
+
+      {!hasSelection ? (
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            py: 4,
+            opacity: 0.6,
+          }}
+        >
+          <IconifyIcon icon="material-symbols-light:genetics" width={40} height={40} />
+          <Typography variant="body2" sx={{ mt: 1 }}>
+            Select or paste genes above to view transcripts
+          </Typography>
+        </Box>
+      ) : (
+        <>
           {/* Paired selection status stays visible (it's live feedback, not help). */}
           {isPairedMode && !dismissedAlerts.paired && (
             <Alert

@@ -161,3 +161,11 @@ export function collectErrors(page: Page): string[] {
   });
   return errors;
 }
+
+// The transcripts menu renders "Total transcripts" and its "(N)" count as sibling elements.
+export function totalTranscripts(page: Page, count: RegExp = /^\([1-9][\d,]*\)$/) {
+  return page
+    .getByText('Total transcripts', { exact: true })
+    .locator('xpath=following-sibling::*[1]')
+    .filter({ hasText: count });
+}

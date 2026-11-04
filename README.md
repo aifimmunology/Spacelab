@@ -1,7 +1,7 @@
 # Spacelab
 
 [![CI](https://github.com/aifimmunology/Spacelab/actions/workflows/ci.yml/badge.svg)](https://github.com/aifimmunology/Spacelab/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/spacelab-pipeline)](https://pypi.org/project/spacelab/)
+[![PyPI](https://img.shields.io/pypi/v/spacelab)](https://pypi.org/project/spacelab/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 A high-performance web application for visualizing large-scale, multi-tissue, and multi-modal spatial data, built with React, [deck.gl](https://github.com/visgl/deck.gl), and [Viv](https://github.com/hms-dbmi/viv?tab=readme-ov-file).

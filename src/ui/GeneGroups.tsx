@@ -85,6 +85,7 @@ export function GeneGroups({ groups, selection, setSelection }: GeneGroupsProps)
         <Box
           sx={{
             maxHeight: 'min(260px, 32vh)',
+            overflowX: 'hidden',
             overflowY: 'auto',
             scrollbarWidth: 'thin',
           }}

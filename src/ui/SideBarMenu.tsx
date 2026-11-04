@@ -903,56 +903,69 @@ export default function SideBarMenu({
                                     sx={{ flex: 1, height: '1px', bgcolor: 'divider', ml: 0.5 }}
                                   />
                                 </Box>
-                                {options.map((o, i) => (
-                                  <ButtonBase
-                                    key={o.key}
-                                    onClick={o.onSelect}
-                                    aria-pressed={o.active}
-                                    aria-label={`Color UMAP by ${o.label}`}
-                                    sx={{
-                                      width: '100%',
-                                      justifyContent: 'flex-start',
-                                      gap: 1.25,
-                                      px: 1,
-                                      py: 0.75,
-                                      borderRadius: 1.5,
-                                      typography: 'body2',
-                                      textAlign: 'left',
-                                      color: o.active ? 'text.primary' : 'text.secondary',
-                                      fontWeight: o.active ? 600 : 400,
-                                      backgroundColor: o.active ? 'action.selected' : 'transparent',
-                                      transition: `background-color 120ms, color 120ms, transform 180ms ${EASE_SPRING}`,
-                                      '&:active': { transform: 'scale(0.97)' },
-                                      ...enter(slideInLeft, { delay: stagger(i) }),
-                                      '&:hover': {
-                                        color: 'text.primary',
+                                <Box
+                                  sx={{
+                                    // Many genes would run off the screen; each group scrolls itself.
+                                    maxHeight: 'min(280px, 32vh)',
+                                    overflowY: 'auto',
+                                    scrollbarWidth: 'thin',
+                                  }}
+                                >
+                                  {options.map((o, i) => (
+                                    <ButtonBase
+                                      key={o.key}
+                                      onClick={o.onSelect}
+                                      aria-pressed={o.active}
+                                      aria-label={`Color UMAP by ${o.label}`}
+                                      sx={{
+                                        width: '100%',
+                                        justifyContent: 'flex-start',
+                                        gap: 1.25,
+                                        px: 1,
+                                        py: 0.75,
+                                        borderRadius: 1.5,
+                                        typography: 'body2',
+                                        textAlign: 'left',
+                                        color: o.active ? 'text.primary' : 'text.secondary',
+                                        fontWeight: o.active ? 600 : 400,
                                         backgroundColor: o.active
                                           ? 'action.selected'
-                                          : 'action.hover',
-                                      },
-                                    }}
-                                  >
-                                    <Box
-                                      sx={{
-                                        flex: '0 0 auto',
-                                        width: 8,
-                                        height: 8,
-                                        borderRadius: '50%',
-                                        border: '1.5px solid',
-                                        borderColor: o.active ? 'primary.main' : 'text.disabled',
-                                        backgroundColor: o.active ? 'primary.main' : 'transparent',
-                                        transform: o.active ? 'scale(1.3)' : 'none',
-                                        transition: `transform 260ms ${EASE_SPRING}, background-color 150ms`,
+                                          : 'transparent',
+                                        transition: `background-color 120ms, color 120ms, transform 180ms ${EASE_SPRING}`,
+                                        '&:active': { transform: 'scale(0.97)' },
+                                        ...enter(slideInLeft, { delay: stagger(i) }),
+                                        '&:hover': {
+                                          color: 'text.primary',
+                                          backgroundColor: o.active
+                                            ? 'action.selected'
+                                            : 'action.hover',
+                                        },
                                       }}
-                                    />
-                                    <Box
-                                      component="span"
-                                      sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
                                     >
-                                      {o.label}
-                                    </Box>
-                                  </ButtonBase>
-                                ))}
+                                      <Box
+                                        sx={{
+                                          flex: '0 0 auto',
+                                          width: 8,
+                                          height: 8,
+                                          borderRadius: '50%',
+                                          border: '1.5px solid',
+                                          borderColor: o.active ? 'primary.main' : 'text.disabled',
+                                          backgroundColor: o.active
+                                            ? 'primary.main'
+                                            : 'transparent',
+                                          transform: o.active ? 'scale(1.3)' : 'none',
+                                          transition: `transform 260ms ${EASE_SPRING}, background-color 150ms`,
+                                        }}
+                                      />
+                                      <Box
+                                        component="span"
+                                        sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+                                      >
+                                        {o.label}
+                                      </Box>
+                                    </ButtonBase>
+                                  ))}
+                                </Box>
                               </Box>
                             );
                           })}

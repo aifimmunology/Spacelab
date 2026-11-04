@@ -815,6 +815,7 @@ export function TranscriptsLayerMenu({
             sx={{
               mb: 2,
               maxHeight: 'min(420px, 45vh)',
+              overflowX: 'hidden',
               overflowY: 'auto',
               scrollbarWidth: 'thin',
             }}

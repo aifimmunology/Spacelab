@@ -6,6 +6,9 @@ import { useTheme } from '@mui/material/styles';
 import { rgbToHex, hexToRgb } from '../utils/functions';
 import { TOUCH } from '../ui/touch';
 
+// Generous height of the browser's color popup, so it fits below its anchor.
+const PICKER_HEIGHT = 360;
+
 interface ColorSwatchPickerProps {
   color: [number, number, number];
   onColorChange: (newColor: [number, number, number]) => void;
@@ -28,8 +31,18 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
 
   const handleIconClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!disabled && inputRef.current) {
-      inputRef.current.click();
+    const input = inputRef.current;
+    if (disabled || !input) return;
+    // The browser always opens its picker below the input and doesn't flip it, so for a button
+    // near the bottom of the viewport (the last cell type in a long list) anchor the input higher,
+    // leaving room for the whole popup.
+    const r = e.currentTarget.getBoundingClientRect();
+    input.style.left = `${Math.min(Math.max(r.left, 0), window.innerWidth - 1)}px`;
+    input.style.top = `${Math.max(Math.min(r.bottom, window.innerHeight - PICKER_HEIGHT), 0)}px`;
+    try {
+      input.showPicker();
+    } catch {
+      input.click();
     }
   };
 
@@ -72,10 +85,13 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
         onChange={(e) => onColorChange(hexToRgb(e.target.value))}
         onClick={(e) => e.stopPropagation()}
         style={{
-          visibility: 'hidden',
-          position: 'absolute',
-          width: 0,
-          height: 0,
+          position: 'fixed',
+          opacity: 0,
+          pointerEvents: 'none',
+          width: 1,
+          height: 1,
+          border: 0,
+          padding: 0,
           colorScheme: theme.palette.mode,
         }}
       />

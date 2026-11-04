@@ -14,6 +14,7 @@ import {
   SPLEEN,
   segmentationSelect,
   TONSIL,
+  totalTranscripts,
 } from './helpers';
 
 // End-to-end journeys against the synthetic fixture (see
@@ -218,7 +219,7 @@ test.describe('tissue viewer', () => {
     const before = await canvasShot(page);
 
     await chooseAnnotation(page, 'cell_type');
-    await expect(page.getByText('Total cell polygons: 300')).toBeVisible({ timeout: 30_000 });
+    await expectCellsSettled(page);
     await page.waitForTimeout(1500);
 
     const after = await canvasShot(page);
@@ -237,7 +238,7 @@ test.describe('tissue viewer', () => {
     await page.getByRole('combobox').first().click();
     await page.getByRole('option', { name: 'GENEA', exact: true }).click();
     await page.keyboard.press('Escape');
-    await expect(page.getByText(/Total transcripts: \d+/)).toBeVisible({ timeout: 30_000 });
+    await expect(totalTranscripts(page)).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(1500);
 
     const after = await canvasShot(page);
@@ -253,7 +254,7 @@ test.describe('tissue viewer', () => {
       await page.getByRole('option', { name: gene, exact: true }).click();
     }
     await page.keyboard.press('Escape');
-    await expect(page.getByText(/Total transcripts: \d+/)).toBeVisible({ timeout: 30_000 });
+    await expect(totalTranscripts(page)).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(1500);
 
     const before = await canvasShot(page);

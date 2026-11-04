@@ -20,6 +20,7 @@ import {
   segmentationSelect,
   TONSIL,
   viewTranscriptsAs,
+  totalTranscripts,
 } from './helpers';
 
 // Every menu permutation of the three data layers (tissue image, cells,
@@ -118,7 +119,7 @@ for (const tissue of TISSUES) {
         await page.getByRole('button', { name: 'Hide layer' }).click();
         await expectCanvasChange(page, before, 'hiding the image layer');
         const hidden = await canvasShot(page);
-        await page.getByRole('button', { name: 'Show layer' }).click();
+        await page.getByRole('button', { name: 'Show layer' }).last().click();
         await expectCanvasChange(page, hidden, 'showing the image layer');
       });
     });
@@ -170,7 +171,7 @@ for (const tissue of TISSUES) {
           await page.getByRole('button', { name: 'Hide layer' }).click();
           await expectCanvasChange(page, shown, 'hiding the cells layer');
           const hidden = await canvasShot(page);
-          await page.getByRole('button', { name: 'Show layer' }).click();
+          await page.getByRole('button', { name: 'Show layer' }).last().click();
           await expectCanvasChange(page, hidden, 'showing the cells layer');
         });
 
@@ -257,7 +258,7 @@ for (const tissue of TISSUES) {
         await openTissue(page, tissue.name);
         const before = await canvasShot(page);
         await addGene(page, 'GENEA');
-        await expect(page.getByText(/Total transcripts: [1-9][\d,]*/)).toBeVisible({
+        await expect(totalTranscripts(page)).toBeVisible({
           timeout: 30_000,
         });
         await expectCanvasChange(page, before, 'GENEA points');
@@ -267,7 +268,7 @@ for (const tissue of TISSUES) {
         await openTissue(page, tissue.name);
         await addGene(page, 'GENEA');
         await addGene(page, 'GENEB');
-        await expect(page.getByText(/Total transcripts: [1-9]/)).toBeVisible({ timeout: 30_000 });
+        await expect(totalTranscripts(page)).toBeVisible({ timeout: 30_000 });
         const both = await canvasShot(page);
         await page.getByText(/^GENEA \(/).click();
         await expect(page.getByText(/Highlighted/)).toBeVisible({ timeout: 30_000 });
@@ -323,12 +324,12 @@ for (const tissue of TISSUES) {
       test('hiding and showing the transcripts layer', async ({ page }) => {
         await openTissue(page, tissue.name);
         await addGene(page, 'GENEA');
-        await expect(page.getByText(/Total transcripts: [1-9]/)).toBeVisible({ timeout: 30_000 });
+        await expect(totalTranscripts(page)).toBeVisible({ timeout: 30_000 });
         const shown = await canvasShot(page);
         await page.getByRole('button', { name: 'Hide layer' }).click();
         await expectCanvasChange(page, shown, 'hiding transcripts');
         const hidden = await canvasShot(page);
-        await page.getByRole('button', { name: 'Show layer' }).click();
+        await page.getByRole('button', { name: 'Show layer' }).last().click();
         await expectCanvasChange(page, hidden, 'showing transcripts');
       });
     });

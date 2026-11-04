@@ -27,6 +27,7 @@ import { revealProps } from './revealLayers';
 import { FADE_IN } from './fadeInPoints';
 import { TranscriptsLayerMenu, TranscriptsLayerSettings } from '../ui/TranscriptsLayerMenu';
 import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
+import { type GeneGroup, parseGeneGroups } from '../utils/geneGroups';
 
 // Hilbert-path point radius in world units (image pixels), so points grow as the
 // view zooms in, clamped to [floor, MAX] screen pixels; all of it scales with the
@@ -226,6 +227,23 @@ export const useTranscriptsLayer = (
     rootUrl,
     dataSource.elements,
   );
+
+  // The manifest's optional "geneGroups" (see utils/geneGroups.ts), shown as toggleable groups.
+  const [geneGroups, setGeneGroups] = useState<GeneGroup[]>([]);
+  useEffect(() => {
+    setGeneGroups([]);
+    if (!selectedDatasetUUID) return;
+    let cancelled = false;
+    fetch(`${rootUrl}/tissue-set-manifest.json`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled) setGeneGroups(parseGeneGroups(data?.[selectedDatasetUUID]?.geneGroups));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDatasetUUID, rootUrl]);
 
   // --- CHANGED: Apply the per-dataset state hook ---
   const [selection, setSelection] = usePerDatasetState<TranscriptsDropdownSelectionType>(
@@ -1084,6 +1102,7 @@ export const useTranscriptsLayer = (
       isCountsMode={isCountsMode}
       isScoresMode={isScoresMode}
       transcriptNames={transcriptNames}
+      geneGroups={geneGroups}
       namesLoading={namesLoading}
       selection={selection}
       setSelection={setSelection}

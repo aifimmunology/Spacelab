@@ -35,6 +35,8 @@ import ContinuousColorBar from '../components/ContinuousColorBar';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 import { enter, slideInLeft, stagger } from './motion';
 import { TOUCH } from './touch';
+import { GeneGroups } from './GeneGroups';
+import { type GeneGroup, resolveGeneGroups } from '../utils/geneGroups';
 
 // Type to narrow past the first GENE_OPTION_LIMIT matches.
 const GENE_OPTION_LIMIT = 200;
@@ -380,6 +382,7 @@ interface TranscriptsLayerMenuProps {
   isCountsMode: boolean;
   isScoresMode: boolean;
   transcriptNames: string[];
+  geneGroups: GeneGroup[];
   namesLoading: boolean;
   selection: TranscriptsDropdownSelectionType;
   setSelection: SetState<TranscriptsDropdownSelectionType>;
@@ -431,6 +434,7 @@ export function TranscriptsLayerMenu({
   isCountsMode,
   isScoresMode,
   transcriptNames,
+  geneGroups,
   namesLoading,
   selection,
   setSelection,
@@ -485,6 +489,34 @@ export function TranscriptsLayerMenu({
     return geneOptions.filter((g) => !added.has(g.value));
   }, [geneOptions, selection]);
   const [geneInput, setGeneInput] = React.useState('');
+  const resolvedGroups = React.useMemo(
+    () => resolveGeneGroups(geneGroups, transcriptNames),
+    [geneGroups, transcriptNames],
+  );
+  // The selected genes listed group by group (a gene in several groups sits under the first),
+  // each run of genes headed by its group; genes in no group come last.
+  const groupedSelection = React.useMemo(() => {
+    if (resolvedGroups.length === 0) return null;
+    const groupOf = new Map<number, number>();
+    resolvedGroups.forEach((g, gi) => {
+      for (const gene of g.genes) if (!groupOf.has(gene.value)) groupOf.set(gene.value, gi);
+    });
+    const ungrouped = resolvedGroups.length;
+    const order = (g: { value: number }) => groupOf.get(g.value) ?? ungrouped;
+    const sorted = selection
+      .map((g, i) => ({ g, i }))
+      .sort((a, b) => order(a.g) - order(b.g) || a.i - b.i);
+    return {
+      selection: sorted.map((x) => x.g),
+      headers: new Map(
+        sorted.flatMap(({ g }, k) =>
+          k === 0 || order(sorted[k - 1].g) !== order(g)
+            ? [[g.value, resolvedGroups[order(g)]?.name ?? 'Other genes'] as const]
+            : [],
+        ),
+      ),
+    };
+  }, [resolvedGroups, selection]);
   // Transcripts per selected gene (once loaded), and their sum, for the total and the bars.
   const { geneCounts, totalTranscripts } = React.useMemo(() => {
     const counts: Record<string, number> = {};
@@ -594,6 +626,10 @@ export function TranscriptsLayerMenu({
           </Alert>
         )}
       </Box>
+
+      {resolvedGroups.length > 0 && (
+        <GeneGroups groups={resolvedGroups} selection={selection} setSelection={setSelection} />
+      )}
 
       {!hasSelection ? (
         <Box
@@ -768,9 +804,17 @@ export function TranscriptsLayerMenu({
             </Box>
           )}
 
-          <Box sx={{ mb: 2 }}>
-            {selection.map((selected, i) => {
+          <Box
+            sx={{
+              mb: 2,
+              maxHeight: 'min(420px, 45vh)',
+              overflowY: 'auto',
+              scrollbarWidth: 'thin',
+            }}
+          >
+            {(groupedSelection?.selection ?? selection).map((selected, i) => {
               const name = selected.label;
+              const groupHeader = groupedSelection?.headers.get(selected.value);
               const info = transcriptsData?.[name];
 
               // Check pairedData loading state
@@ -812,7 +856,7 @@ export function TranscriptsLayerMenu({
                   ? `${name} (${info.nDownsampledTranscripts.toLocaleString()} / ${info.nTotalTranscripts.toLocaleString()})`
                   : `${name} (${info.nTotalTranscripts.toLocaleString()})`;
 
-              return (
+              const row = (
                 <Box
                   key={name}
                   onClick={() => !isPairDisabled && handleTranscriptClick(name)}
@@ -1013,6 +1057,27 @@ export function TranscriptsLayerMenu({
                     </IconButton>
                   </Tooltip>
                 </Box>
+              );
+
+              return groupHeader ? (
+                <React.Fragment key={name}>
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      display: 'block',
+                      mt: i === 0 ? 0 : 1.25,
+                      mb: 0.25,
+                      px: 0.5,
+                      color: 'text.secondary',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {groupHeader}
+                  </Typography>
+                  {row}
+                </React.Fragment>
+              ) : (
+                row
               );
             })}
           </Box>

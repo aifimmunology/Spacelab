@@ -81,6 +81,8 @@ export interface TissueEntry {
   }[];
   dataSourceType?: DataSourceType;
   spatialDataElements?: SpatialDataElementNames;
+  // Named gene lists shown as toggleable groups in the Transcripts menu; see utils/geneGroups.ts.
+  geneGroups?: Record<string, string[]>;
   // Cell-type hierarchy for the legend grouping; see utils/cellTypeHierarchy.ts.
   cellTypeHierarchy?: {
     levels: string[];

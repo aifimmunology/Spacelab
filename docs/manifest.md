@@ -58,6 +58,21 @@ rendered in the app:
   Cells layer legend then groups the cell types of a finer level under their parent.
   Omit the field for no grouping. See [Cell type hierarchy](#cell-type-hierarchy).
 
+`geneGroups`
+: Named lists of genes, as `{ "group name": ["GENE1", "GENE2"] }`. Each group appears in the
+  Transcripts menu in the order listed here, with a switch that turns all of its genes on or
+  off at once (expand a group to toggle its genes one by one). Selected genes are listed under
+  their group. Groups start off. Gene names are matched to the panel without regard to case;
+  names the panel does not have are skipped and counted in the expanded group. Non-string
+  entries and empty groups are ignored. Omit the field for no groups.
+
+  ```json
+  "geneGroups": {
+    "T cell": ["CD3E", "CD4", "CD8A"],
+    "Myeloid": ["CD14", "CD68"]
+  }
+  ```
+
 `segmentations`
 : Additional cell outlines, as a list of `{ "label", "path" }` entries. They are
   offered in a **Segmentation** dropdown at the top of the Cells layer menu, above

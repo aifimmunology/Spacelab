@@ -97,91 +97,133 @@ const PairedColorBar: React.FC<PairedColorBarProps> = ({ pairedTranscripts = [] 
     rgb(0, 0, 0)
   `;
 
-  // The paired explanation is rendered higher up (above "Total transcripts") in
-  // TranscriptsLayer, so only the legend is shown here.
+  const SIZE = 80;
+  const tick = { fontSize: '9px', lineHeight: 1, color: 'text.secondary' } as const;
+  const axisName = { fontSize: '10px', lineHeight: 1.2, fontWeight: 600 } as const;
 
+  // The x gene runs low to high left to right, the y gene low to high top to bottom.
   return (
     <Box>
-      <Box
-        sx={{ display: 'flex', alignItems: 'flex-start', mt: 2, gap: 1, flexDirection: 'column' }}
-      >
-        <Typography variant="body2" sx={{ whiteSpace: 'nowrap', mb: 1 }}>
-          Transcript density
-        </Typography>
-
-        {/* --- 2D PAIRED BLENDED LEGEND --- */}
-        <Box sx={{ display: 'flex', mt: 1, ml: 1 }}>
-          {/* Y-axis container (Feature 2) */}
+      <Typography variant="caption" sx={{ display: 'block', fontWeight: 600, mb: 0.75 }}>
+        Transcript density
+      </Typography>
+      <Box sx={{ display: 'flex', gap: 0.5 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            height: SIZE,
+            mt: '14px', // clears the x-axis row above the square
+          }}
+        >
+          <Typography variant="caption" sx={tick}>
+            Low
+          </Typography>
+          <Typography
+            variant="caption"
+            noWrap
+            sx={{
+              ...axisName,
+              writingMode: 'vertical-rl',
+              transform: 'rotate(180deg)',
+              maxHeight: SIZE - 36,
+            }}
+          >
+            {name2}
+          </Typography>
+          <Typography variant="caption" sx={tick}>
+            High
+          </Typography>
+        </Box>
+        <Box sx={{ width: SIZE }}>
           <Box
             sx={{
               display: 'flex',
-              flexDirection: 'column',
               justifyContent: 'space-between',
-              mr: 1,
-              height: 120,
-              mt: 'auto',
+              alignItems: 'baseline',
+              gap: 0.5,
+              height: 14,
             }}
           >
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              sx={{ lineHeight: 1, fontSize: '10px' }}
-            >
+            <Typography variant="caption" sx={tick}>
               Low
             </Typography>
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              sx={{
-                writingMode: 'vertical-rl',
-                textAlign: 'center',
-                flexGrow: 1,
-                transform: 'rotate(180deg)',
-              }}
-            >
-              {name2} {/* <-- Dynamic Y-axis name */}
+            <Typography variant="caption" noWrap sx={{ ...axisName, minWidth: 0 }}>
+              {name1}
             </Typography>
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              sx={{ lineHeight: 1, fontSize: '10px' }}
-            >
+            <Typography variant="caption" sx={tick}>
               High
             </Typography>
           </Box>
-
-          {/* Grid and X-axis container (Feature 1) */}
-          <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-            {/* horizontal text (Now placed ABOVE the grid) */}
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5, width: 120 }}>
-              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>
-                Low
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {name1}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '10px' }}>
-                High
-              </Typography>
-            </Box>
-
-            {/* The Blended Grid */}
-            <Box
-              sx={{
-                width: 120,
-                height: 120,
-                borderRadius: 1,
-                background: blendedGradient,
-                backgroundBlendMode: 'screen',
-                boxShadow: 1,
-              }}
-            />
-          </Box>
+          <Box
+            sx={{
+              width: SIZE,
+              height: SIZE,
+              borderRadius: 1,
+              background: blendedGradient,
+              backgroundBlendMode: 'screen',
+              boxShadow: 1,
+            }}
+          />
         </Box>
       </Box>
     </Box>
   );
 };
+
+interface TranscriptsLegendProps {
+  viewType: string;
+  pairedTranscripts: string[];
+  focusedTranscript: string | null;
+  expressionLoading: boolean;
+  expressionRange: [number, number] | null;
+  scoreCalculating: boolean;
+  scoreRange: [number, number] | null;
+}
+
+// The color legend of the paired, Expression and Gene scores views. It floats over the
+// tissue (below the minimap) rather than sitting in the menu; null when there is none.
+export function TranscriptsLegend({
+  viewType,
+  pairedTranscripts,
+  focusedTranscript,
+  expressionLoading,
+  expressionRange,
+  scoreCalculating,
+  scoreRange,
+}: TranscriptsLegendProps) {
+  if (viewType === 'paired') {
+    return pairedTranscripts.length === 2 ? (
+      <PairedColorBar pairedTranscripts={pairedTranscripts} />
+    ) : null;
+  }
+  if (viewType === 'counts') {
+    if (!focusedTranscript) return null;
+    return expressionLoading ? (
+      <CustomLoadingCircle size={20} text="Loading expression..." />
+    ) : expressionRange ? (
+      <Box sx={{ width: 200 }}>
+        <Typography variant="body2" noWrap>
+          {focusedTranscript} expression
+        </Typography>
+        <ContinuousColorBar range={expressionRange} />
+      </Box>
+    ) : null;
+  }
+  if (viewType === 'scores') {
+    return scoreCalculating ? (
+      <CustomLoadingCircle size={20} text="Computing scores..." />
+    ) : scoreRange ? (
+      <Box sx={{ width: 200 }}>
+        <Typography variant="body2">Gene score</Typography>
+        <ContinuousColorBar range={scoreRange} />
+      </Box>
+    ) : null;
+  }
+  return null;
+}
 
 // Point and paired-view settings
 function ViewTranscriptsAsToggle({
@@ -413,7 +455,6 @@ interface TranscriptsLayerMenuProps {
   expressionLoading: boolean;
   expressionRange: [number, number] | null;
   scoreCalculating: boolean;
-  scoreRange: [number, number] | null;
   scoreMissing: string[];
   setScoreMissing: React.Dispatch<React.SetStateAction<string[]>>;
   handleCalculateScore: () => void;
@@ -465,7 +506,6 @@ export function TranscriptsLayerMenu({
   expressionLoading,
   expressionRange,
   scoreCalculating,
-  scoreRange,
   scoreMissing,
   setScoreMissing,
   handleCalculateScore,
@@ -1111,21 +1151,12 @@ export function TranscriptsLayerMenu({
             })}
           </Box>
 
-          {/* Legend + alert (settings live in the separate settings panel) */}
+          {/* The color legends float over the tissue (see TranscriptsLegend); only prompts and alerts stay here. */}
           {isCountsMode ? (
             <Box sx={{ mt: 2 }}>
-              <Typography variant="body2" sx={{ mb: 1 }}>
-                {focusedTranscript
-                  ? `${focusedTranscript} expression`
-                  : 'Select a gene to color cells by expression'}
-              </Typography>
-              {expressionLoading ? (
-                <CustomLoadingCircle size={20} text="Loading expression..." />
-              ) : expressionRange ? (
-                <Box sx={{ maxWidth: 260 }}>
-                  <ContinuousColorBar range={expressionRange} />
-                </Box>
-              ) : focusedTranscript && !dismissedAlerts.countsNoExpr ? (
+              {!focusedTranscript ? (
+                <Typography variant="body2">Select a gene to color cells by expression</Typography>
+              ) : !expressionLoading && !expressionRange && !dismissedAlerts.countsNoExpr ? (
                 <Alert severity="info" onClose={() => dismissAlert('countsNoExpr')}>
                   No per-cell gene expression found for this data set.
                 </Alert>
@@ -1202,18 +1233,6 @@ export function TranscriptsLayerMenu({
                       </Button>
                     </Box>
                   )}
-                  {scoreCalculating ? (
-                    <Box sx={{ mt: 1 }}>
-                      <CustomLoadingCircle size={20} text="Computing scores..." />
-                    </Box>
-                  ) : scoreRange ? (
-                    <Box sx={{ mt: 1, maxWidth: 260 }}>
-                      <Typography variant="body2" sx={{ mb: 1 }}>
-                        Gene score
-                      </Typography>
-                      <ContinuousColorBar range={scoreRange} />
-                    </Box>
-                  ) : null}
                   {scoreMissing.length > 0 && (
                     <Alert severity="warning" sx={{ mt: 1 }} onClose={() => setScoreMissing([])}>
                       Not in the per-cell expression matrix (excluded from the score):{' '}
@@ -1223,9 +1242,7 @@ export function TranscriptsLayerMenu({
                 </>
               )}
             </Box>
-          ) : (
-            menuAlignment !== 'points' && <PairedColorBar pairedTranscripts={pairedTranscripts} />
-          )}
+          ) : null}
         </>
       )}
     </Box>

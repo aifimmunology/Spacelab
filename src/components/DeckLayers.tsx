@@ -1,6 +1,8 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
+import { Box } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import { OrthographicView, type Deck } from '@deck.gl/core';
 import DeckGL from '@deck.gl/react';
 import { DetailView, OverviewView } from '@hms-dbmi/viv';
@@ -30,6 +32,8 @@ interface DeckLayersProps {
   // When false, the minimap (overview view + its border box) is hidden — used by
   // the "hide UI" clean view. The scale bar always stays.
   showMinimap?: boolean;
+  // Floats over the tissue, just below the minimap (the transcripts color legends).
+  legend?: React.ReactNode;
   // Side of the tissue view that hosts the UMAP canvas; null hides it.
   umapSide?: UmapSide | null;
   umap?: {
@@ -67,6 +71,7 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
   onInteractionEnd,
   overlayLayers,
   showMinimap = true,
+  legend = null,
   umapSide = null,
   umap = EMPTY_UMAP,
   umapPointSize,
@@ -195,6 +200,32 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
               zIndex: 1,
             }}
           />
+        )}
+
+        {legend && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 10 + (showMinimap && image.minimapBox ? image.minimapBox.height + 10 : 0),
+              right: 10,
+              maxWidth: 'calc(100% - 20px)',
+              pointerEvents: 'none',
+            }}
+          >
+            <Box
+              sx={{
+                p: 1.25,
+                borderRadius: 2,
+                border: 1,
+                borderColor: 'divider',
+                boxShadow: 3,
+                bgcolor: (theme) => alpha(theme.palette.background.paper, 0.88),
+                backdropFilter: 'blur(6px)',
+              }}
+            >
+              {legend}
+            </Box>
+          </div>
         )}
 
         <SizeLegend viewState={image.viewState} omeTiffConfig={image.omeTiffConfig} />

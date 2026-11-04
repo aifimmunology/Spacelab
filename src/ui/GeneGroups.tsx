@@ -121,16 +121,15 @@ export function GeneGroups({ groups, selection, setSelection }: GeneGroupsProps)
                       textAlign: 'left',
                     }}
                   >
-                    <Box
-                      sx={{
-                        width: 6,
-                        height: 6,
+                    <IconifyIcon
+                      icon="material-symbols-light:chevron-right"
+                      width={20}
+                      height={20}
+                      style={{
                         flexShrink: 0,
-                        borderRadius: '50%',
-                        backgroundColor: nOn > 0 ? 'primary.main' : 'transparent',
-                        border: 1,
-                        borderColor: nOn > 0 ? 'primary.main' : 'text.disabled',
-                        transition: 'background-color 200ms, border-color 200ms',
+                        marginLeft: -4,
+                        transform: isOpen ? 'rotate(90deg)' : 'none',
+                        transition: 'transform 180ms',
                       }}
                     />
                     <Typography noWrap sx={{ fontSize: '0.8125rem', minWidth: 0 }}>
@@ -140,7 +139,7 @@ export function GeneGroups({ groups, selection, setSelection }: GeneGroupsProps)
                       variant="caption"
                       sx={{
                         flexShrink: 0,
-                        color: 'text.secondary',
+                        color: nOn > 0 ? 'primary.main' : 'text.secondary',
                         fontVariantNumeric: 'tabular-nums',
                       }}
                     >

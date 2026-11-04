@@ -568,6 +568,7 @@ const App: React.FC = () => {
     layers: transcriptLayers,
     renderControls: renderTranscriptControls,
     renderSettings: renderTranscriptSettings,
+    renderLegend: renderTranscriptLegend,
     selection: transcriptSelection,
     transcriptsData,
     viewType: transcriptsViewType,
@@ -1186,6 +1187,7 @@ const App: React.FC = () => {
               onInteractionEnd={flushTranscripts}
               overlayLayers={lasso.layers}
               showMinimap={!uiHidden}
+              legend={dataVisibility.transcripts ? renderTranscriptLegend() : null}
               umapSide={umapSide}
               umap={umapPaneWithLasso}
               umapPointSize={umapPointSize}

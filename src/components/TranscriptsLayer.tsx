@@ -25,7 +25,11 @@ import {
 import { affineModelMatrix, useHlodTranscripts } from './hlodTranscripts';
 import { revealProps } from './revealLayers';
 import { FADE_IN } from './fadeInPoints';
-import { TranscriptsLayerMenu, TranscriptsLayerSettings } from '../ui/TranscriptsLayerMenu';
+import {
+  TranscriptsLayerMenu,
+  TranscriptsLayerSettings,
+  TranscriptsLegend,
+} from '../ui/TranscriptsLayerMenu';
 import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
 import { type GeneGroup, parseGeneGroups, resolveGeneGroups } from '../utils/geneGroups';
 
@@ -1172,7 +1176,6 @@ export const useTranscriptsLayer = (
       expressionLoading={expressionLoading}
       expressionRange={expressionRange}
       scoreCalculating={scoreCalculating}
-      scoreRange={scoreRange}
       scoreMissing={scoreMissing}
       setScoreMissing={setScoreMissing}
       handleCalculateScore={handleCalculateScore}
@@ -1215,10 +1218,28 @@ export const useTranscriptsLayer = (
     />
   );
 
+  const hasLegend =
+    (viewType === 'paired' && pairedTranscripts.length === 2) ||
+    (viewType === 'counts' && !!focusedTranscript && (expressionLoading || !!expressionRange)) ||
+    (viewType === 'scores' && (scoreCalculating || !!scoreRange));
+  const renderLegend = () =>
+    hasLegend ? (
+      <TranscriptsLegend
+        viewType={viewType}
+        pairedTranscripts={pairedTranscripts}
+        focusedTranscript={focusedTranscript}
+        expressionLoading={expressionLoading}
+        expressionRange={expressionRange}
+        scoreCalculating={scoreCalculating}
+        scoreRange={scoreRange}
+      />
+    ) : null;
+
   return {
     layers,
     renderControls,
     renderSettings,
+    renderLegend,
     isAvailable,
     selection,
     // Loaded points per selected gene (world-space, quality-filtered, possibly

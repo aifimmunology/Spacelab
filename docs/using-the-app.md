@@ -38,6 +38,26 @@ So editing a tissue's `description`, `sampleInfo` or `filterableMetadata` (see
 {doc}`manifest`) is what makes it findable — the other manifest fields are
 deliberately excluded to keep results clean.
 
+## The Transcripts layer
+
+Add genes with the **Genes** search box, or paste a list (commas, spaces, new lines or a quoted
+Python list) to add every gene the panel has; names it lacks are listed in a notice. Each selected
+gene is listed with its color, which you can change.
+
+**View as** switches how the selected genes are drawn: **Points** (the transcripts themselves),
+**Paired** (two genes blended on one grid), **Expression** (cells colored by one gene's per-cell
+expression) or **Scores** (cells colored by a weighted score across the genes). The color
+legends for Paired, Expression and Scores float over the tissue, just below the minimap.
+
+### Gene groups
+
+If the tissue's manifest has [`geneGroups`](manifest.md), a **Gene groups** section appears under the
+search box. Each group has a checkbox that turns all of its genes on or off in one click (a dash
+means only some are on). Click a group's name to expand it and toggle its genes one by one, and click
+**Gene groups** to fold the whole section away. The selected genes are listed under their group, with
+any genes in no group last. Groups marked `"active": true` in the manifest are already on when the
+tissue opens, unless you open a shared link, which restores its own genes.
+
 ## Selecting cells with the lasso
 
 The lasso icon at the bottom of the sidebar rail (below the divider that separates

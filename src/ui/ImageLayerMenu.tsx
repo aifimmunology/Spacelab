@@ -228,6 +228,8 @@ function TabOutline() {
 
 interface ImageLayerMenuProps {
   channels: Channel[];
+  // Manifest `channelGroups`: named sets of channel labels offered as one picker option.
+  channelGroups?: Record<string, string[]>;
   // Pyramid levels of the loaded image (finest first), for the intensity histograms.
   imageLevels: any[] | null;
   activeChannels: number[];
@@ -253,6 +255,7 @@ interface ImageLayerMenuProps {
 // remove) + an "add marker" picker over the channels available in the data ----
 export default function ImageLayerMenu({
   channels,
+  channelGroups,
   imageLevels,
   activeChannels,
   channelVisibility,
@@ -276,11 +279,11 @@ export default function ImageLayerMenu({
   const activeList = activeChannels
     .map((n) => byNumber.get(n))
     .filter((ch): ch is Channel => ch !== undefined);
-  // Pickable options: one per channel, except that an RGB triple ("H&E R/G/B")
-  // collapses into a single option that adds all of its bands at once. An option
+  // Pickable options: one per channel, except that a manifest channel group or an RGB
+  // triple ("H&E R/G/B") collapses into a single option that adds all of its bands at once. An option
   // drops off the list once every channel it carries is already displayed.
   const activeSet = new Set(activeChannels);
-  const available = buildChannelOptions(channels)
+  const available = buildChannelOptions(channels, channelGroups)
     .map((option) => ({ ...option, missing: option.channels.filter((n) => !activeSet.has(n)) }))
     .filter((option) => option.missing.length > 0)
     .sort((a, b) => a.label.localeCompare(b.label));

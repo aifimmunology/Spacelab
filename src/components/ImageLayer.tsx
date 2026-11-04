@@ -72,6 +72,7 @@ export const useImageLayer = (
   manifestChannels: any[] | undefined,
   rootUrl: string,
   dataSource: DataSource,
+  channelGroups?: Record<string, string[]>,
 ) => {
   // The loader is kept with the uuid it was loaded for, so for the render(s)
   // between a tissue switch and the new image resolving, the previous tissue's
@@ -601,6 +602,11 @@ export const useImageLayer = (
           defaults,
           channelColorOverrides,
           CHANNEL_DEFAULT_COLORS,
+          new Set(
+            (omeTiffConfig?.channels ?? [])
+              .filter((ch: Channel) => ch.colorFromManifest)
+              .map((ch: Channel) => ch.channel_number),
+          ),
         );
         if (Object.keys(assigned).length > 0) {
           setChannelColorOverrides((prev) => ({ ...prev, ...assigned }));
@@ -695,6 +701,7 @@ export const useImageLayer = (
   const renderControls = () => (
     <ImageLayerMenu
       channels={omeTiffConfig?.channels ?? []}
+      channelGroups={channelGroups}
       imageLevels={loader?.data ?? null}
       activeChannels={activeChannels}
       channelVisibility={channelVisibility}

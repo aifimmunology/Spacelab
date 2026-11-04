@@ -738,6 +738,7 @@ export const useOMEZarrConfig = (loader: any, manifestChannels?: any[]) => {
           channel_number: idx,
           channel_name: ch.label || `Channel ${idx}`,
           color,
+          colorFromManifest: !!parseHexColor(mch?.color),
           active: mch?.active ?? ch.active ?? true,
           contrast: {
             min: win?.min ?? 0,

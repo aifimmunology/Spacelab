@@ -48,6 +48,24 @@ rendered in the app:
   reads `start`/`end` as the default slider position and `min`/`max` as the hard
   slider bounds. 
 
+`channelGroups`
+: Named sets of image channels that the **Add marker** dropdown offers as one entry, such as
+  a brightfield set or an H&E image. Each value lists channel labels exactly as they appear
+  in the image; choosing the entry adds all of them at once, and it shows how many channels
+  it carries ("Brightfield 3 channels"). The grouped channels are no longer offered one by
+  one. Labels that don't match a channel are skipped, a channel belongs to the first group
+  that names it, and a group with fewer than two channels is ignored. An entry only fits
+  while there is room for all of its channels under the six-marker limit. Channels you don't
+  group keep the built-in behaviour: a complete `<name>_R`, `<name>_G`, `<name>_B` set is
+  still offered as one `<name>` entry. Omit the field for no extra groups.
+
+  ```json
+  "channelGroups": {
+    "Brightfield": ["T1_BFMono", "T2_BFMono", "T3_BFMono"],
+    "H&E": ["HE_R", "HE_G", "HE_B"]
+  }
+  ```
+
 `obsColumnsToKeep`
 : Restricts the annotation dropdown to the listed obs columns. Omit the field
   entirely to show every available column.

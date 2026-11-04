@@ -538,6 +538,7 @@ const App: React.FC = () => {
     tissueManifestEntry?.channels,
     rootUrl,
     layerDataSource,
+    tissueManifestEntry?.channelGroups,
   );
 
   // Message for the alert below, named after the tissue that failed. Captured

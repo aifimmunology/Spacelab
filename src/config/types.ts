@@ -83,6 +83,9 @@ export interface TissueEntry {
   spatialDataElements?: SpatialDataElementNames;
   // Named gene lists shown as toggleable groups in the Transcripts menu; see utils/geneGroups.ts.
   geneGroups?: Record<string, string[]>;
+  // Named sets of image channel labels the Add marker picker offers as one option (a brightfield
+  // or H&E set, say); see utils/channelGroups.ts.
+  channelGroups?: Record<string, string[]>;
   // Cell-type hierarchy for the legend grouping; see utils/cellTypeHierarchy.ts.
   cellTypeHierarchy?: {
     levels: string[];
@@ -129,6 +132,7 @@ export interface Channel {
   channel_name: string;
   color: number[];
   contrast: Contrast;
+  colorFromManifest?: boolean; // the manifest set `color`, so it is never reassigned on add
   active?: boolean; // omero "active" flag — seeds the default displayed marker set
 }
 

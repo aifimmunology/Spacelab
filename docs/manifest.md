@@ -44,25 +44,23 @@ rendered in the app:
 
 
 `channels`
-: Overrides the contrast values baked into the OME-Zarr at prep time. The app
-  reads `start`/`end` as the default slider position and `min`/`max` as the hard
-  slider bounds. 
+: Per-channel display settings, matched to the image's channels by exact `label`. Each entry
+  takes `color` (hex, such as `"FFFFFF"`), `active` and `window`. The app reads `window.start`
+  and `window.end` as the default slider position and `window.min` and `window.max` as the hard
+  slider bounds; these override the contrast values baked into the OME-Zarr at prep time. A
+  channel with `"active": false` is not displayed when the tissue opens, but can still be added
+  from the **Add marker** dropdown. A `color` you set is kept when the channel is added; channels
+  without one are given the next unused palette color. If two entries share a label, only the
+  first is used.
 
 `channelGroups`
-: Named sets of image channels that the **Add marker** dropdown offers as one entry, such as
-  a brightfield set or an H&E image. Each value lists channel labels exactly as they appear
-  in the image; choosing the entry adds all of them at once, and it shows how many channels
-  it carries ("Brightfield 3 channels"). The grouped channels are no longer offered one by
-  one. Labels that don't match a channel are skipped, a channel belongs to the first group
-  that names it, and a group with fewer than two channels is ignored. An entry only fits
-  while there is room for all of its channels under the six-marker limit. Channels you don't
-  group keep the built-in behaviour: a complete `<name>_R`, `<name>_G`, `<name>_B` set is
-  still offered as one `<name>` entry. Omit the field for no extra groups.
+: Named sets of image channels that the **Add marker** dropdown offers as one entry, such as a
+  brightfield set. Choosing the entry adds all of its channels at once. Omit the field for no
+  extra groups. See [Channel groups](#channel-groups).
 
   ```json
   "channelGroups": {
-    "Brightfield": ["T1_BFMono", "T2_BFMono", "T3_BFMono"],
-    "H&E": ["HE_R", "HE_G", "HE_B"]
+    "Brightfield": ["T1_BFMono", "T2_BFMono", "T3_BFMono"]
   }
   ```
 
@@ -191,6 +189,53 @@ Example manifest file using all of the above fields:
 ```
 
 
+
+## Channel groups
+
+Some imaging only makes sense with several channels shown together: the rounds of a
+brightfield acquisition, or the red, green and blue bands of an H&E image. `channelGroups`
+lets the manifest say which channels belong together, so the **Add marker** dropdown shows
+them as a single entry instead of one entry per channel.
+
+Each key is the name shown in the dropdown, and each value is a list of channel labels:
+
+```json
+"channels": [
+  { "label": "DAPI (Nuclear)", "color": "0000FF", "active": false },
+  { "label": "T1_BFMono", "color": "FFFFFF", "active": true,
+    "window": { "min": 0, "max": 60000, "start": 25000, "end": 31000 } },
+  { "label": "T2_BFMono", "color": "FFFFFF", "active": true,
+    "window": { "min": 0, "max": 60000, "start": 25000, "end": 31000 } }
+],
+"channelGroups": {
+  "Brightfield": ["T1_BFMono", "T2_BFMono"]
+}
+```
+
+In the dropdown, the group is listed as **Brightfield**, with "2 channels" beside it. Choosing it
+adds both channels, and each then appears in the marker list with its own visibility, color and
+contrast controls.
+
+How groups are resolved:
+
+- Labels are matched exactly against the image's channel labels. A label the image doesn't
+  have is skipped.
+- A channel belongs to at most one group: the first one, in the order listed, that names it.
+- A group left with fewer than two channels is ignored, and its channels stay individually
+  selectable.
+- Grouped channels are no longer offered one by one. Channels that are in no group appear as
+  usual.
+- The dropdown shows a group until all of its channels are displayed.
+- The viewer displays at most six markers. A group is disabled, with a "remove N markers" hint,
+  while there is not enough room for all of its channels.
+- Channels named `<name>_R`, `<name>_G` and `<name>_B` (as written for H&E images) are grouped
+  automatically as `<name>`. You only need `channelGroups` for these if you want a different
+  name or order, or for sets that don't follow that pattern.
+
+Groups only control how channels are added. To have a group already on screen when the tissue
+opens, give its channels `"active": true` in `channels`; its other channels can be set to
+`"active": false`. To keep the channels of a group visually consistent, give each a `color` and
+the same `window` in `channels`.
 
 ## Cell type hierarchy
 

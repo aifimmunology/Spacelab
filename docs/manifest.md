@@ -9,6 +9,26 @@ All of the fields below are optional, and anything missing or malformed falls ba
 to the default behavior. 
 
 
+## Deployment options
+
+One key at the root of the manifest is an option for the whole deployment, not a tissue:
+
+`allowCloudConnect`
+: Whether users can connect the app to their own cloud storage. It defaults to `true`. Set it to
+  `false` to hide the **Connect a data source** (database) icon from the header and the "Connect a
+  Data Source" section from the help drawer, so the app only shows the tissues in this manifest.
+  Only the manifest served by the deployment itself is read for this option; the manifest of a
+  connected cloud folder cannot change it. Anything other than `false` leaves the icon on.
+
+  ```json
+  {
+    "allowCloudConnect": false,
+    "my-tissue-uuid": { "majorLabel": "TIS-001" }
+  }
+  ```
+
+  Because it sits beside the tissue entries, tools that read the manifest skip this key rather than
+  treating it as a tissue.
 
 ## Fields
 

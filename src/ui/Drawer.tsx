@@ -27,9 +27,11 @@ function LayerSection({ icon, title, children }: LayerSectionProps) {
 function TissueViewerHelp({
   cellsAvailable,
   transcriptsAvailable,
+  canConnectDataSource,
 }: {
   cellsAvailable: boolean;
   transcriptsAvailable: boolean;
+  canConnectDataSource: boolean;
 }) {
   return (
     <>
@@ -77,14 +79,14 @@ function TissueViewerHelp({
           </LayerSection>
         )}
 
-        <ConnectDataSourceHelp />
+        {canConnectDataSource && <ConnectDataSourceHelp />}
       </Stack>
     </>
   );
 }
 
-// Shown regardless of which screen the user is on, since the header's cloud
-// icon (that opens this same flow) is visible everywhere too.
+// Shown on every screen, since the header's data source icon (which opens this same flow) is
+// too. Both are hidden when the manifest sets allowCloudConnect to false.
 function ConnectDataSourceHelp() {
   return (
     <LayerSection icon="material-symbols-light:database-outline" title="Connect a Data Source">
@@ -98,7 +100,7 @@ function ConnectDataSourceHelp() {
   );
 }
 
-function TissueGalleryHelp() {
+function TissueGalleryHelp({ canConnectDataSource }: { canConnectDataSource: boolean }) {
   return (
     <>
       <Typography variant="body2" color="text.secondary">
@@ -128,7 +130,7 @@ function TissueGalleryHelp() {
           left it, or the trash icon to delete it.
         </LayerSection>
 
-        <ConnectDataSourceHelp />
+        {canConnectDataSource && <ConnectDataSourceHelp />}
       </Stack>
     </>
   );
@@ -138,10 +140,12 @@ export default function InfoDrawer({
   isTissueSelected,
   cellsAvailable,
   transcriptsAvailable,
+  canConnectDataSource,
 }: {
   isTissueSelected: boolean;
   cellsAvailable: boolean;
   transcriptsAvailable: boolean;
+  canConnectDataSource: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
 
@@ -190,9 +194,10 @@ export default function InfoDrawer({
             <TissueViewerHelp
               cellsAvailable={cellsAvailable}
               transcriptsAvailable={transcriptsAvailable}
+              canConnectDataSource={canConnectDataSource}
             />
           ) : (
-            <TissueGalleryHelp />
+            <TissueGalleryHelp canConnectDataSource={canConnectDataSource} />
           )}
 
           {/* Support link */}

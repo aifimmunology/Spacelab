@@ -60,6 +60,7 @@ import {
 } from './utils/shareState';
 import { resolveShareBase } from './utils/shareBase';
 import { resolveBucketUrl } from './utils/bucketUrl';
+import { parseTissueManifest } from './utils/tissueManifest';
 import { removeDeckTooltip } from './utils/tooltips';
 import { EASE_OUT, EASE_SPRING, enter, popIn, riseIn, zoomIn } from './ui/motion';
 
@@ -280,6 +281,9 @@ const App: React.FC = () => {
   // they have to agree, so they read the same object rather than fetching their own
   // copies (two fetches can disagree across a mid-session redeploy or a single 5xx).
   const [tissueManifest, setTissueManifest] = useState<TissueSet | null>(null);
+  // The deployment's own manifest decides whether users may connect a cloud bucket. A connected
+  // bucket's manifest never changes it, so a bucket can't hide the way back to this deployment.
+  const [allowCloudConnect, setAllowCloudConnect] = useState(true);
   const [manifestStatus, setManifestStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   // Set only when a USER-provided bucket URL fails to resolve or load, so the
   // landing page's prompt can show it next to the field the user just submitted
@@ -377,7 +381,9 @@ const App: React.FC = () => {
       .then(({ data, notFound }) => {
         if (cancelled) return;
         if (data && typeof data === 'object' && !Array.isArray(data)) {
-          setTissueManifest(data as TissueSet);
+          const parsed = parseTissueManifest(data);
+          setTissueManifest(parsed.tissues);
+          if (rootUrl === ROOT_URL) setAllowCloudConnect(parsed.allowCloudConnect);
           setManifestStatus('ready');
           setBucketUrlError(null);
           setManifestFetchError(null);
@@ -948,7 +954,7 @@ const App: React.FC = () => {
             transcriptsAvailable={transcriptsAvailable}
             onHideUI={() => setUiHidden(true)}
             onResetViewport={image.resetViewport}
-            onConnectDataSource={handleConnectDataSource}
+            onConnectDataSource={allowCloudConnect ? handleConnectDataSource : undefined}
             onReturnToSelection={() => {
               setSelectedDatasetUUID(null);
               setActiveSection(null);

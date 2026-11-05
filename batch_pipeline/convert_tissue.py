@@ -198,7 +198,8 @@ def find_uuid(app_ready, tissue_id):
     """The uuid prep just assigned this tissue. Local runs get a fresh uuid4
     per run, so it can only be read back out of the manifest prep wrote."""
     manifest = load_json(os.path.join(app_ready, "tissue-set-manifest.json"), {})
-    hits = [u for u, e in manifest.items() if e.get("majorLabel") == tissue_id]
+    hits = [u for u, e in manifest.items()
+            if isinstance(e, dict) and e.get("majorLabel") == tissue_id]
     if not hits:
         raise RuntimeError(
             f"prep wrote no manifest entry for {tissue_id!r} in {app_ready}")
@@ -243,7 +244,7 @@ def fold_manifest(app_ready, saved_manifest, drop_label=None):
     merged.update(load_json(path, {}))
     if drop_label:
         for uuid in [u for u, e in merged.items()
-                     if e.get("majorLabel") == drop_label]:
+                     if isinstance(e, dict) and e.get("majorLabel") == drop_label]:
             merged.pop(uuid)
     save_json(path, merged)
     return merged

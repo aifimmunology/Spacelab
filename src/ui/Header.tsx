@@ -549,6 +549,7 @@ export default function HeaderBar({
             isTissueSelected={isTissueSelected}
             cellsAvailable={cellsAvailable}
             transcriptsAvailable={transcriptsAvailable}
+            canConnectDataSource={!!onConnectDataSource}
           />
         </Box>
       </Toolbar>

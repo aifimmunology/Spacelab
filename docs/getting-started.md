@@ -18,7 +18,9 @@ spacelab /path/to/data
 
 The app is served at <http://localhost:3000/> and opens in your browser. Run
 `spacelab` in a directory without a manifest to connect to data in cloud storage
-(Google Cloud Storage or Amazon S3) from the app instead.
+(Google Cloud Storage or Amazon S3) from the app instead. To stop users connecting their own
+cloud data to a deployment, set [`allowCloudConnect`](manifest.md#deployment-options) to `false` in its
+manifest.
 
 | Option | Default | |
 | --- | --- | --- |

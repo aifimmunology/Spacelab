@@ -2,6 +2,7 @@ import {
   Alert,
   Autocomplete,
   Box,
+  Link,
   Typography,
   Slider,
   Checkbox,
@@ -248,6 +249,7 @@ interface ImageLayerMenuProps {
   setMaxAlertDismissed: SetState<boolean>;
   addChannels: (channelNumbers: number[]) => void;
   removeChannel: (channelNumber: number) => void;
+  clearChannels: () => void;
   toggleIsolate: (channelNumber: number) => void;
 }
 
@@ -273,6 +275,7 @@ export default function ImageLayerMenu({
   setMaxAlertDismissed,
   addChannels,
   removeChannel,
+  clearChannels,
   toggleIsolate,
 }: ImageLayerMenuProps) {
   const byNumber = new Map<number, Channel>(channels.map((ch) => [ch.channel_number, ch]));
@@ -376,6 +379,18 @@ export default function ImageLayerMenu({
 
       {/* Displayed markers */}
       <Box>
+        {activeList.length > 0 && (
+          <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 0.5 }}>
+            <Link
+              component="button"
+              variant="caption"
+              onClick={clearChannels}
+              sx={{ [TOUCH]: { py: 1 } }}
+            >
+              Clear all
+            </Link>
+          </Box>
+        )}
         {activeList.map((channel: Channel, i: number) => {
           const isVisible = channelVisibility[channel.channel_number] ?? true;
           const contrastRange = channelContrast[channel.channel_number] ?? [

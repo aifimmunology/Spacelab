@@ -656,6 +656,12 @@ export const useImageLayer = (
     [setActiveChannels, isolatedChannel, setIsolatedChannel, setPreIsolationVisibility],
   );
 
+  const clearChannels = useCallback(() => {
+    setActiveChannels([]);
+    setIsolatedChannel(null);
+    setPreIsolationVisibility(null);
+  }, [setActiveChannels, setIsolatedChannel, setPreIsolationVisibility]);
+
   // Quick-isolate a marker: hide every other active channel, keep this one on.
   // Re-clicking the isolated marker restores the pre-isolation eye-toggle state
   // (channels that were already unchecked stay unchecked). Isolating a different
@@ -719,6 +725,7 @@ export const useImageLayer = (
       setMaxAlertDismissed={setMaxAlertDismissed}
       addChannels={addChannels}
       removeChannel={removeChannel}
+      clearChannels={clearChannels}
       toggleIsolate={toggleIsolate}
     />
   );

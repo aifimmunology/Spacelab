@@ -471,6 +471,7 @@ export interface TranscriptsShareValue {
   colors?: Record<string, [number, number, number]>; // per-gene color overrides (by name)
   weights?: Record<string, number>; // per-gene score weights (only when viewType === 'scores')
   zScore?: boolean; // standardize genes before averaging (only when viewType === 'scores')
+  proportional?: boolean; // streamed points share the budget by abundance, not evenly
 }
 
 export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | null {
@@ -511,6 +512,7 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
   if (pointOpacity !== undefined) out.pointOpacity = pointOpacity;
   const maxPoints = asFiniteNumber(value.maxPoints);
   if (maxPoints !== undefined) out.maxPoints = maxPoints;
+  if (typeof value.proportional === 'boolean') out.proportional = value.proportional;
   const qScore = asFiniteNumber(value.qScore);
   if (qScore !== undefined) out.qScore = qScore;
   const heatmapOpacity = asFiniteNumber(value.heatmapOpacity);

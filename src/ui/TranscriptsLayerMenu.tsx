@@ -60,6 +60,8 @@ interface ViewTranscriptsAsToggleProps {
   setTranscriptPointOpacity?: React.Dispatch<React.SetStateAction<number>>;
   maxPointsPerTranscript: number;
   setMaxPointsPerTranscript: React.Dispatch<React.SetStateAction<number>>;
+  proportionalDensity?: boolean;
+  setProportionalDensity?: React.Dispatch<React.SetStateAction<boolean>>;
   transcriptsMenuAlignment: string;
   handleTranscriptsMenuTypeChange: (
     event: React.MouseEvent<HTMLElement>,
@@ -230,15 +232,17 @@ export function TranscriptsLegend({
 // Point and paired-view settings
 function ViewTranscriptsAsToggle({
   heatmapOpacity = 0.8,
-  setHeatmapOpacity = () => {},
+  setHeatmapOpacity = () => { },
   heatmapGridSize = 30,
-  setHeatmapGridSize = () => {},
+  setHeatmapGridSize = () => { },
   transcriptPointSize = 2,
-  setTranscriptPointSize = () => {},
+  setTranscriptPointSize = () => { },
   transcriptPointOpacity = 0.75,
-  setTranscriptPointOpacity = () => {},
+  setTranscriptPointOpacity = () => { },
   maxPointsPerTranscript,
   setMaxPointsPerTranscript,
+  proportionalDensity = false,
+  setProportionalDensity = () => { },
   transcriptsMenuAlignment = 'points',
   transcriptQualityScoreThreshold,
   setTranscriptQualityScoreThreshold,
@@ -327,7 +331,7 @@ function ViewTranscriptsAsToggle({
               arrow
             >
               <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>
-                {viewportStreaming ? 'Max points on screen' : 'Max points per gene'}
+                {viewportStreaming ? 'Point budget' : 'Max points per gene'}
               </Typography>
             </Tooltip>
             <Slider
@@ -341,6 +345,35 @@ function ViewTranscriptsAsToggle({
               sx={{ flexGrow: 1 }}
             />
           </Box>
+          {viewportStreaming && (
+            <FormControlLabel
+              sx={{ mt: 1, mr: 0 }}
+              control={
+                <Checkbox
+                  size="small"
+                  checked={proportionalDensity}
+                  onChange={(e) => setProportionalDensity(e.target.checked)}
+                />
+              }
+              label={
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <Typography variant="body2">Scale density by abundance</Typography>
+                  <Tooltip
+                    arrow
+                    title="Only affects coarser views when total transcripts exceed Point budget. Off: each gene gets an equal share of the on-screen point budget, so rare genes remain visible in coarse views. Max zoom depth still shows all transcripts for the current view. On: each gene draws the same fraction of its transcripts, so a gene with 10X the transcripts looks 10X as dense, and rare genes can become sparse when zoomed out."
+                  >
+                    <Box sx={{ display: 'flex', color: 'text.secondary' }}>
+                      <IconifyIcon
+                        icon="material-symbols-light:info-outline"
+                        width={16}
+                        height={16}
+                      />
+                    </Box>
+                  </Tooltip>
+                </Box>
+              }
+            />
+          )}
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
             <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Point size</Typography>
             <Slider
@@ -1268,6 +1301,8 @@ interface TranscriptsLayerSettingsProps {
   setPointOpacity: SetState<number>;
   maxPoints: number;
   setMaxPoints: SetState<number>;
+  proportionalDensity: boolean;
+  setProportionalDensity: SetState<boolean>;
   menuAlignment: string;
   handleMenuChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
   qScoreThreshold: number;
@@ -1299,6 +1334,8 @@ export function TranscriptsLayerSettings({
   setPointOpacity,
   maxPoints,
   setMaxPoints,
+  proportionalDensity,
+  setProportionalDensity,
   menuAlignment,
   handleMenuChange,
   qScoreThreshold,
@@ -1337,6 +1374,8 @@ export function TranscriptsLayerSettings({
         setTranscriptPointOpacity={setPointOpacity}
         maxPointsPerTranscript={maxPoints}
         setMaxPointsPerTranscript={setMaxPoints}
+        proportionalDensity={proportionalDensity}
+        setProportionalDensity={setProportionalDensity}
         transcriptsMenuAlignment={menuAlignment}
         handleTranscriptsMenuTypeChange={handleMenuChange}
         transcriptQualityScoreThreshold={qScoreThreshold}

@@ -1,7 +1,8 @@
 // Transcripts from a Hilbert LOD points.zarr (src/hlod): the deck.gl-side
 // adapter. One GeneScheduler per selected gene streams that gene's levels for
 // the current view; this hook feeds them the view box (world -> the points'
-// own units), splits the on-screen point budget across genes, and hands
+// own units), splits the on-screen point budget across genes (evenly, or with
+// `proportional` in proportion to their transcripts in view, hlod/share.ts), and hands
 // TranscriptsLayer one stable Float32Array per gene and level. Deselected genes
 // are parked (fetching stopped, cache kept) in an LRU of PARKED_GENES so
 // switching back is free. Paired reads whole-gene data through
@@ -13,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TranscriptsData, TranscriptsDropdownSelectionType } from '../config/types';
 import { HlodStore } from '../hlod/store';
 import { GeneScheduler } from '../hlod/scheduler';
+import { type GenePlan, planShares } from '../hlod/share';
 import type { Box } from '../hlod/types';
 import type { HlodSource } from '../spatialdata/sidecars';
 import { invert } from '../spatialdata/transforms';
@@ -30,6 +32,7 @@ export interface HlodLevel {
   level: number;
   positions: Float32Array; // [x, y, ...] in the points' units; see modelMatrix
   visible: boolean;
+  keep: number; // share of the points to draw; see thinPoints.ts
   // Fade-in (see fadeInPoints.ts): when each point entered the buffer, when the
   // level last turned visible, and when the last of its points finishes fading.
   births: Float32Array | null;
@@ -79,6 +82,7 @@ export const useHlodTranscripts = (
   selection: TranscriptsDropdownSelectionType,
   maxPoints: number,
   viewDetail: any,
+  proportional = false,
 ) => {
   const [store, setStore] = useState<HlodStore | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -169,7 +173,35 @@ export const useHlodTranscripts = (
     [store],
   );
 
+  // Even split: each gene picks its own depth within an equal share and draws
+  // every row it loads.
   const perGenePmax = Math.max(1, Math.floor(maxPoints / Math.max(1, selection.length)));
+
+  // Proportional: one plan per view box for every active gene; each scheduler
+  // asks for its own entry when its debounced update runs, and they all share
+  // the box object.
+  const budget = useRef(maxPoints);
+  budget.current = maxPoints;
+  const proportionalRef = useRef(proportional);
+  proportionalRef.current = proportional;
+  const planCache = useRef<{ view: Box; key: string; plans: Map<number, GenePlan> } | null>(null);
+  const planFor = useCallback((view: Box, gene: number): GenePlan | undefined => {
+    if (!proportionalRef.current) return undefined;
+    const indexes = [...active.current.values()].map((s) => s.index);
+    const key = `${budget.current}:${indexes.map((i) => i.gene).join(',')}`;
+    const c = planCache.current;
+    if (c?.view === view && c.key === key) return c.plans.get(gene);
+    const s = storeRef.current;
+    if (!s) return undefined;
+    const plans = planShares(view, indexes, s.extent, budget.current);
+    planCache.current = { view, key, plans };
+    return plans.get(gene);
+  }, []);
+  // Adding or dropping a gene changes every gene's share.
+  const replan = useCallback(() => {
+    if (!lastBox.current) return;
+    for (const s of active.current.values()) s.update(lastBox.current);
+  }, []);
 
   const rebalance = useCallback(() => {
     const budget = Math.floor(CACHE_BYTES / Math.max(1, active.current.size + parked.current.size));
@@ -199,7 +231,6 @@ export const useHlodTranscripts = (
         parked.current.delete(gene);
         active.current.set(gene, resumed);
         resumed.setPmax(perGenePmax);
-        if (lastBox.current) resumed.update(lastBox.current);
         continue;
       }
       opening.current.add(gene);
@@ -208,10 +239,17 @@ export const useHlodTranscripts = (
         .then((index) => {
           // Deselected, or another tissue opened, while the index was in flight.
           if (storeRef.current !== store || !wanted.current.has(gene)) return;
-          const s = new GeneScheduler(store, index, store.extent, { Pmax: perGenePmax }, bump);
+          const plan = (view: Box) => planFor(view, index.gene);
+          const s = new GeneScheduler(
+            store,
+            index,
+            store.extent,
+            { Pmax: perGenePmax, plan },
+            bump,
+          );
           active.current.set(gene, s);
           rebalance();
-          if (lastBox.current) s.update(lastBox.current);
+          replan();
           s.start().catch((err) => console.warn(`hlod: level 0 of ${gene} failed`, err));
         })
         .catch((err) => console.warn(`hlod: index of ${gene} failed`, err))
@@ -220,12 +258,16 @@ export const useHlodTranscripts = (
         });
     }
     rebalance();
+    replan();
     bump();
-  }, [store, selection, geneId, perGenePmax, bump, rebalance]);
+  }, [store, selection, geneId, perGenePmax, bump, rebalance, replan, planFor]);
 
   useEffect(() => {
+    void proportional;
+    void maxPoints;
     for (const s of active.current.values()) s.setPmax(perGenePmax);
-  }, [perGenePmax]);
+    replan();
+  }, [perGenePmax, maxPoints, proportional, replan]);
 
   useEffect(() => {
     if (!store || !toPoints) return;
@@ -293,6 +335,7 @@ export const useHlodTranscripts = (
           level: d,
           positions,
           visible,
+          keep: s.keep,
           births: fade?.births ?? null,
           shownAt,
           fadeUntil: Math.max(fade?.until ?? 0, shownAt) + FADE_S,

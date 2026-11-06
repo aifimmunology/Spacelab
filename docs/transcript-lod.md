@@ -67,8 +67,16 @@ store.roi(1000, 1000, 1500, 1400)  # every gene, with a gene column
 
 ## In the app
 
-- The **Max points on screen** setting is the point budget for the view, shared by
-  the selected genes. The app draws the deepest levels whose in-view rows fit it.
+- The **Point budget** setting is the point budget for the view, shared by
+  the selected genes. By default each gene gets an equal share and the app draws the
+  deepest levels whose in-view rows fit it. Every gene's level 0 holds the same number
+  of points, so from far out a common gene looks about as dense as a rare one.
+- **Scale density by abundance** (off by default) shares the budget by each gene's
+  transcripts in view instead: every gene draws the same fraction of its transcripts,
+  so a gene with 10x the transcripts looks 10x as dense. A gene whose share is
+  smaller than its level 0 is thinned on the GPU. Rare genes can get sparse when
+  zoomed out, which is why it is off by default. See [Scale density by
+  abundance](using-the-app.md#scale-density-by-abundance) for screenshots.
 - The Q-score threshold isn't available for these stores. Points are drawn from the
   stored levels as they are.
 - Paired reads every point of both genes on a grid over the store's extent.

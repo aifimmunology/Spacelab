@@ -233,4 +233,23 @@ describe('GeneScheduler', () => {
       expect(times(s, d)).toEqual(new Set([14]));
     });
   });
+
+  it('with a shared plan, keeps the planned share of what has loaded', async () => {
+    const view = box(500, 500, 500);
+    let plan = { D: 1, target: 1_000, counts: [2_000, 6_000] };
+    const { s, changes } = setup({ plan: () => plan });
+    expect(s.keep).toBe(1); // nothing drawn yet
+    s.update(view);
+    await s.start();
+    // Level 1 still in flight: thin level 0 alone to the target.
+    expect(s.keep).toBeCloseTo(0.5);
+    await loadAll(s, view);
+    expect(s.currentDepth).toBe(1);
+    expect(s.keep).toBeCloseTo(1_000 / 8_000);
+    changes.length = 0;
+    plan = { ...plan, target: 4_000 };
+    await loadAll(s, box(500, 500, 499.9));
+    expect(s.keep).toBeCloseTo(0.5);
+    expect(changes.length).toBeGreaterThan(0); // a new share alone re-renders
+  });
 });

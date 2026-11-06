@@ -2,7 +2,7 @@ import { cellBox, cellsInBox } from './cells';
 import type { Box, Extent, GeneIndex } from './types';
 
 // Share of the cell's area the box covers.
-const coverage = (cell: Box, box: Box): number => {
+export const coverage = (cell: Box, box: Box): number => {
   const w = Math.min(cell[2], box[2]) - Math.max(cell[0], box[0]);
   const h = Math.min(cell[3], box[3]) - Math.max(cell[1], box[1]);
   return w > 0 && h > 0 ? (w * h) / ((cell[2] - cell[0]) * (cell[3] - cell[1])) : 0;

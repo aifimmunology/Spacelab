@@ -25,12 +25,14 @@ import {
 import { affineModelMatrix, useHlodTranscripts } from './hlodTranscripts';
 import { revealProps } from './revealLayers';
 import { FADE_IN } from './fadeInPoints';
+import { THIN } from './thinPoints';
 import {
   TranscriptsLayerMenu,
   TranscriptsLayerSettings,
   TranscriptsLegend,
 } from '../ui/TranscriptsLayerMenu';
 import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
+import { useStoredState } from '../utils/useStoredState';
 import { type GeneGroup, parseGeneGroups, resolveGeneGroups } from '../utils/geneGroups';
 
 const NO_GROUPS: GeneGroup[] = [];
@@ -267,6 +269,13 @@ export const useTranscriptsLayer = (
   const [pointSize, setPointSize] = usePerDatasetState<number>(selectedDatasetUUID, 1);
   const [pointOpacity, setPointOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.75);
   const [maxPoints, setMaxPoints] = usePerDatasetState<number>(selectedDatasetUUID, 100000);
+  // Streamed (hlod) points only: share the budget by each gene's abundance in
+  // view instead of evenly. Off by default, so a rare gene keeps its density.
+  // A user preference: one value for every tissue, kept across sessions.
+  const [proportionalDensity, setProportionalDensity] = useStoredState(
+    'spacelab:transcripts:proportionalDensity',
+    false,
+  );
   const [viewType, setViewType] = usePerDatasetState<string>(selectedDatasetUUID, 'points');
   const [heatmapOpacity, setHeatmapOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.8);
   const [heatmapGridSize, setHeatmapGridSize] = usePerDatasetState<number>(selectedDatasetUUID, 30);
@@ -361,6 +370,7 @@ export const useTranscriptsLayer = (
     selection,
     maxPoints,
     viewDetail,
+    proportionalDensity,
   );
   const {
     names: transcriptNames,
@@ -577,6 +587,9 @@ export const useTranscriptsLayer = (
       setPointOpacity(parsedTranscriptsShare.pointOpacity);
     if (parsedTranscriptsShare.maxPoints !== undefined)
       setMaxPoints(parsedTranscriptsShare.maxPoints);
+    // Links from before the setting existed leave the user's preference alone.
+    if (parsedTranscriptsShare.proportional !== undefined)
+      setProportionalDensity(parsedTranscriptsShare.proportional);
     if (parsedTranscriptsShare.qScore !== undefined)
       setQScoreThreshold(parsedTranscriptsShare.qScore);
     if (parsedTranscriptsShare.heatmapOpacity !== undefined)
@@ -671,6 +684,7 @@ export const useTranscriptsLayer = (
       colors?: Record<string, [number, number, number]>;
       weights?: Record<string, number>;
       zScore?: boolean;
+      proportional?: boolean;
     } = {
       genes: selection.map((s) => s.label),
       viewType,
@@ -690,6 +704,8 @@ export const useTranscriptsLayer = (
     // is recomputed on restore). Restore auto-runs Calculate.
     if (viewType === 'scores' && Object.keys(geneWeights).length) base.weights = geneWeights;
     if (viewType === 'scores' && useZScore) base.zScore = true;
+    // Always written, so opening a link with it off turns the receiver's off too.
+    base.proportional = proportionalDensity;
     return base;
   }, [
     selection,
@@ -697,6 +713,7 @@ export const useTranscriptsLayer = (
     pointSize,
     pointOpacity,
     maxPoints,
+    proportionalDensity,
     qScoreThreshold,
     heatmapOpacity,
     heatmapGridSize,
@@ -1047,15 +1064,17 @@ export const useTranscriptsLayer = (
         const modelMatrix = hlodModelMatrix;
         return hlodTranscripts.levels
           .filter(({ gene }) => !isolatedTranscript || gene === isolatedTranscript)
-          .map(({ gene, level, positions, visible: shown, births, shownAt, fadeUntil }) => {
+          .map(({ gene, level, positions, visible: shown, keep, births, shownAt, fadeUntil }) => {
             const color = transcriptColorOverrides[gene] || colorMap[gene] || [128, 128, 128];
             return new ScatterplotLayer({
               id: `transcripts-${gene}-L${level}`,
               ...revealProps({ group: `transcripts-${gene}` }),
               data: hlodLayerData(positions, births),
               visible: visible && shown,
-              // Points streamed in on zoom/pan fade up instead of popping in.
-              extensions: [FADE_IN],
+              // Points streamed in on zoom/pan fade up instead of popping in;
+              // THIN draws the gene's share of the shared point budget.
+              extensions: [FADE_IN, THIN],
+              thinKeep: keep,
               fadeShownAt: shownAt,
               fadeUntil,
               opacity: pointOpacity,
@@ -1207,6 +1226,8 @@ export const useTranscriptsLayer = (
       setPointOpacity={setPointOpacity}
       maxPoints={maxPoints}
       setMaxPoints={setMaxPoints}
+      proportionalDensity={proportionalDensity}
+      setProportionalDensity={setProportionalDensity}
       menuAlignment={menuAlignment}
       handleMenuChange={handleMenuChange}
       qScoreThreshold={qScoreThreshold}

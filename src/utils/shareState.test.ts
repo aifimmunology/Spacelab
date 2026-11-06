@@ -415,6 +415,15 @@ describe('transcripts slice guard', () => {
     });
   });
 
+  it('keeps proportional density only when it is a boolean', () => {
+    const base = { genes: ['A'], viewType: 'points' };
+    expect(parseTranscriptsSlice({ ...base, proportional: true })?.proportional).toBe(true);
+    expect(parseTranscriptsSlice({ ...base, proportional: false })?.proportional).toBe(false);
+    expect(parseTranscriptsSlice({ ...base, proportional: 'yes' })).not.toHaveProperty(
+      'proportional',
+    );
+  });
+
   it('drops malformed optional settings but keeps the core fields', () => {
     expect(
       parseTranscriptsSlice({

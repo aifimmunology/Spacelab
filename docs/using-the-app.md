@@ -61,6 +61,35 @@ gene is listed with its color, which you can change.
 expression) or **Scores** (cells colored by a weighted score across the genes). The color
 legends for Paired, Expression and Scores float over the tissue, just below the minimap.
 
+### Scale density by abundance
+
+For tissues whose transcripts stream by viewport (see [Transcript LOD
+store](transcript-lod.md)), the Transcripts settings have a **Point budget**: how many points are
+drawn in view, shared by the selected genes. When the genes have more transcripts in view than the
+budget, the app draws a sample of each, and at the deepest zoom every transcript in view is shown.
+
+By default each gene gets an equal share of the budget, so a rare gene stays easy to see in a
+zoomed-out view. The catch is that genes of very different abundance look about equally dense. Below,
+ACTA2 has about 200,000 transcripts and AQP9 about 3,800, yet AQP9 looks far more common than it is:
+
+```{image} images/scale-pt-density-off.png
+:alt: ACTA2 and AQP9 with Scale density by abundance off; AQP9 points are spread evenly through the ACTA2 points
+:width: 700px
+```
+
+Tick **Scale density by abundance** to share the budget by each gene's transcripts in view
+instead. Every gene draws the same fraction of its transcripts, so a gene with 10x the transcripts
+looks 10x as dense. With it on, the same view shows ACTA2 dominating and AQP9 as the sparse gene it is:
+
+```{image} images/scale-pt-density-on.png
+:alt: The same view with Scale density by abundance on; ACTA2 is much denser and AQP9 is sparse
+:width: 700px
+```
+
+Rare genes can get very sparse when zoomed out with it on; zoom in and their points fill in as the
+budget allows. The setting only changes views where the budget is the limit. It applies to every
+tissue and is remembered in this browser across sessions, and shared links carry it.
+
 ### Gene groups
 
 If the tissue's manifest has [`geneGroups`](manifest.md), a **Gene groups** section appears under the

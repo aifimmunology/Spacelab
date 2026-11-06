@@ -19,6 +19,9 @@ export interface GenePlan {
 // with the view (see chooseDepth). Stops once the levels so far hold `enough`
 // rows: no gene's share exceeds the budget, so deeper levels would never be
 // drawn, and that many rows is plenty to estimate the gene's total from.
+// Cells, not points, so it stays on the main thread: planShares for 24 genes
+// (one of 4M rows, so the store reaches its deepest level) at a 1M budget
+// takes ~2 ms over the whole tissue, once per settled view.
 export const levelCounts = (
   view: Box,
   index: GeneIndex,

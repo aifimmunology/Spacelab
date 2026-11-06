@@ -214,11 +214,12 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
           >
             <Box
               sx={{
-                p: 1.25,
+                px: 1.25,
+                py: 1,
                 borderRadius: 2,
                 border: 1,
                 borderColor: 'divider',
-                boxShadow: 3,
+                boxShadow: 2,
                 bgcolor: (theme) => alpha(theme.palette.background.paper, 0.88),
                 backdropFilter: 'blur(6px)',
               }}

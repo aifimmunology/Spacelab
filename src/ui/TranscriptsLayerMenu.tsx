@@ -204,11 +204,11 @@ export function TranscriptsLegend({
     return expressionLoading ? (
       <CustomLoadingCircle size={20} text="Loading expression..." />
     ) : expressionRange ? (
-      <Box sx={{ width: 200 }}>
-        <Typography variant="body2" noWrap>
-          {focusedTranscript} expression
+      <Box sx={{ maxWidth: 112 }}>
+        <Typography variant="caption" noWrap sx={{ display: 'block', fontWeight: 600 }}>
+          {focusedTranscript}
         </Typography>
-        <ContinuousColorBar range={expressionRange} />
+        <ContinuousColorBar range={expressionRange} orientation="vertical" height={88} />
       </Box>
     ) : null;
   }
@@ -216,9 +216,11 @@ export function TranscriptsLegend({
     return scoreCalculating ? (
       <CustomLoadingCircle size={20} text="Computing scores..." />
     ) : scoreRange ? (
-      <Box sx={{ width: 200 }}>
-        <Typography variant="body2">Gene score</Typography>
-        <ContinuousColorBar range={scoreRange} />
+      <Box>
+        <Typography variant="caption" sx={{ display: 'block', fontWeight: 600 }}>
+          Gene score
+        </Typography>
+        <ContinuousColorBar range={scoreRange} orientation="vertical" height={88} />
       </Box>
     ) : null;
   }

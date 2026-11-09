@@ -614,6 +614,8 @@ export function TranscriptsLayerMenu({
   const selectedValues = React.useMemo(() => new Set(selection.map((g) => g.value)), [selection]);
   // Folded or open per group; a group nobody has touched is open while it has genes on.
   const [groupOpen, setGroupOpen] = React.useState<Record<string, boolean>>({});
+  // The gene list is scrolled: a hairline then separates it from the controls above.
+  const [listScrolled, setListScrolled] = React.useState(false);
   // Transcripts per selected gene (once loaded), and their sum, for the total and the bars.
   const { geneCounts, totalTranscripts } = React.useMemo(() => {
     const counts: Record<string, number> = {};
@@ -883,443 +885,473 @@ export function TranscriptsLayerMenu({
   };
 
   return (
-    <Box sx={{ p: 1 }}>
-      <Box sx={{ mb: 2 }}>
-        <FormControl fullWidth size="small">
-          <Autocomplete
-            // Picking a gene adds it to the list below; the field never holds a selection.
-            options={addableGenes}
-            filterOptions={filterGeneOptions}
-            value={null}
-            inputValue={geneInput}
-            onInputChange={(_, text, reason) => setGeneInput(reason === 'reset' ? '' : text)}
-            onChange={(_, picked) => {
-              if (!picked) return;
-              // MUI only resets the text when it differs from the pick's name.
-              setGeneInput('');
-              setSelection((prev) =>
-                prev.some((g) => g.value === picked.value) ? prev : [...prev, picked],
-              );
-            }}
-            getOptionLabel={(option) => option.label}
-            isOptionEqualToValue={(option, value) => option.value === value.value}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                label="Genes"
-                variant="outlined"
-                disabled={namesLoading}
-                slotProps={dropdownInputSlotProps(params, 'material-symbols-light:genetics')}
-                placeholder="Search or paste genes to add"
-                // Paste a delimited list to add every gene that matches the panel
-                // at once. Handles commas / semicolons / whitespace / newlines as
-                // well as Python-style quoted lists, e.g. "AIM2", "MS4A1" or
-                // ['AIM2', 'MS4A1']. A single bare token with no delimiter/quote
-                // falls through to normal paste-to-filter.
-                onPaste={(e) => {
-                  const text = e.clipboardData.getData('text');
-                  if (!text || !/[\s,;'"[\]]/.test(text)) return;
-                  e.preventDefault();
-                  // strip surrounding quotes/brackets/parens from each token
-                  const tokens = text
-                    .split(/[\s,;]+/)
-                    .map((t) => t.replace(/^["'[\]()]+|["'[\]()]+$/g, '').trim())
-                    .filter(Boolean);
-                  if (tokens.length === 0) return;
-                  const byLower = new Map<string, number>();
-                  transcriptNames.forEach((n, i) => {
-                    byLower.set(n.toLowerCase(), i);
-                  });
-                  const notFound: string[] = [];
-                  const seenMissing = new Set<string>();
-                  setSelection((prev) => {
-                    const next = [...prev];
-                    const have = new Set(next.map((s) => s.value));
-                    for (const tok of tokens) {
-                      const idx = byLower.get(tok.toLowerCase());
-                      if (idx === undefined) {
-                        const key = tok.toLowerCase();
-                        if (!seenMissing.has(key)) {
-                          seenMissing.add(key);
-                          notFound.push(tok);
+    // The search field and view controls stay put; the gene list scrolls under them.
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      <Box
+        sx={{
+          flexShrink: 0,
+          px: 2,
+          pt: 2,
+          borderBottom: '1px solid',
+          borderColor: listScrolled ? 'divider' : 'transparent',
+          transition: 'border-color 150ms',
+        }}
+      >
+        <Box sx={{ mb: 1.5 }}>
+          <FormControl fullWidth size="small">
+            <Autocomplete
+              // Picking a gene adds it to the list below; the field never holds a selection.
+              options={addableGenes}
+              filterOptions={filterGeneOptions}
+              value={null}
+              inputValue={geneInput}
+              onInputChange={(_, text, reason) => setGeneInput(reason === 'reset' ? '' : text)}
+              onChange={(_, picked) => {
+                if (!picked) return;
+                // MUI only resets the text when it differs from the pick's name.
+                setGeneInput('');
+                setSelection((prev) =>
+                  prev.some((g) => g.value === picked.value) ? prev : [...prev, picked],
+                );
+              }}
+              getOptionLabel={(option) => option.label}
+              isOptionEqualToValue={(option, value) => option.value === value.value}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label="Genes"
+                  variant="outlined"
+                  disabled={namesLoading}
+                  slotProps={dropdownInputSlotProps(params, 'material-symbols-light:genetics')}
+                  placeholder="Search or paste genes to add"
+                  // Paste a delimited list to add every gene that matches the panel
+                  // at once. Handles commas / semicolons / whitespace / newlines as
+                  // well as Python-style quoted lists, e.g. "AIM2", "MS4A1" or
+                  // ['AIM2', 'MS4A1']. A single bare token with no delimiter/quote
+                  // falls through to normal paste-to-filter.
+                  onPaste={(e) => {
+                    const text = e.clipboardData.getData('text');
+                    if (!text || !/[\s,;'"[\]]/.test(text)) return;
+                    e.preventDefault();
+                    // strip surrounding quotes/brackets/parens from each token
+                    const tokens = text
+                      .split(/[\s,;]+/)
+                      .map((t) => t.replace(/^["'[\]()]+|["'[\]()]+$/g, '').trim())
+                      .filter(Boolean);
+                    if (tokens.length === 0) return;
+                    const byLower = new Map<string, number>();
+                    transcriptNames.forEach((n, i) => {
+                      byLower.set(n.toLowerCase(), i);
+                    });
+                    const notFound: string[] = [];
+                    const seenMissing = new Set<string>();
+                    setSelection((prev) => {
+                      const next = [...prev];
+                      const have = new Set(next.map((s) => s.value));
+                      for (const tok of tokens) {
+                        const idx = byLower.get(tok.toLowerCase());
+                        if (idx === undefined) {
+                          const key = tok.toLowerCase();
+                          if (!seenMissing.has(key)) {
+                            seenMissing.add(key);
+                            notFound.push(tok);
+                          }
+                        } else if (!have.has(idx)) {
+                          next.push({ label: transcriptNames[idx], value: idx });
+                          have.add(idx);
                         }
-                      } else if (!have.has(idx)) {
-                        next.push({ label: transcriptNames[idx], value: idx });
-                        have.add(idx);
                       }
-                    }
-                    return next;
-                  });
-                  setPasteNotFound(notFound);
-                }}
-              />
-            )}
-            disabled={namesLoading}
-            fullWidth
-            size="small"
-            sx={annotationFieldSx}
-            slotProps={annotationPopupSlotProps}
-          />
-        </FormControl>
+                      return next;
+                    });
+                    setPasteNotFound(notFound);
+                  }}
+                />
+              )}
+              disabled={namesLoading}
+              fullWidth
+              size="small"
+              sx={annotationFieldSx}
+              slotProps={annotationPopupSlotProps}
+            />
+          </FormControl>
 
-        {/* Notice listing pasted genes not in the panel; persists until closed. */}
-        {pasteNotFound.length > 0 && (
-          <Alert severity="warning" onClose={() => setPasteNotFound([])} sx={{ mt: 1, py: 0 }}>
-            {pasteNotFound.length === 1
-              ? `1 gene not in this panel: ${pasteNotFound[0]}`
-              : `${pasteNotFound.length} genes not in this panel: ${pasteNotFound.join(', ')}`}
-          </Alert>
+          {/* Notice listing pasted genes not in the panel; persists until closed. */}
+          {pasteNotFound.length > 0 && (
+            <Alert severity="warning" onClose={() => setPasteNotFound([])} sx={{ mt: 1, py: 0 }}>
+              {pasteNotFound.length === 1
+                ? `1 gene not in this panel: ${pasteNotFound[0]}`
+                : `${pasteNotFound.length} genes not in this panel: ${pasteNotFound.join(', ')}`}
+            </Alert>
+          )}
+        </Box>
+
+        {hasSelection && (
+          <>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.5 }}>
+              <Typography
+                variant="caption"
+                sx={{ flexShrink: 0, color: 'text.secondary', fontWeight: 600 }}
+              >
+                View as
+              </Typography>
+              <ToggleButtonGroup
+                exclusive
+                value={menuAlignment}
+                onChange={handleMenuChange}
+                aria-label="View genes as"
+                size="small"
+                sx={{
+                  flexGrow: 1,
+                  p: '3px',
+                  gap: '2px',
+                  borderRadius: '10px',
+                  backgroundColor: 'action.hover',
+                  '& .MuiToggleButtonGroup-grouped': {
+                    border: 0,
+                    borderRadius: '8px !important',
+                    flex: 1,
+                    py: 0.375,
+                    px: 0.5,
+                    fontSize: '0.7rem',
+                    lineHeight: 1.25,
+                    whiteSpace: 'nowrap',
+                    minWidth: 0,
+                    textTransform: 'none',
+                    color: 'text.secondary',
+                    transition: 'background-color 150ms, color 150ms, box-shadow 150ms',
+                  },
+                  '& .MuiToggleButtonGroup-grouped.Mui-selected': {
+                    color: 'text.primary',
+                    fontWeight: 600,
+                    backgroundColor: 'background.paper',
+                    boxShadow: 1,
+                    '&:hover': { backgroundColor: 'background.paper' },
+                  },
+                }}
+              >
+                <ToggleButton value="points" aria-label="Transcript points">
+                  Points
+                </ToggleButton>
+                <ToggleButton value="paired" aria-label="Paired heatmap">
+                  Paired
+                </ToggleButton>
+                <ToggleButton value="counts" aria-label="Expression">
+                  Expression
+                </ToggleButton>
+                <ToggleButton value="scores" aria-label="Gene scores">
+                  Scores
+                </ToggleButton>
+              </ToggleButtonGroup>
+              {(isPairedMode || isCountsMode || isScoresMode) && (
+                <Tooltip title={showModeHelp ? 'Hide info' : 'About this view'} arrow>
+                  <IconButton
+                    size="small"
+                    onClick={() => setShowModeHelp((v) => !v)}
+                    color={showModeHelp ? 'primary' : 'default'}
+                    aria-label={showModeHelp ? 'Hide info about this view' : 'About this view'}
+                    aria-pressed={showModeHelp}
+                    sx={{ p: 0.25 }}
+                  >
+                    <IconifyIcon
+                      icon="material-symbols-light:info-outline"
+                      width={18}
+                      height={18}
+                    />
+                  </IconButton>
+                </Tooltip>
+              )}
+            </Box>
+
+            {/* Mode-specific help notice, revealed by the info button above. */}
+            {showModeHelp && (isPairedMode || isCountsMode || isScoresMode) && (
+              <Alert severity="info" onClose={() => setShowModeHelp(false)} sx={{ mb: 1, py: 0 }}>
+                {isPairedMode
+                  ? 'The paired view bins and normalizes counts for each gene to show overlapping regions of high expression. Increasing the bin size or decreasing the upper bound in the settings may help visualize weaker signals.'
+                  : isScoresMode
+                    ? "Cell polygons are colored by a per-cell gene score: the weighted mean of the selected genes' expression (or Z scores). Adjust each gene's weight below, then click Calculate."
+                    : "Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the Cells layer settings."}
+              </Alert>
+            )}
+            {/* Paired selection status stays visible (it's live feedback, not help). */}
+            {isPairedMode && !dismissedAlerts.paired && (
+              <Alert
+                severity={pairCount === 2 ? 'success' : 'warning'}
+                onClose={() => dismissAlert('paired')}
+                sx={{ mb: 1, py: 0, alignItems: 'center' }}
+              >
+                {pairCount === 2
+                  ? '2 genes selected.'
+                  : 'Select 2 genes to blend in the paired view.'}
+              </Alert>
+            )}
+          </>
         )}
       </Box>
 
-      {hasSelection && (
-        <>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.5 }}>
-            <Typography
-              variant="caption"
-              sx={{ flexShrink: 0, color: 'text.secondary', fontWeight: 600 }}
-            >
-              View as
+      <Box
+        onScroll={(e) => setListScrolled(e.currentTarget.scrollTop > 0)}
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          scrollbarWidth: 'thin',
+          px: 2,
+          pt: 0.75,
+          pb: 2,
+        }}
+      >
+        {!hasSelection && !groupSections ? (
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              py: 4,
+              opacity: 0.6,
+            }}
+          >
+            <IconifyIcon icon="material-symbols-light:genetics" width={40} height={40} />
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              Select or paste genes above to view transcripts
             </Typography>
-            <ToggleButtonGroup
-              exclusive
-              value={menuAlignment}
-              onChange={handleMenuChange}
-              aria-label="View genes as"
-              size="small"
-              sx={{
-                flexGrow: 1,
-                p: '3px',
-                gap: '2px',
-                borderRadius: '10px',
-                backgroundColor: 'action.hover',
-                '& .MuiToggleButtonGroup-grouped': {
-                  border: 0,
-                  borderRadius: '8px !important',
-                  flex: 1,
-                  py: 0.375,
-                  px: 0.5,
-                  fontSize: '0.7rem',
-                  lineHeight: 1.25,
-                  whiteSpace: 'nowrap',
-                  minWidth: 0,
-                  textTransform: 'none',
-                  color: 'text.secondary',
-                  transition: 'background-color 150ms, color 150ms, box-shadow 150ms',
-                },
-                '& .MuiToggleButtonGroup-grouped.Mui-selected': {
-                  color: 'text.primary',
-                  fontWeight: 600,
-                  backgroundColor: 'background.paper',
-                  boxShadow: 1,
-                  '&:hover': { backgroundColor: 'background.paper' },
-                },
-              }}
-            >
-              <ToggleButton value="points" aria-label="Transcript points">
-                Points
-              </ToggleButton>
-              <ToggleButton value="paired" aria-label="Paired heatmap">
-                Paired
-              </ToggleButton>
-              <ToggleButton value="counts" aria-label="Expression">
-                Expression
-              </ToggleButton>
-              <ToggleButton value="scores" aria-label="Gene scores">
-                Scores
-              </ToggleButton>
-            </ToggleButtonGroup>
-            {(isPairedMode || isCountsMode || isScoresMode) && (
-              <Tooltip title={showModeHelp ? 'Hide info' : 'About this view'} arrow>
-                <IconButton
-                  size="small"
-                  onClick={() => setShowModeHelp((v) => !v)}
-                  color={showModeHelp ? 'primary' : 'default'}
-                  aria-label={showModeHelp ? 'Hide info about this view' : 'About this view'}
-                  aria-pressed={showModeHelp}
-                  sx={{ p: 0.25 }}
-                >
-                  <IconifyIcon icon="material-symbols-light:info-outline" width={18} height={18} />
-                </IconButton>
-              </Tooltip>
-            )}
           </Box>
-
-          {/* Mode-specific help notice, revealed by the info button above. */}
-          {showModeHelp && (isPairedMode || isCountsMode || isScoresMode) && (
-            <Alert severity="info" onClose={() => setShowModeHelp(false)} sx={{ mb: 1, py: 0 }}>
-              {isPairedMode
-                ? 'The paired view bins and normalizes counts for each gene to show overlapping regions of high expression. Increasing the bin size or decreasing the upper bound in the settings may help visualize weaker signals.'
-                : isScoresMode
-                  ? "Cell polygons are colored by a per-cell gene score: the weighted mean of the selected genes' expression (or Z scores). Adjust each gene's weight below, then click Calculate."
-                  : "Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the Cells layer settings."}
-            </Alert>
-          )}
-        </>
-      )}
-
-      {!hasSelection && !groupSections ? (
-        <Box
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            py: 4,
-            opacity: 0.6,
-          }}
-        >
-          <IconifyIcon icon="material-symbols-light:genetics" width={40} height={40} />
-          <Typography variant="body2" sx={{ mt: 1 }}>
-            Select or paste genes above to view transcripts
-          </Typography>
-        </Box>
-      ) : (
-        <>
-          {/* Paired selection status stays visible (it's live feedback, not help). */}
-          {hasSelection && isPairedMode && !dismissedAlerts.paired && (
-            <Alert
-              severity={pairCount === 2 ? 'success' : 'warning'}
-              onClose={() => dismissAlert('paired')}
-              sx={{ mb: 1, py: 0, alignItems: 'center' }}
-            >
-              {pairCount === 2
-                ? '2 genes selected.'
-                : 'Select 2 genes to blend in the paired view.'}
-            </Alert>
-          )}
-
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.75, px: 0.5 }}>
-            <Typography
-              variant="caption"
-              sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
-            >
-              {hasSelection ? (
-                <>
-                  <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>
-                    {selection.length} {selection.length === 1 ? 'gene' : 'genes'}
-                  </Box>
-                  {totalTranscripts > 0 && ` · ${totalTranscripts.toLocaleString()} transcripts`}
-                </>
-              ) : (
-                'Turn on a group, or search for genes above'
-              )}
-            </Typography>
-            {groupSections && (
-              <Tooltip title={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'} arrow>
-                <IconButton
-                  size="small"
-                  aria-label={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
-                  onClick={() => setAllGroupsOpen(!anyGroupOpen)}
-                  sx={{ ml: 'auto', p: 0.25, color: 'text.secondary' }}
-                >
-                  <IconifyIcon
-                    icon={
-                      anyGroupOpen
-                        ? 'material-symbols-light:unfold-less'
-                        : 'material-symbols-light:unfold-more'
-                    }
-                    width={18}
-                    height={18}
-                  />
-                </IconButton>
-              </Tooltip>
-            )}
-            {hasSelection && (
-              <Link
-                component="button"
+        ) : (
+          <>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.75, px: 0.5 }}>
+              <Typography
                 variant="caption"
-                onClick={() => {
-                  setSelection([]);
-                  setOtherGenesOff([]);
-                  setPasteNotFound([]);
-                }}
-                sx={{ ml: groupSections ? 0 : 'auto', [TOUCH]: { py: 1 } }}
+                sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
               >
-                Clear all
-              </Link>
-            )}
-          </Box>
-
-          {hasSelection && isScoresMode && (
-            <Box
-              sx={{
-                mt: 1,
-                mb: 1.5,
-                p: 1,
-                border: '1px solid',
-                borderColor: 'divider',
-                borderRadius: 1,
-              }}
-            >
-              <FormControl>
-                <FormLabel sx={{ fontSize: '0.8rem', mb: 0.25 }}>Score genes as</FormLabel>
-                <RadioGroup
-                  value={useZScore ? 'zscore' : 'expression'}
-                  onChange={(e) => setUseZScore(e.target.value === 'zscore')}
-                >
-                  <FormControlLabel
-                    value="expression"
-                    control={<Radio size="small" sx={{ py: 0.25 }} />}
-                    label={
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                        <Typography variant="body2">Weighted mean of expression</Typography>
-                        <Tooltip
-                          arrow
-                          title="Each cell's score is the weighted mean of the selected genes' expression. Weights default to 1.0 (a simple average); adjust them per gene below."
-                        >
-                          <Box sx={{ display: 'flex', color: 'text.secondary' }}>
-                            <IconifyIcon
-                              icon="material-symbols-light:info-outline"
-                              width={16}
-                              height={16}
-                            />
-                          </Box>
-                        </Tooltip>
-                      </Box>
-                    }
-                  />
-                  <FormControlLabel
-                    value="zscore"
-                    control={<Radio size="small" sx={{ py: 0.25 }} />}
-                    label={
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                        <Typography variant="body2">Weighted mean of Z scores</Typography>
-                        <Tooltip
-                          arrow
-                          title="Each gene is first standardized across all cells (subtract its mean, divide by its standard deviation), then the weighted mean is taken. This lets genes on different expression scales contribute comparably. Weights default to 1.0; adjust them per gene below."
-                        >
-                          <Box sx={{ display: 'flex', color: 'text.secondary' }}>
-                            <IconifyIcon
-                              icon="material-symbols-light:info-outline"
-                              width={16}
-                              height={16}
-                            />
-                          </Box>
-                        </Tooltip>
-                      </Box>
-                    }
-                  />
-                </RadioGroup>
-              </FormControl>
-            </Box>
-          )}
-
-          <Box sx={{ mb: 2 }}>
-            {groupSections
-              ? groupSections.map(({ key, group, rows }, gi) => (
-                  <GeneGroupSection
-                    key={key}
-                    group={group}
-                    index={gi}
-                    selected={selectedValues}
-                    setSelection={setSelection}
-                    onGenesOff={rememberOff}
-                    open={isGroupOpen(key, rows.length)}
-                    onToggleOpen={() => toggleGroup(key, rows.length)}
-                    total={sumCounts(rows)}
-                    composition={composition(rows)}
-                  >
-                    {rows.map((g, i) => renderGeneRow(g, i, `${key}:${g.label}`))}
-                  </GeneGroupSection>
-                ))
-              : selection.map((g, i) => renderGeneRow(g, i, g.label))}
-          </Box>
-
-          {/* The color legends float over the tissue (see TranscriptsLegend); only prompts and alerts stay here. */}
-          {!hasSelection ? null : isCountsMode ? (
-            <Box sx={{ mt: 2 }}>
-              {!focusedTranscript ? (
-                <Typography variant="body2">Select a gene to color cells by expression</Typography>
-              ) : !expressionLoading && !expressionRange && !dismissedAlerts.countsNoExpr ? (
-                <Alert severity="info" onClose={() => dismissAlert('countsNoExpr')}>
-                  No per-cell gene expression found for this data set.
-                </Alert>
-              ) : null}
-            </Box>
-          ) : isScoresMode ? (
-            <Box sx={{ mt: 2 }}>
-              {selection.length < 2 ? (
-                !dismissedAlerts.scoresSelect && (
-                  <Alert severity="info" onClose={() => dismissAlert('scoresSelect')}>
-                    Select 2+ genes to compute a per-cell gene score.
-                  </Alert>
-                )
-              ) : (
-                <>
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <Button
-                      variant="contained"
-                      size="small"
-                      disabled={scoreCalculating}
-                      onClick={handleCalculateScore}
-                    >
-                      {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
-                    </Button>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                      <Link
-                        component="button"
-                        variant="caption"
-                        onClick={() => setShowBulkWeights((v) => !v)}
-                      >
-                        {showBulkWeights ? 'Hide bulk edit' : 'Bulk edit'}
-                      </Link>
-                      <Link component="button" variant="caption" onClick={handleResetWeights}>
-                        Reset
-                      </Link>
+                {hasSelection ? (
+                  <>
+                    <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>
+                      {selection.length} {selection.length === 1 ? 'gene' : 'genes'}
                     </Box>
-                  </Box>
-                  {showBulkWeights && (
-                    <Box sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
-                      <TextField
-                        size="small"
-                        placeholder="0.5, GeneA:0.5, GeneB=0.7"
-                        fullWidth
-                        value={pasteWeightsText}
-                        onChange={(e) => setPasteWeightsText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            applyPastedWeights(pasteWeightsText);
-                            setPasteWeightsText('');
-                          }
-                        }}
-                        sx={annotationFieldSx}
-                        slotProps={{
-                          htmlInput: { style: { fontSize: '0.75rem', padding: '4px 8px' } },
-                        }}
-                      />
+                    {totalTranscripts > 0 && ` · ${totalTranscripts.toLocaleString()} transcripts`}
+                  </>
+                ) : (
+                  'Turn on a group, or search for genes above'
+                )}
+              </Typography>
+              {groupSections && (
+                <Tooltip title={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'} arrow>
+                  <IconButton
+                    size="small"
+                    aria-label={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
+                    onClick={() => setAllGroupsOpen(!anyGroupOpen)}
+                    sx={{ ml: 'auto', p: 0.25, color: 'text.secondary' }}
+                  >
+                    <IconifyIcon
+                      icon={
+                        anyGroupOpen
+                          ? 'material-symbols-light:unfold-less'
+                          : 'material-symbols-light:unfold-more'
+                      }
+                      width={18}
+                      height={18}
+                    />
+                  </IconButton>
+                </Tooltip>
+              )}
+              {hasSelection && (
+                <Link
+                  component="button"
+                  variant="caption"
+                  onClick={() => {
+                    setSelection([]);
+                    setOtherGenesOff([]);
+                    setPasteNotFound([]);
+                  }}
+                  sx={{ ml: groupSections ? 0 : 'auto', [TOUCH]: { py: 1 } }}
+                >
+                  Clear all
+                </Link>
+              )}
+            </Box>
+
+            {hasSelection && isScoresMode && (
+              <Box
+                sx={{
+                  mt: 1,
+                  mb: 1.5,
+                  p: 1,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  borderRadius: 1,
+                }}
+              >
+                <FormControl>
+                  <FormLabel sx={{ fontSize: '0.8rem', mb: 0.25 }}>Score genes as</FormLabel>
+                  <RadioGroup
+                    value={useZScore ? 'zscore' : 'expression'}
+                    onChange={(e) => setUseZScore(e.target.value === 'zscore')}
+                  >
+                    <FormControlLabel
+                      value="expression"
+                      control={<Radio size="small" sx={{ py: 0.25 }} />}
+                      label={
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                          <Typography variant="body2">Weighted mean of expression</Typography>
+                          <Tooltip
+                            arrow
+                            title="Each cell's score is the weighted mean of the selected genes' expression. Weights default to 1.0 (a simple average); adjust them per gene below."
+                          >
+                            <Box sx={{ display: 'flex', color: 'text.secondary' }}>
+                              <IconifyIcon
+                                icon="material-symbols-light:info-outline"
+                                width={16}
+                                height={16}
+                              />
+                            </Box>
+                          </Tooltip>
+                        </Box>
+                      }
+                    />
+                    <FormControlLabel
+                      value="zscore"
+                      control={<Radio size="small" sx={{ py: 0.25 }} />}
+                      label={
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                          <Typography variant="body2">Weighted mean of Z scores</Typography>
+                          <Tooltip
+                            arrow
+                            title="Each gene is first standardized across all cells (subtract its mean, divide by its standard deviation), then the weighted mean is taken. This lets genes on different expression scales contribute comparably. Weights default to 1.0; adjust them per gene below."
+                          >
+                            <Box sx={{ display: 'flex', color: 'text.secondary' }}>
+                              <IconifyIcon
+                                icon="material-symbols-light:info-outline"
+                                width={16}
+                                height={16}
+                              />
+                            </Box>
+                          </Tooltip>
+                        </Box>
+                      }
+                    />
+                  </RadioGroup>
+                </FormControl>
+              </Box>
+            )}
+
+            <Box sx={{ mb: 2 }}>
+              {groupSections
+                ? groupSections.map(({ key, group, rows }, gi) => (
+                    <GeneGroupSection
+                      key={key}
+                      group={group}
+                      index={gi}
+                      selected={selectedValues}
+                      setSelection={setSelection}
+                      onGenesOff={rememberOff}
+                      open={isGroupOpen(key, rows.length)}
+                      onToggleOpen={() => toggleGroup(key, rows.length)}
+                      total={sumCounts(rows)}
+                      composition={composition(rows)}
+                    >
+                      {rows.map((g, i) => renderGeneRow(g, i, `${key}:${g.label}`))}
+                    </GeneGroupSection>
+                  ))
+                : selection.map((g, i) => renderGeneRow(g, i, g.label))}
+            </Box>
+
+            {/* The color legends float over the tissue (see TranscriptsLegend); only prompts and alerts stay here. */}
+            {!hasSelection ? null : isCountsMode ? (
+              <Box sx={{ mt: 2 }}>
+                {!focusedTranscript ? (
+                  <Typography variant="body2">
+                    Select a gene to color cells by expression
+                  </Typography>
+                ) : !expressionLoading && !expressionRange && !dismissedAlerts.countsNoExpr ? (
+                  <Alert severity="info" onClose={() => dismissAlert('countsNoExpr')}>
+                    No per-cell gene expression found for this data set.
+                  </Alert>
+                ) : null}
+              </Box>
+            ) : isScoresMode ? (
+              <Box sx={{ mt: 2 }}>
+                {selection.length < 2 ? (
+                  !dismissedAlerts.scoresSelect && (
+                    <Alert severity="info" onClose={() => dismissAlert('scoresSelect')}>
+                      Select 2+ genes to compute a per-cell gene score.
+                    </Alert>
+                  )
+                ) : (
+                  <>
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
                       <Button
                         variant="contained"
                         size="small"
-                        onClick={() => {
-                          applyPastedWeights(pasteWeightsText);
-                          setPasteWeightsText('');
-                        }}
-                        disabled={!pasteWeightsText.trim()}
-                        sx={{ ml: 1, whiteSpace: 'nowrap' }}
+                        disabled={scoreCalculating}
+                        onClick={handleCalculateScore}
                       >
-                        Apply
+                        {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
                       </Button>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Link
+                          component="button"
+                          variant="caption"
+                          onClick={() => setShowBulkWeights((v) => !v)}
+                        >
+                          {showBulkWeights ? 'Hide bulk edit' : 'Bulk edit'}
+                        </Link>
+                        <Link component="button" variant="caption" onClick={handleResetWeights}>
+                          Reset
+                        </Link>
+                      </Box>
                     </Box>
-                  )}
-                  {scoreMissing.length > 0 && (
-                    <Alert severity="warning" sx={{ mt: 1 }} onClose={() => setScoreMissing([])}>
-                      Not in the per-cell expression matrix (excluded from the score):{' '}
-                      {scoreMissing.join(', ')}
-                    </Alert>
-                  )}
-                </>
-              )}
-            </Box>
-          ) : null}
-        </>
-      )}
+                    {showBulkWeights && (
+                      <Box sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
+                        <TextField
+                          size="small"
+                          placeholder="0.5, GeneA:0.5, GeneB=0.7"
+                          fullWidth
+                          value={pasteWeightsText}
+                          onChange={(e) => setPasteWeightsText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              applyPastedWeights(pasteWeightsText);
+                              setPasteWeightsText('');
+                            }
+                          }}
+                          sx={annotationFieldSx}
+                          slotProps={{
+                            htmlInput: { style: { fontSize: '0.75rem', padding: '4px 8px' } },
+                          }}
+                        />
+                        <Button
+                          variant="contained"
+                          size="small"
+                          onClick={() => {
+                            applyPastedWeights(pasteWeightsText);
+                            setPasteWeightsText('');
+                          }}
+                          disabled={!pasteWeightsText.trim()}
+                          sx={{ ml: 1, whiteSpace: 'nowrap' }}
+                        >
+                          Apply
+                        </Button>
+                      </Box>
+                    )}
+                    {scoreMissing.length > 0 && (
+                      <Alert severity="warning" sx={{ mt: 1 }} onClose={() => setScoreMissing([])}>
+                        Not in the per-cell expression matrix (excluded from the score):{' '}
+                        {scoreMissing.join(', ')}
+                      </Alert>
+                    )}
+                  </>
+                )}
+              </Box>
+            ) : null}
+          </>
+        )}
+      </Box>
     </Box>
   );
 }

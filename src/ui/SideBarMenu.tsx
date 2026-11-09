@@ -282,7 +282,8 @@ export default function SideBarMenu({
           left: 0,
           zIndex: 1000,
           width: HEADER_HEIGHT,
-          height: 'calc(100vh - 32px)',
+          // Fills the viewer, which is already the window minus the header.
+          height: '100%',
           backgroundColor: theme.palette.background.paper,
           borderRight: `1px solid ${theme.palette.divider}`,
           boxShadow: 3,
@@ -781,7 +782,18 @@ export default function SideBarMenu({
                   )}
 
                   {displaySection === 'transcripts' && (
-                    <Box sx={{ overflowY: 'auto' }}>{renderTranscriptControls()}</Box>
+                    // The menu scrolls its own gene list, below controls that stay in view.
+                    <Box
+                      sx={{
+                        flex: 1,
+                        minHeight: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        m: -1,
+                      }}
+                    >
+                      {renderTranscriptControls()}
+                    </Box>
                   )}
 
                   {displaySection === 'lasso' && (

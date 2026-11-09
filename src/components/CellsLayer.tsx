@@ -1460,7 +1460,7 @@ export const useCellsLayer = (
     releasePolygonCoords();
   }, [geomKey, polygonCoords, polygonOffset, releasePolygonCoords]);
 
-  // The deck canvas is 100vw x 100vh, so the world-space view rect depends on the
+  // The deck canvas follows the window, so the world-space view rect depends on the
   // window size as well as the camera. Resizing doesn't necessarily emit a
   // viewState change, so it needs its own trigger.
   const [resizeTick, setResizeTick] = useState(0);

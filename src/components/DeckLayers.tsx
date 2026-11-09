@@ -114,7 +114,9 @@ const DeckLayers: React.FC<DeckLayersProps> = ({
           display: 'flex',
           flexDirection: stacked ? 'column' : 'row',
           width: '100vw',
-          height: '100vh',
+          // The parent is already the window minus the header; 100vh overshot it and
+          // let the page scroll the header out of view.
+          height: '100%',
           overflow: 'hidden',
         }}
       >

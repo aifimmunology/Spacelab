@@ -35,7 +35,7 @@ import ContinuousColorBar from '../components/ContinuousColorBar';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 import { enter, slideInLeft, stagger } from './motion';
 import { TOUCH } from './touch';
-import { GeneGroups } from './GeneGroups';
+import { GeneGroupSection } from './GeneGroups';
 import { type GeneGroup, resolveGeneGroups } from '../utils/geneGroups';
 
 // Type to narrow past the first GENE_OPTION_LIMIT matches.
@@ -43,6 +43,9 @@ const GENE_OPTION_LIMIT = 200;
 const filterGeneOptions = createFilterOptions<{ label: string; value: number }>({
   limit: GENE_OPTION_LIMIT,
 });
+
+// Key for the selected genes that are in no gene group.
+const OTHER_GENES = '\u0000other';
 
 // Setter shape returned by useTranscriptsLayer's per-dataset state hook.
 type SetState<T> = (action: T | ((prev: T) => T)) => void;
@@ -460,6 +463,9 @@ interface TranscriptsLayerMenuProps {
   isScoresMode: boolean;
   transcriptNames: string[];
   geneGroups: GeneGroup[];
+  // Genes in no group that were turned off; the "Other genes" group lists them to turn back on.
+  otherGenesOff: TranscriptsDropdownSelectionType;
+  setOtherGenesOff: SetState<TranscriptsDropdownSelectionType>;
   namesLoading: boolean;
   selection: TranscriptsDropdownSelectionType;
   setSelection: SetState<TranscriptsDropdownSelectionType>;
@@ -511,6 +517,8 @@ export function TranscriptsLayerMenu({
   isScoresMode,
   transcriptNames,
   geneGroups,
+  otherGenesOff,
+  setOtherGenesOff,
   namesLoading,
   selection,
   setSelection,
@@ -568,30 +576,44 @@ export function TranscriptsLayerMenu({
     () => resolveGeneGroups(geneGroups, transcriptNames),
     [geneGroups, transcriptNames],
   );
-  // The selected genes listed group by group (a gene in several groups sits under the first),
-  // each run of genes headed by its group; genes in no group come last.
-  const groupedSelection = React.useMemo(() => {
+  const inAGroup = React.useMemo(
+    () => new Set(resolvedGroups.flatMap((g) => g.genes.map((x) => x.value))),
+    [resolvedGroups],
+  );
+  // Each group with its selected genes, in the group's own order (a gene in several
+  // groups is listed in each). Genes in no group form a last group, "Other genes":
+  // the ones on, then the ones turned off, which it remembers like a manifest group.
+  const groupSections = React.useMemo(() => {
     if (resolvedGroups.length === 0) return null;
-    const groupOf = new Map<number, number>();
-    resolvedGroups.forEach((g, gi) => {
-      for (const gene of g.genes) if (!groupOf.has(gene.value)) groupOf.set(gene.value, gi);
+    const byValue = new Map(selection.map((g) => [g.value, g]));
+    const sections = resolvedGroups.map((group) => ({
+      key: group.name,
+      group,
+      rows: group.genes.flatMap((g) => byValue.get(g.value) ?? []),
+    }));
+    const otherOn = selection.filter((g) => !inAGroup.has(g.value));
+    const otherOff = otherGenesOff.filter((g) => !inAGroup.has(g.value) && !byValue.has(g.value));
+    if (otherOn.length + otherOff.length > 0) {
+      sections.push({
+        key: OTHER_GENES,
+        group: { name: 'Other genes', active: false, missing: 0, genes: [...otherOn, ...otherOff] },
+        rows: otherOn,
+      });
+    }
+    return sections;
+  }, [resolvedGroups, inAGroup, selection, otherGenesOff]);
+  // Ungrouped genes going off are remembered, so "Other genes" can turn them back on.
+  const rememberOff = (genes: { label: string; value: number }[]) => {
+    const ungrouped = genes.filter((g) => !inAGroup.has(g.value));
+    if (ungrouped.length === 0) return;
+    setOtherGenesOff((prev) => {
+      const have = new Set(prev.map((g) => g.value));
+      return [...prev, ...ungrouped.filter((g) => !have.has(g.value))];
     });
-    const ungrouped = resolvedGroups.length;
-    const order = (g: { value: number }) => groupOf.get(g.value) ?? ungrouped;
-    const sorted = selection
-      .map((g, i) => ({ g, i }))
-      .sort((a, b) => order(a.g) - order(b.g) || a.i - b.i);
-    return {
-      selection: sorted.map((x) => x.g),
-      headers: new Map(
-        sorted.flatMap(({ g }, k) =>
-          k === 0 || order(sorted[k - 1].g) !== order(g)
-            ? [[g.value, resolvedGroups[order(g)]?.name ?? 'Other genes'] as const]
-            : [],
-        ),
-      ),
-    };
-  }, [resolvedGroups, selection]);
+  };
+  const selectedValues = React.useMemo(() => new Set(selection.map((g) => g.value)), [selection]);
+  // Folded or open per group; a group nobody has touched is open while it has genes on.
+  const [groupOpen, setGroupOpen] = React.useState<Record<string, boolean>>({});
   // Transcripts per selected gene (once loaded), and their sum, for the total and the bars.
   const { geneCounts, totalTranscripts } = React.useMemo(() => {
     const counts: Record<string, number> = {};
@@ -611,6 +633,254 @@ export function TranscriptsLayerMenu({
   const isPairedMode = viewType === 'paired';
   const pairCount = pairedTranscripts.length;
   const hasSelection = selection.length > 0;
+
+  const isGroupOpen = (key: string, nRows: number) => groupOpen[key] ?? nRows > 0;
+  const toggleGroup = (key: string, nRows: number) =>
+    setGroupOpen((prev) => ({ ...prev, [key]: !(prev[key] ?? nRows > 0) }));
+  const anyGroupOpen =
+    !!groupSections && groupSections.some(({ key, rows }) => isGroupOpen(key, rows.length));
+  const setAllGroupsOpen = (open: boolean) => {
+    if (!groupSections) return;
+    setGroupOpen(Object.fromEntries(groupSections.map(({ key }) => [key, open])));
+  };
+  const colorOf = (name: string): [number, number, number] =>
+    (transcriptColorOverrides[name] || colorMap[name] || [128, 128, 128]) as [
+      number,
+      number,
+      number,
+    ];
+  const sumCounts = (rows: { label: string }[]) =>
+    rows.reduce((a, g) => a + (geneCounts[g.label] ?? 0), 0);
+  const composition = (rows: { label: string }[]) =>
+    rows.map((g) => ({ color: colorOf(g.label), n: geneCounts[g.label] ?? 0 }));
+
+  // Counts colors the cells by one gene; Points can show one transcript alone.
+  // Either way the chosen row is highlighted and the others dim.
+  const focusName = isCountsMode
+    ? focusedTranscript
+    : viewType === 'points'
+      ? isolatedTranscript
+      : null;
+  const isSingleGeneMode = isCountsMode || (viewType === 'points' && !!focusName);
+
+  // One selected gene: swatch, name, transcript count and (Points) its share of the
+  // selected transcripts, plus the active view's control.
+  const renderGeneRow = (selected: { label: string; value: number }, i: number, key: string) => {
+    const name = selected.label;
+    const info = transcriptsData?.[name];
+    const isLoading = isPairedMode ? pairedTranscripts.includes(name) && !pairedData[name] : !info;
+    const color = colorOf(name);
+    const geneCount = geneCounts[name];
+    const share =
+      geneCount !== undefined && totalTranscripts > 0 ? (geneCount / totalTranscripts) * 100 : null;
+    const isFocused = focusName === name;
+    const isSelectedInPair = pairedTranscripts.includes(name);
+    const isPairDisabled = isPairedMode && pairCount >= 2 && !isSelectedInPair;
+    const isGreyedOut = isSingleGeneMode ? !isFocused : isPairedMode && isPairDisabled;
+    const highlighted = isFocused && isSingleGeneMode;
+
+    return (
+      <Box
+        key={key}
+        onClick={() => !isPairDisabled && handleTranscriptClick(name)}
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.75,
+          minHeight: 28,
+          my: isScoresMode ? 0.5 : 0,
+          [TOUCH]: { minHeight: 40 },
+          cursor: isScoresMode ? 'default' : isPairDisabled ? 'not-allowed' : 'pointer',
+          pl: 0.5,
+          borderRadius: '6px',
+          backgroundColor: highlighted
+            ? (theme) => alpha(theme.palette.primary.main, 0.12)
+            : 'transparent',
+          boxShadow: (theme) =>
+            highlighted ? `inset 0 0 0 1px ${alpha(theme.palette.primary.main, 0.5)}` : 'none',
+          transition: 'background-color 150ms, box-shadow 200ms',
+          ...enter(slideInLeft, { delay: stagger(i, 24, 6) }),
+          '&:hover': {
+            backgroundColor:
+              isPairDisabled || isScoresMode || highlighted ? undefined : 'action.hover',
+            '& .gene-remove': { opacity: 1 },
+          },
+        }}
+      >
+        <ColorSwatchPicker
+          compact
+          color={color}
+          disabled={isGreyedOut}
+          label={`Change ${name} color`}
+          onColorChange={(newRgb) =>
+            setTranscriptColorOverrides((prev) => ({ ...prev, [name]: newRgb }))
+          }
+        />
+
+        <Box sx={{ flexGrow: 1, minWidth: 0, py: 0.25 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+            <Typography
+              noWrap
+              sx={{
+                fontSize: '0.8125rem',
+                lineHeight: 1.3,
+                fontWeight: highlighted ? 600 : 400,
+                color: isGreyedOut ? 'text.disabled' : 'text.primary',
+                opacity: isGreyedOut ? 0.6 : 1,
+                minWidth: 0,
+              }}
+            >
+              {name}
+            </Typography>
+            {highlighted && (
+              <Tooltip title={isCountsMode ? 'Coloring the cells' : 'Highlighted'} arrow>
+                <Box component="span" sx={{ display: 'flex', color: 'primary.main' }}>
+                  <IconifyIcon icon="material-symbols-light:visibility-outline" width={15} />
+                </Box>
+              </Tooltip>
+            )}
+            {info?.isDownsampled && (
+              <Tooltip
+                title={`Showing ${info.nDownsampledTranscripts.toLocaleString()} of ${info.nTotalTranscripts.toLocaleString()}, downsampled for performance.`}
+                arrow
+              >
+                <Box
+                  component="span"
+                  sx={{ display: 'flex', color: isGreyedOut ? 'text.disabled' : 'primary.main' }}
+                >
+                  <IconifyIcon icon="material-symbols-light:info-outline-rounded" width={15} />
+                </Box>
+              </Tooltip>
+            )}
+            {!isScoresMode && !isPairedMode && (
+              <Box
+                sx={{
+                  ml: 'auto',
+                  flexShrink: 0,
+                  fontSize: '0.7rem',
+                  color: 'text.secondary',
+                  opacity: isGreyedOut ? 0.6 : 1,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {isLoading ? (
+                  <CustomLoadingCircle size={10} text="" />
+                ) : (
+                  info?.nTotalTranscripts.toLocaleString()
+                )}
+              </Box>
+            )}
+            {isPairedMode && isLoading && (
+              <Box sx={{ ml: 'auto' }}>
+                <CustomLoadingCircle size={10} text="" />
+              </Box>
+            )}
+          </Box>
+
+          {/* Share of the selected transcripts: a thin bar, no text. Points view only. */}
+          {viewType === 'points' && share !== null && (
+            <Tooltip
+              title={`${name}: ${share.toFixed(1)}% of selected transcripts`}
+              placement="bottom-start"
+              arrow
+            >
+              <Box
+                sx={{
+                  height: 3,
+                  mt: 0.375,
+                  borderRadius: 2,
+                  overflow: 'hidden',
+                  backgroundColor: 'rgba(128, 128, 128, 0.15)',
+                }}
+              >
+                <Box
+                  sx={{
+                    height: '100%',
+                    width: `${Math.max(share, 1.5)}%`,
+                    borderRadius: 2,
+                    backgroundColor: `rgb(${color.join(',')})`,
+                    opacity: isGreyedOut ? 0.3 : 0.9,
+                    transition: 'width 400ms, opacity 200ms',
+                  }}
+                />
+              </Box>
+            </Tooltip>
+          )}
+        </Box>
+
+        {isPairedMode && (
+          <Checkbox
+            size="small"
+            checked={isSelectedInPair}
+            disabled={isPairDisabled}
+            onClick={(e) => e.stopPropagation()}
+            onChange={() => handlePairedTranscriptToggle(name)}
+            slotProps={{ input: { 'aria-label': `Pair ${name}` } }}
+            sx={{ p: 0.25 }}
+          />
+        )}
+
+        {isScoresMode && (
+          <Tooltip title="Weight" arrow placement="left">
+            <TextField
+              type="number"
+              size="small"
+              value={weightDrafts[name] ?? String(geneWeights[name] ?? 1)}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setWeightDrafts((prev) => ({ ...prev, [name]: raw }));
+                const v = parseFloat(raw);
+                // commit only a valid number; leave geneWeights as-is while empty
+                if (raw !== '' && Number.isFinite(v)) {
+                  setGeneWeights((prev) => ({ ...prev, [name]: v }));
+                }
+              }}
+              onBlur={() => {
+                setWeightDrafts((prev) => {
+                  const next = { ...prev };
+                  delete next[name];
+                  return next;
+                });
+              }}
+              slotProps={{ htmlInput: { step: 0.1, 'aria-label': `${name} weight` } }}
+              sx={[
+                annotationFieldSx,
+                {
+                  width: 64,
+                  flexShrink: 0,
+                  '& input': { py: 0.375, px: 1, fontSize: '0.75rem', textAlign: 'right' },
+                },
+              ]}
+            />
+          </Tooltip>
+        )}
+
+        <Tooltip title="Remove gene" arrow>
+          <IconButton
+            className="gene-remove"
+            size="small"
+            aria-label={`Remove ${name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (groupSections) rememberOff([selected]);
+              setSelection((prev) => prev.filter((g) => g.label !== name));
+            }}
+            sx={{
+              p: 0.25,
+              color: 'text.secondary',
+              opacity: 0.4,
+              transition: 'opacity 150ms',
+              '&:focus-visible': { opacity: 1 },
+              [TOUCH]: { opacity: 1, px: 0.5, py: 1 },
+            }}
+          >
+            <IconifyIcon icon="material-symbols-light:close" width={16} height={16} />
+          </IconButton>
+        </Tooltip>
+      </Box>
+    );
+  };
 
   return (
     <Box sx={{ p: 1 }}>
@@ -788,11 +1058,7 @@ export function TranscriptsLayerMenu({
         </>
       )}
 
-      {resolvedGroups.length > 0 && (
-        <GeneGroups groups={resolvedGroups} selection={selection} setSelection={setSelection} />
-      )}
-
-      {!hasSelection ? (
+      {!hasSelection && !groupSections ? (
         <Box
           sx={{
             display: 'flex',
@@ -811,7 +1077,7 @@ export function TranscriptsLayerMenu({
       ) : (
         <>
           {/* Paired selection status stays visible (it's live feedback, not help). */}
-          {isPairedMode && !dismissedAlerts.paired && (
+          {hasSelection && isPairedMode && !dismissedAlerts.paired && (
             <Alert
               severity={pairCount === 2 ? 'success' : 'warning'}
               onClose={() => dismissAlert('paired')}
@@ -823,27 +1089,59 @@ export function TranscriptsLayerMenu({
             </Alert>
           )}
 
-          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, mb: 1 }}>
-            <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-              Total transcripts
-            </Typography>
-            <Typography variant="body2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>
-              ({totalTranscripts.toLocaleString()})
-            </Typography>
-            <Link
-              component="button"
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.75, px: 0.5 }}>
+            <Typography
               variant="caption"
-              onClick={() => {
-                setSelection([]);
-                setPasteNotFound([]);
-              }}
-              sx={{ ml: 'auto', [TOUCH]: { py: 1 } }}
+              sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
             >
-              Clear all
-            </Link>
+              {hasSelection ? (
+                <>
+                  <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>
+                    {selection.length} {selection.length === 1 ? 'gene' : 'genes'}
+                  </Box>
+                  {totalTranscripts > 0 && ` · ${totalTranscripts.toLocaleString()} transcripts`}
+                </>
+              ) : (
+                'Turn on a group, or search for genes above'
+              )}
+            </Typography>
+            {groupSections && (
+              <Tooltip title={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'} arrow>
+                <IconButton
+                  size="small"
+                  aria-label={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
+                  onClick={() => setAllGroupsOpen(!anyGroupOpen)}
+                  sx={{ ml: 'auto', p: 0.25, color: 'text.secondary' }}
+                >
+                  <IconifyIcon
+                    icon={
+                      anyGroupOpen
+                        ? 'material-symbols-light:unfold-less'
+                        : 'material-symbols-light:unfold-more'
+                    }
+                    width={18}
+                    height={18}
+                  />
+                </IconButton>
+              </Tooltip>
+            )}
+            {hasSelection && (
+              <Link
+                component="button"
+                variant="caption"
+                onClick={() => {
+                  setSelection([]);
+                  setOtherGenesOff([]);
+                  setPasteNotFound([]);
+                }}
+                sx={{ ml: groupSections ? 0 : 'auto', [TOUCH]: { py: 1 } }}
+              >
+                Clear all
+              </Link>
+            )}
           </Box>
 
-          {isScoresMode && (
+          {hasSelection && isScoresMode && (
             <Box
               sx={{
                 mt: 1,
@@ -907,287 +1205,29 @@ export function TranscriptsLayerMenu({
             </Box>
           )}
 
-          <Box
-            sx={{
-              mb: 2,
-              maxHeight: 'min(420px, 45vh)',
-              overflowX: 'hidden',
-              overflowY: 'auto',
-              scrollbarWidth: 'thin',
-            }}
-          >
-            {(groupedSelection?.selection ?? selection).map((selected, i) => {
-              const name = selected.label;
-              const groupHeader = groupedSelection?.headers.get(selected.value);
-              const info = transcriptsData?.[name];
-
-              // Check pairedData loading state
-              const isPolygonLoading =
-                isPairedMode && pairedTranscripts.includes(name) && !pairedData[name];
-              const isPointLoading = !isPairedMode && !info;
-              const isLoading = isPolygonLoading || isPointLoading;
-
-              const color = transcriptColorOverrides[name] || colorMap[name] || [128, 128, 128];
-              const geneCount = geneCounts[name];
-              const share =
-                geneCount !== undefined && totalTranscripts > 0
-                  ? (geneCount / totalTranscripts) * 100
-                  : null;
-
-              // Counts colors the cells by one gene; Points can show one transcript
-              // alone. Either way the chosen row is highlighted and the others dim.
-              const focusName = isCountsMode
-                ? focusedTranscript
-                : viewType === 'points'
-                  ? isolatedTranscript
-                  : null;
-              const isSingleGeneMode = isCountsMode || (viewType === 'points' && !!focusName);
-              const isFocused = focusName === name;
-
-              const isSelectedInPair = pairedTranscripts.includes(name);
-              const isPairDisabled = isPairedMode && pairCount >= 2 && !isSelectedInPair;
-
-              let isGreyedOut = false;
-              if (isSingleGeneMode) {
-                isGreyedOut = !isFocused;
-              } else if (isPairedMode) {
-                isGreyedOut = isPairDisabled;
-              }
-
-              const countsInfoText = !info
-                ? name
-                : info.isDownsampled
-                  ? `${name} (${info.nDownsampledTranscripts.toLocaleString()} / ${info.nTotalTranscripts.toLocaleString()})`
-                  : `${name} (${info.nTotalTranscripts.toLocaleString()})`;
-
-              const row = (
-                <Box
-                  key={name}
-                  onClick={() => !isPairDisabled && handleTranscriptClick(name)}
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    // Scores mode shows a labelled "Weight" input that is taller
-                    // than a plain row, so give those rows more breathing room to
-                    // avoid vertical overlap; keep other modes compact.
-                    mb: isScoresMode ? 1.5 : 0.25,
-                    minHeight: 32,
-                    [TOUCH]: { minHeight: 40 },
-                    cursor: isScoresMode ? 'default' : isPairDisabled ? 'not-allowed' : 'pointer',
-                    pl: 0.5,
-                    pr: 0.5,
-                    borderRadius: '8px',
-                    backgroundColor:
-                      isFocused && isSingleGeneMode
-                        ? (theme) => alpha(theme.palette.primary.main, 0.12)
-                        : 'transparent',
-                    transition: 'background-color 150ms',
-                    ...enter(slideInLeft, { delay: stagger(i, 24, 6) }),
-                    '&:hover': {
-                      backgroundColor:
-                        isPairDisabled || isScoresMode ? 'transparent' : 'action.hover',
-                    },
-                  }}
-                >
-                  {/* The ring marks the focused gene (Expression view / isolated points) */}
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      border: '2px solid',
-                      borderColor: isFocused && isSingleGeneMode ? 'primary.main' : 'transparent',
-                      borderRadius: '12px',
-                      transition: 'border-color 200ms',
-                      pl: '2px', // slight padding to balance the border
-                    }}
+          <Box sx={{ mb: 2 }}>
+            {groupSections
+              ? groupSections.map(({ key, group, rows }, gi) => (
+                  <GeneGroupSection
+                    key={key}
+                    group={group}
+                    index={gi}
+                    selected={selectedValues}
+                    setSelection={setSelection}
+                    onGenesOff={rememberOff}
+                    open={isGroupOpen(key, rows.length)}
+                    onToggleOpen={() => toggleGroup(key, rows.length)}
+                    total={sumCounts(rows)}
+                    composition={composition(rows)}
                   >
-                    <ColorSwatchPicker
-                      color={color}
-                      disabled={isGreyedOut}
-                      onColorChange={(newRgb) => {
-                        setTranscriptColorOverrides((prev) => ({
-                          ...prev,
-                          [name]: newRgb,
-                        }));
-                      }}
-                    />
-                  </Box>
-
-                  <Box sx={{ flexGrow: 1, minWidth: 0, py: 0.5 }}>
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        color: isGreyedOut ? 'text.disabled' : 'text.primary',
-                        opacity: isGreyedOut ? 0.5 : 1,
-                        fontWeight: isFocused && isSingleGeneMode ? 600 : 400,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 0.5,
-                        flexGrow: 1,
-                        minWidth: 0,
-                        fontSize: '0.8125rem',
-                        lineHeight: 1.2,
-                      }}
-                    >
-                      {isLoading ? (
-                        <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                          {name} (<CustomLoadingCircle size={12} text="Loading..." />)
-                        </Box>
-                      ) : (
-                        <Box
-                          sx={{ display: 'flex', alignItems: 'center', gap: 0.5, width: '100%' }}
-                        >
-                          <span>{countsInfoText}</span>
-
-                          {info?.isDownsampled && (
-                            <Tooltip title="Downsampled for performance." arrow placement="right">
-                              <Box
-                                component="span"
-                                sx={{
-                                  display: 'flex',
-                                  color: isGreyedOut ? 'text.disabled' : 'primary.main',
-                                }}
-                              >
-                                <IconifyIcon
-                                  icon="material-symbols-light:info-outline-rounded"
-                                  width={20}
-                                  height={20}
-                                />
-                              </Box>
-                            </Tooltip>
-                          )}
-
-                          {isSingleGeneMode && isFocused && (
-                            <Typography
-                              component="span"
-                              sx={{
-                                fontStyle: 'italic',
-                                color: 'primary.main',
-                                fontSize: '0.75rem',
-                                ml: 0.5,
-                              }}
-                            >
-                              {isCountsMode ? '— Expression view' : '— Highlighted'}
-                            </Typography>
-                          )}
-
-                          {isPairedMode && (
-                            <Checkbox
-                              size="small"
-                              checked={isSelectedInPair}
-                              disabled={isPairDisabled}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={() => handlePairedTranscriptToggle(name)}
-                              sx={{ ml: 'auto', p: 0 }}
-                            />
-                          )}
-
-                          {isScoresMode && (
-                            <TextField
-                              type="number"
-                              size="small"
-                              label="Weight"
-                              value={weightDrafts[name] ?? String(geneWeights[name] ?? 1)}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                setWeightDrafts((prev) => ({ ...prev, [name]: raw }));
-                                const v = parseFloat(raw);
-                                // commit only a valid number; leave geneWeights as-is while empty
-                                if (raw !== '' && Number.isFinite(v)) {
-                                  setGeneWeights((prev) => ({ ...prev, [name]: v }));
-                                }
-                              }}
-                              onBlur={() => {
-                                setWeightDrafts((prev) => {
-                                  const next = { ...prev };
-                                  delete next[name];
-                                  return next;
-                                });
-                              }}
-                              slotProps={{ htmlInput: { step: 0.1 } }}
-                              sx={[
-                                annotationFieldSx,
-                                { ml: 'auto', width: 90, '& input': { py: 0.5 } },
-                              ]}
-                            />
-                          )}
-                        </Box>
-                      )}
-                    </Typography>
-
-                    {/* Share of the selected transcripts: a thin bar, no text. Points view only. */}
-                    {viewType === 'points' && share !== null && (
-                      <Tooltip
-                        title={`${name}: ${share.toFixed(1)}% of selected transcripts`}
-                        placement="bottom-start"
-                        arrow
-                      >
-                        <Box
-                          sx={{
-                            height: 4,
-                            mt: 0.5,
-                            borderRadius: 2,
-                            overflow: 'hidden',
-                            backgroundColor: 'rgba(128, 128, 128, 0.15)',
-                          }}
-                        >
-                          <Box
-                            sx={{
-                              height: '100%',
-                              width: `${Math.max(share, 1.5)}%`,
-                              borderRadius: 2,
-                              backgroundColor: `rgb(${color.join(',')})`,
-                              opacity: isGreyedOut ? 0.3 : 0.9,
-                              transition: 'width 400ms, opacity 200ms',
-                            }}
-                          />
-                        </Box>
-                      </Tooltip>
-                    )}
-                  </Box>
-
-                  <Tooltip title="Remove gene" arrow>
-                    <IconButton
-                      size="small"
-                      aria-label={`Remove ${name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelection((prev) => prev.filter((g) => g.label !== name));
-                      }}
-                      sx={{ ml: 0.5, color: 'text.secondary', [TOUCH]: { px: 0.5, py: 1 } }}
-                    >
-                      <IconifyIcon icon="material-symbols-light:close" width={18} height={18} />
-                    </IconButton>
-                  </Tooltip>
-                </Box>
-              );
-
-              return groupHeader ? (
-                <React.Fragment key={name}>
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      display: 'block',
-                      mt: i === 0 ? 0 : 1.25,
-                      mb: 0.25,
-                      px: 0.5,
-                      color: 'text.secondary',
-                      fontWeight: 600,
-                    }}
-                  >
-                    {groupHeader}
-                  </Typography>
-                  {row}
-                </React.Fragment>
-              ) : (
-                row
-              );
-            })}
+                    {rows.map((g, i) => renderGeneRow(g, i, `${key}:${g.label}`))}
+                  </GeneGroupSection>
+                ))
+              : selection.map((g, i) => renderGeneRow(g, i, g.label))}
           </Box>
 
           {/* The color legends float over the tissue (see TranscriptsLegend); only prompts and alerts stay here. */}
-          {isCountsMode ? (
+          {!hasSelection ? null : isCountsMode ? (
             <Box sx={{ mt: 2 }}>
               {!focusedTranscript ? (
                 <Typography variant="body2">Select a gene to color cells by expression</Typography>

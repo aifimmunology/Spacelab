@@ -1,197 +1,223 @@
-import * as React from 'react';
-import {
-  Box,
-  ButtonBase,
-  Chip,
-  Collapse,
-  Divider,
-  Checkbox,
-  Tooltip,
-  Typography,
-} from '@mui/material';
+import type * as React from 'react';
+import { Box, ButtonBase, Checkbox, Collapse, Tooltip, Typography } from '@mui/material';
 import { Icon as IconifyIcon } from '@iconify/react';
 
 import type { TranscriptsDropdownSelectionType } from '../config/types';
 import type { ResolvedGeneGroup } from '../utils/geneGroups';
 import { enter, slideInLeft, stagger } from './motion';
+import { TOUCH } from './touch';
 
 type SetState<T> = (action: T | ((prev: T) => T)) => void;
+type Gene = { label: string; value: number };
 
-interface GeneGroupsProps {
-  groups: ResolvedGeneGroup[];
-  selection: TranscriptsDropdownSelectionType;
+interface GeneGroupSectionProps {
+  // A manifest group, or the "Other genes" group of genes added that are in none.
+  group: ResolvedGeneGroup;
+  index: number;
+  selected: Set<number>;
   setSelection: SetState<TranscriptsDropdownSelectionType>;
+  // Called with the genes the header's checkbox turns off.
+  onGenesOff?: (genes: Gene[]) => void;
+  open: boolean;
+  onToggleOpen: () => void;
+  // Transcripts of the group's selected genes, once loaded.
+  total: number;
+  // The selected genes' colors and counts, drawn as one bar while the group is folded.
+  composition: { color: [number, number, number]; n: number }[];
+  // The group's gene rows, as the gene list draws them.
+  children: React.ReactNode;
 }
 
-// The manifest's gene groups: one quiet row per group with a switch that turns all of its genes
-// on or off, and (expanded) a chip per gene for toggling them one by one. The whole section
-// folds away so it doesn't crowd the gene list below.
-export function GeneGroups({ groups, selection, setSelection }: GeneGroupsProps) {
-  const [sectionOpen, setSectionOpen] = React.useState(true);
-  const [open, setOpen] = React.useState<Record<string, boolean>>({});
-  const selected = React.useMemo(() => new Set(selection.map((g) => g.value)), [selection]);
+// One gene group in the transcripts gene list: a header that turns all of its genes
+// on or off and totals their transcripts, with the group's selected genes listed
+// under it and its other genes offered as chips. Folded, it keeps a bar of its
+// genes' shares so the group still reads at a glance.
+export function GeneGroupSection({
+  group,
+  index,
+  selected,
+  setSelection,
+  onGenesOff,
+  open,
+  onToggleOpen,
+  total,
+  composition,
+  children,
+}: GeneGroupSectionProps) {
+  const { name, genes } = group;
+  const nOn = genes.filter((g) => selected.has(g.value)).length;
+  const allOn = genes.length > 0 && nOn === genes.length;
+  const addable = genes.filter((g) => !selected.has(g.value));
+  const compositionSum = composition.reduce((a, c) => a + c.n, 0);
 
-  const setGroup = (group: ResolvedGeneGroup, on: boolean) => {
-    const values = new Set(group.genes.map((g) => g.value));
+  const setGroup = (on: boolean) => {
+    const values = new Set(genes.map((g) => g.value));
+    if (!on) onGenesOff?.(genes);
     setSelection((prev) => {
       if (!on) return prev.filter((g) => !values.has(g.value));
       const have = new Set(prev.map((g) => g.value));
-      return [...prev, ...group.genes.filter((g) => !have.has(g.value))];
+      return [...prev, ...genes.filter((g) => !have.has(g.value))];
     });
   };
-
-  const toggleGene = (gene: { label: string; value: number }) =>
-    setSelection((prev) =>
-      prev.some((g) => g.value === gene.value)
-        ? prev.filter((g) => g.value !== gene.value)
-        : [...prev, gene],
-    );
-
-  const nGroupsOn = groups.filter((g) => g.genes.some((x) => selected.has(x.value))).length;
+  const addGene = (gene: Gene) =>
+    setSelection((prev) => (prev.some((g) => g.value === gene.value) ? prev : [...prev, gene]));
 
   return (
-    <Box sx={{ mt: 2.5, mb: 2.5 }}>
-      <ButtonBase
-        onClick={() => setSectionOpen((v) => !v)}
-        aria-expanded={sectionOpen}
-        aria-label={`${sectionOpen ? 'Collapse' : 'Expand'} gene groups`}
-        sx={{ display: 'flex', width: '100%', justifyContent: 'flex-start', gap: 0.5, mb: 0.5 }}
+    <Box sx={{ mb: 0.5, ...enter(slideInLeft, { delay: stagger(index, 24, 6) }) }}>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          borderRadius: '8px',
+          backgroundColor: nOn > 0 ? 'action.hover' : 'transparent',
+          transition: 'background-color 150ms',
+          '&:hover': { backgroundColor: 'action.selected' },
+        }}
       >
-        <IconifyIcon
-          icon="material-symbols-light:chevron-right"
-          width={18}
-          height={18}
-          style={{
-            transform: sectionOpen ? 'rotate(90deg)' : 'none',
-            transition: 'transform 180ms',
-          }}
-        />
-        <Typography
-          variant="caption"
+        <ButtonBase
+          onClick={onToggleOpen}
+          aria-expanded={open}
+          aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
           sx={{
-            color: 'text.secondary',
-            fontWeight: 600,
-            letterSpacing: '0.04em',
-            textTransform: 'uppercase',
+            flexGrow: 1,
+            minWidth: 0,
+            justifyContent: 'flex-start',
+            gap: 0.75,
+            pl: 0.5,
+            py: 0.75,
+            borderRadius: '8px',
+            textAlign: 'left',
+            [TOUCH]: { py: 1.25 },
           }}
         >
-          Gene groups
-        </Typography>
-        <Typography variant="caption" sx={{ ml: 'auto', color: 'text.disabled' }}>
-          {nGroupsOn > 0 ? `${nGroupsOn} of ${groups.length} on` : `${groups.length}`}
-        </Typography>
-      </ButtonBase>
-      <Collapse in={sectionOpen}>
-        <Box
-          sx={{
-            maxHeight: 'min(260px, 32vh)',
-            overflowX: 'hidden',
-            overflowY: 'auto',
-            scrollbarWidth: 'thin',
-          }}
-        >
-          {groups.map((group, i) => {
-            const nOn = group.genes.filter((g) => selected.has(g.value)).length;
-            const allOn = group.genes.length > 0 && nOn === group.genes.length;
-            const isOpen = !!open[group.name];
-            return (
-              <Box key={group.name} sx={{ ...enter(slideInLeft, { delay: stagger(i, 24, 6) }) }}>
+          <IconifyIcon
+            icon="material-symbols-light:chevron-right"
+            width={18}
+            height={18}
+            style={{
+              flexShrink: 0,
+              transform: open ? 'rotate(90deg)' : 'none',
+              transition: 'transform 180ms',
+              opacity: 0.7,
+            }}
+          />
+          <Typography
+            noWrap
+            sx={{
+              fontSize: '0.8125rem',
+              fontWeight: nOn > 0 ? 600 : 400,
+              color: nOn > 0 ? 'text.primary' : 'text.secondary',
+              minWidth: 0,
+            }}
+          >
+            {name}
+          </Typography>
+          <Typography
+            variant="caption"
+            sx={{
+              flexShrink: 0,
+              color: nOn > 0 ? 'primary.main' : 'text.disabled',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {nOn}/{genes.length}
+          </Typography>
+          {/* Folded: the genes' shares in one bar, so the group's makeup stays visible. */}
+          {!open && compositionSum > 0 && (
+            <Box
+              aria-hidden
+              sx={{
+                display: 'flex',
+                flex: '1 1 32px',
+                maxWidth: 72,
+                height: 4,
+                ml: 0.5,
+                borderRadius: 2,
+                overflow: 'hidden',
+                gap: '1px',
+              }}
+            >
+              {composition.map((c, k) => (
                 <Box
+                  // biome-ignore lint/suspicious/noArrayIndexKey: segments follow the gene order
+                  key={k}
                   sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    borderRadius: 2,
-                    pr: 0.5,
-                    transition: 'background-color 150ms',
-                    '&:hover': { backgroundColor: 'action.hover' },
+                    flexGrow: c.n,
+                    minWidth: 2,
+                    backgroundColor: `rgb(${c.color.join(',')})`,
+                  }}
+                />
+              ))}
+            </Box>
+          )}
+          {total > 0 && (
+            <Typography
+              variant="caption"
+              sx={{
+                flexShrink: 0,
+                ml: 'auto',
+                color: 'text.secondary',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {total.toLocaleString()}
+            </Typography>
+          )}
+        </ButtonBase>
+        <Tooltip title={allOn ? 'Turn off all genes' : 'Turn on all genes'} arrow>
+          <Checkbox
+            size="small"
+            checked={allOn}
+            indeterminate={nOn > 0 && !allOn}
+            onChange={() => setGroup(!allOn)}
+            slotProps={{ input: { 'aria-label': `Toggle all ${name} genes` } }}
+            sx={{ p: 0.5, mx: 0.25 }}
+          />
+        </Tooltip>
+      </Box>
+
+      <Collapse in={open} unmountOnExit>
+        {/* The guide line ties the genes to their group's header. */}
+        <Box sx={{ ml: 1.25, pl: 0.75, borderLeft: '1px solid', borderColor: 'divider', mt: 0.25 }}>
+          {children}
+          {(addable.length > 0 || group.missing > 0) && (
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, py: 0.5, pl: 0.25 }}>
+              {addable.map((gene) => (
+                <ButtonBase
+                  key={gene.value}
+                  onClick={() => addGene(gene)}
+                  aria-label={`Add ${gene.label}`}
+                  sx={{
+                    gap: 0.25,
+                    pl: 0.5,
+                    pr: 0.75,
+                    py: 0.125,
+                    borderRadius: '6px',
+                    border: '1px dashed',
+                    borderColor: 'divider',
+                    color: 'text.secondary',
+                    fontSize: '0.7rem',
+                    transition: 'border-color 150ms, color 150ms',
+                    '&:hover': { borderColor: 'primary.main', color: 'primary.main' },
+                    [TOUCH]: { py: 0.5 },
                   }}
                 >
-                  <ButtonBase
-                    onClick={() => setOpen((prev) => ({ ...prev, [group.name]: !isOpen }))}
-                    aria-expanded={isOpen}
-                    aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${group.name}`}
-                    sx={{
-                      flexGrow: 1,
-                      minWidth: 0,
-                      justifyContent: 'flex-start',
-                      gap: 1,
-                      pl: 1,
-                      py: 1,
-                      borderRadius: 2,
-                      textAlign: 'left',
-                    }}
-                  >
-                    <IconifyIcon
-                      icon="material-symbols-light:chevron-right"
-                      width={20}
-                      height={20}
-                      style={{
-                        flexShrink: 0,
-                        marginLeft: -4,
-                        transform: isOpen ? 'rotate(90deg)' : 'none',
-                        transition: 'transform 180ms',
-                      }}
-                    />
-                    <Typography noWrap sx={{ fontSize: '0.8125rem', minWidth: 0 }}>
-                      {group.name}
-                    </Typography>
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        flexShrink: 0,
-                        color: nOn > 0 ? 'primary.main' : 'text.secondary',
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    >
-                      {nOn}/{group.genes.length}
-                    </Typography>
-                  </ButtonBase>
-                  <Tooltip title={allOn ? 'Turn off all genes' : 'Turn on all genes'} arrow>
-                    <span>
-                      <Checkbox
-                        size="small"
-                        checked={allOn}
-                        indeterminate={nOn > 0 && !allOn}
-                        disabled={group.genes.length === 0}
-                        onChange={() => setGroup(group, !allOn)}
-                        slotProps={{ input: { 'aria-label': `Toggle all ${group.name} genes` } }}
-                      />
-                    </span>
-                  </Tooltip>
-                </Box>
-                <Collapse in={isOpen} unmountOnExit>
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, pl: 3, pr: 1, py: 1 }}>
-                    {group.genes.map((gene) => {
-                      const on = selected.has(gene.value);
-                      return (
-                        <Chip
-                          key={gene.value}
-                          size="small"
-                          label={gene.label}
-                          color={on ? 'primary' : 'default'}
-                          variant={on ? 'filled' : 'outlined'}
-                          onClick={() => toggleGene(gene)}
-                          aria-pressed={on}
-                          sx={{ fontSize: '0.75rem' }}
-                        />
-                      );
-                    })}
-                    {group.missing > 0 && (
-                      <Typography
-                        variant="caption"
-                        sx={{ alignSelf: 'center', color: 'text.disabled' }}
-                      >
-                        {group.missing} not in this panel
-                      </Typography>
-                    )}
-                  </Box>
-                </Collapse>
-              </Box>
-            );
-          })}
+                  <IconifyIcon icon="material-symbols-light:add" width={14} height={14} />
+                  {gene.label}
+                </ButtonBase>
+              ))}
+              {group.missing > 0 && (
+                <Typography
+                  variant="caption"
+                  sx={{ alignSelf: 'center', color: 'text.disabled', fontSize: '0.7rem' }}
+                >
+                  {group.missing} not in this panel
+                </Typography>
+              )}
+            </Box>
+          )}
         </Box>
       </Collapse>
-      <Divider sx={{ mt: 1.5 }} />
     </Box>
   );
 }

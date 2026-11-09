@@ -266,6 +266,12 @@ export const useTranscriptsLayer = (
     selectedDatasetUUID,
     [],
   );
+  // Genes in no gene group that were turned off, kept so the menu's "Other genes"
+  // group can turn them back on, like a manifest group's genes.
+  const [otherGenesOff, setOtherGenesOff] = usePerDatasetState<TranscriptsDropdownSelectionType>(
+    selectedDatasetUUID,
+    [],
+  );
   const [pointSize, setPointSize] = usePerDatasetState<number>(selectedDatasetUUID, 1);
   const [pointOpacity, setPointOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.75);
   const [maxPoints, setMaxPoints] = usePerDatasetState<number>(selectedDatasetUUID, 100000);
@@ -1164,6 +1170,8 @@ export const useTranscriptsLayer = (
       isScoresMode={isScoresMode}
       transcriptNames={transcriptNames}
       geneGroups={geneGroups}
+      otherGenesOff={otherGenesOff}
+      setOtherGenesOff={setOtherGenesOff}
       namesLoading={namesLoading}
       selection={selection}
       setSelection={setSelection}

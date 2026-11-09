@@ -17,6 +17,8 @@ interface ColorSwatchPickerProps {
   iconOnly?: boolean;
   // tooltip / accessible name for the palette button
   label?: string;
+  // a single small swatch that opens the picker itself, for dense lists
+  compact?: boolean;
 }
 
 export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
@@ -25,6 +27,7 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
   disabled = false,
   iconOnly = false,
   label = 'Change color',
+  compact = false,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const theme = useTheme();
@@ -45,6 +48,58 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
       input.click();
     }
   };
+
+  const input = (
+    <input
+      ref={inputRef}
+      type="color"
+      value={rgbToHex(color[0], color[1], color[2])}
+      onChange={(e) => onColorChange(hexToRgb(e.target.value))}
+      onClick={(e) => e.stopPropagation()}
+      style={{
+        position: 'fixed',
+        opacity: 0,
+        pointerEvents: 'none',
+        width: 1,
+        height: 1,
+        border: 0,
+        padding: 0,
+        colorScheme: theme.palette.mode,
+      }}
+    />
+  );
+
+  if (compact) {
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+        <Tooltip title={disabled ? '' : label} placement="top" arrow>
+          <Box
+            component="button"
+            type="button"
+            onClick={handleIconClick}
+            disabled={disabled}
+            aria-label={label}
+            sx={{
+              width: 14,
+              height: 14,
+              p: 0,
+              borderRadius: '50%',
+              border: '1px solid',
+              borderColor: 'rgba(128, 128, 128, 0.5)',
+              backgroundColor: `rgb(${color.join(',')})`,
+              opacity: disabled ? 0.4 : 1,
+              cursor: disabled ? 'default' : 'pointer',
+              transition: 'transform 120ms, box-shadow 120ms',
+              '&:hover:not(:disabled)': { transform: 'scale(1.2)', boxShadow: 2 },
+              '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
+              [TOUCH]: { width: 18, height: 18 },
+            }}
+          />
+        </Tooltip>
+        {input}
+      </Box>
+    );
+  }
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
@@ -78,23 +133,7 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
       )}
 
       {/* 3. The hidden HTML5 color input */}
-      <input
-        ref={inputRef}
-        type="color"
-        value={rgbToHex(color[0], color[1], color[2])}
-        onChange={(e) => onColorChange(hexToRgb(e.target.value))}
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          position: 'fixed',
-          opacity: 0,
-          pointerEvents: 'none',
-          width: 1,
-          height: 1,
-          border: 0,
-          padding: 0,
-          colorScheme: theme.palette.mode,
-        }}
-      />
+      {input}
     </Box>
   );
 };

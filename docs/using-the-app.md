@@ -92,12 +92,22 @@ tissue and is remembered in this browser across sessions, and shared links carry
 
 ### Gene groups
 
-If the tissue's manifest has [`geneGroups`](manifest.md), a **Gene groups** section appears under the
-search box. Each group has a checkbox that turns all of its genes on or off in one click (a dash
-means only some are on). Click a group's name to expand it and toggle its genes one by one, and click
-**Gene groups** to fold the whole section away. The selected genes are listed under their group, with
-any genes in no group last. Groups marked `"active": true` in the manifest are already on when the
-tissue opens, unless you open a shared link, which restores its own genes.
+If the tissue's manifest has [`geneGroups`](manifest.md), the gene list is organized by group. Each
+group has one header row showing how many of its genes are on, their total transcripts, and a
+checkbox that turns all of its genes on or off in one click (a dash means only some are on). The
+group's selected genes are listed under the header with their counts. Its other genes are offered
+as **+ gene** chips, so you can add them back one by one. A gene in more than one group is listed
+under each.
+
+Genes you add that are in no group are collected in a last group, **Other genes**, which works like
+the others: its checkbox turns all of them on or off, and a gene you turn off stays in it as a chip.
+**Clear all** empties it.
+
+Click a group's header to fold it. A folded group keeps a small bar of its genes' colors, sized by
+their transcript counts, so you can still see its makeup. The button beside **Clear all** folds or
+expands every group at once. A group opens when it has genes on, until you fold or expand it
+yourself. Groups marked `"active": true` in the manifest are already on when the tissue opens,
+unless you open a shared link, which restores its own genes.
 
 ## Selecting cells with the lasso
 

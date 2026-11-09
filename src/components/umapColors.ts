@@ -38,6 +38,8 @@ export const useUmapColors = (
   holdColors = false,
 ) => {
   const [coloring, setColoring] = useState<UmapColoring>(NO_COLORING);
+  // A recolor is posted to the worker and its answer hasn't come back.
+  const [pending, setPending] = useState(false);
   const requestCounterRef = useRef(0);
   const latestRequestRef = useRef(0);
 
@@ -70,6 +72,7 @@ export const useUmapColors = (
       const msg = e.data;
       if (msg.type !== 'COLORS' || msg.requestId !== latestRequestRef.current) return;
       setColoring({ colors: msg.colors, categoryOf: msg.categoryOf });
+      setPending(false);
     };
     worker.addEventListener('message', onMessage);
     return () => worker.removeEventListener('message', onMessage);
@@ -91,6 +94,7 @@ export const useUmapColors = (
   useEffect(() => {
     latestRequestRef.current = ++requestCounterRef.current;
     setColoring(NO_COLORING);
+    setPending(false);
   }, [coordinates]);
 
   useEffect(() => {
@@ -98,14 +102,18 @@ export const useUmapColors = (
     if (!worker || !mode) {
       latestRequestRef.current = ++requestCounterRef.current;
       setColoring(NO_COLORING);
+      setPending(false);
       return;
     }
     const requestId = ++requestCounterRef.current;
     latestRequestRef.current = requestId;
+    // Every path below posts a request that the worker answers with COLORS.
+    setPending(true);
 
     if (mode === 'packed') {
       if (!packedRgb) {
         setColoring(NO_COLORING);
+        setPending(false);
         return;
       }
       worker.postMessage({
@@ -120,6 +128,7 @@ export const useUmapColors = (
     if (mode === 'expression') {
       if (!geneColoring) {
         setColoring(NO_COLORING);
+        setPending(false);
         return;
       }
       worker.postMessage({
@@ -173,5 +182,5 @@ export const useUmapColors = (
     };
   }, [enabled, holdColors, geneColoring, cellsDataState, coloring]);
 
-  return { colors: coloring.colors, getTooltip };
+  return { colors: coloring.colors, getTooltip, pending };
 };

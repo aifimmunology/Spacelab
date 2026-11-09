@@ -1,7 +1,7 @@
 import { Box, Typography, useTheme } from '@mui/material';
 import { keyframes } from '@mui/system';
 
-import { EASE_SPRING, riseIn } from './motion';
+import { EASE_SPRING, enter, riseIn } from './motion';
 
 const spin = keyframes`
   0% { transform: rotate(0deg); }
@@ -64,6 +64,40 @@ export default function CustomLoadingCircle({ size, text }: { size: number; text
       >
         {text}
       </Typography>
+    </Box>
+  );
+}
+
+// The floating status pill at the top of a canvas (image tiles, cell polygons,
+// the UMAP): centered in its positioned parent. `delay` keeps it invisible for
+// waits that usually finish first, so quick ones never flash it.
+export function LoadingPill({ text, delay = 0 }: { text: string; delay?: number }) {
+  return (
+    <Box
+      sx={{
+        position: 'absolute',
+        top: 12,
+        left: 0,
+        right: 0,
+        display: 'flex',
+        justifyContent: 'center',
+        zIndex: 10,
+        pointerEvents: 'none',
+      }}
+    >
+      <Box
+        sx={{
+          px: 1.5,
+          py: 0.75,
+          borderRadius: 1,
+          backgroundColor: 'background.paper',
+          boxShadow: 3,
+          opacity: 0.92,
+          ...enter(riseIn, { delay }),
+        }}
+      >
+        <CustomLoadingCircle size={16} text={text} />
+      </Box>
     </Box>
   );
 }

@@ -34,7 +34,7 @@ import {
 } from './config/constants';
 import HeaderBar from './ui/Header';
 import TissueLoadingScreen from './ui/TissueLoadingScreen';
-import CustomLoadingCircle from './ui/Loading';
+import { LoadingPill } from './ui/Loading';
 import SideBarMenu from './ui/SideBarMenu';
 import DatasetInfoDisplay from './ui/DataInfoMenu';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
@@ -736,8 +736,21 @@ const App: React.FC = () => {
       highlightIndices: opaque(lasso.selectedIndices),
       colorLabel: umapColorOptions.find((o) => o.active)?.label,
       expressionRange: umapGeneColoring && !umapGenePending ? umapGeneColoring.range : null,
+      loadingText: umapGenePending
+        ? `loading ${activeUmapGene} expression…`
+        : umapStyle.pending
+          ? 'coloring UMAP…'
+          : null,
     }),
-    [umapPaneProps, lasso.selectedIndices, umapColorOptions, umapGeneColoring, umapGenePending],
+    [
+      umapPaneProps,
+      lasso.selectedIndices,
+      umapColorOptions,
+      umapGeneColoring,
+      umapGenePending,
+      activeUmapGene,
+      umapStyle.pending,
+    ],
   );
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
@@ -836,9 +849,9 @@ const App: React.FC = () => {
   const [largeTilesDismissed, setLargeTilesDismissed] = useState<Set<string>>(new Set());
   const largeTileSize =
     selectedDatasetUUID &&
-    image.imageTileSize &&
-    image.imageTileSize > LARGE_IMAGE_TILE_PX &&
-    !largeTilesDismissed.has(selectedDatasetUUID)
+      image.imageTileSize &&
+      image.imageTileSize > LARGE_IMAGE_TILE_PX &&
+      !largeTilesDismissed.has(selectedDatasetUUID)
       ? image.imageTileSize
       : null;
   const dismissLargeTiles = () => {
@@ -1111,33 +1124,15 @@ const App: React.FC = () => {
                   height: 'auto',
                   zIndex: 10,
                   pointerEvents: 'none',
-                  // On the frame: the pill's own transform centers it.
-                  ...enter(riseIn),
                 }}
               >
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    top: 12,
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    px: 1.5,
-                    py: 0.75,
-                    borderRadius: 1,
-                    backgroundColor: 'background.paper',
-                    boxShadow: 3,
-                    opacity: 0.92,
-                  }}
-                >
-                  {/* Cell geometry is the longer of the two waits, so it wins the
-                    label when both are in flight. */}
-                  <CustomLoadingCircle
-                    size={16}
-                    text={
-                      cells.cellsGeometryLoading ? 'loading cell polygons…' : 'loading image tiles…'
-                    }
-                  />
-                </Box>
+                {/* Cell geometry is the longer of the two waits, so it wins the
+                  label when both are in flight. */}
+                <LoadingPill
+                  text={
+                    cells.cellsGeometryLoading ? 'loading cell polygons…' : 'loading image tiles…'
+                  }
+                />
               </Box>
             )}
             {!uiHidden && (

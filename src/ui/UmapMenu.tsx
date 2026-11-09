@@ -35,6 +35,9 @@ interface UmapMenuProps {
   options: UmapColorOption[];
   // The manifest's gene groups: the genes are listed under them, as in the Transcripts menu.
   geneGroups: GeneGroup[];
+  // Folded or open per group (open until folded); kept by the caller so it outlives this menu.
+  groupOpen: Record<string, boolean>;
+  setGroupOpen: (action: (prev: Record<string, boolean>) => Record<string, boolean>) => void;
   geneMissing: boolean;
 }
 
@@ -46,10 +49,11 @@ export function UmapMenu({
   stacked,
   options,
   geneGroups,
+  groupOpen,
+  setGroupOpen,
   geneMissing,
 }: UmapMenuProps) {
   const [filter, setFilter] = React.useState('');
-  const [groupOpen, setGroupOpen] = React.useState<Record<string, boolean>>({});
   const [listScrolled, setListScrolled] = React.useState(false);
 
   const annotation = options.find((o) => o.group === 'cells');
@@ -77,7 +81,10 @@ export function UmapMenu({
   const isOpen = (key: string) => !!query || (groupOpen[key] ?? true);
   const anyOpen = !!sections?.some((s) => isOpen(s.key));
   const setAllOpen = (open: boolean) =>
-    setGroupOpen(Object.fromEntries((sections ?? []).map((s) => [s.key, open])));
+    setGroupOpen((prev) => ({
+      ...prev,
+      ...Object.fromEntries((sections ?? []).map((s) => [s.key, open])),
+    }));
 
   const row = (o: UmapColorOption, i: number, key = o.key) => (
     <ButtonBase

@@ -162,6 +162,8 @@ interface SideBarMenuProps {
   umapGeneMissing: boolean;
   // The manifest's gene groups, which the UMAP menu lists its genes under.
   umapGeneGroups: GeneGroup[];
+  umapGroupOpen: Record<string, boolean>;
+  setUmapGroupOpen: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
 }
 
 // Left-hand navigation: a vertical icon rail (always visible while a tissue is
@@ -201,6 +203,8 @@ export default function SideBarMenu({
   umapColorOptions,
   umapGeneMissing,
   umapGeneGroups,
+  umapGroupOpen,
+  setUmapGroupOpen,
 }: SideBarMenuProps) {
   // The section whose content is currently displayed. It lags activeSection by
   // retaining the last non-null value so the panel keeps its content while it
@@ -811,6 +815,8 @@ export default function SideBarMenu({
                         stacked={umapStacked}
                         options={umapColorOptions}
                         geneGroups={umapGeneGroups}
+                        groupOpen={umapGroupOpen}
+                        setGroupOpen={setUmapGroupOpen}
                         geneMissing={umapGeneMissing}
                       />
                     </Box>

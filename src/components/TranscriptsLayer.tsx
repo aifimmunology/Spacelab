@@ -268,6 +268,12 @@ export const useTranscriptsLayer = (
   );
   // Genes in no gene group that were turned off, kept so the menu's "Other genes"
   // group can turn them back on, like a manifest group's genes.
+  // Which gene groups the menu has folded. Kept here, not in the menu, so it
+  // survives switching to another layer's menu (which unmounts this one).
+  const [geneGroupOpen, setGeneGroupOpen] = usePerDatasetState<Record<string, boolean>>(
+    selectedDatasetUUID,
+    {},
+  );
   const [otherGenesOff, setOtherGenesOff] = usePerDatasetState<TranscriptsDropdownSelectionType>(
     selectedDatasetUUID,
     [],
@@ -1172,6 +1178,8 @@ export const useTranscriptsLayer = (
       geneGroups={geneGroups}
       otherGenesOff={otherGenesOff}
       setOtherGenesOff={setOtherGenesOff}
+      groupOpen={geneGroupOpen}
+      setGroupOpen={setGeneGroupOpen}
       namesLoading={namesLoading}
       selection={selection}
       setSelection={setSelection}

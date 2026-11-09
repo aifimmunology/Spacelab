@@ -509,6 +509,12 @@ const App: React.FC = () => {
     return rows.length > 0 ? rows : undefined;
   }, [tissueManifestEntry]);
 
+  // Which gene groups the UMAP menu has folded; outlives the menu, which unmounts
+  // whenever another layer's menu is opened.
+  const [umapGroupOpen, setUmapGroupOpen] = usePerDatasetState<Record<string, boolean>>(
+    selectedDatasetUUID,
+    {},
+  );
   const [dataVisibility, setDataVisibility] = usePerDatasetState<Record<string, boolean>>(
     selectedDatasetUUID,
     INITIAL_DATA_VISIBILITY,
@@ -1188,6 +1194,8 @@ const App: React.FC = () => {
                 umapColorOptions={umapColorOptions}
                 umapGeneMissing={umapGeneMissing}
                 umapGeneGroups={geneGroups}
+                umapGroupOpen={umapGroupOpen}
+                setUmapGroupOpen={setUmapGroupOpen}
               />
             )}
             <DeckLayers

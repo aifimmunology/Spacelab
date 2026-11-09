@@ -467,6 +467,9 @@ interface TranscriptsLayerMenuProps {
   // Genes in no group that were turned off; the "Other genes" group lists them to turn back on.
   otherGenesOff: TranscriptsDropdownSelectionType;
   setOtherGenesOff: SetState<TranscriptsDropdownSelectionType>;
+  // Folded or open per group; a group nobody has touched is open while it has genes on.
+  groupOpen: Record<string, boolean>;
+  setGroupOpen: SetState<Record<string, boolean>>;
   namesLoading: boolean;
   selection: TranscriptsDropdownSelectionType;
   setSelection: SetState<TranscriptsDropdownSelectionType>;
@@ -519,6 +522,8 @@ export function TranscriptsLayerMenu({
   transcriptNames,
   geneGroups,
   otherGenesOff,
+  groupOpen,
+  setGroupOpen,
   setOtherGenesOff,
   namesLoading,
   selection,
@@ -613,8 +618,6 @@ export function TranscriptsLayerMenu({
     });
   };
   const selectedValues = React.useMemo(() => new Set(selection.map((g) => g.value)), [selection]);
-  // Folded or open per group; a group nobody has touched is open while it has genes on.
-  const [groupOpen, setGroupOpen] = React.useState<Record<string, boolean>>({});
   // The gene list is scrolled: a hairline then separates it from the controls above.
   const [listScrolled, setListScrolled] = React.useState(false);
   // Transcripts per selected gene (once loaded), and their sum, for the total and the bars.

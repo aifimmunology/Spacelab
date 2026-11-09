@@ -45,6 +45,8 @@ const filterGeneOptions = createFilterOptions<{ label: string; value: number }>(
   limit: GENE_OPTION_LIMIT,
 });
 
+const NO_COMPOSITION: { color: [number, number, number]; n: number }[] = [];
+
 // Key for the selected genes that are in no gene group.
 const OTHER_GENES = '\u0000other';
 
@@ -609,14 +611,22 @@ export function TranscriptsLayerMenu({
     return sections;
   }, [resolvedGroups, inAGroup, selection, otherGenesOff]);
   // Ungrouped genes going off are remembered, so "Other genes" can turn them back on.
-  const rememberOff = (genes: { label: string; value: number }[]) => {
-    const ungrouped = genes.filter((g) => !inAGroup.has(g.value));
-    if (ungrouped.length === 0) return;
-    setOtherGenesOff((prev) => {
-      const have = new Set(prev.map((g) => g.value));
-      return [...prev, ...ungrouped.filter((g) => !have.has(g.value))];
-    });
-  };
+  const rememberOff = React.useCallback(
+    (genes: { label: string; value: number }[]) => {
+      const ungrouped = genes.filter((g) => !inAGroup.has(g.value));
+      if (ungrouped.length === 0) return;
+      setOtherGenesOff((prev) => {
+        const have = new Set(prev.map((g) => g.value));
+        return [...prev, ...ungrouped.filter((g) => !have.has(g.value))];
+      });
+    },
+    [inAGroup, setOtherGenesOff],
+  );
+  // Stable, so a folded GeneGroupSection skips re-rendering on pan/zoom.
+  const toggleGroup = React.useCallback(
+    (key: string, open: boolean) => setGroupOpen((prev) => ({ ...prev, [key]: !open })),
+    [setGroupOpen],
+  );
   const selectedValues = React.useMemo(() => new Set(selection.map((g) => g.value)), [selection]);
   // The gene list is scrolled: a hairline then separates it from the controls above.
   const [listScrolled, setListScrolled] = React.useState(false);
@@ -634,6 +644,25 @@ export function TranscriptsLayerMenu({
     }
     return { geneCounts: counts, totalTranscripts: total };
   }, [selection, transcriptsData, viewportStreaming]);
+  // Each group's transcript total and folded color bar, built once per change rather than
+  // on every render (the menu re-renders on each pan/zoom frame).
+  const groupSummaries = React.useMemo(() => {
+    const colorOf = (name: string) =>
+      (transcriptColorOverrides[name] || colorMap[name] || [128, 128, 128]) as [
+        number,
+        number,
+        number,
+      ];
+    return new Map(
+      (groupSections ?? []).map(({ key, rows }) => [
+        key,
+        {
+          total: rows.reduce((a, g) => a + (geneCounts[g.label] ?? 0), 0),
+          composition: rows.map((g) => ({ color: colorOf(g.label), n: geneCounts[g.label] ?? 0 })),
+        },
+      ]),
+    );
+  }, [groupSections, geneCounts, transcriptColorOverrides, colorMap]);
   if (!isAvailable) return null;
 
   const isPairedMode = viewType === 'paired';
@@ -641,8 +670,6 @@ export function TranscriptsLayerMenu({
   const hasSelection = selection.length > 0;
 
   const isGroupOpen = (key: string, nRows: number) => groupOpen[key] ?? nRows > 0;
-  const toggleGroup = (key: string, nRows: number) =>
-    setGroupOpen((prev) => ({ ...prev, [key]: !(prev[key] ?? nRows > 0) }));
   const anyGroupOpen =
     !!groupSections && groupSections.some(({ key, rows }) => isGroupOpen(key, rows.length));
   const setAllGroupsOpen = (open: boolean) => {
@@ -655,10 +682,6 @@ export function TranscriptsLayerMenu({
       number,
       number,
     ];
-  const sumCounts = (rows: { label: string }[]) =>
-    rows.reduce((a, g) => a + (geneCounts[g.label] ?? 0), 0);
-  const composition = (rows: { label: string }[]) =>
-    rows.map((g) => ({ color: colorOf(g.label), n: geneCounts[g.label] ?? 0 }));
 
   // Counts colors the cells by one gene; Points can show one transcript alone.
   // Either way the chosen row is highlighted and the others dim.
@@ -1213,22 +1236,28 @@ export function TranscriptsLayerMenu({
 
             <Box sx={{ mb: 2 }}>
               {groupSections
-                ? groupSections.map(({ key, group, rows }, gi) => (
-                    <GeneGroupSection
-                      key={key}
-                      group={group}
-                      index={gi}
-                      selected={selectedValues}
-                      setSelection={setSelection}
-                      onGenesOff={rememberOff}
-                      open={isGroupOpen(key, rows.length)}
-                      onToggleOpen={() => toggleGroup(key, rows.length)}
-                      total={sumCounts(rows)}
-                      composition={composition(rows)}
-                    >
-                      {rows.map((g, i) => renderGeneRow(g, i, `${key}:${g.label}`))}
-                    </GeneGroupSection>
-                  ))
+                ? groupSections.map(({ key, group, rows }, gi) => {
+                    const open = isGroupOpen(key, rows.length);
+                    const summary = groupSummaries.get(key);
+                    return (
+                      <GeneGroupSection
+                        key={key}
+                        groupKey={key}
+                        group={group}
+                        index={gi}
+                        selected={selectedValues}
+                        setSelection={setSelection}
+                        onGenesOff={rememberOff}
+                        open={open}
+                        onToggleOpen={toggleGroup}
+                        total={summary?.total ?? 0}
+                        composition={summary?.composition ?? NO_COMPOSITION}
+                      >
+                        {/* A folded group's rows are never mounted, so don't build them. */}
+                        {open && rows.map((g, i) => renderGeneRow(g, i, `${key}:${g.label}`))}
+                      </GeneGroupSection>
+                    );
+                  })
                 : selection.map((g, i) => renderGeneRow(g, i, g.label))}
             </Box>
 

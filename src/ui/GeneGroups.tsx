@@ -1,4 +1,4 @@
-import type * as React from 'react';
+import * as React from 'react';
 import { Box, ButtonBase, Checkbox, Collapse, Tooltip, Typography } from '@mui/material';
 import { Icon as IconifyIcon } from '@iconify/react';
 
@@ -19,8 +19,11 @@ interface GeneGroupSectionProps {
   setSelection?: SetState<TranscriptsDropdownSelectionType>;
   // Called with the genes the header's checkbox turns off.
   onGenesOff?: (genes: Gene[]) => void;
+  // Identifies the group to onToggleOpen.
+  groupKey: string;
   open: boolean;
-  onToggleOpen: () => void;
+  // Given the group's key and whether it is open now; stable, so the section can bail out.
+  onToggleOpen: (groupKey: string, open: boolean) => void;
   // Transcripts of the group's selected genes, once loaded.
   total: number;
   // The selected genes' colors and counts, drawn as one bar while the group is folded.
@@ -33,13 +36,16 @@ interface GeneGroupSectionProps {
 // on or off and totals their transcripts, with the group's selected genes listed
 // under it and its other genes offered as chips. Folded, it keeps a bar of its
 // genes' shares so the group still reads at a glance.
-export function GeneGroupSection({
+// Memoized: the menus re-render on every pan/zoom frame, and a folded group's props
+// (stable callbacks, memoized group and composition, no children) don't change then.
+export const GeneGroupSection = React.memo(function GeneGroupSection({
   group,
   index,
   selected,
   setSelection,
   onGenesOff,
   open,
+  groupKey,
   onToggleOpen,
   total,
   composition,
@@ -76,7 +82,7 @@ export function GeneGroupSection({
         }}
       >
         <ButtonBase
-          onClick={onToggleOpen}
+          onClick={() => onToggleOpen(groupKey, open)}
           aria-expanded={open}
           aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
           sx={{
@@ -223,4 +229,4 @@ export function GeneGroupSection({
       </Collapse>
     </Box>
   );
-}
+});

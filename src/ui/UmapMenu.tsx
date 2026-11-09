@@ -27,6 +27,19 @@ const FILTER_AT = 8;
 const OTHER_GENES = '\u0000other';
 const GREY: [number, number, number] = [128, 128, 128];
 
+// One group of the gene list, with everything GeneGroupSection takes built once, so
+// the memoized section can bail out when nothing about the group changed.
+const section = (key: string, name: string, rows: UmapColorOption[]) => {
+  const genes = rows.map((o, k) => ({ label: o.label, value: k }));
+  return {
+    key,
+    rows,
+    group: { name, active: false, missing: 0, genes },
+    selected: new Set(genes.map((g) => g.value)),
+    composition: rows.map((o) => ({ color: o.color ?? GREY, n: 1 })),
+  };
+};
+
 interface UmapMenuProps {
   side: UmapSide | null;
   setSide: (side: UmapSide | null) => void;
@@ -59,7 +72,10 @@ export function UmapMenu({
   const annotation = options.find((o) => o.group === 'cells');
   const genes = React.useMemo(() => options.filter((o) => o.group === 'genes'), [options]);
   const query = filter.trim().toLowerCase();
-  const shown = query ? genes.filter((o) => o.label.toLowerCase().includes(query)) : genes;
+  const shown = React.useMemo(
+    () => (query ? genes.filter((o) => o.label.toLowerCase().includes(query)) : genes),
+    [genes, query],
+  );
 
   // The shown genes under each group they belong to (matched like the panel: by name,
   // ignoring case), then the rest under "Other genes". Null when there are no groups.
@@ -70,12 +86,17 @@ export function UmapMenu({
       const members = new Set(group.genes.map((g) => g.toLowerCase()));
       for (const m of members) inAGroup.add(m);
       const rows = shown.filter((o) => members.has(o.label.toLowerCase()));
-      return rows.length > 0 ? [{ key: group.name, name: group.name, rows }] : [];
+      return rows.length > 0 ? [section(group.name, group.name, rows)] : [];
     });
     const other = shown.filter((o) => !inAGroup.has(o.label.toLowerCase()));
-    if (other.length > 0) out.push({ key: OTHER_GENES, name: 'Other genes', rows: other });
+    if (other.length > 0) out.push(section(OTHER_GENES, 'Other genes', other));
     return out;
   }, [geneGroups, shown]);
+  // Stable, so a folded GeneGroupSection skips re-rendering.
+  const toggleGroup = React.useCallback(
+    (key: string, open: boolean) => setGroupOpen((prev) => ({ ...prev, [key]: !open })),
+    [setGroupOpen],
+  );
 
   // Filtering opens every group, so no match hides in a folded one.
   const isOpen = (key: string) => !!query || (groupOpen[key] ?? true);
@@ -333,22 +354,22 @@ export function UmapMenu({
                 )}
 
                 {sections
-                  ? sections.map(({ key, name, rows }, gi) => {
-                      const members = rows.map((o, k) => ({ label: o.label, value: k }));
+                  ? sections.map(({ key, rows, group, selected, composition }, gi) => {
+                      const open = isOpen(key);
                       return (
                         <GeneGroupSection
                           key={key}
-                          group={{ name, active: false, missing: 0, genes: members }}
+                          groupKey={key}
+                          group={group}
                           index={gi}
-                          selected={new Set(members.map((m) => m.value))}
-                          open={isOpen(key)}
-                          onToggleOpen={() =>
-                            setGroupOpen((prev) => ({ ...prev, [key]: !isOpen(key) }))
-                          }
+                          selected={selected}
+                          open={open}
+                          onToggleOpen={toggleGroup}
                           total={0}
-                          composition={rows.map((o) => ({ color: o.color ?? GREY, n: 1 }))}
+                          composition={composition}
                         >
-                          {rows.map((o, i) => row(o, i, `${key}:${o.key}`))}
+                          {/* A folded group's rows are never mounted, so don't build them. */}
+                          {open && rows.map((o, i) => row(o, i, `${key}:${o.key}`))}
                         </GeneGroupSection>
                       );
                     })

@@ -849,9 +849,9 @@ const App: React.FC = () => {
   const [largeTilesDismissed, setLargeTilesDismissed] = useState<Set<string>>(new Set());
   const largeTileSize =
     selectedDatasetUUID &&
-      image.imageTileSize &&
-      image.imageTileSize > LARGE_IMAGE_TILE_PX &&
-      !largeTilesDismissed.has(selectedDatasetUUID)
+    image.imageTileSize &&
+    image.imageTileSize > LARGE_IMAGE_TILE_PX &&
+    !largeTilesDismissed.has(selectedDatasetUUID)
       ? image.imageTileSize
       : null;
   const dismissLargeTiles = () => {

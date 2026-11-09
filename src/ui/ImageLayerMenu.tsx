@@ -434,15 +434,19 @@ export default function ImageLayerMenu({
                   />
                 </Tooltip>
 
-                <ColorSwatchPicker
-                  color={channelColorOverrides[channel.channel_number] || channel.color}
-                  onColorChange={(newRgb) => {
-                    setChannelColorOverrides((prev) => ({
-                      ...prev,
-                      [channel.channel_number]: newRgb,
-                    }));
-                  }}
-                />
+                <Box sx={{ display: 'flex', ml: 0.5, mr: 1 }}>
+                  <ColorSwatchPicker
+                    compact
+                    label={`Change ${channel.channel_name} color`}
+                    color={channelColorOverrides[channel.channel_number] || channel.color}
+                    onColorChange={(newRgb) => {
+                      setChannelColorOverrides((prev) => ({
+                        ...prev,
+                        [channel.channel_number]: newRgb,
+                      }));
+                    }}
+                  />
+                </Box>
 
                 <Tooltip title={channel.channel_name}>
                   <Typography

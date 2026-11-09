@@ -13,8 +13,6 @@ interface ColorSwatchPickerProps {
   color: [number, number, number];
   onColorChange: (newColor: [number, number, number]) => void;
   disabled?: boolean;
-  // hide the static color circle and show only the palette icon trigger
-  iconOnly?: boolean;
   // tooltip / accessible name for the palette button
   label?: string;
   // a single small swatch that opens the picker itself, for dense lists
@@ -25,7 +23,6 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
   color,
   onColorChange,
   disabled = false,
-  iconOnly = false,
   label = 'Change color',
   compact = false,
 }) => {
@@ -103,20 +100,18 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-      {/* 1. The static visible swatch (hidden in iconOnly mode) */}
-      {!iconOnly && (
-        <Box
-          sx={{
-            width: 20,
-            height: 20,
-            borderRadius: '50%',
-            backgroundColor: `rgb(${color.join(',')})`,
-            border: '1px solid #333',
-            opacity: disabled ? 0.4 : 1,
-            mr: 0.5,
-          }}
-        />
-      )}
+      {/* 1. The static visible swatch */}
+      <Box
+        sx={{
+          width: 20,
+          height: 20,
+          borderRadius: '50%',
+          backgroundColor: `rgb(${color.join(',')})`,
+          border: '1px solid #333',
+          opacity: disabled ? 0.4 : 1,
+          mr: 0.5,
+        }}
+      />
 
       {/* 2. The explicit edit icon */}
       {!disabled && (
@@ -125,7 +120,7 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
             size="small"
             onClick={handleIconClick}
             aria-label={label}
-            sx={{ p: 0.25, mr: iconOnly ? 0 : 1, [TOUCH]: { px: 0.375, py: 0.75 } }}
+            sx={{ p: 0.25, mr: 1, [TOUCH]: { px: 0.375, py: 0.75 } }}
           >
             <IconifyIcon icon="material-symbols-light:palette-outline" width={20} height={20} />
           </IconButton>

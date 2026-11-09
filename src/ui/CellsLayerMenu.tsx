@@ -758,17 +758,20 @@ export function CellsLayerMenu({
                             [TOUCH]: { px: 0.375, py: 0.75 },
                           }}
                         />
-                        <ColorSwatchPicker
-                          color={color}
-                          disabled={!isVisible}
-                          iconOnly
-                          onColorChange={(newRgb) => {
-                            setCellColorOverrides((prev) => ({
-                              ...prev,
-                              [celltype]: newRgb,
-                            }));
-                          }}
-                        />
+                        <Box sx={{ display: 'flex', mx: 0.5 }}>
+                          <ColorSwatchPicker
+                            compact
+                            label={`Change ${celltype} color`}
+                            color={color}
+                            disabled={!isVisible}
+                            onColorChange={(newRgb) => {
+                              setCellColorOverrides((prev) => ({
+                                ...prev,
+                                [celltype]: newRgb,
+                              }));
+                            }}
+                          />
+                        </Box>
                       </Box>
 
                       {/* proportion bar — fills the remaining width to the right */}

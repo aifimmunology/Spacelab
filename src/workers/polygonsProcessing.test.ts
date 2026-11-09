@@ -396,6 +396,18 @@ describe('selectCellsInRing', () => {
     expect(Array.from(selectCellsInRing(g, [0, 0, 10, 0, 10, 10, 0, 10]))).toEqual([0]);
   });
 
+  it('skips outlines whose cell has no annotation value, so is not drawn', () => {
+    const g = lattice();
+    const ring = [15, 15, 35, 15, 35, 35, 15, 35];
+    // Cell 43 is unlabeled; nothing past index 62 is in the obs table.
+    const groups = buildCellGroup({ 0: [42, 62], 1: [44] }, g.nCells);
+    expect(Array.from(selectCellsInRing(g, ring, groups))).toEqual([42, 62]);
+    // 'all' (continuous, or a mismatched segmentation) draws every outline.
+    expect(Array.from(selectCellsInRing(g, ring, buildCellGroup('all', g.nCells)))).toEqual([
+      42, 43, 62, 63,
+    ]);
+  });
+
   it('returns a tight buffer, safe to transfer', () => {
     const hits = selectCellsInRing(lattice(), [15, 15, 35, 15, 35, 35, 15, 35]);
     expect(hits.buffer.byteLength).toBe(hits.byteLength);

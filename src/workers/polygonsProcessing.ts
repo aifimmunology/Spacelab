@@ -223,7 +223,14 @@ export const pointInRing = (x: number, y: number, ring: ArrayLike<number>): bool
 // ascending cell-index order — which is obs-table order, so the result indexes
 // straight into the table's barcodes. The grid narrows the test to the lasso's
 // bounding box first, so a small lasso on a 1M-cell tissue touches a few bins.
-export const selectCellsInRing = (cache: GeomCache, ring: ArrayLike<number>): Uint32Array => {
+// With `groups`, only cells that are drawn count: an outline whose cell has no
+// value in the annotation (code 255, or past the end of the obs table) is in no
+// group, so it is invisible and must not be selected.
+export const selectCellsInRing = (
+  cache: GeomCache,
+  ring: ArrayLike<number>,
+  groups?: GroupsCache,
+): Uint32Array => {
   if (ring.length < 6) return new Uint32Array(0);
   let minX = Infinity;
   let minY = Infinity;
@@ -239,10 +246,12 @@ export const selectCellsInRing = (cache: GeomCache, ring: ArrayLike<number>): Ui
     if (y > maxY) maxY = y;
   }
   const candidates = queryGrid(cache.grid, cache.centerX, cache.centerY, [minX, minY, maxX, maxY]);
+  const cellGroup = groups?.cellGroup;
   const hits = new Uint32Array(candidates.length);
   let m = 0;
   for (let t = 0; t < candidates.length; t++) {
     const cell = candidates[t];
+    if (cellGroup && cellGroup[cell] < 0) continue;
     if (pointInRing(cache.centerX[cell], cache.centerY[cell], ring)) hits[m++] = cell;
   }
   return hits.slice(0, m).sort();

@@ -103,11 +103,12 @@ tissue opens, unless you open a shared link, which restores its own genes.
 
 The lasso icon at the bottom of the sidebar rail (below the divider that separates
 it from the three data layers) opens the **Lasso Select** panel. Click **Draw lasso**
-to arm the tool, then drag on the tissue to draw a region; on release, every cell
+to arm the tool, then drag on the tissue to draw a region; on release, every drawn cell
 whose center falls inside it is selected and the outline stays on the tissue so you
 can pan and zoom around it. Press `Esc` mid-drag to abandon a lasso. Drawing turns
 off after each lasso, so click **Draw lasso** again to draw another (a new lasso
-replaces the previous selection). The settings icon at the top of the panel opens a second sidebar,
+replaces the previous selection). A cell with an outline but no value in the Cells layer's
+annotation is not drawn, so the lasso skips it too. The settings icon at the top of the panel opens a second sidebar,
 like the other layers, where you can change the lasso's color (white by default).
 
 The panel reports how many cells were selected and can **copy** their barcodes to

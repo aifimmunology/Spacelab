@@ -18,8 +18,9 @@
 //                triangulate: each group also carries triangle `indices`
 //   SELECT     { uuid, requestId, ring }   ring: flat world-space [x, y, ...] lasso
 //              → replies SELECT_DONE { requestId, payload } with the ascending
-//                indices of cells whose center is inside (transferred), or a null
-//                payload when `uuid` is no longer the active geometry
+//                indices of drawn cells (in a 'groups' group) whose center is
+//                inside (transferred), or a null payload when `uuid` is no longer
+//                the active geometry
 
 import {
   initGeometry,
@@ -78,7 +79,8 @@ ctx.onmessage = (e: MessageEvent) => {
     }
 
     if (type === 'SELECT') {
-      const hits = geom && geom.uuid === uuid ? selectCellsInRing(geom, msg.ring) : null;
+      const hits =
+        geom && geom.uuid === uuid ? selectCellsInRing(geom, msg.ring, groupsBySlot.groups) : null;
       ctx.postMessage(
         { type: 'SELECT_DONE', uuid, requestId: msg.requestId, payload: hits },
         hits ? { transfer: [hits.buffer] } : undefined,

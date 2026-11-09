@@ -41,46 +41,10 @@ import {
   annotationPopupSlotProps,
   dropdownInputSlotProps,
 } from './dropdownStyle';
+import { segmentedToggleSx } from './segmented';
 
 // Setter shape returned by useCellsLayer's per-dataset state hook.
 type SetState<T> = (action: T | ((prev: T) => T)) => void;
-
-interface ViewCellPolygonsAsToggleProps {
-  cellsMenuAlignment: string;
-  setCellsMenuAlignment?: SetState<string>;
-  handleCellsMenuTypeChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
-}
-
-// Solid / outline toggle for the cell polygons.
-function ViewCellPolygonsAsToggle({
-  cellsMenuAlignment,
-  handleCellsMenuTypeChange,
-}: ViewCellPolygonsAsToggleProps) {
-  return (
-    <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 2 }}>
-        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>View cells as</Typography>
-        <ToggleButtonGroup
-          color="primary"
-          value={cellsMenuAlignment}
-          exclusive
-          onChange={handleCellsMenuTypeChange}
-          aria-label="Platform"
-          size="small"
-        >
-          <ToggleButton value="solid">Solid</ToggleButton>
-          <ToggleButton value="outline">Outline</ToggleButton>
-        </ToggleButtonGroup>
-      </Box>
-
-      {cellsMenuAlignment === 'solid' ? (
-        <Box sx={{ mt: 2, width: 300 }}></Box>
-      ) : (
-        <Box sx={{ mt: 2, width: 300, mb: 1 }}></Box>
-      )}
-    </Box>
-  );
-}
 
 // The secondary annotation: a categorical column counted within each primary group.
 interface SecondaryAnnotationProps {
@@ -298,6 +262,8 @@ interface CellsLayerMenuProps {
   onSegmentationChange: (path: string | null) => void;
   segmentationAlert: { severity: 'error' | 'warning'; message: string } | null;
   secondaryAnnotation: SecondaryAnnotationProps;
+  cellsMenuAlignment: string;
+  handleCellsMenuTypeChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
 }
 
 // Secondary categories listed under a group before "Show more".
@@ -340,6 +306,8 @@ export function CellsLayerMenu({
   onSegmentationChange,
   segmentationAlert,
   secondaryAnnotation,
+  cellsMenuAlignment,
+  handleCellsMenuTypeChange,
 }: CellsLayerMenuProps) {
   const allLayersVisible = Object.values(layerVisibility).every((v) => v);
   // Groups whose secondary list shows every category, not just the top few.
@@ -515,6 +483,37 @@ export function CellsLayerMenu({
               </Alert>
             )}
           </>
+        )}
+        {cellsDataState.cellAnnotationsSelection && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 1.5 }}>
+            <Typography
+              variant="caption"
+              sx={{ flexShrink: 0, color: 'text.secondary', fontWeight: 600 }}
+            >
+              View as
+            </Typography>
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              value={cellsMenuAlignment}
+              onChange={handleCellsMenuTypeChange}
+              aria-label="View cells as"
+              sx={segmentedToggleSx}
+            >
+              <ToggleButton value="solid" sx={{ gap: 0.5 }}>
+                <Icon icon="material-symbols-light:pentagon-rounded" width={15} height={15} />
+                Solid
+              </ToggleButton>
+              <ToggleButton value="outline" sx={{ gap: 0.5 }}>
+                <Icon
+                  icon="material-symbols-light:pentagon-outline-rounded"
+                  width={15}
+                  height={15}
+                />
+                Outline
+              </ToggleButton>
+            </ToggleButtonGroup>
+          </Box>
         )}
         {/* The geometry download is the outer wait: while it runs, an annotation
             can already be picked and will draw the moment the vertices land. */}
@@ -886,8 +885,6 @@ interface CellsLayerSettingsProps {
   polygonOpacity: number;
   handleOpacityChange: (event: Event, value: number | number[]) => void;
   cellsMenuAlignment: string;
-  setCellsMenuAlignment: SetState<string>;
-  handleCellsMenuTypeChange: (event: React.MouseEvent<HTMLElement>, newAlignment: string) => void;
   polygonLineWidth: number;
   setPolygonLineWidth: SetState<number>;
   polygonResolutionMode: PolygonResolutionModeType;
@@ -898,13 +895,11 @@ interface CellsLayerSettingsProps {
   nCells: number;
 }
 
-// ---- Cells settings panel (opacity, solid/outline, resolution) ----
+// ---- Cells settings panel (opacity, outline width, resolution) ----
 export function CellsLayerSettings({
   polygonOpacity,
   handleOpacityChange,
   cellsMenuAlignment,
-  setCellsMenuAlignment,
-  handleCellsMenuTypeChange,
   polygonLineWidth,
   setPolygonLineWidth,
   polygonResolutionMode,
@@ -926,12 +921,6 @@ export function CellsLayerSettings({
           sx={{ flexGrow: 1 }}
         />
       </Box>
-
-      <ViewCellPolygonsAsToggle
-        cellsMenuAlignment={cellsMenuAlignment}
-        setCellsMenuAlignment={setCellsMenuAlignment}
-        handleCellsMenuTypeChange={handleCellsMenuTypeChange}
-      />
 
       {cellsMenuAlignment === 'outline' && (
         <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>

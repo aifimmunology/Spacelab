@@ -199,7 +199,7 @@ for (const tissue of TISSUES) {
           await expect(page.getByText(cat, { exact: true })).toBeVisible();
       });
 
-      // View cells as × Resolution, on the tissue's own outlines.
+      // View as (Solid / Outline) × Resolution, on the tissue's own outlines.
       for (const viewAs of ['Solid', 'Outline']) {
         for (const resolution of ['Auto', 'Low', 'Medium', 'High']) {
           test(`${DEFAULT_SEGMENTATION}: ${viewAs} × ${resolution} resolution`, async ({

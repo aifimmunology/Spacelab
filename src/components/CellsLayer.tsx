@@ -2080,6 +2080,8 @@ export const useCellsLayer = (
   // ---- Cells sidebar panel (see ui/CellsLayerMenu) ----
   const renderControls = () => (
     <CellsLayerMenu
+      cellsMenuAlignment={cellsMenuAlignment}
+      handleCellsMenuTypeChange={handleCellsMenuTypeChange}
       cellAnnotationDropdownOptions={cellAnnotationDropdownOptions}
       isLoadingAnnotations={isLoadingAnnotations}
       cellsDataState={cellsDataState}
@@ -2143,8 +2145,6 @@ export const useCellsLayer = (
       polygonOpacity={polygonOpacity}
       handleOpacityChange={handleOpacityChange}
       cellsMenuAlignment={cellsMenuAlignment}
-      setCellsMenuAlignment={setCellsMenuAlignment}
-      handleCellsMenuTypeChange={handleCellsMenuTypeChange}
       polygonLineWidth={polygonLineWidth}
       setPolygonLineWidth={setPolygonLineWidth}
       polygonResolutionMode={polygonResolutionMode}

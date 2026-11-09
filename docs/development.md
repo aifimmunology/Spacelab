@@ -117,7 +117,7 @@ generate it themselves when it is missing; the e2e suite stops with a pointer to
 
 `tests/e2e/layers.spec.ts` walks every menu permutation of the three data layers
 on both tissues: image markers (hide, isolate, remove/add), cells (segmentation
-× annotation, View cells as × Resolution, layer and category visibility,
+× annotation, View as (Solid / Outline) × Resolution, layer and category visibility,
 opacity) and transcripts (Transcript points, Paired heatmap, Expression, and Gene scores, the last
 two on both segmentations). To run the e2e suite locally:
 

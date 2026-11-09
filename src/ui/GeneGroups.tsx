@@ -15,7 +15,8 @@ interface GeneGroupSectionProps {
   group: ResolvedGeneGroup;
   index: number;
   selected: Set<number>;
-  setSelection: SetState<TranscriptsDropdownSelectionType>;
+  // Without it the section only lists and folds: no checkbox and no add-chips.
+  setSelection?: SetState<TranscriptsDropdownSelectionType>;
   // Called with the genes the header's checkbox turns off.
   onGenesOff?: (genes: Gene[]) => void;
   open: boolean;
@@ -47,20 +48,20 @@ export function GeneGroupSection({
   const { name, genes } = group;
   const nOn = genes.filter((g) => selected.has(g.value)).length;
   const allOn = genes.length > 0 && nOn === genes.length;
-  const addable = genes.filter((g) => !selected.has(g.value));
+  const addable = setSelection ? genes.filter((g) => !selected.has(g.value)) : [];
   const compositionSum = composition.reduce((a, c) => a + c.n, 0);
 
   const setGroup = (on: boolean) => {
     const values = new Set(genes.map((g) => g.value));
     if (!on) onGenesOff?.(genes);
-    setSelection((prev) => {
+    setSelection?.((prev) => {
       if (!on) return prev.filter((g) => !values.has(g.value));
       const have = new Set(prev.map((g) => g.value));
       return [...prev, ...genes.filter((g) => !have.has(g.value))];
     });
   };
   const addGene = (gene: Gene) =>
-    setSelection((prev) => (prev.some((g) => g.value === gene.value) ? prev : [...prev, gene]));
+    setSelection?.((prev) => (prev.some((g) => g.value === gene.value) ? prev : [...prev, gene]));
 
   return (
     <Box sx={{ mb: 0.5, ...enter(slideInLeft, { delay: stagger(index, 24, 6) }) }}>
@@ -120,7 +121,7 @@ export function GeneGroupSection({
               fontVariantNumeric: 'tabular-nums',
             }}
           >
-            {nOn}/{genes.length}
+            {setSelection ? `${nOn}/${genes.length}` : nOn}
           </Typography>
           {/* Folded: the genes' shares in one bar, so the group's makeup stays visible. */}
           {!open && compositionSum > 0 && (
@@ -164,23 +165,25 @@ export function GeneGroupSection({
             </Typography>
           )}
         </ButtonBase>
-        <Tooltip title={allOn ? 'Turn off all genes' : 'Turn on all genes'} arrow>
-          <Checkbox
-            size="small"
-            checked={allOn}
-            indeterminate={nOn > 0 && !allOn}
-            onChange={() => setGroup(!allOn)}
-            slotProps={{ input: { 'aria-label': `Toggle all ${name} genes` } }}
-            sx={{ p: 0.5, mx: 0.25 }}
-          />
-        </Tooltip>
+        {setSelection && (
+          <Tooltip title={allOn ? 'Turn off all genes' : 'Turn on all genes'} arrow>
+            <Checkbox
+              size="small"
+              checked={allOn}
+              indeterminate={nOn > 0 && !allOn}
+              onChange={() => setGroup(!allOn)}
+              slotProps={{ input: { 'aria-label': `Toggle all ${name} genes` } }}
+              sx={{ p: 0.5, mx: 0.25 }}
+            />
+          </Tooltip>
+        )}
       </Box>
 
       <Collapse in={open} unmountOnExit>
         {/* The guide line ties the genes to their group's header. */}
         <Box sx={{ ml: 1.25, pl: 0.75, borderLeft: '1px solid', borderColor: 'divider', mt: 0.25 }}>
           {children}
-          {(addable.length > 0 || group.missing > 0) && (
+          {(addable.length > 0 || (setSelection && group.missing > 0)) && (
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, py: 0.5, pl: 0.25 }}>
               {addable.map((gene) => (
                 <ButtonBase

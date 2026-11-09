@@ -23,6 +23,8 @@ export interface UmapColorOption {
   label: string;
   active: boolean;
   onSelect: () => void;
+  // A gene's transcript color.
+  color?: [number, number, number];
 }
 
 export type UmapSide = 'left' | 'right';

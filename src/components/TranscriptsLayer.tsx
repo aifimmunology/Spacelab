@@ -1271,6 +1271,8 @@ export const useTranscriptsLayer = (
     renderLegend,
     isAvailable,
     selection,
+    // The manifest's gene groups, for menus that list the selected genes by group.
+    geneGroups,
     // Loaded points per selected gene (world-space, quality-filtered, possibly
     // downsampled) — the lasso panel counts genes inside its region from these.
     transcriptsData,

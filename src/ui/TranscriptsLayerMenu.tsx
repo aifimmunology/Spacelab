@@ -35,6 +35,7 @@ import ContinuousColorBar from '../components/ContinuousColorBar';
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
 import { enter, slideInLeft, stagger } from './motion';
 import { TOUCH } from './touch';
+import { segmentedToggleSx } from './segmented';
 import { GeneGroupSection } from './GeneGroups';
 import { type GeneGroup, resolveGeneGroups } from '../utils/geneGroups';
 
@@ -1000,34 +1001,7 @@ export function TranscriptsLayerMenu({
                 onChange={handleMenuChange}
                 aria-label="View genes as"
                 size="small"
-                sx={{
-                  flexGrow: 1,
-                  p: '3px',
-                  gap: '2px',
-                  borderRadius: '10px',
-                  backgroundColor: 'action.hover',
-                  '& .MuiToggleButtonGroup-grouped': {
-                    border: 0,
-                    borderRadius: '8px !important',
-                    flex: 1,
-                    py: 0.375,
-                    px: 0.5,
-                    fontSize: '0.7rem',
-                    lineHeight: 1.25,
-                    whiteSpace: 'nowrap',
-                    minWidth: 0,
-                    textTransform: 'none',
-                    color: 'text.secondary',
-                    transition: 'background-color 150ms, color 150ms, box-shadow 150ms',
-                  },
-                  '& .MuiToggleButtonGroup-grouped.Mui-selected': {
-                    color: 'text.primary',
-                    fontWeight: 600,
-                    backgroundColor: 'background.paper',
-                    boxShadow: 1,
-                    '&:hover': { backgroundColor: 'background.paper' },
-                  },
-                }}
+                sx={segmentedToggleSx}
               >
                 <ToggleButton value="points" aria-label="Transcript points">
                   Points

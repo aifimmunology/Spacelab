@@ -577,6 +577,7 @@ const App: React.FC = () => {
     renderSettings: renderTranscriptSettings,
     renderLegend: renderTranscriptLegend,
     selection: transcriptSelection,
+    geneGroups,
     transcriptsData,
     viewType: transcriptsViewType,
     isolatedTranscript,
@@ -694,10 +695,16 @@ const App: React.FC = () => {
         label,
         active: activeUmapGene === label,
         onSelect: () => setUmapGene(label),
+        color: transcriptColors[label] as [number, number, number] | undefined,
       });
     }
     return options;
-  }, [cells.cellsDataState.cellAnnotationsSelection, transcriptSelection, activeUmapGene]);
+  }, [
+    cells.cellsDataState.cellAnnotationsSelection,
+    transcriptSelection,
+    activeUmapGene,
+    transcriptColors,
+  ]);
 
   // Lasso select: the polygon worker (owned by the cells hook) finds the cells
   // in a drawn region; barcodes come from the obs index of whichever format
@@ -1180,6 +1187,7 @@ const App: React.FC = () => {
                 setUmapPointSize={setUmapPointSize}
                 umapColorOptions={umapColorOptions}
                 umapGeneMissing={umapGeneMissing}
+                umapGeneGroups={geneGroups}
               />
             )}
             <DeckLayers

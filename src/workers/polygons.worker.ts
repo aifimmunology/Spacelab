@@ -20,7 +20,8 @@
 //              → replies SELECT_DONE { requestId, payload } with the ascending
 //                indices of drawn cells (in a 'groups' group) whose center is
 //                inside (transferred), or a null payload when `uuid` is no longer
-//                the active geometry
+//                the active geometry. Waits for the 'groups' slot if it is not set
+//                yet, so a lasso never counts cells before it knows which are drawn.
 
 import {
   initGeometry,
@@ -44,10 +45,25 @@ const geoms = new Map<string, GeomCache>();
 
 let geom: GeomCache | null = null;
 const groupsBySlot: Partial<Record<Slot, GroupsCache>> = {};
+let waitingSelects: { uuid: string; requestId: number; ring: number[] }[] = [];
+
+const answerSelect = (uuid: string, requestId: number, ring: number[]) => {
+  const hits =
+    geom && geom.uuid === uuid ? selectCellsInRing(geom, ring, groupsBySlot.groups) : null;
+  ctx.postMessage(
+    { type: 'SELECT_DONE', uuid, requestId, payload: hits },
+    hits ? { transfer: [hits.buffer] } : undefined,
+  );
+};
 
 // Makes `g` the active geometry (most recently used). Groups are cell indices
 // into one specific geometry, so the caller re-sends them after every switch.
 const activate = (uuid: string, g: GeomCache) => {
+  // Lassos waiting on the old geometry's groups get the null "geometry changed" reply.
+  const waiting = waitingSelects;
+  waitingSelects = [];
+  geom = null;
+  for (const w of waiting) answerSelect(w.uuid, w.requestId, w.ring);
   geoms.delete(uuid);
   geoms.set(uuid, g);
   geom = g;
@@ -79,12 +95,11 @@ ctx.onmessage = (e: MessageEvent) => {
     }
 
     if (type === 'SELECT') {
-      const hits =
-        geom && geom.uuid === uuid ? selectCellsInRing(geom, msg.ring, groupsBySlot.groups) : null;
-      ctx.postMessage(
-        { type: 'SELECT_DONE', uuid, requestId: msg.requestId, payload: hits },
-        hits ? { transfer: [hits.buffer] } : undefined,
-      );
+      if (geom && geom.uuid === uuid && !groupsBySlot.groups) {
+        waitingSelects.push({ uuid, requestId: msg.requestId, ring: msg.ring });
+      } else {
+        answerSelect(uuid, msg.requestId, msg.ring);
+      }
       return;
     }
 
@@ -93,6 +108,11 @@ ctx.onmessage = (e: MessageEvent) => {
     if (type === 'SET_GROUPS') {
       const slot = msg.slot as Slot;
       groupsBySlot[slot] = buildCellGroup(msg.groups, geom.nCells);
+      if (slot === 'groups') {
+        const waiting = waitingSelects;
+        waitingSelects = [];
+        for (const w of waiting) answerSelect(w.uuid, w.requestId, w.ring);
+      }
       return;
     }
 

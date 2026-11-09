@@ -716,6 +716,7 @@ const App: React.FC = () => {
     cellsReady: cells.cellsReady,
     nCells: cells.nCells,
     selectCells: cells.selectCellsInPolygon,
+    drawnCellGroups: cells.drawnCellGroups,
     loadBarcodes,
     tissueLabel:
       tissueManifestEntry?.majorLabel || tissueManifestEntry?.tissueID || selectedDatasetUUID || '',

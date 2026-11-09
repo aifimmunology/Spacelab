@@ -38,6 +38,9 @@ interface UseLassoToolArgs {
   // Cell outlines the worker holds; barcodes must line up one-to-one with them.
   nCells: number;
   selectCells: (ring: number[]) => Promise<Uint32Array>;
+  // Which cells the Cells layer draws (the lasso selects only those); a new value
+  // re-runs the current lasso.
+  drawnCellGroups: unknown;
   loadBarcodes: (uuid: string) => Promise<string[]>;
   // Used to name the downloaded file.
   tissueLabel: string;
@@ -95,6 +98,7 @@ export const useLassoTool = ({
   cellsReady,
   nCells,
   selectCells,
+  drawnCellGroups,
   loadBarcodes,
   tissueLabel,
   cellsDataState,
@@ -142,13 +146,14 @@ export const useLassoTool = ({
     setSelection(null);
   }, [uuid]);
 
-  const complete = useCallback(
-    (ring: number[]) => {
+  // Selects the cells inside `ring`. A re-run keeps the old indices on screen
+  // until the new ones arrive.
+  const runSelection = useCallback(
+    (ring: number[], rerun: boolean) => {
       const currentUuid = uuidRef.current;
       if (!currentUuid) return;
       const generation = ++generationRef.current;
-      setDrawing(false);
-      setSelection({ uuid: currentUuid, ring, indices: null, error: null });
+      if (!rerun) setSelection({ uuid: currentUuid, ring, indices: null, error: null });
       selectCells(ring)
         .then((indices) => {
           if (generation !== generationRef.current) return;
@@ -167,6 +172,23 @@ export const useLassoTool = ({
     },
     [selectCells],
   );
+
+  const complete = useCallback(
+    (ring: number[]) => {
+      setDrawing(false);
+      runSelection(ring, false);
+    },
+    [runSelection],
+  );
+
+  // The drawn cells changed (another annotation, or one that finished loading):
+  // re-run the lasso so it never holds cells that are not on screen.
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  useEffect(() => {
+    const current = selectionRef.current;
+    if (current && current.uuid === uuidRef.current) runSelection(current.ring, true);
+  }, [drawnCellGroups]);
 
   const clear = useCallback(() => {
     generationRef.current++;

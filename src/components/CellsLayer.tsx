@@ -1331,7 +1331,8 @@ export const useCellsLayer = (
   const latestRequestRef = useRef<{ groups: number; base: number }>({ groups: 0, base: 0 });
   // Which group mapping the worker currently holds per slot, so a rebuild driven
   // only by pan/zoom doesn't re-post the (large) index arrays.
-  const groupsSentRef = useRef<unknown>(null);
+  // undefined = nothing sent for this geometry yet (null is a real payload).
+  const groupsSentRef = useRef<unknown>(undefined);
   const baseGroupsSentRef = useRef(false);
   // Lasso queries in flight, settled by the worker's SELECT_DONE. A geometry
   // switch or unmount rejects them: their cell indices belong to the old geometry.
@@ -1427,7 +1428,7 @@ export const useCellsLayer = (
     setGeomInfo(null);
     setCullState(null);
     autoLevelRef.current = null;
-    groupsSentRef.current = null;
+    groupsSentRef.current = undefined;
     baseGroupsSentRef.current = false;
   }, [geomKey, rejectPendingSelects]);
 
@@ -1561,6 +1562,28 @@ export const useCellsLayer = (
   const flattenOutlineToFill = polygonResolutionMode === 'auto' && cullState?.level === 'low';
   const drawFilled = cellsMenuAlignment === 'solid' || flattenOutlineToFill;
 
+  // --- Tell the worker which cells are drawn ---
+  // Not gated on cullState like the build below: the lasso selects only cells in
+  // these groups, and its SELECT waits in the worker until they arrive. Effects
+  // run in order, so this posts before any lasso re-run for the same change.
+  // With no annotation chosen no cells are drawn, but the lasso still selects
+  // every outline (for barcodes), so the worker gets 'all'.
+  useEffect(() => {
+    const worker = polygonWorkerRef.current;
+    if (!worker || !geomKey || !geomReady) return;
+    if (groupsSentRef.current === groupsPayload) return;
+    groupsSentRef.current = groupsPayload;
+    worker.postMessage({
+      type: 'SET_GROUPS',
+      uuid: geomKey,
+      slot: 'groups',
+      groups: groupsPayload ?? 'all',
+    });
+    // Only an annotation change gets the sidebar spinner; a pan/zoom rebuild
+    // would otherwise flash it on every gesture.
+    if (groupsPayload) setIsLoadingPolygonAnnotations(true);
+  }, [groupsPayload, geomKey, geomReady]);
+
   // --- Build the annotation-grouped geometry ---
   useEffect(() => {
     const worker = polygonWorkerRef.current;
@@ -1568,21 +1591,7 @@ export const useCellsLayer = (
 
     if (!groupsPayload) {
       setBinaryPolygonData(null);
-      groupsSentRef.current = null;
       return;
-    }
-
-    if (groupsSentRef.current !== groupsPayload) {
-      groupsSentRef.current = groupsPayload;
-      worker.postMessage({
-        type: 'SET_GROUPS',
-        uuid: geomKey,
-        slot: 'groups',
-        groups: groupsPayload,
-      });
-      // Only an annotation change gets the sidebar spinner; a pan/zoom rebuild
-      // would otherwise flash it on every gesture.
-      setIsLoadingPolygonAnnotations(true);
     }
 
     const requestId = ++requestCounterRef.current;
@@ -2158,6 +2167,8 @@ export const useCellsLayer = (
     cellsReady: geomReady,
     nCells,
     selectCellsInPolygon,
+    // Which cells are drawn; a new value means a lasso should be re-run.
+    drawnCellGroups: groupsPayload,
     polygonFetching,
     // Set when the cell-polygon vertex fetch fails; used above to stop
     // cellsGeometryLoading from spinning forever. Not itself alarming — many

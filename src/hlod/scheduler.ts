@@ -117,8 +117,9 @@ export class GeneScheduler {
       this.started = this.store.readCoords(index.levelStart(0), index.levelEnd(0)).then((data) => {
         if (this.disposed) return;
         this.level0 = data;
-        this.onChange({ levels: [0], depthChanged: false });
+        // Plan the share first, so level 0 is first drawn already thinned to it.
         this.flush();
+        this.onChange({ levels: [0], depthChanged: false });
       });
     }
     return this.started;

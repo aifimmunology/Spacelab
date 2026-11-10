@@ -9,18 +9,28 @@ import { FADE_S, fadeClock } from './fadeInPoints';
 // the share changes. A point's keep value hashes its position, so it needs no
 // attribute, and a point drawn at one share is still drawn at any larger one.
 //
-// The drawn share eases to a new keep over about FADE_S instead of jumping, so a
-// budget change thins or fills a gene progressively rather than in one frame.
+// A new share cross-fades over FADE_S, like points streamed in (fadeInPoints):
+// the points it adds fade in together and the ones it drops fade out together.
+// Sweeping the share instead would uncover them one by one in hash order.
 
 const uniformBlock = /* glsl */ `\
 uniform thinUniforms {
   float keep;
+  float prevKeep;
+  float changedAt;
+  float time;
+  float duration;
 } thin;
 `;
 
 const thinModule = {
   name: 'thin',
-  vs: uniformBlock,
+  vs: `${uniformBlock}
+out float thin_a;
+`,
+  fs: `${uniformBlock}
+in float thin_a;
+`,
   inject: {
     'vs:DECKGL_FILTER_GL_POSITION': /* glsl */ `
     uvec2 thin_b = floatBitsToUint(geometry.worldPosition.xy);
@@ -28,17 +38,27 @@ const thinModule = {
     thin_h ^= thin_h >> 16; thin_h *= 0x7FEB352Du;
     thin_h ^= thin_h >> 15; thin_h *= 0x846CA68Bu;
     thin_h ^= thin_h >> 16;
+    float thin_r = float(thin_h >> 8) / 16777216.0;
+    float thin_t = clamp((thin.time - thin.changedAt) / thin.duration, 0.0, 1.0);
+    bool thin_now = thin_r < thin.keep;
+    bool thin_before = thin_r < thin.prevKeep;
+    thin_a = thin_now ? (thin_before ? 1.0 : thin_t) : (thin_before ? 1.0 - thin_t : 0.0);
     // Past the far plane: clipped before rasterizing.
-    if (float(thin_h >> 8) / 16777216.0 >= thin.keep) position = vec4(0.0, 0.0, 2.0, 1.0);
+    if (thin_a <= 0.0) position = vec4(0.0, 0.0, 2.0, 1.0);
     `,
+    'fs:DECKGL_FILTER_COLOR': 'color.a *= smoothstep(0.0, 1.0, thin_a);',
   },
   getUniforms: (opts: Record<string, number> = {}) => opts,
-  uniformTypes: { keep: 'f32' },
+  uniformTypes: {
+    keep: 'f32',
+    prevKeep: 'f32',
+    changedAt: 'f32',
+    time: 'f32',
+    duration: 'f32',
+  },
 };
 
 const REDUCED = prefersReducedMotion();
-// Exponential easing: ~95% of the way there after FADE_S.
-const TAU = FADE_S / 3;
 
 class ThinExtension extends LayerExtension {
   static extensionName = 'ThinExtension';
@@ -49,20 +69,23 @@ class ThinExtension extends LayerExtension {
   }
 
   draw(this: any) {
-    const target = this.props.thinKeep;
-    const now = fadeClock();
+    const keep = this.props.thinKeep;
+    const time = fadeClock();
     const s = this.state;
-    // A new layer starts at its keep; later changes ease toward it.
-    let keep = s.thinShown ?? target;
-    if (REDUCED) keep = target;
-    else if (keep !== target) {
-      keep += (target - keep) * (1 - Math.exp(-(now - s.thinAt) / TAU));
-      if (Math.abs(target - keep) < 0.002) keep = target;
-      else this.setNeedsRedraw();
+    // A new layer starts at its keep; a later change cross-fades from the last one.
+    if (s.thinKeep === undefined) {
+      s.thinPrev = keep;
+      s.thinChangedAt = -FADE_S;
+    } else if (s.thinKeep !== keep) {
+      s.thinPrev = s.thinKeep;
+      s.thinChangedAt = time;
     }
-    s.thinShown = keep;
-    s.thinAt = now;
-    this.setShaderModuleProps({ thin: { keep } });
+    s.thinKeep = keep;
+    const duration = REDUCED ? 1e-4 : FADE_S;
+    if (time < s.thinChangedAt + duration) this.setNeedsRedraw();
+    this.setShaderModuleProps({
+      thin: { keep, prevKeep: s.thinPrev, changedAt: s.thinChangedAt, time, duration },
+    });
   }
 }
 

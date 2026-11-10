@@ -1072,11 +1072,11 @@ export const useTranscriptsLayer = (
         // One layer per gene and level, drawn coarse to fine. Positions stay in
         // the points' units (modelMatrix maps them to world) and each level's
         // array only changes when its fetches land, so deck re-uploads nothing
-        // while panning; deeper levels are hidden, not dropped, on zoom-out.
+        // while panning; deeper levels fade out, then hide (not drop), on zoom-out.
         const modelMatrix = hlodModelMatrix;
         return hlodTranscripts.levels
           .filter(({ gene }) => !isolatedTranscript || gene === isolatedTranscript)
-          .map(({ gene, level, positions, visible: shown, keep, births, shownAt, fadeUntil }) => {
+          .map(({ gene, level, positions, visible: shown, keep, births, ...fade }) => {
             const color = transcriptColorOverrides[gene] || colorMap[gene] || [128, 128, 128];
             return new ScatterplotLayer({
               id: `transcripts-${gene}-L${level}`,
@@ -1087,8 +1087,9 @@ export const useTranscriptsLayer = (
               // THIN draws the gene's share of the shared point budget.
               extensions: [FADE_IN, THIN],
               thinKeep: keep,
-              fadeShownAt: shownAt,
-              fadeUntil,
+              fadeShownAt: fade.shownAt,
+              fadeHiddenAt: fade.hiddenAt,
+              fadeUntil: fade.fadeUntil,
               opacity: pointOpacity,
               modelMatrix,
               getFillColor: color as [number, number, number],

@@ -19,7 +19,7 @@ import type { Box } from '../hlod/types';
 import type { HlodSource } from '../spatialdata/sidecars';
 import { invert } from '../spatialdata/transforms';
 import type { Affine2D } from '../utils/affine';
-import { FADE_S, fadeClock } from './fadeInPoints';
+import { FADE_S, fadeClock, NOT_HIDING } from './fadeInPoints';
 
 const PARKED_GENES = 3;
 // Cached cells across every active and parked gene, split evenly between them.
@@ -31,12 +31,15 @@ export interface HlodLevel {
   gene: string;
   level: number;
   positions: Float32Array; // [x, y, ...] in the points' units; see modelMatrix
+  // Drawn: at the current depth, or hidden on zoom-out and still fading away.
   visible: boolean;
   keep: number; // share of the points to draw; see thinPoints.ts
-  // Fade-in (see fadeInPoints.ts): when each point entered the buffer, when the
-  // level last turned visible, and when the last of its points finishes fading.
+  // Fade (see fadeInPoints.ts): when each point entered the buffer, when the
+  // level last turned visible, when it started fading out (NOT_HIDING if it
+  // isn't), and when the last of its points finishes fading.
   births: Float32Array | null;
   shownAt: number;
+  hiddenAt: number;
   fadeUntil: number;
 }
 
@@ -96,6 +99,7 @@ export const useHlodTranscripts = (
     new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>(),
   );
   const nextRequest = useRef(0);
+  const fadeOutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const storeRef = useRef<HlodStore | null>(null);
   const wanted = useRef(new Set<string>());
   const opening = useRef(new Set<string>()); // genes whose cell index is in flight
@@ -155,6 +159,8 @@ export const useHlodTranscripts = (
       parkedGenes.clear();
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
+      if (fadeOutTimer.current) clearTimeout(fadeOutTimer.current);
+      fadeOutTimer.current = null;
     };
   }, [url, source]);
 
@@ -305,8 +311,11 @@ export const useHlodTranscripts = (
   );
 
   // A deeper level hidden on zoom-out keeps its buffer, so zooming back in shows
-  // it whole: the time it turned visible fades it in. Keyed `gene:level`.
-  const shownRef = useRef(new Map<string, { visible: boolean; shownAt: number }>());
+  // it whole: the time it turned visible fades it in, and the time it turned
+  // hidden fades it out. Keyed `gene:level`.
+  const shownRef = useRef(
+    new Map<string, { visible: boolean; shownAt: number; hiddenAt: number }>(),
+  );
 
   // `version` is the change signal: the schedulers mutate in place.
   const levels = useMemo<HlodLevel[]>(() => {
@@ -315,6 +324,7 @@ export const useHlodTranscripts = (
     const now = fadeClock();
     const shown = shownRef.current;
     const seen = new Set<string>();
+    let fadeOutEnds = 0;
     for (const { label } of selection) {
       const s = active.current.get(label);
       if (!s) continue;
@@ -326,25 +336,50 @@ export const useHlodTranscripts = (
         seen.add(key);
         const prev = shown.get(key);
         // First sight is covered by the points' own entry times (or, for level 0,
-        // the gene's sweep-in); only a hidden -> visible flip fades the level.
-        const shownAt = prev && !prev.visible && visible ? now : (prev?.shownAt ?? 0);
-        shown.set(key, { visible, shownAt });
+        // the gene's sweep-in); only a hidden -> visible flip fades the level. One
+        // shown again mid fade-out picks up from how faded it already is.
+        let shownAt = prev?.shownAt ?? 0;
+        let hiddenAt = prev?.hiddenAt ?? NOT_HIDING;
+        if (prev && !prev.visible && visible) {
+          const left = Math.max(0, 1 - (now - prev.hiddenAt) / FADE_S);
+          shownAt = now - FADE_S * left;
+          hiddenAt = NOT_HIDING;
+        } else if (prev?.visible && !visible) {
+          hiddenAt = now;
+        } else if (!prev && !visible) {
+          hiddenAt = -FADE_S; // first seen hidden: nothing to fade out
+        }
+        shown.set(key, { visible, shownAt, hiddenAt });
+        const fadingOut = !visible && now < hiddenAt + FADE_S;
+        if (fadingOut) fadeOutEnds = Math.max(fadeOutEnds, hiddenAt + FADE_S);
         const fade = s.levelFade(d);
         out.push({
           gene: label,
           level: d,
           positions,
-          visible,
+          visible: visible || fadingOut,
           keep: s.keep,
           births: fade?.births ?? null,
           shownAt,
-          fadeUntil: Math.max(fade?.until ?? 0, shownAt) + FADE_S,
+          hiddenAt: visible ? NOT_HIDING : hiddenAt,
+          fadeUntil: Math.max(fade?.until ?? 0, shownAt, fadingOut ? hiddenAt : 0) + FADE_S,
         });
       }
     }
     for (const key of shown.keys()) if (!seen.has(key)) shown.delete(key);
+    // Re-render once the last fade-out ends, so faded levels stop being drawn.
+    if (fadeOutEnds > 0) {
+      if (fadeOutTimer.current) clearTimeout(fadeOutTimer.current);
+      fadeOutTimer.current = setTimeout(
+        () => {
+          fadeOutTimer.current = null;
+          bump();
+        },
+        (fadeOutEnds - now) * 1000 + 30,
+      );
+    }
     return out;
-  }, [selection, version]);
+  }, [selection, version, bump]);
 
   // The menu shows each gene's full count from the store, fixed however much
   // of it is drawn; an entry appears once the gene's level 0 has landed (until

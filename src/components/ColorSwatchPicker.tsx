@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Box, IconButton, Tooltip } from '@mui/material';
 import { Icon as IconifyIcon } from '@iconify/react';
@@ -28,6 +28,8 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
   compact = false,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const rafRef = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
   const theme = useTheme();
 
   const handleIconClick = (e: React.MouseEvent) => {
@@ -42,7 +44,9 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
     input.style.top = `${Math.max(Math.min(r.bottom, window.innerHeight - PICKER_HEIGHT), 0)}px`;
     // Open on the next frame: the browser anchors the popup to the input's last rendered
     // position, so opening right away uses where it was before the move.
-    requestAnimationFrame(() => {
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      if (!input.isConnected) return;
       try {
         input.showPicker();
       } catch {

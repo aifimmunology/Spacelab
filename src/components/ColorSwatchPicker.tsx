@@ -1,5 +1,6 @@
 import type React from 'react';
 import { useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Box, IconButton, Tooltip } from '@mui/material';
 import { Icon as IconifyIcon } from '@iconify/react';
 import { useTheme } from '@mui/material/styles';
@@ -39,14 +40,20 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
     const r = e.currentTarget.getBoundingClientRect();
     input.style.left = `${Math.min(Math.max(r.left, 0), window.innerWidth - 1)}px`;
     input.style.top = `${Math.max(Math.min(r.bottom, window.innerHeight - PICKER_HEIGHT), 0)}px`;
-    try {
-      input.showPicker();
-    } catch {
-      input.click();
-    }
+    // Open on the next frame: the browser anchors the popup to the input's last rendered
+    // position, so opening right away uses where it was before the move.
+    requestAnimationFrame(() => {
+      try {
+        input.showPicker();
+      } catch {
+        input.click();
+      }
+    });
   };
 
-  const input = (
+  // Portaled to <body>: the sidebar's backdrop-filter makes it the containing block for
+  // position: fixed, which would offset the input (and the popup) by the panel's position.
+  const input = createPortal(
     <input
       ref={inputRef}
       type="color"
@@ -63,7 +70,8 @@ export const ColorSwatchPicker: React.FC<ColorSwatchPickerProps> = ({
         padding: 0,
         colorScheme: theme.palette.mode,
       }}
-    />
+    />,
+    document.body,
   );
 
   if (compact) {

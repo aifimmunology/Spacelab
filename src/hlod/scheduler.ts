@@ -90,8 +90,6 @@ export class GeneScheduler {
   private wanted = new Map<number, number[]>();
   private composed = new Map<number, Composed>();
   private plan: GenePlan | null = null;
-  // Per level: the share of its wanted rows that are loaded.
-  private loadedShare = new Map<number, number>();
   private clock = 0;
   private disposed = false;
   private started: Promise<void> | null = null;
@@ -166,14 +164,15 @@ export class GeneScheduler {
   }
 
   // Share of the drawn levels' points to keep (thinPoints) so the gene draws its
-  // planned rows. Counts only what has loaded, so a deeper level still in
-  // flight doesn't thin the levels already on screen.
+  // planned rows. Taken over every planned level, loaded or not: it changes once
+  // per view and arriving cells only add points at it. Counting only what has
+  // loaded instead overfills the view, then thins points already on screen
+  // again with every cell that lands.
   get keep(): number {
     const p = this.plan;
     if (!p) return 1;
-    let drawn = this.level0 ? p.counts[0] : 0;
-    for (let d = 1; d < p.counts.length; d++) drawn += p.counts[d] * (this.loadedShare.get(d) ?? 0);
-    return drawn > 0 ? Math.min(1, p.target / drawn) : 1;
+    const planned = p.counts.reduce((a, b) => a + b, 0);
+    return planned > 0 ? Math.min(1, p.target / planned) : 1;
   }
 
   // Rows in the buffers of the visible levels.
@@ -249,14 +248,6 @@ export class GeneScheduler {
     const cached = this.loaded.get(d);
     const wanted = this.wanted.get(d) ?? [];
     const cells = wanted.filter((c) => cached?.has(c));
-    let wantedRows = 0;
-    let loadedRows = 0;
-    for (const c of wanted) {
-      const rows = this.index.cellCount(d, c);
-      wantedRows += rows;
-      if (cached?.has(c)) loadedRows += rows;
-    }
-    this.loadedShare.set(d, wantedRows ? loadedRows / wantedRows : 1);
     const key = cells.join(',');
     const prev = this.composed.get(d);
     if (prev?.key === key) return false;

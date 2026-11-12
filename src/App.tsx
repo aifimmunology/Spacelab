@@ -34,7 +34,7 @@ import {
 } from './config/constants';
 import HeaderBar from './ui/Header';
 import TissueLoadingScreen from './ui/TissueLoadingScreen';
-import { LoadingPill } from './ui/Loading';
+import { LoadingPills } from './ui/Loading';
 import SideBarMenu from './ui/SideBarMenu';
 import DatasetInfoDisplay from './ui/DataInfoMenu';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
@@ -1140,12 +1140,11 @@ const App: React.FC = () => {
                   pointerEvents: 'none',
                 }}
               >
-                {/* Cell geometry is the longer of the two waits, so it wins the
-                  label when both are in flight. */}
-                <LoadingPill
-                  text={
-                    cells.cellsGeometryLoading ? 'loading cell polygons…' : 'loading image tiles…'
-                  }
+                <LoadingPills
+                  texts={[
+                    ...(cells.cellsGeometryLoading ? ['loading cell polygons…'] : []),
+                    ...(image.tilesLoading ? ['loading image tiles…'] : []),
+                  ]}
                 />
               </Box>
             )}

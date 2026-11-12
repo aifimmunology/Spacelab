@@ -120,6 +120,7 @@ export const useImageLayer = (
 
   const SHOW_DELAY_MS = 120; // ignore tile loads that resolve almost instantly
   const SETTLE_MS = 800; // hide if no tile has loaded for this long (no onViewportLoad)
+  const FIRST_LOAD_MAX_MS = 30_000; // hide a first load that never reports back
 
   const endTileLoad = useCallback(() => {
     if (showTimerRef.current != null) {
@@ -158,6 +159,27 @@ export const useImageLayer = (
     },
     [],
   );
+
+  // Opening a tissue: show the indicator from the start, since onTileLoad only
+  // fires once a tile has finished and the first ones are the slowest. Cleared by
+  // the first onViewportLoad, by tiles going quiet once they arrive, or at worst
+  // after FIRST_LOAD_MAX_MS.
+  const visibleRef = useRef(tissueLayerVisible);
+  visibleRef.current = tissueLayerVisible;
+  useEffect(() => {
+    if (!selectedDatasetUUID || !visibleRef.current) return;
+    if (showTimerRef.current != null) clearTimeout(showTimerRef.current);
+    showTimerRef.current = null;
+    if (settleTimerRef.current != null) clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = window.setTimeout(endTileLoad, FIRST_LOAD_MAX_MS);
+    loadingRef.current = true;
+    setTilesLoading(true);
+  }, [selectedDatasetUUID, endTileLoad]);
+
+  // A hidden image fetches nothing, so nothing would clear the indicator.
+  useEffect(() => {
+    if (!tissueLayerVisible || imageLoadError) endTileLoad();
+  }, [tissueLayerVisible, imageLoadError, endTileLoad]);
 
   const extensions = useMemo(() => [new ColorPaletteExtension(), new GammaExtension()], []);
 

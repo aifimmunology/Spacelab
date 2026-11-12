@@ -399,7 +399,8 @@ export function parseImageSlice(value: unknown): ImageShareValue | null {
   };
   const colors = asColorMap(value.colors);
   if (colors) out.colors = colors;
-  const gamma = asGammaMap(value.gamma);
+  // Links made before the key was fixed wrote it as 'gamma correction'.
+  const gamma = asGammaMap(value.gamma ?? value['gamma correction']);
   if (gamma) out.gamma = gamma;
   const viewport = asViewport(value.viewport);
   if (viewport) out.viewport = viewport;

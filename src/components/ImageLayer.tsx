@@ -420,7 +420,7 @@ export const useImageLayer = (
       visibility: channelVisibility,
       contrast: channelContrast,
       ...(Object.keys(channelColorOverrides).length ? { colors: channelColorOverrides } : {}),
-      ...(Object.keys(channelGamma).length ? { 'gamma correction': channelGamma } : {}),
+      ...(Object.keys(channelGamma).length ? { gamma: channelGamma } : {}),
       ...(viewport ? { viewport } : {}),
     };
   }, [

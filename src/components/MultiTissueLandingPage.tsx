@@ -35,6 +35,8 @@ import { DOCS_URL, HEADER_HEIGHT, PAGE_BACKGROUND, VIEWER_BACKGROUND } from '../
 import type { DataSourceType, TissueEntry, TissueSet } from '../config/types';
 import { SPATIALDATA_THUMBNAIL_PATH } from '../spatialdata/sidecars';
 import { SHARE_PARAM, MAX_SAVED_VIEWS, savedViewUUID, type SavedView } from '../utils/shareState';
+import type { Preset } from '../utils/presets';
+import { PresetCard } from '../ui/PresetCard';
 import {
   buildTissueIndex,
   clampPage,
@@ -128,6 +130,11 @@ interface MultiTissueLandingPageProps {
   onLoadSavedView: (blob: string) => void;
   onDeleteSavedView: (id: string) => void;
   onClearSavedViews: (ids: string[]) => void;
+  // Saved presets (newest first), listed to review and delete; they are applied
+  // from the tissue viewer.
+  presets: Preset[];
+  onDeletePreset: (id: string) => void;
+  onClearPresets: (ids: string[]) => void;
   // Public-facing base URL (origin + pathname) that share links are built on, so
   // links copied from this page survive iframe-embedding behind a proxy.
   shareBase: string;
@@ -341,6 +348,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   onLoadSavedView,
   onDeleteSavedView,
   onClearSavedViews,
+  presets,
+  onDeletePreset,
+  onClearPresets,
   shareBase,
   rootUrl,
   onBucketUrlSubmit,
@@ -384,7 +394,12 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   // Closed at every size: the toggles live in the search bubble, and the cards are
   // what the page is for. An active filter is still advertised by the badge there.
   const [filtersHidden, setFiltersHidden] = useState(true);
-  const [savedViewsHidden, setSavedViewsHidden] = useState(true);
+  // Saved views and presets share the right edge, so opening one closes the other.
+  const [rightPanel, setRightPanel] = useState<'saved' | 'presets' | null>(null);
+  const savedViewsHidden = rightPanel !== 'saved';
+  const presetsHidden = rightPanel !== 'presets';
+  const toggleRightPanel = (panel: 'saved' | 'presets') =>
+    setRightPanel((prev) => (prev === panel ? null : panel));
 
   // Whether the "connect a data source" prompt (embedded below, in place of the
   // tissue grid) is showing — tracked separately from manifestStatus so a retry
@@ -660,7 +675,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
           <Tooltip title="Close saved views panel" arrow>
             <IconButton
-              onClick={() => setSavedViewsHidden(true)}
+              onClick={() => setRightPanel(null)}
               size="small"
               sx={{ mr: 1 }}
               aria-label="Close saved views panel"
@@ -831,6 +846,70 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               </Box>
             </CardActions>
           </Card>
+        ))}
+      </Stack>
+    </Box>
+  );
+
+  // Presets are made and applied in the tissue viewer; here they can be reviewed
+  // and deleted.
+  const presetsPanel = (
+    <Box
+      sx={{
+        width: { xs: 320, sm: 360 },
+        maxWidth: 400,
+        flexShrink: 0,
+        height: '100%',
+        overflowY: 'auto',
+        borderLeft: `1px solid ${theme.palette.divider}`,
+        p: 3,
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+        <Tooltip title="Close presets panel" arrow>
+          <IconButton
+            onClick={() => setRightPanel(null)}
+            size="small"
+            sx={{ mr: 1 }}
+            aria-label="Close presets panel"
+          >
+            <Icon
+              icon="material-symbols-light:right-panel-close-outline-rounded"
+              width={22}
+              height={22}
+            />
+          </IconButton>
+        </Tooltip>
+        <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold' }}>
+          Presets
+        </Typography>
+        {/* Like saved views' "Clear all": only the presets listed here. */}
+        <Button
+          size="small"
+          color="inherit"
+          sx={{ ml: 'auto' }}
+          onClick={() => {
+            const n = presets.length === 1 ? 'the preset' : `all ${presets.length} presets`;
+            if (window.confirm(`Delete ${n}? This can't be undone.`)) {
+              onClearPresets(presets.map((p) => p.id));
+            }
+          }}
+        >
+          Clear all
+        </Button>
+      </Box>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        Settings saved in the tissue viewer. Open a tissue, then apply one from the Presets panel in
+        its sidebar.
+      </Typography>
+      <Stack spacing={1.5}>
+        {presets.map((preset, i) => (
+          <Box
+            key={preset.id}
+            sx={enter(slideInRight, { duration: 420, delay: stagger(i, 50, 8) })}
+          >
+            <PresetCard preset={preset} onDelete={onDeletePreset} />
+          </Box>
         ))}
       </Stack>
     </Box>
@@ -1007,13 +1086,33 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               <Tooltip title={savedViewsHidden ? 'Show saved views' : 'Hide saved views'} arrow>
                 <IconButton
                   color={savedViewsHidden ? 'default' : 'primary'}
-                  onClick={() => setSavedViewsHidden((v) => !v)}
+                  onClick={() => toggleRightPanel('saved')}
                   aria-label={savedViewsHidden ? 'Show saved views' : 'Hide saved views'}
                   aria-expanded={!savedViewsHidden}
                 >
                   <Badge badgeContent={visibleSavedViews.length} color="primary">
                     <Icon
                       icon="material-symbols-light:bookmarks-outline"
+                      width={isPhone ? 20 : 24}
+                      height={isPhone ? 20 : 24}
+                    />
+                  </Badge>
+                </IconButton>
+              </Tooltip>
+            )}
+
+            {/* Like saved views, only offered once there is something to show. */}
+            {presets.length > 0 && (
+              <Tooltip title={presetsHidden ? 'Show presets' : 'Hide presets'} arrow>
+                <IconButton
+                  color={presetsHidden ? 'default' : 'primary'}
+                  onClick={() => toggleRightPanel('presets')}
+                  aria-label={presetsHidden ? 'Show presets' : 'Hide presets'}
+                  aria-expanded={!presetsHidden}
+                >
+                  <Badge badgeContent={presets.length} color="primary">
+                    <Icon
+                      icon="material-symbols-light:library-add-outline-rounded"
                       width={isPhone ? 20 : 24}
                       height={isPhone ? 20 : 24}
                     />
@@ -1334,7 +1433,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
           <Drawer
             anchor="right"
             open={!savedViewsHidden}
-            onClose={() => setSavedViewsHidden(true)}
+            onClose={() => setRightPanel(null)}
             slotProps={{ paper: { sx: { backgroundImage: 'none' } } }}
           >
             {savedViewsPanel}
@@ -1347,6 +1446,28 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             sx={{ flexShrink: 0, height: '100%' }}
           >
             {savedViewsPanel}
+          </Collapse>
+        ))}
+
+      {/* PRESETS PANEL — same treatment, sharing the right edge with saved views. */}
+      {presets.length > 0 &&
+        (isPhone ? (
+          <Drawer
+            anchor="right"
+            open={!presetsHidden}
+            onClose={() => setRightPanel(null)}
+            slotProps={{ paper: { sx: { backgroundImage: 'none' } } }}
+          >
+            {presetsPanel}
+          </Drawer>
+        ) : (
+          <Collapse
+            orientation="horizontal"
+            in={!presetsHidden}
+            timeout={300}
+            sx={{ flexShrink: 0, height: '100%' }}
+          >
+            {presetsPanel}
           </Collapse>
         ))}
       <Snackbar

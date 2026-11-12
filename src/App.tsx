@@ -58,6 +58,19 @@ import {
   type ShareSlice,
   type SavedView,
 } from './utils/shareState';
+import {
+  type ChannelRef,
+  type Preset,
+  PRESETS_KEY,
+  applyPresetToSlices,
+  deletePreset,
+  deletePresets,
+  getPresets,
+  parsePresetSlice,
+  presetFromSlices,
+  savePreset,
+} from './utils/presets';
+import PresetsMenu from './ui/PresetsMenu';
 import { resolveShareBase } from './utils/shareBase';
 import { resolveBucketUrl } from './utils/bucketUrl';
 import { parseTissueManifest } from './utils/tissueManifest';
@@ -797,7 +810,13 @@ const App: React.FC = () => {
     transcriptsShareSlice,
     layersShareSlice,
   ];
-  const droppedShareNames = shareSlices.flatMap((s) => s.dropped);
+  // Set when this load is a preset being applied (see onApplyPreset): its name,
+  // and the markers it uses that this tissue doesn't have.
+  const appliedPreset = parsePresetSlice(sliceValue('preset'));
+  const droppedShareNames = [
+    ...(appliedPreset?.missingChannels ?? []),
+    ...shareSlices.flatMap((s) => s.dropped),
+  ];
 
   // Restore the whole-layer visibility toggles from a shared/saved view, once.
   // handleDataVisibility keeps dataVisibility + the per-layer booleans in sync.
@@ -815,17 +834,22 @@ const App: React.FC = () => {
 
   // Encode the current view into a share blob (the base64url payload). Shared by
   // the share-link button and the save-view button. Null when no tissue is loaded.
-  const getShareBlob = (): string | null => {
-    if (!selectedDatasetUUID) return null;
+  // Every layer's current slice, as a share blob or a preset is built from.
+  const currentSlices = (): Record<string, unknown> => {
     const slices: Record<string, unknown> = {};
     for (const s of shareSlices) {
       const value = s.serialize();
       if (value !== undefined) slices[s.key] = value;
     }
+    return slices;
+  };
+
+  const getShareBlob = (): string | null => {
+    if (!selectedDatasetUUID) return null;
     return encodeShareState({
       v: 1,
       uuid: selectedDatasetUUID,
-      slices,
+      slices: currentSlices(),
       // Only when it's a connected bucket, not this deployment's own default
       // origin — see the rootUrl field comment in utils/shareState.ts.
       ...(rootUrl !== ROOT_URL ? { rootUrl } : {}),
@@ -908,6 +932,48 @@ const App: React.FC = () => {
   const onLoadSavedView = (blob: string) => {
     window.location.search = `?${SHARE_PARAM}=${blob}`;
   };
+
+  // --- Presets (see utils/presets.ts) ---
+  // Named, tissue-independent settings. Applying one rewrites the open tissue's
+  // share blob with the preset's settings and reloads with it, like a saved view.
+  const [presets, setPresets] = useState<Preset[]>(getPresets);
+  // Follow saves and deletes made in other tabs of the app.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PRESETS_KEY) setPresets(getPresets());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  const [presetAppliedOpen, setPresetAppliedOpen] = useState(!!appliedPreset);
+  const presetChannels = (): ChannelRef[] => image.omeTiffConfig?.channels ?? [];
+
+  const onSavePreset = (name: string, includeContrast: boolean): string | undefined => {
+    const settings = presetFromSlices(currentSlices(), presetChannels(), includeContrast);
+    const { presets: next, error } = savePreset(name, settings);
+    setPresets(next);
+    return error;
+  };
+
+  const onApplyPreset = (preset: Preset) => {
+    if (!selectedDatasetUUID) return;
+    const { slices, missingChannels } = applyPresetToSlices(
+      currentSlices(),
+      preset.settings,
+      presetChannels(),
+    );
+    slices.preset = { name: preset.name, missingChannels };
+    const blob = encodeShareState({
+      v: 1,
+      uuid: selectedDatasetUUID,
+      slices,
+      ...(rootUrl !== ROOT_URL ? { rootUrl } : {}),
+    });
+    window.location.search = `?${SHARE_PARAM}=${blob}`;
+  };
+
+  const onDeletePreset = (id: string) => setPresets(deletePreset(id));
+  const onClearPresets = (ids: string[]) => setPresets(deletePresets(ids));
 
   const onDeleteSavedView = (id: string) => {
     setSavedViews(deleteSavedView(id));
@@ -1018,7 +1084,21 @@ const App: React.FC = () => {
           anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
         >
           <Alert severity="warning" variant="filled" onClose={() => setShareDroppedOpen(false)}>
-            {`Some shared selections are no longer in this dataset${droppedShareNames.length ? `: ${droppedShareNames.join(', ')}` : ''}.`}
+            {appliedPreset
+              ? `Applied “${appliedPreset.name}”, but this tissue doesn't have: ${droppedShareNames.join(', ')}.`
+              : `Some shared selections are no longer in this dataset${droppedShareNames.length ? `: ${droppedShareNames.join(', ')}` : ''}.`}
+          </Alert>
+        </Snackbar>
+
+        {/* A preset applied with everything it uses present here. */}
+        <Snackbar
+          open={presetAppliedOpen && droppedShareNames.length === 0}
+          autoHideDuration={4000}
+          onClose={() => setPresetAppliedOpen(false)}
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        >
+          <Alert severity="success" variant="filled" onClose={() => setPresetAppliedOpen(false)}>
+            {`Applied “${appliedPreset?.name ?? ''}”.`}
           </Alert>
         </Snackbar>
 
@@ -1090,6 +1170,9 @@ const App: React.FC = () => {
             onLoadSavedView={onLoadSavedView}
             onDeleteSavedView={onDeleteSavedView}
             onClearSavedViews={onClearSavedViews}
+            presets={presets}
+            onDeletePreset={onDeletePreset}
+            onClearPresets={onClearPresets}
             shareBase={SHARE_BASE}
             rootUrl={rootUrl}
             onBucketUrlSubmit={handleBucketUrlSubmit}
@@ -1194,6 +1277,16 @@ const App: React.FC = () => {
                 renderTranscriptSettings={() => renderTranscriptSettings(cellsLink)}
                 renderLassoSettings={lasso.renderSettings}
                 renderLassoControls={lasso.renderControls}
+                renderPresetsControls={() => (
+                  <PresetsMenu
+                    presets={presets}
+                    onSave={onSavePreset}
+                    onApply={onApplyPreset}
+                    onDelete={onDeletePreset}
+                    onClear={onClearPresets}
+                  />
+                )}
+                presetCount={presets.length}
                 umapAvailable={umapAvailable}
                 umapSide={umapSide}
                 setUmapSide={setUmapSide}

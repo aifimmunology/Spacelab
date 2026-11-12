@@ -152,6 +152,8 @@ interface SideBarMenuProps {
   renderTranscriptSettings: () => React.ReactNode;
   renderLassoSettings: () => React.ReactNode;
   renderLassoControls: () => React.ReactNode;
+  renderPresetsControls: () => React.ReactNode;
+  presetCount: number;
 
   umapAvailable: boolean;
   umapSide: 'left' | 'right' | null;
@@ -195,6 +197,8 @@ export default function SideBarMenu({
   renderTranscriptSettings,
   renderLassoSettings,
   renderLassoControls,
+  renderPresetsControls,
+  presetCount,
   umapAvailable,
   umapSide,
   setUmapSide,
@@ -561,6 +565,35 @@ export default function SideBarMenu({
           </span>
         </Tooltip>
 
+        <Tooltip title="Presets" placement="right" arrow>
+          <IconButton
+            onClick={() => setActiveSection(activeSection === 'presets' ? null : 'presets')}
+            aria-label="Presets"
+            aria-pressed={activeSection === 'presets'}
+            data-section="presets"
+            sx={{
+              width: HEADER_HEIGHT,
+              height: 48,
+              borderRadius: 0,
+              color: theme.palette.text.primary,
+              borderLeft: '3px solid transparent',
+              backgroundColor:
+                activeSection === 'presets' ? theme.palette.action.selected : 'transparent',
+              '&:hover': {
+                backgroundColor: theme.palette.action.hover,
+              },
+            }}
+          >
+            <Badge badgeContent={presetCount} color="primary" max={99}>
+              <Icon
+                icon="material-symbols-light:library-add-outline-rounded"
+                width={ICON_WIDTH}
+                height={ICON_HEIGHT}
+              />
+            </Badge>
+          </IconButton>
+        </Tooltip>
+
         <Box sx={{ flexGrow: 1 }} />
 
         <Typography
@@ -637,6 +670,7 @@ export default function SideBarMenu({
                     {displaySection === 'cells' && 'Cells Layer'}
                     {displaySection === 'transcripts' && 'Transcripts Layer'}
                     {displaySection === 'lasso' && 'Lasso Select'}
+                    {displaySection === 'presets' && 'Presets'}
                     {displaySection === 'umap' && 'UMAP Plot'}
                     {layerHidden && (
                       <>
@@ -681,6 +715,7 @@ export default function SideBarMenu({
                   {displaySection &&
                     displaySection !== 'dataset-info' &&
                     displaySection !== 'lasso' &&
+                    displaySection !== 'presets' &&
                     displaySection !== 'umap' && (
                       <Tooltip
                         title={dataVisibility[displaySection] ? 'Hide layer' : 'Show layer'}
@@ -796,6 +831,21 @@ export default function SideBarMenu({
                       }}
                     >
                       {renderLassoControls()}
+                    </Box>
+                  )}
+
+                  {displaySection === 'presets' && (
+                    // Like transcripts: the save form stays in view over a scrolling list.
+                    <Box
+                      sx={{
+                        flex: 1,
+                        minHeight: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        m: -1,
+                      }}
+                    >
+                      {renderPresetsControls()}
                     </Box>
                   )}
 

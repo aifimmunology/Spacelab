@@ -172,6 +172,28 @@ the other layers. A line under the switch says what the chosen view shows:
   Genes view, a gene over the point cap is scaled up from the points loaded and
   shown with a `~`. The density map is drawn only while the Lasso panel is open on this view.
 
+## Presets
+
+A preset saves how you've set a tissue up so you can apply it to any other tissue: the
+displayed image markers with their colors, gamma and (optionally) contrast limits, the cell
+annotation with its hidden categories, colors and display settings, the selected genes and
+how they're drawn, and which layers are shown. It does not save the camera position or the
+segmentation, which belong to one tissue.
+
+Open **Presets** in the sidebar (under the lasso), type a name and click **Save current
+settings**. Saving under an existing name replaces that preset. Untick **Include contrast
+limits** to leave them out: they are absolute intensities, so they only suit tissues imaged
+the same way, and a preset without them leaves each tissue's own contrast alone. Included
+limits are applied exactly as saved.
+
+**Apply to this tissue** reloads the tissue with the preset's settings. Markers are matched by
+channel name. Anything the tissue doesn't have (a marker, the annotation, a category or a
+gene) is listed in a warning, and the rest is applied; if none of the preset's markers are
+present, the tissue keeps its own image channels.
+
+Presets are kept in this browser (up to 50). The gallery lists them too, from the presets
+button next to saved views in the search bar, where they can be reviewed and deleted.
+
 ## URL query parameters
 
 | Param | Effect |

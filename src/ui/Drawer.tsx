@@ -60,6 +60,12 @@ function TissueViewerHelp({
           delete them; up to 10 are kept before the oldest are overwritten.
         </LayerSection>
 
+        <LayerSection icon="material-symbols-light:library-add-outline-rounded" title="Presets">
+          Save the markers, cell annotation, genes and layers you've set up under a name, then apply
+          them to any tissue from the Presets panel in the sidebar. Anything a tissue doesn't have
+          is listed in a warning.
+        </LayerSection>
+
         <LayerSection icon="material-symbols-light:image-outline" title="Tissue Image Layer">
           The base layer consists of a multi-channel tissue image. Use the Tissue Image Layer
           controls to toggle channel visibility and set contrast limits.
@@ -128,6 +134,11 @@ function TissueGalleryHelp({ canConnectDataSource }: { canConnectDataSource: boo
           Views you saved with the bookmark button in the viewer appear in a panel on the right,
           each with a thumbnail. Click a saved view (or its load icon) to reopen it exactly as you
           left it, or the trash icon to delete it.
+        </LayerSection>
+
+        <LayerSection icon="material-symbols-light:library-add-outline-rounded" title="Presets">
+          Presets you saved in the viewer are listed from the button next to saved views. Review or
+          delete them here; open a tissue to apply one.
         </LayerSection>
 
         {canConnectDataSource && <ConnectDataSourceHelp />}

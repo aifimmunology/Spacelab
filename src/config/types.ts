@@ -16,6 +16,7 @@ export type ActiveSelectionType =
   | 'cells'
   | 'transcripts'
   | 'lasso'
+  | 'presets'
   | 'umap'
   | null;
 

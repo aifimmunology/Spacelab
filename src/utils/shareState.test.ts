@@ -158,6 +158,14 @@ describe('image slice guard', () => {
     });
   });
 
+  it("reads gamma, including from links that wrote it as 'gamma correction'", () => {
+    const base = { active: [0], visibility: { '0': true }, contrast: { '0': [1, 2] } };
+    expect(parseImageSlice({ ...base, gamma: { '0': 1.5 } })?.gamma).toEqual({ '0': 1.5 });
+    expect(parseImageSlice({ ...base, 'gamma correction': { '0': 2 } })?.gamma).toEqual({
+      '0': 2,
+    });
+  });
+
   it('rejects malformed shapes', () => {
     expect(parseImageSlice('nope')).toBeNull();
     expect(parseImageSlice(null)).toBeNull();

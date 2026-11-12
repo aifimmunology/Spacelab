@@ -82,35 +82,68 @@ export const PresetCard = React.memo(function PresetCard({
       sx={(theme) => ({
         p: 1.5,
         borderRadius: '12px',
-        backgroundColor: alpha(theme.palette.text.primary, 0.04),
+        backgroundColor: alpha(theme.palette.text.primary, 0.03),
         boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.08)}`,
+        transition: 'background-color 150ms, box-shadow 150ms',
+        '&:hover': {
+          backgroundColor: alpha(theme.palette.text.primary, 0.05),
+          boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.14)}`,
+        },
+        // The delete button stays quiet until the card is pointed at (always shown
+        // on touch, where there is no hover).
+        '& .preset-delete': { opacity: 0.5, transition: 'opacity 150ms' },
+        '&:hover .preset-delete, & .preset-delete:focus-visible': { opacity: 1 },
+        [TOUCH]: { '& .preset-delete': { opacity: 1 } },
       })}
     >
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography variant="body2" sx={{ fontWeight: 600, wordBreak: 'break-word' }}>
+          <Typography
+            variant="body2"
+            sx={{ fontWeight: 600, lineHeight: 1.3, wordBreak: 'break-word' }}
+          >
             {preset.name}
           </Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
             {dateFormat.format(preset.savedAt)}
           </Typography>
         </Box>
+        {onApply && (
+          <Tooltip title="Reload this tissue with these settings" arrow>
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => onApply(preset)}
+              sx={{
+                flexShrink: 0,
+                minWidth: 0,
+                px: 1.25,
+                py: 0.25,
+                borderRadius: '8px',
+                textTransform: 'none',
+              }}
+            >
+              Apply
+            </Button>
+          </Tooltip>
+        )}
         <Tooltip title="Delete this preset" arrow>
           <IconButton
+            className="preset-delete"
             size="small"
             aria-label={`Delete preset ${preset.name}`}
             onClick={() => onDelete(preset.id)}
-            sx={{ p: 0.5, mt: -0.5, mr: -0.5, color: 'text.secondary' }}
+            sx={{ p: 0.5, mr: -0.5, color: 'text.secondary' }}
           >
             <Icon icon="material-symbols-light:delete-outline" width={20} height={20} />
           </IconButton>
         </Tooltip>
       </Box>
 
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 1 }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 1.25 }}>
         <Row icon="material-symbols-light:image-outline" label="Image channels">
           {channels.length
-            ? `${channels.join(', ')}${contrast ? ' · with contrast limits' : ''}`
+            ? `${channels.join(', ')}${contrast ? ' · contrast limits' : ''}`
             : 'None'}
         </Row>
         <Row icon="material-symbols-light:scatter-plot-outline" label="Cell annotation">
@@ -120,18 +153,6 @@ export const PresetCard = React.memo(function PresetCard({
           {genesText}
         </Row>
       </Box>
-
-      {onApply && (
-        <Button
-          size="small"
-          variant="outlined"
-          fullWidth
-          onClick={() => onApply(preset)}
-          sx={{ mt: 1.5, borderRadius: '8px', textTransform: 'none' }}
-        >
-          Apply to this tissue
-        </Button>
-      )}
     </Box>
   );
 });

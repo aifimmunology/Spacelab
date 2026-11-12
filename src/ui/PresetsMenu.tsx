@@ -93,7 +93,8 @@ export default function PresetsMenu({
           value={name}
           onChange={(e) => {
             setName(e.target.value);
-            if (message && !message.ok) setMessage(null);
+            // Typing starts a new save: the last outcome would hide the replace warning.
+            if (message) setMessage(null);
           }}
           slotProps={{
             inputLabel: { shrink: true },

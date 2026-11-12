@@ -603,7 +603,6 @@ export default function SideBarMenu({
             opacity: 0.5,
             borderTop: `1px solid ${theme.palette.divider}`,
             textAlign: 'center',
-            mb: 3,
           }}
         >
           v{APP_VERSION}

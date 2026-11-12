@@ -314,21 +314,13 @@ export function UmapMenu({
             {genes.length > 0 && (
               <>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 0.5, mb: 0.5 }}>
-                  <Typography
-                    variant="caption"
-                    sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
-                  >
-                    {query
-                      ? `${shown.length} of ${genes.length} genes`
-                      : `${genes.length} ${genes.length === 1 ? 'gene' : 'genes'}`}
-                  </Typography>
                   {sections && sections.length > 0 && !query && (
                     <Tooltip title={anyOpen ? 'Collapse all groups' : 'Expand all groups'} arrow>
                       <IconButton
                         size="small"
                         aria-label={anyOpen ? 'Collapse all groups' : 'Expand all groups'}
                         onClick={() => setAllOpen(!anyOpen)}
-                        sx={{ ml: 'auto', p: 0.25, color: 'text.secondary' }}
+                        sx={{ p: 0.25, color: 'text.secondary' }}
                       >
                         <Icon
                           icon={
@@ -342,6 +334,14 @@ export function UmapMenu({
                       </IconButton>
                     </Tooltip>
                   )}
+                  <Typography
+                    variant="caption"
+                    sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {query
+                      ? `${shown.length} of ${genes.length} genes`
+                      : `${genes.length} ${genes.length === 1 ? 'gene' : 'genes'}`}
+                  </Typography>
                 </Box>
 
                 {shown.length === 0 && (

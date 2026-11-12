@@ -1168,6 +1168,26 @@ export function TranscriptsLayerMenu({
         ) : (
           <>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.75, px: 0.5 }}>
+              {groupSections && (
+                <Tooltip title={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'} arrow>
+                  <IconButton
+                    size="small"
+                    aria-label={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
+                    onClick={() => setAllGroupsOpen(!anyGroupOpen)}
+                    sx={{ p: 0.25, color: 'text.secondary' }}
+                  >
+                    <IconifyIcon
+                      icon={
+                        anyGroupOpen
+                          ? 'material-symbols-light:unfold-less'
+                          : 'material-symbols-light:unfold-more'
+                      }
+                      width={18}
+                      height={18}
+                    />
+                  </IconButton>
+                </Tooltip>
+              )}
               <Typography
                 variant="caption"
                 sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
@@ -1183,26 +1203,6 @@ export function TranscriptsLayerMenu({
                   'Turn on a group, or search for genes above'
                 )}
               </Typography>
-              {groupSections && (
-                <Tooltip title={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'} arrow>
-                  <IconButton
-                    size="small"
-                    aria-label={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
-                    onClick={() => setAllGroupsOpen(!anyGroupOpen)}
-                    sx={{ ml: 'auto', p: 0.25, color: 'text.secondary' }}
-                  >
-                    <IconifyIcon
-                      icon={
-                        anyGroupOpen
-                          ? 'material-symbols-light:unfold-less'
-                          : 'material-symbols-light:unfold-more'
-                      }
-                      width={18}
-                      height={18}
-                    />
-                  </IconButton>
-                </Tooltip>
-              )}
               {hasSelection && (
                 <Link
                   component="button"
@@ -1212,7 +1212,7 @@ export function TranscriptsLayerMenu({
                     setOtherGenesOff([]);
                     setPasteNotFound([]);
                   }}
-                  sx={{ ml: groupSections ? 0 : 'auto', [TOUCH]: { py: 1 } }}
+                  sx={{ ml: 'auto', [TOUCH]: { py: 1 } }}
                 >
                   Clear all
                 </Link>

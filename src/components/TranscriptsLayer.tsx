@@ -27,6 +27,7 @@ import { revealProps } from './revealLayers';
 import { FADE_IN } from './fadeInPoints';
 import { THIN } from './thinPoints';
 import {
+  type GeneSort,
   TranscriptsLayerMenu,
   TranscriptsLayerSettings,
   TranscriptsLegend,
@@ -288,6 +289,12 @@ export const useTranscriptsLayer = (
     'spacelab:transcripts:proportionalDensity',
     false,
   );
+  // Order of the genes dropdown, a user preference like the one above. Abundance
+  // needs per-gene totals, which only the streamed store has for free.
+  const [geneSort, setGeneSort] = useStoredState<GeneSort>(
+    'spacelab:transcripts:geneSort',
+    'alphabetical',
+  );
   const [viewType, setViewType] = usePerDatasetState<string>(selectedDatasetUUID, 'points');
   const [heatmapOpacity, setHeatmapOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.8);
   const [heatmapGridSize, setHeatmapGridSize] = usePerDatasetState<number>(selectedDatasetUUID, 30);
@@ -389,6 +396,7 @@ export const useTranscriptsLayer = (
     isAvailable,
     loading: namesLoading,
   } = usesHlod ? hlodTranscripts : usesPointsParquet ? parquetAvailability : zarrAvailability;
+  const geneTotals = usesHlod ? hlodTranscripts.geneTotals : null;
   const { transcriptsData, loading: dataLoading } = usesHlod
     ? { transcriptsData: hlodTranscripts.transcriptsData, loading: false }
     : usesPointsParquet
@@ -1176,6 +1184,8 @@ export const useTranscriptsLayer = (
       isCountsMode={isCountsMode}
       isScoresMode={isScoresMode}
       transcriptNames={transcriptNames}
+      geneTotals={geneTotals}
+      geneSort={geneSort}
       geneGroups={geneGroups}
       otherGenesOff={otherGenesOff}
       setOtherGenesOff={setOtherGenesOff}
@@ -1253,6 +1263,9 @@ export const useTranscriptsLayer = (
       handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
       pairedTranscripts={pairedTranscripts}
       viewportStreaming={usesHlod}
+      geneSort={geneSort}
+      setGeneSort={setGeneSort}
+      canSortByAbundance={!!geneTotals}
     />
   );
 

@@ -47,6 +47,12 @@ const filterGeneOptions = createFilterOptions<{ label: string; value: number }>(
 
 const NO_COMPOSITION: { color: [number, number, number]; n: number }[] = [];
 
+// Order of the genes dropdown.
+export type GeneSort = 'alphabetical' | 'abundance';
+
+// Natural order (CD2 before CD10), ignoring case. One collator, reused by every sort.
+const geneCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 // Key for the selected genes that are in no gene group.
 const OTHER_GENES = '\u0000other';
 
@@ -322,11 +328,36 @@ function ViewTranscriptsAsToggle({
 
       {transcriptsMenuAlignment === 'points' ? (
         <>
-          <Box
-            // As the first row (no Q-score field above), leave room for the
-            // slider's value label, which the scrolling settings panel would clip.
-            sx={{ display: 'flex', alignItems: 'center', mt: 2, pt: viewportStreaming ? 2 : 0 }}
-          >
+          {viewportStreaming && (
+            <FormControlLabel
+              sx={{ mt: 1.5, mr: 0 }}
+              control={
+                <Checkbox
+                  size="small"
+                  checked={proportionalDensity}
+                  onChange={(e) => setProportionalDensity(e.target.checked)}
+                />
+              }
+              label={
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <Typography>Scale density by abundance</Typography>
+                  <Tooltip
+                    arrow
+                    title="Only affects coarser views when total transcripts exceed Point budget. Off: each gene gets an equal share of the on-screen point budget, so rare genes remain visible in coarse views. Max zoom depth still shows all transcripts for the current view. On: each gene draws the same fraction of its transcripts, so a gene with 10X the transcripts looks 10X as dense, and rare genes can become sparse when zoomed out."
+                  >
+                    <Box sx={{ display: 'flex', color: 'text.secondary' }}>
+                      <IconifyIcon
+                        icon="material-symbols-light:info-outline"
+                        width={16}
+                        height={16}
+                      />
+                    </Box>
+                  </Tooltip>
+                </Box>
+              }
+            />
+          )}
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: viewportStreaming ? 1 : 2 }}>
             <Tooltip
               title={
                 viewportStreaming
@@ -351,35 +382,6 @@ function ViewTranscriptsAsToggle({
               sx={{ flexGrow: 1 }}
             />
           </Box>
-          {viewportStreaming && (
-            <FormControlLabel
-              sx={{ mt: 1, mr: 0 }}
-              control={
-                <Checkbox
-                  size="small"
-                  checked={proportionalDensity}
-                  onChange={(e) => setProportionalDensity(e.target.checked)}
-                />
-              }
-              label={
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                  <Typography variant="body2">Scale density by abundance</Typography>
-                  <Tooltip
-                    arrow
-                    title="Only affects coarser views when total transcripts exceed Point budget. Off: each gene gets an equal share of the on-screen point budget, so rare genes remain visible in coarse views. Max zoom depth still shows all transcripts for the current view. On: each gene draws the same fraction of its transcripts, so a gene with 10X the transcripts looks 10X as dense, and rare genes can become sparse when zoomed out."
-                  >
-                    <Box sx={{ display: 'flex', color: 'text.secondary' }}>
-                      <IconifyIcon
-                        icon="material-symbols-light:info-outline"
-                        width={16}
-                        height={16}
-                      />
-                    </Box>
-                  </Tooltip>
-                </Box>
-              }
-            />
-          )}
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
             <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Point size</Typography>
             <Slider
@@ -465,6 +467,10 @@ interface TranscriptsLayerMenuProps {
   isCountsMode: boolean;
   isScoresMode: boolean;
   transcriptNames: string[];
+  // Each gene's transcripts in the tissue, aligned with transcriptNames; null when
+  // the format doesn't give them up front, which sorts the dropdown alphabetically.
+  geneTotals: number[] | null;
+  geneSort: GeneSort;
   geneGroups: GeneGroup[];
   // Genes in no group that were turned off; the "Other genes" group lists them to turn back on.
   otherGenesOff: TranscriptsDropdownSelectionType;
@@ -522,6 +528,8 @@ export function TranscriptsLayerMenu({
   isCountsMode,
   isScoresMode,
   transcriptNames,
+  geneTotals,
+  geneSort,
   geneGroups,
   otherGenesOff,
   groupOpen,
@@ -568,12 +576,20 @@ export function TranscriptsLayerMenu({
   applyPastedWeights,
   viewportStreaming = false,
 }: TranscriptsLayerMenuProps) {
-  // Panels can hold 10k+ genes: build the options once per gene list (this menu
-  // re-renders on every pan/zoom frame), and cap what the dropdown renders.
-  const geneOptions = React.useMemo(
-    () => transcriptNames.map((name, idx) => ({ label: name, value: idx })),
-    [transcriptNames],
-  );
+  // Panels can hold 10k+ genes: build and sort the options once per gene list and
+  // order (this menu re-renders on every pan/zoom frame), and cap what the
+  // dropdown renders. Filtering keeps this order, so matches list in it too.
+  const geneOptions = React.useMemo(() => {
+    const options = transcriptNames.map((name, idx) => ({ label: name, value: idx }));
+    const byName = (a: { label: string }, b: { label: string }) =>
+      geneCollator.compare(a.label, b.label);
+    if (geneSort === 'abundance' && geneTotals) {
+      options.sort((a, b) => geneTotals[b.value] - geneTotals[a.value] || byName(a, b));
+    } else {
+      options.sort(byName);
+    }
+    return options;
+  }, [transcriptNames, geneTotals, geneSort]);
   // Genes already added are listed below the field, so the dropdown only offers the rest.
   const addableGenes = React.useMemo(() => {
     const added = new Set(selection.map((g) => g.value));
@@ -1392,6 +1408,37 @@ interface TranscriptsLayerSettingsProps {
   ) => void;
   pairedTranscripts: string[];
   viewportStreaming?: boolean;
+  geneSort: GeneSort;
+  setGeneSort: SetState<GeneSort>;
+  // Per-gene totals are known (the streamed store); otherwise the dropdown is A–Z only.
+  canSortByAbundance: boolean;
+}
+
+function GeneSortToggle({
+  geneSort,
+  setGeneSort,
+}: {
+  geneSort: GeneSort;
+  setGeneSort: SetState<GeneSort>;
+}) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: 1 }}>
+      <Tooltip title="Order of the genes dropdown" placement="top" arrow>
+        <Typography sx={{ whiteSpace: 'nowrap' }}>Sort dropdown by</Typography>
+      </Tooltip>
+      <ToggleButtonGroup
+        value={geneSort}
+        exclusive
+        size="small"
+        onChange={(_, next: GeneSort | null) => next && setGeneSort(next)}
+        aria-label="Sort genes"
+        sx={segmentedToggleSx}
+      >
+        <ToggleButton value="alphabetical">A–Z</ToggleButton>
+        <ToggleButton value="abundance">Abundance</ToggleButton>
+      </ToggleButtonGroup>
+    </Box>
+  );
 }
 
 // Settings (sliders + button groups) rendered in the separate settings panel.
@@ -1422,24 +1469,39 @@ export function TranscriptsLayerSettings({
   handleBlendedHeatmapUpperBoundChange,
   pairedTranscripts,
   viewportStreaming,
+  geneSort,
+  setGeneSort,
+  canSortByAbundance,
 }: TranscriptsLayerSettingsProps) {
   // Shown with no gene selected too, so the budget/size can be set up front.
   if (!isAvailable) return null;
+  // The dropdown's order applies in every view mode.
+  const sortToggle = canSortByAbundance && (
+    <GeneSortToggle geneSort={geneSort} setGeneSort={setGeneSort} />
+  );
   // Counts mode has no transcript-specific settings — the relevant controls
   // (polygon opacity / outline / resolution) live in the Cells layer settings.
   if (isCountsMode || isScoresMode) {
-    if (dismissedAlerts.settingsInfo) return null;
+    if (dismissedAlerts.settingsInfo && !sortToggle) return null;
     return (
       <Box sx={{ p: 1 }}>
-        <Alert severity="info" onClose={() => dismissAlert('settingsInfo')}>
-          {isScoresMode ? 'Gene scores' : 'Expression'} mode colors the cell polygons by expression.
-          Adjust opacity, outline, and resolution in the Cells layer settings.
-        </Alert>
+        {sortToggle}
+        {!dismissedAlerts.settingsInfo && (
+          <Alert
+            severity="info"
+            onClose={() => dismissAlert('settingsInfo')}
+            sx={{ mt: sortToggle ? 2 : 0 }}
+          >
+            {isScoresMode ? 'Gene scores' : 'Expression'} mode colors the cell polygons by
+            expression. Adjust opacity, outline, and resolution in the Cells layer settings.
+          </Alert>
+        )}
       </Box>
     );
   }
   return (
     <Box sx={{ p: 1 }}>
+      {sortToggle}
       <ViewTranscriptsAsToggle
         setTranscriptsViewType={setViewType}
         heatmapOpacity={heatmapOpacity}

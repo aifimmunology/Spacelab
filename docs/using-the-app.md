@@ -56,6 +56,11 @@ Add genes with the **Genes** search box, or paste a list (commas, spaces, new li
 Python list) to add every gene the panel has; names it lacks are listed in a notice. Each selected
 gene is listed with its color, which you can change.
 
+The dropdown lists genes A–Z. For tissues whose transcripts stream by viewport (see [Transcript
+LOD store](transcript-lod.md)), **Sort genes** in the Transcripts settings can list them by
+abundance instead, most transcripts in the tissue first; search results keep that order. The
+choice applies to every tissue and is remembered in this browser.
+
 **View as** switches how the selected genes are drawn: **Points** (the transcripts themselves),
 **Paired** (two genes blended on one grid), **Expression** (cells colored by one gene's per-cell
 expression) or **Scores** (cells colored by a weighted score across the genes). The color

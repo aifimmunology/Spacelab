@@ -416,9 +416,19 @@ export const useHlodTranscripts = (
       ),
     [store],
   );
+  // Each gene's transcripts in the tissue, aligned with `names`: read from the
+  // store's in-memory row offsets, so it costs nothing to fetch.
+  const geneTotals = useMemo(() => {
+    if (!store) return null;
+    return names.map((g) => {
+      const [start, end] = store.geneRows(geneId.get(g)!);
+      return end - start;
+    });
+  }, [store, names, geneId]);
 
   return {
     names,
+    geneTotals,
     isAvailable: !!store,
     loading: !!url && !store && !error,
     error,

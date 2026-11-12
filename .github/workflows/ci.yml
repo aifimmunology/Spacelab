@@ -64,6 +64,10 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+          # Pinned to the data pipeline image's Python (batch_pipeline/Dockerfile).
+          # Unpinned, uv takes the runner's newest Python, and on 3.14 the locked
+          # numcodecs has no wheel and fails to build from source.
+          python-version: '3.13'
       - name: Lint (ruff)
         run: uvx ruff check .
       - name: Tests (pytest)

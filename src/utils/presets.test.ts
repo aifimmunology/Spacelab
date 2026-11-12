@@ -129,6 +129,7 @@ describe('presetSummary and parsePresetSlice', () => {
       channels: ['DAPI', 'CD8', 'CD45'],
       annotation: 'label_L1',
       genes: ['CD3E', 'MS4A1'],
+      view: 'points',
       contrast: false,
     });
   });

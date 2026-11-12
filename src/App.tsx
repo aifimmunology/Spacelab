@@ -54,6 +54,7 @@ import {
   deleteSavedView,
   deleteSavedViews,
   parseLayersSlice,
+  parseTranscriptsSlice,
   SHARE_PARAM,
   type ShareSlice,
   type SavedView,
@@ -856,9 +857,21 @@ const App: React.FC = () => {
     });
   };
 
+  // Gene scores are computed on demand and too large for a link, so a share link,
+  // saved view or preset made in the Scores view keeps only the genes and weights.
+  // Said when saving, so nobody expects the colored cells to come back, and when
+  // one is opened, with what to click.
+  const [scoresNotice, setScoresNotice] = useState<'saved' | 'opened' | null>(() =>
+    parseTranscriptsSlice(sliceValue('transcripts'))?.viewType === 'scores' ? 'opened' : null,
+  );
+  const noteIfScoresView = () => {
+    if (transcriptsViewType === 'scores') setScoresNotice('saved');
+  };
+
   const getShareUrl = (): string => {
     const blob = getShareBlob();
     if (!blob) return window.location.href;
+    noteIfScoresView();
     return `${SHARE_BASE}?${SHARE_PARAM}=${blob}`;
   };
 
@@ -925,8 +938,10 @@ const App: React.FC = () => {
     // tissue set, never one saved against a tissue set we don't serve.
     const { views, persisted } = addSavedView(blob, thumbnail, name, manifestUUIDs);
     setSavedViews(views);
-    if (persisted) setSavedToastOpen(true);
-    else setSaveFailed("Couldn't save the view — this browser's storage for this site is full.");
+    if (persisted) {
+      setSavedToastOpen(true);
+      noteIfScoresView();
+    } else setSaveFailed("Couldn't save the view — this browser's storage for this site is full.");
   };
 
   const onLoadSavedView = (blob: string) => {
@@ -952,6 +967,7 @@ const App: React.FC = () => {
     const settings = presetFromSlices(currentSlices(), presetChannels(), includeContrast);
     const { presets: next, error } = savePreset(name, settings);
     setPresets(next);
+    if (!error) noteIfScoresView();
     return error;
   };
 
@@ -1099,6 +1115,33 @@ const App: React.FC = () => {
         >
           <Alert severity="success" variant="filled" onClose={() => setPresetAppliedOpen(false)}>
             {`Applied “${appliedPreset?.name ?? ''}”.`}
+          </Alert>
+        </Snackbar>
+
+        {/* Saved, shared or opened in the Scores view: what comes back, and what to click. */}
+        <Snackbar
+          open={scoresNotice !== null}
+          autoHideDuration={12000}
+          onClose={(_, reason) => reason !== 'clickaway' && setScoresNotice(null)}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        >
+          <Alert severity="info" variant="filled" onClose={() => setScoresNotice(null)}>
+            {scoresNotice === 'opened'
+              ? "Gene scores aren't saved, but the genes and their weights were restored. Click Calculate gene scores in the "
+              : "Gene scores aren't saved. The genes and their weights are, so after opening it, click Calculate gene scores in the "}
+            {/* The sidebar's Transcripts icon, so the menu is easy to find; kept on one
+                line with its name. */}
+            <span style={{ whiteSpace: 'nowrap' }}>
+              <Icon
+                icon="material-symbols-light:genetics"
+                width={16}
+                height={16}
+                style={{ verticalAlign: 'text-bottom' }}
+                aria-hidden
+              />{' '}
+              Transcripts
+            </span>{' '}
+            menu to color the cells{scoresNotice === 'opened' ? '.' : ' again.'}
           </Alert>
         </Snackbar>
 

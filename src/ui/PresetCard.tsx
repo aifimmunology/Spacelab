@@ -66,13 +66,17 @@ export const PresetCard = React.memo(function PresetCard({
   onApply?: (preset: Preset) => void;
   onDelete: (id: string) => void;
 }) {
-  const { channels, annotation, genes, contrast } = presetSummary(preset);
+  const { channels, annotation, genes, view, contrast } = presetSummary(preset);
+  // The list is capped and the row wraps (never truncates), so the view mode at the
+  // end always shows; a no-break space keeps it with the last gene.
   const genesText =
     genes.length === 0
       ? 'None'
-      : genes.length > GENES_SHOWN
-        ? `${genes.slice(0, GENES_SHOWN).join(', ')} +${genes.length - GENES_SHOWN} more`
-        : genes.join(', ');
+      : `${
+          genes.length > GENES_SHOWN
+            ? `${genes.slice(0, GENES_SHOWN).join(', ')} +${genes.length - GENES_SHOWN} more`
+            : genes.join(', ')
+        }${view ? ` (${view})` : ''}`;
   return (
     <Box
       sx={(theme) => ({

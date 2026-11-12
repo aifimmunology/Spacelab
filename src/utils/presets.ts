@@ -164,10 +164,20 @@ export function applyPresetToSlices(
 }
 
 // What a preset's card shows.
+// The Transcripts menu's names for its views (its "counts" view is Expression).
+const VIEW_NAMES: Record<TranscriptsShareValue['viewType'], string> = {
+  points: 'points',
+  paired: 'paired',
+  counts: 'expression',
+  scores: 'scores',
+};
+
 export function presetSummary(preset: Preset): {
   channels: string[];
   annotation: string | null;
   genes: string[];
+  // How the genes are drawn, as the Transcripts menu's View as names it.
+  view: string | null;
   contrast: boolean;
 } {
   const { image, cells, transcripts } = preset.settings;
@@ -175,6 +185,7 @@ export function presetSummary(preset: Preset): {
     channels: image?.active ?? [],
     annotation: cells?.annotation ?? null,
     genes: transcripts?.genes ?? [],
+    view: transcripts ? VIEW_NAMES[transcripts.viewType] : null,
     contrast: !!image?.contrast,
   };
 }

@@ -5,13 +5,15 @@ import {
   Button,
   CircularProgress,
   IconButton,
+  InputAdornment,
   MenuItem,
-  Tab,
-  Tabs,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 import { saveAs } from 'file-saver';
 
@@ -20,7 +22,9 @@ import ProportionBarRow from '../components/ProportionBarRow';
 import ValueHistogram from '../components/ValueHistogram';
 import { ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
 import AnimatedNumber from './AnimatedNumber';
+import { annotationFieldSx } from './dropdownStyle';
 import { bump, enter } from './motion';
+import { segmentedToggleSx } from './segmented';
 
 export interface LassoBar {
   key: string;
@@ -63,20 +67,36 @@ export type LassoChart =
     }
   | { kind: 'hint'; text: string };
 
+// The chart's title, as the other menus head their lists: a small bold line.
+const ChartTitle = ({ children }: { children: string }) => (
+  <Typography
+    variant="caption"
+    noWrap
+    title={children}
+    sx={{ display: 'block', fontWeight: 600, px: 0.5, mb: 0.75 }}
+  >
+    {children}
+  </Typography>
+);
+
+const ChartNote = ({ children }: { children: string }) => (
+  <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.75, px: 0.5 }}>
+    {children}
+  </Typography>
+);
+
 const BarChart = ({ chart }: { chart: LassoChart }) => {
   if (chart.kind === 'hint') {
     return (
-      <Typography variant="body2" color="text.secondary">
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 0.5 }}>
         {chart.text}
       </Typography>
     );
   }
   if (chart.kind === 'histogram') {
     return (
-      <Box sx={{ flexShrink: 0 }}>
-        <Typography variant="subtitle2" sx={{ fontWeight: 'bold', mb: 1 }}>
-          {chart.title}
-        </Typography>
+      <Box>
+        <ChartTitle>{chart.title}</ChartTitle>
         <ValueHistogram
           values={chart.values}
           range={chart.binRange ?? chart.range}
@@ -85,23 +105,16 @@ const BarChart = ({ chart }: { chart: LassoChart }) => {
           height={80}
         />
         <ContinuousColorBar range={chart.range} stops={chart.stops} />
-        {chart.note && (
-          <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-            {chart.note}
-          </Typography>
-        )}
+        {chart.note && <ChartNote>{chart.note}</ChartNote>}
       </Box>
     );
   }
   const total = chart.bars.reduce((sum, b) => sum + b.count, 0);
   const max = chart.bars.reduce((m, b) => Math.max(m, b.count), 0);
   return (
-    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <Typography variant="subtitle2" sx={{ fontWeight: 'bold', flexShrink: 0, mb: 1 }}>
-        {chart.title}
-      </Typography>
-      {/* only the bars scroll; the title above and the note below stay put */}
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 1 }}>
+    <Box>
+      <ChartTitle>{chart.title}</ChartTitle>
+      <Box>
         {chart.bars.map((bar) => {
           const share = chart.mode === 'proportion' ? total : max;
           const widthPct = share > 0 ? (bar.count / share) * 100 : 0;
@@ -124,72 +137,68 @@ const BarChart = ({ chart }: { chart: LassoChart }) => {
           );
         })}
       </Box>
-      {chart.note && (
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          component="p"
-          sx={{ mt: 0.5, flexShrink: 0 }}
-        >
-          {chart.note}
-        </Typography>
-      )}
+      {chart.note && <ChartNote>{chart.note}</ChartNote>}
     </Box>
   );
 };
 
-const COMPACT_QUERY = '@container (max-width: 255px)';
-const STAT_TEXT_SX = { fontSize: '0.8rem', color: 'text.secondary' } as const;
-
-// "X cells selected of Y" on one line, sitting level with the action icons. Plain
-// text: the bold number is all the emphasis it needs.
-const SelectionStat = ({ count, total }: { count: number; total: number }) => (
-  <Tooltip
-    title={`${count.toLocaleString()} ${count === 1 ? 'cell' : 'cells'} selected${
-      total > 0 ? ` of ${total.toLocaleString()}` : ''
-    }`}
-  >
-    <Box
-      sx={{
-        // The width available decides the wording (container query): the panel can
-        // be as narrow as 330px with six-digit counts.
-        containerType: 'inline-size',
-        flex: 1,
-        minWidth: 0,
-        minHeight: 35,
-        display: 'flex',
-        alignItems: 'center',
-      }}
-    >
-      <Typography component="span" noWrap sx={{ minWidth: 0 }}>
+// The selection's headline: the count, then its share of the tissue as a thin bar.
+const SelectionStat = ({ count, total }: { count: number; total: number }) => {
+  const share = total > 0 ? count / total : 0;
+  return (
+    <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Typography component="div" noWrap>
         <Box
           component="span"
           key={count}
           sx={{
             display: 'inline-block',
-            fontSize: '1.2rem',
+            fontSize: '1.25rem',
             fontWeight: 700,
+            lineHeight: 1.2,
             fontVariantNumeric: 'tabular-nums',
             ...enter(bump, { duration: 420 }),
           }}
         >
           <AnimatedNumber value={count} />
         </Box>{' '}
-        <Box component="span" sx={{ ...STAT_TEXT_SX, [COMPACT_QUERY]: { display: 'none' } }}>
+        <Box component="span" sx={{ fontSize: '0.8rem', color: 'text.secondary' }}>
           {count === 1 ? 'cell' : 'cells'} selected
-          {total > 0 && ` of ${total.toLocaleString()}`}
-        </Box>
-        <Box
-          component="span"
-          aria-hidden
-          sx={{ ...STAT_TEXT_SX, display: 'none', [COMPACT_QUERY]: { display: 'inline' } }}
-        >
-          {total > 0 ? `of ${total.toLocaleString()}` : 'selected'}
         </Box>
       </Typography>
+      {total > 0 && count > 0 && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.75 }}>
+          <Box
+            sx={{
+              flex: 1,
+              height: 4,
+              borderRadius: 2,
+              overflow: 'hidden',
+              backgroundColor: 'action.hover',
+            }}
+          >
+            <Box
+              sx={{
+                height: '100%',
+                width: `${Math.max(share * 100, 1)}%`,
+                borderRadius: 2,
+                backgroundColor: 'primary.main',
+                transition: 'width 300ms',
+              }}
+            />
+          </Box>
+          <Typography
+            variant="caption"
+            noWrap
+            sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
+          >
+            {share < 0.001 ? '<0.1' : (share * 100).toFixed(1)}% of {total.toLocaleString()}
+          </Typography>
+        </Box>
+      )}
     </Box>
-  </Tooltip>
-);
+  );
+};
 
 interface LassoMenuProps {
   drawing: boolean;
@@ -217,28 +226,26 @@ interface LassoMenuProps {
 
 export type ChartTab = 'cells' | 'transcripts' | 'expression';
 
-// Three tabs, each an icon and a label, share a panel that can be as narrow as 330px.
-// They take width in proportion to their content (flex: 1 1 auto) rather than equal
-// thirds, which would clip the longer labels; and the tab bar goes compact when its OWN
-// width is small (a container query, since the panel's width is not the tab bar's).
-// Below even that, a label ends in an ellipsis instead of being cut mid-letter.
-const TAB_COMPACT_QUERY = '@container (max-width: 365px)';
-const TAB_SX = {
-  minHeight: 40,
-  minWidth: 0,
-  flex: '1 1 auto',
-  textTransform: 'none',
-  whiteSpace: 'nowrap',
-  gap: 0.5,
-  px: 1,
-  [TAB_COMPACT_QUERY]: { fontSize: '0.75rem', gap: 0.25, px: 0.375 },
-} as const;
+const TAB_ICONS: Record<ChartTab, string> = {
+  cells: 'material-symbols-light:scatter-plot-outline',
+  transcripts: 'material-symbols-light:genetics',
+  expression: 'material-symbols-light:insert-chart-outline-rounded',
+};
+const TAB_LABELS: Record<ChartTab, string> = {
+  cells: 'Cells',
+  transcripts: 'Genes',
+  expression: 'Density',
+};
+// What each view shows, and which layer it follows: the line under the toggle.
+const TAB_DESCRIPTIONS: Record<ChartTab, string> = {
+  cells: "The selected cells, broken down by the Cells layer's annotation.",
+  transcripts: 'Transcripts inside the region for each gene in the Transcripts layer.',
+  expression: "Where one gene's transcripts concentrate in the region, mapped on the tissue.",
+};
 
-const TabLabel = ({ children }: { children: string }) => (
-  <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-    {children}
-  </Box>
-);
+// The selection's action buttons: quiet icons, like the other menus' list actions.
+const ACTION_SX = { p: 0.5, color: 'text.secondary' } as const;
+const ACTION_ICON = 20;
 
 const SUCCESS_FEEDBACK_MS = 5000;
 
@@ -326,199 +333,252 @@ const LassoMenu = ({
   };
 
   const hasSelection = selectedCount !== null && selectedCount > 0;
+  const tabs = (['cells', 'transcripts', 'expression'] as const).filter(
+    (t) =>
+      t === 'cells' ||
+      (t === 'transcripts' && transcriptChart) ||
+      (t === 'expression' && expressionChart),
+  );
+  // The chart list scrolls under the controls; a hairline then separates them.
+  const [listScrolled, setListScrolled] = React.useState(false);
 
   return (
-    <Box
-      sx={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 2,
-        px: 1,
-        flex: 1,
-        // Take the sidebar's height and no more, so the chart area below is bounded
-        // and scrolls its own list; the controls above never move.
-        minHeight: 0,
-      }}
-    >
-      <Typography variant="body2" color="text.secondary">
-        Click "Draw lasso" below, then click, hold, and drag on the tissue to draw a region. Lasso
-        selections are not sharable via link.
-      </Typography>
-
-      {!cellsReady && (
-        <Alert severity="info" icon={<CircularProgress size={16} />}>
-          Cell outlines are still loading.
-        </Alert>
-      )}
-
-      <Button
-        variant={drawing ? 'contained' : 'outlined'}
-        disabled={!cellsReady}
-        onClick={onToggleDrawing}
-        startIcon={
-          <Icon
-            icon="material-symbols-light:lasso-select-rounded"
-            width={ICON_WIDTH}
-            height={ICON_HEIGHT}
-          />
-        }
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      <Box
+        sx={{
+          flexShrink: 0,
+          px: 2,
+          pt: 2,
+          pb: 1.5,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 1.5,
+          borderBottom: '1px solid',
+          borderColor: listScrolled ? 'divider' : 'transparent',
+          transition: 'border-color 150ms',
+        }}
       >
-        {drawing ? 'Drawing… (click here to cancel)' : 'Draw lasso'}
-      </Button>
+        {!cellsReady && (
+          <Alert severity="info" icon={<CircularProgress size={16} />} sx={{ py: 0 }}>
+            Cell outlines are still loading.
+          </Alert>
+        )}
 
-      {computing && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <CircularProgress size={16} />
-          <Typography variant="body2">Finding cells…</Typography>
-        </Box>
-      )}
-
-      {error && <Alert severity="error">{error}</Alert>}
-
-      {(selectedCount !== null || error) && (
-        <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 1 }}>
-          {selectedCount !== null && <SelectionStat count={selectedCount} total={totalCells} />}
-
-          <Box sx={{ display: 'flex', gap: 0.5, ml: 'auto' }}>
-            {hasSelection && (
-              <>
-                <Tooltip title="Copy cell barcodes to the clipboard">
-                  <IconButton
-                    size="small"
-                    aria-label="Copy cell barcodes"
-                    onClick={() => run('copy')}
-                  >
-                    {busy === 'copy' ? (
-                      <CircularProgress size={ICON_WIDTH} color="inherit" />
-                    ) : (
-                      <Icon
-                        icon="material-symbols-light:content-copy-outline"
-                        width={ICON_WIDTH}
-                        height={ICON_HEIGHT}
-                      />
-                    )}
-                  </IconButton>
-                </Tooltip>
-                <Tooltip title="Download cell barcodes as a .csv">
-                  <IconButton
-                    size="small"
-                    aria-label="Download cell barcodes"
-                    onClick={() => run('download')}
-                  >
-                    {busy === 'download' ? (
-                      <CircularProgress size={ICON_WIDTH} color="inherit" />
-                    ) : (
-                      <Icon
-                        icon="material-symbols-light:download"
-                        width={ICON_WIDTH}
-                        height={ICON_HEIGHT}
-                      />
-                    )}
-                  </IconButton>
-                </Tooltip>
-              </>
-            )}
-            <Tooltip title="Clear the selection">
-              <IconButton size="small" aria-label="Clear selection" onClick={onClear}>
-                <Icon
-                  icon="material-symbols-light:delete-outline"
-                  width={ICON_WIDTH}
-                  height={ICON_HEIGHT}
-                />
-              </IconButton>
-            </Tooltip>
-          </Box>
-        </Box>
-      )}
-
-      {selectedCount === 0 && (
-        <Typography variant="body2" color="text.secondary">
-          No cells inside that region. Draw again around some cells.
-        </Typography>
-      )}
-
-      {feedback && <Alert severity={feedback.severity}>{feedback.text}</Alert>}
-
-      {cellChart && (
-        <Box sx={{ flex: 1, minHeight: 120, display: 'flex', flexDirection: 'column' }}>
-          <Tabs
-            value={activeTab}
-            onChange={(_event, value: ChartTab) => onTabChange(value)}
-            variant="fullWidth"
-            aria-label="Selection contents"
-            sx={{
-              minHeight: 40,
-              mb: 1.5,
-              borderBottom: 1,
-              borderColor: 'divider',
-              flexShrink: 0,
-              containerType: 'inline-size',
-            }}
-          >
-            <Tab
-              value="cells"
-              label={<TabLabel>Cells</TabLabel>}
-              icon={
-                <Icon
-                  icon="material-symbols-light:scatter-plot-outline"
-                  width={ICON_WIDTH}
-                  height={ICON_HEIGHT}
-                />
-              }
-              iconPosition="start"
-              sx={TAB_SX}
+        <Button
+          variant={drawing ? 'contained' : 'outlined'}
+          disabled={!cellsReady}
+          onClick={onToggleDrawing}
+          disableElevation
+          startIcon={
+            <Icon
+              icon="material-symbols-light:lasso-select-rounded"
+              width={ICON_WIDTH}
+              height={ICON_HEIGHT}
             />
-            {transcriptChart && (
-              <Tab
-                value="transcripts"
-                label={<TabLabel>Transcripts</TabLabel>}
-                icon={
+          }
+          sx={{ borderRadius: '10px', textTransform: 'none' }}
+        >
+          {drawing ? 'Drawing… click to cancel' : 'Draw lasso'}
+        </Button>
+
+        {computing && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <CircularProgress size={16} />
+            <Typography variant="body2">Finding cells…</Typography>
+          </Box>
+        )}
+
+        {error && (
+          <Alert severity="error" sx={{ py: 0 }}>
+            {error}
+          </Alert>
+        )}
+
+        {(selectedCount !== null || error) && (
+          // The selection as one card: what was caught, and what can be done with it.
+          <Box
+            sx={(theme) => ({
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 1,
+              p: 1.5,
+              borderRadius: '12px',
+              backgroundColor: alpha(theme.palette.text.primary, 0.04),
+              boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.08)}`,
+            })}
+          >
+            {selectedCount !== null && <SelectionStat count={selectedCount} total={totalCells} />}
+
+            <Box sx={{ display: 'flex', gap: 0.25, ml: 'auto', mt: -0.25, mr: -0.5 }}>
+              {hasSelection && (
+                <>
+                  <Tooltip title="Copy cell barcodes to the clipboard" arrow>
+                    <IconButton
+                      size="small"
+                      aria-label="Copy cell barcodes"
+                      onClick={() => run('copy')}
+                      sx={ACTION_SX}
+                    >
+                      {busy === 'copy' ? (
+                        <CircularProgress size={ACTION_ICON} color="inherit" />
+                      ) : (
+                        <Icon
+                          icon="material-symbols-light:content-copy-outline"
+                          width={ACTION_ICON}
+                          height={ACTION_ICON}
+                        />
+                      )}
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Download cell barcodes as a .csv" arrow>
+                    <IconButton
+                      size="small"
+                      aria-label="Download cell barcodes"
+                      onClick={() => run('download')}
+                      sx={ACTION_SX}
+                    >
+                      {busy === 'download' ? (
+                        <CircularProgress size={ACTION_ICON} color="inherit" />
+                      ) : (
+                        <Icon
+                          icon="material-symbols-light:download"
+                          width={ACTION_ICON}
+                          height={ACTION_ICON}
+                        />
+                      )}
+                    </IconButton>
+                  </Tooltip>
+                </>
+              )}
+              <Tooltip title="Clear the selection" arrow>
+                <IconButton
+                  size="small"
+                  aria-label="Clear selection"
+                  onClick={onClear}
+                  sx={ACTION_SX}
+                >
                   <Icon
-                    icon="material-symbols-light:genetics"
-                    width={ICON_WIDTH}
-                    height={ICON_HEIGHT}
+                    icon="material-symbols-light:delete-outline"
+                    width={ACTION_ICON}
+                    height={ACTION_ICON}
                   />
-                }
-                iconPosition="start"
-                sx={TAB_SX}
-              />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          </Box>
+        )}
+
+        {feedback && (
+          <Alert severity={feedback.severity} sx={{ py: 0 }}>
+            {feedback.text}
+          </Alert>
+        )}
+
+        {cellChart && (
+          <Box>
+            {tabs.length > 1 && (
+              <ToggleButtonGroup
+                exclusive
+                size="small"
+                fullWidth
+                value={activeTab}
+                onChange={(_, value: ChartTab | null) => value && onTabChange(value)}
+                aria-label="Selection contents"
+                sx={segmentedToggleSx}
+              >
+                {tabs.map((t) => (
+                  <ToggleButton key={t} value={t} sx={{ gap: 0.5 }}>
+                    <Icon icon={TAB_ICONS[t]} width={15} height={15} />
+                    {TAB_LABELS[t]}
+                  </ToggleButton>
+                ))}
+              </ToggleButtonGroup>
             )}
-            {expressionChart && (
-              <Tab
-                value="expression"
-                label={<TabLabel>Heatmap</TabLabel>}
-                icon={
-                  <Icon
-                    icon="material-symbols-light:insert-chart-outline-rounded"
-                    width={ICON_WIDTH}
-                    height={ICON_HEIGHT}
-                  />
-                }
-                iconPosition="start"
-                sx={TAB_SX}
-              />
+            {/* A view still waiting on the other layers says what it needs instead. */}
+            {(activeChart ?? cellChart).kind !== 'hint' && (
+              <Typography
+                variant="caption"
+                sx={{ display: 'block', mt: tabs.length > 1 ? 0.75 : 0, color: 'text.secondary' }}
+              >
+                {TAB_DESCRIPTIONS[activeTab]}
+              </Typography>
             )}
-          </Tabs>
-          {activeTab === 'expression' && expressionGenes.length > 0 && (
-            <TextField
-              select
-              size="small"
-              label="Gene"
-              fullWidth
-              value={expressionGene ?? ''}
-              onChange={(e) => onExpressionGeneChange(e.target.value)}
-              sx={{ mb: 1.5, flexShrink: 0 }}
-            >
-              {expressionGenes.map((gene) => (
-                <MenuItem key={gene} value={gene}>
-                  {gene}
-                </MenuItem>
-              ))}
-            </TextField>
-          )}
+          </Box>
+        )}
+
+        {cellChart && activeTab === 'expression' && expressionGenes.length > 0 && (
+          <TextField
+            select
+            size="small"
+            label="Gene"
+            fullWidth
+            value={expressionGene ?? ''}
+            onChange={(e) => onExpressionGeneChange(e.target.value)}
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start" sx={{ mr: 0.75, color: 'text.secondary' }}>
+                    <Icon icon="material-symbols-light:genetics" width={20} height={20} />
+                  </InputAdornment>
+                ),
+              },
+            }}
+            sx={annotationFieldSx}
+          >
+            {expressionGenes.map((gene) => (
+              <MenuItem key={gene} value={gene}>
+                {gene}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+      </Box>
+
+      <Box
+        onScroll={(e) => setListScrolled(e.currentTarget.scrollTop > 0)}
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          scrollbarWidth: 'thin',
+          px: 2,
+          pt: 0.75,
+          pb: 2,
+        }}
+      >
+        {cellChart ? (
           <BarChart chart={activeChart ?? cellChart} />
-        </Box>
-      )}
+        ) : selectedCount === 0 ? (
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 0.5 }}>
+            No cells inside that region. Draw again around some cells.
+          </Typography>
+        ) : (
+          selectedCount === null &&
+          !computing &&
+          !error && (
+            // Before any selection: what to do, in the other menus' empty-state style.
+            <Box
+              sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                textAlign: 'center',
+                py: 4,
+                px: 2,
+                opacity: 0.6,
+              }}
+            >
+              <Icon icon="material-symbols-light:lasso-select-rounded" width={40} height={40} />
+              <Typography variant="body2" sx={{ mt: 1 }}>
+                Click Draw lasso, then drag on the tissue to select the cells in a region
+              </Typography>
+              <Typography variant="caption" sx={{ mt: 0.5 }}>
+                Selections aren't saved in shared links
+              </Typography>
+            </Box>
+          )
+        )}
+      </Box>
     </Box>
   );
 };

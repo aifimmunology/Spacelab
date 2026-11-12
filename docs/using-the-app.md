@@ -142,24 +142,25 @@ the table has one row per drawn outline, which an
 [alternative segmentation](manifest.md#alternative-segmentations) with a different
 cell count does not.
 
-Under the count, three tabs, **Cells**, **Transcripts** and **Expression**, chart what the lasso caught,
-following what is selected in the other layers:
+Under the count, which also shows the selection's share of the tissue's cells, three views,
+**Cells**, **Genes** and **Density**, chart what the lasso caught, following what is selected in
+the other layers. A line under the switch says what the chosen view shows:
 
 - **Cells:** with a categorical annotation chosen in the Cells layer, one bar per
   category present in the selection (titled with the annotation), sorted largest
   first, each showing its count and its share of the selected cells. Bars use the Cells layer's colors.
-  With a continuous annotation, the tab instead shows a histogram of the selected
+  With a continuous annotation, the view instead shows a histogram of the selected
   cells' values. It is binned over the whole tissue's range and coloured with the
   Cells layer's own colour scale (shown beneath it), so you see where the selection
   sits on the global scale.
-- **Transcripts:** with genes chosen in the Transcripts layer, one bar per gene with
+- **Genes:** with genes chosen in the Transcripts layer, one bar per gene with
   the number of its transcripts inside the lasso, in the gene's color. Counts use
   the points the layer has loaded, so they follow its quality-score cutoff. A gene
   with more points than the layer's point cap is shown with a `~`: its count is
   scaled up from the points loaded.
 
-- **Expression:** a localized density map of one gene inside the lasso, for any gene chosen
-  in the Transcripts layer (pick which one from the selector; with none chosen the tab
+- **Density:** a localized density map of one gene inside the lasso, for any gene chosen
+  in the Transcripts layer (pick which one from the selector; with none chosen the view
   asks you to add some first). A grid of squares is laid over the lasso, and each square
   is coloured, in viridis, by how many of the gene's transcripts fall in it, fully
   opaque; squares with none take the darkest purple, so a lowly expressed gene still
@@ -168,8 +169,8 @@ following what is selected in the other layers:
   histogram is the distribution of those same squares ("Transcripts per square"), in the
   same colours. These are counted from the transcript points themselves, not read from
   the cell table's expression, which is normalised across the whole tissue. As with the
-  Transcripts tab, a gene over the point cap is scaled up from the points loaded and
-  shown with a `~`. The density map is drawn only while the Lasso panel is open on this tab.
+  Genes view, a gene over the point cap is scaled up from the points loaded and
+  shown with a `~`. The density map is drawn only while the Lasso panel is open on this view.
 
 ## URL query parameters
 

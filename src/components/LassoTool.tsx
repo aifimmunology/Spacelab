@@ -396,7 +396,7 @@ export const useLassoTool = ({
     });
     return {
       kind: 'bars',
-      title: 'Transcripts',
+      title: 'Transcripts per gene',
       mode: 'count',
       bars,
       note: anyEstimated

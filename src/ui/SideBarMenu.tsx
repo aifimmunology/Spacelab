@@ -785,14 +785,14 @@ export default function SideBarMenu({
                   )}
 
                   {displaySection === 'lasso' && (
+                    // Like transcripts: controls stay in view over a scrolling chart.
                     <Box
                       sx={{
                         flex: 1,
                         minHeight: 0,
                         display: 'flex',
                         flexDirection: 'column',
-                        overflowY: 'auto',
-                        pb: 2,
+                        m: -1,
                       }}
                     >
                       {renderLassoControls()}

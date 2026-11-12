@@ -237,6 +237,9 @@ interface CellsLayerMenuProps {
   cellsDataState: CellsDataStateType;
   setCellsDataState: SetState<CellsDataStateType>;
   onCellAnnotationSelected?: () => void;
+  // Set while the Transcripts layer colors the cells (Expression or Scores); the
+  // annotation below is kept but not drawn until it ends.
+  expressionOverlay: { kind: 'expression' | 'scores'; gene: string | null } | null;
   handleCellAnnotationsChange: (event: React.SyntheticEvent, selectedKey: string) => void;
   setBinaryPolygonData: (data: binaryPolygonDataType | null) => void;
   setIsLoadingPolygonAnnotations: (loading: boolean) => void;
@@ -281,6 +284,7 @@ export function CellsLayerMenu({
   cellsDataState,
   setCellsDataState,
   onCellAnnotationSelected,
+  expressionOverlay,
   handleCellAnnotationsChange,
   setBinaryPolygonData,
   setIsLoadingPolygonAnnotations,
@@ -317,8 +321,45 @@ export function CellsLayerMenu({
     [],
   );
 
+  const annotation = cellsDataState.cellAnnotationsSelection;
+  // The kept annotation's legend, dimmed while the overlay draws instead of it.
+  const overlaidSx = expressionOverlay ? { opacity: 0.45, transition: 'opacity 150ms' } : {};
+
   return (
     <Box sx={{ p: 1, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      {expressionOverlay && (
+        <Alert
+          severity="info"
+          icon={<Icon icon="material-symbols-light:genetics" width={20} height={20} />}
+          // One line; a long gene name is cut short, and the hover title has it all.
+          title={`Set in the Transcripts layer's View as`}
+          sx={{
+            mb: 2,
+            flexShrink: 0,
+            alignItems: 'center',
+            '& .MuiAlert-message': {
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            },
+          }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => onCellAnnotationSelected?.()}
+              sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+            >
+              {annotation ? 'Undo' : 'Turn off'}
+            </Button>
+          }
+        >
+          {expressionOverlay.kind === 'scores'
+            ? 'Colored by gene score'
+            : `Colored by ${expressionOverlay.gene ?? 'gene'} expression`}
+        </Alert>
+      )}
       {segmentations.length > 0 && (
         <Box sx={{ mb: 2, flexShrink: 0 }}>
           <TextField
@@ -484,7 +525,7 @@ export function CellsLayerMenu({
             )}
           </>
         )}
-        {cellsDataState.cellAnnotationsSelection && (
+        {(annotation || expressionOverlay) && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 1.5 }}>
             <Typography
               variant="caption"
@@ -530,7 +571,8 @@ export function CellsLayerMenu({
         )}
       </Box>
 
-      {!cellsDataState.cellAnnotationsSelection &&
+      {!annotation &&
+        !expressionOverlay &&
         !isLoadingPolygonAnnotations &&
         !cellsGeometryLoading && (
           <Box
@@ -551,7 +593,7 @@ export function CellsLayerMenu({
         )}
 
       {cellsDataState.annotationType === 'continuous' && cellsDataState.continuousRange && (
-        <Box sx={{ mb: 2, flexShrink: 0 }}>
+        <Box sx={{ mb: 2, flexShrink: 0, ...overlaidSx }}>
           {cellsDataState.cellAnnotationsSelection?.label && (
             <Typography variant="body2" sx={{ mb: 1 }}>
               {cellsDataState.cellAnnotationsSelection.label}
@@ -571,7 +613,16 @@ export function CellsLayerMenu({
 
       {cellsDataState.annotationType !== 'continuous' &&
         cellsDataState.cellAnnotationsCats.length > 0 && (
-          <Box sx={{ mb: 2, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <Box
+            sx={{
+              mb: 2,
+              flex: 1,
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              ...overlaidSx,
+            }}
+          >
             {/* check/uncheck all and expand/collapse all on the left, in line with the
                 row checkboxes below; the total cell count right-justified */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexShrink: 0 }}>

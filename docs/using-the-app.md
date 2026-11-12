@@ -66,6 +66,13 @@ choice applies to every tissue and is remembered in this browser.
 expression) or **Scores** (cells colored by a weighted score across the genes). The color
 legends for Paired, Expression and Scores float over the tissue, just below the minimap.
 
+Expression and Scores color the Cells layer's polygons, so they need the Cells layer shown; if
+it is hidden, the Transcripts menu says so and offers to show it. While they're on, the Cells
+menu says what is coloring the cells, and your cell annotation is kept, dimmed, rather than
+cleared: **Undo** there (or picking an annotation) returns to it. The polygon
+opacity, outline width and resolution are the Cells layer's, and are also in the Transcripts
+settings for these two views.
+
 ### Scale density by abundance
 
 For tissues whose transcripts stream by viewport (see [Transcript LOD

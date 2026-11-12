@@ -20,7 +20,7 @@ import {
   resolveDataSourceType,
   useSpatialDataDatasetInfo,
 } from './components/spatialDataLoaders';
-import { useTranscriptsLayer } from './components/TranscriptsLayer';
+import { type CellsLink, useTranscriptsLayer } from './components/TranscriptsLayer';
 import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';
 import { useLassoTool } from './components/LassoTool';
@@ -591,6 +591,7 @@ const App: React.FC = () => {
     transcriptColors,
     shareSlice: transcriptsShareSlice,
     expressionActive,
+    expressionKind,
     expressionGene,
     expressionValues,
     expressionRange,
@@ -618,6 +619,7 @@ const App: React.FC = () => {
     sliceValue('cells'),
     {
       active: expressionActive,
+      kind: expressionKind,
       values: expressionValues,
       range: expressionRange,
       gene: expressionGene,
@@ -627,6 +629,13 @@ const App: React.FC = () => {
     rootUrl,
     layerDataSource,
   );
+  // What the transcripts menu needs of the cells layer, which its Expression and
+  // Scores views color: whether it is shown, and its polygon settings.
+  const cellsLink: CellsLink = {
+    visible: cellsLayerVisible,
+    show: () => handleDataVisibility('cells', true),
+    renderSettings: cells.renderSettings,
+  };
   // The UMAP's own gene coloring: independent of the tissue's overlay, so picking
   // a gene here never changes the spatial view. null = follow the cell annotation.
   const [umapGene, setUmapGene] = useState<string | null>(null);
@@ -1181,8 +1190,8 @@ const App: React.FC = () => {
                 renderCellsHeatmap={cells.renderHeatmap}
                 heatmapOpen={cells.heatmapOpen}
                 setHeatmapOpen={cells.setHeatmapOpen}
-                renderTranscriptControls={renderTranscriptControls}
-                renderTranscriptSettings={renderTranscriptSettings}
+                renderTranscriptControls={() => renderTranscriptControls(cellsLink)}
+                renderTranscriptSettings={() => renderTranscriptSettings(cellsLink)}
                 renderLassoSettings={lasso.renderSettings}
                 renderLassoControls={lasso.renderControls}
                 umapAvailable={umapAvailable}

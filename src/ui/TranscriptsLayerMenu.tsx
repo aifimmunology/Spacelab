@@ -519,6 +519,9 @@ interface TranscriptsLayerMenuProps {
   applyPastedWeights: (text: string) => void;
   // Genes stream by viewport (Hilbert LOD store): show whole-gene counts.
   viewportStreaming?: boolean;
+  // The Cells layer is off, so Expression and Scores (which color it) draw nothing.
+  cellsHidden?: boolean;
+  onShowCells?: () => void;
 }
 
 // ---- Transcripts sidebar panel (gene picker, view-as modes, gene legend) ----
@@ -575,6 +578,8 @@ export function TranscriptsLayerMenu({
   setPasteWeightsText,
   applyPastedWeights,
   viewportStreaming = false,
+  cellsHidden = false,
+  onShowCells,
 }: TranscriptsLayerMenuProps) {
   // Panels can hold 10k+ genes: build and sort the options once per gene list and
   // order (this menu re-renders on every pan/zoom frame), and cap what the
@@ -1078,6 +1083,34 @@ export function TranscriptsLayerMenu({
               )}
             </Box>
 
+            {/* These two views draw on the cell polygons, not as transcripts. */}
+            {(isCountsMode || isScoresMode) &&
+              (cellsHidden ? (
+                <Alert
+                  severity="warning"
+                  sx={{ mb: 1, py: 0, alignItems: 'center' }}
+                  action={
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={onShowCells}
+                      sx={{ textTransform: 'none' }}
+                    >
+                      Show
+                    </Button>
+                  }
+                >
+                  The Cells layer is hidden, so nothing is drawn.
+                </Alert>
+              ) : (
+                <Typography
+                  variant="caption"
+                  sx={{ display: 'block', mt: -0.75, mb: 1.5, color: 'text.secondary' }}
+                >
+                  Colors the cell polygons
+                </Typography>
+              ))}
+
             {/* Mode-specific help notice, revealed by the info button above. */}
             {showModeHelp && (isPairedMode || isCountsMode || isScoresMode) && (
               <Alert severity="info" onClose={() => setShowModeHelp(false)} sx={{ mb: 1, py: 0 }}>
@@ -1085,7 +1118,7 @@ export function TranscriptsLayerMenu({
                   ? 'The paired view bins and normalizes counts for each gene to show overlapping regions of high expression. Increasing the bin size or decreasing the upper bound in the settings may help visualize weaker signals.'
                   : isScoresMode
                     ? "Cell polygons are colored by a per-cell gene score: the weighted mean of the selected genes' expression (or Z scores). Adjust each gene's weight below, then click Calculate."
-                    : "Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the Cells layer settings."}
+                    : "Cell polygons are colored by the selected gene's per-cell expression. Adjust opacity / outline / resolution in the settings."}
               </Alert>
             )}
             {/* Paired selection status stays visible (it's live feedback, not help). */}
@@ -1382,8 +1415,6 @@ interface TranscriptsLayerSettingsProps {
   isAvailable: boolean;
   isCountsMode: boolean;
   isScoresMode: boolean;
-  dismissedAlerts: Record<string, boolean>;
-  dismissAlert: (key: string) => void;
   setViewType: SetState<string>;
   heatmapOpacity: number;
   setHeatmapOpacity: SetState<number>;
@@ -1412,6 +1443,8 @@ interface TranscriptsLayerSettingsProps {
   setGeneSort: SetState<GeneSort>;
   // Per-gene totals are known (the streamed store); otherwise the dropdown is A–Z only.
   canSortByAbundance: boolean;
+  // The Cells layer's settings panel, for Expression and Scores.
+  renderCellsSettings?: () => React.ReactNode;
 }
 
 function GeneSortToggle({
@@ -1446,8 +1479,6 @@ export function TranscriptsLayerSettings({
   isAvailable,
   isCountsMode,
   isScoresMode,
-  dismissedAlerts,
-  dismissAlert,
   setViewType,
   heatmapOpacity,
   setHeatmapOpacity,
@@ -1472,6 +1503,7 @@ export function TranscriptsLayerSettings({
   geneSort,
   setGeneSort,
   canSortByAbundance,
+  renderCellsSettings,
 }: TranscriptsLayerSettingsProps) {
   // Shown with no gene selected too, so the budget/size can be set up front.
   if (!isAvailable) return null;
@@ -1479,23 +1511,20 @@ export function TranscriptsLayerSettings({
   const sortToggle = canSortByAbundance && (
     <GeneSortToggle geneSort={geneSort} setGeneSort={setGeneSort} />
   );
-  // Counts mode has no transcript-specific settings — the relevant controls
-  // (polygon opacity / outline / resolution) live in the Cells layer settings.
+  // Expression and Scores draw on the cell polygons, so their settings are the
+  // Cells layer's own panel (one shared state), shown here too.
   if (isCountsMode || isScoresMode) {
-    if (dismissedAlerts.settingsInfo && !sortToggle) return null;
     return (
       <Box sx={{ p: 1 }}>
         {sortToggle}
-        {!dismissedAlerts.settingsInfo && (
-          <Alert
-            severity="info"
-            onClose={() => dismissAlert('settingsInfo')}
-            sx={{ mt: sortToggle ? 2 : 0 }}
-          >
-            {isScoresMode ? 'Gene scores' : 'Expression'} mode colors the cell polygons by
-            expression. Adjust opacity, outline, and resolution in the Cells layer settings.
-          </Alert>
-        )}
+        <Typography
+          variant="caption"
+          sx={{ display: 'block', mt: sortToggle ? 2.5 : 1, color: 'text.secondary' }}
+        >
+          Cell polygons · shared with the Cells layer
+        </Typography>
+        {/* Its panel brings its own padding. */}
+        {renderCellsSettings && <Box sx={{ mx: -1, mt: -1 }}>{renderCellsSettings()}</Box>}
       </Box>
     );
   }

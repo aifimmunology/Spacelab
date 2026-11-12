@@ -38,6 +38,14 @@ import { type GeneGroup, parseGeneGroups, resolveGeneGroups } from '../utils/gen
 
 const NO_GROUPS: GeneGroup[] = [];
 
+// The cells layer, as Expression and Scores (which color it) need it in this menu.
+export interface CellsLink {
+  visible: boolean;
+  show: () => void;
+  // The cells layer's own settings panel: one set of polygon opacity/outline state.
+  renderSettings: () => React.ReactNode;
+}
+
 // Hilbert-path point radius in world units (image pixels), so points grow as the
 // view zooms in, clamped to [floor, MAX] screen pixels; all of it scales with the
 // point-size slider. The clamp is applied on the GPU; zooming only changes
@@ -1177,8 +1185,11 @@ export const useTranscriptsLayer = (
   ]);
 
   // --- Transcripts sidebar panel (see ui/TranscriptsLayerMenu) ---
-  const renderControls = () => (
+  // `cells` comes from App at render time: the cells hook is built after this one.
+  const renderControls = (cells?: CellsLink) => (
     <TranscriptsLayerMenu
+      cellsHidden={!!cells && !cells.visible}
+      onShowCells={cells?.show}
       isAvailable={isAvailable}
       viewType={viewType}
       isCountsMode={isCountsMode}
@@ -1235,13 +1246,12 @@ export const useTranscriptsLayer = (
   );
 
   // --- Transcripts settings panel (see ui/TranscriptsLayerMenu) ---
-  const renderSettings = () => (
+  const renderSettings = (cells?: CellsLink) => (
     <TranscriptsLayerSettings
+      renderCellsSettings={cells?.renderSettings}
       isAvailable={isAvailable}
       isCountsMode={isCountsMode}
       isScoresMode={isScoresMode}
-      dismissedAlerts={dismissedAlerts}
-      dismissAlert={dismissAlert}
       setViewType={setViewType}
       heatmapOpacity={heatmapOpacity}
       setHeatmapOpacity={setHeatmapOpacity}
@@ -1319,6 +1329,7 @@ export const useTranscriptsLayer = (
     // polygons. Sourced from "counts" (single focused gene) or "scores" (computed
     // weighted-average across selected genes); both feed the same viridis overlay.
     expressionActive: isCountsMode || (isScoresMode && scoreValues != null),
+    expressionKind: (isScoresMode ? 'scores' : 'expression') as 'expression' | 'scores',
     expressionGene: isScoresMode ? 'Gene score' : focusedTranscript,
     expressionValues: isScoresMode ? scoreValues : expressionValues,
     expressionRange: isScoresMode ? scoreRange : expressionRange,

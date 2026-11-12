@@ -304,7 +304,7 @@ for (const tissue of TISSUES) {
           await addGene(page, 'GENEA');
           const before = await canvasShot(page);
           await viewTranscriptsAs(page).getByRole('button', { name: 'Expression' }).click();
-          await expect(page.getByText(/Expression view/)).toBeVisible({ timeout: 30_000 });
+          await expect(page.getByText('Colors the cell polygons')).toBeVisible({ timeout: 30_000 });
           await expectCanvasChange(page, before, `counts on ${segmentation}`);
         });
 

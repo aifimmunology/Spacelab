@@ -183,12 +183,13 @@ function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
 
 // Encapsulates all cells-layer state, data loading, the polygon worker, layer
 // construction, and the cells sidebar UI. Mirrors useTranscriptsLayer.
-// Expression override (driven by the transcripts layer's "view as counts" mode):
-// when active, the cell polygons are colored by the focused gene's per-cell
-// expression (viridis), overriding the selected annotation. Hiding the cells
-// layer still hides them (the layer honors cellsLayerVisible).
+// Expression override (driven by the transcripts layer's Expression or Scores
+// view): when active, the cell polygons are colored by per-cell values (viridis),
+// drawn instead of the selected annotation, which is kept and comes back when the
+// overlay ends. Hiding the cells layer still hides them (it honors cellsLayerVisible).
 export interface CellExpressionOverride {
   active: boolean;
+  kind: 'expression' | 'scores';
   values: Float32Array | null;
   range: [number, number] | null;
   gene: string | null;
@@ -1256,35 +1257,6 @@ export const useCellsLayer = (
     setShareDropped((prev) => (prev.includes(path) ? prev : [...prev, path]));
   }, [parsedCellsShare, segmentationsResolved, segmentations, setSegmentationPath]);
 
-  // Resets the active cell-annotation coloring back to "None" (all cells).
-  const clearCellAnnotations = useCallback(() => {
-    setCellsDataState((prev) => ({
-      ...prev,
-      cellAnnotationsSelection: null,
-      cellAnnotationsCodes: {},
-      cellAnnotationsCats: [],
-      annotationType: 'categorical',
-      continuousValues: null,
-      continuousRange: null,
-    }));
-    setCellAnnotationsColorMap({});
-    setBinaryPolygonData(null);
-    setIsLoadingPolygonAnnotations(false);
-  }, [setCellsDataState, setCellAnnotationsColorMap]);
-
-  // When polygons start being colored by transcript counts or gene scores, clear
-  // any active cell labels. Otherwise a shared/saved view keeps the annotation
-  // selection alongside the expression state and reopens defaulting to the
-  // annotation instead of the gene scores. Edge-triggered (false -> true) so that
-  // switching back to an annotation (which turns expression off) is not clobbered.
-  const prevExpressionActiveRef = useRef(expressionActive);
-  useEffect(() => {
-    if (expressionActive && !prevExpressionActiveRef.current) {
-      clearCellAnnotations();
-    }
-    prevExpressionActiveRef.current = expressionActive;
-  }, [expressionActive, clearCellAnnotations]);
-
   // Serializes the annotation dropdown value, the categories toggled off (by name),
   // and the cell display settings. Color overrides are omitted when none are set.
   const serializeCellsShare = useCallback(
@@ -1562,6 +1534,13 @@ export const useCellsLayer = (
   const flattenOutlineToFill = polygonResolutionMode === 'auto' && cullState?.level === 'low';
   const drawFilled = cellsMenuAlignment === 'solid' || flattenOutlineToFill;
 
+  // The grouping actually drawn. The expression overlay draws every cell from the
+  // base geometry instead, so a kept annotation builds nothing until it ends: no
+  // second full geometry set rebuilt on every pan/zoom, and the lasso counts every
+  // cell, as it sees them. A mismatched segmentation keeps its single group, which
+  // is what draws in that case.
+  const drawnGroups = expressionActive && !flatPolygonsMismatch ? null : groupsPayload;
+
   // --- Tell the worker which cells are drawn ---
   // Not gated on cullState like the build below: the lasso selects only cells in
   // these groups, and its SELECT waits in the worker until they arrive. Effects
@@ -1571,26 +1550,30 @@ export const useCellsLayer = (
   useEffect(() => {
     const worker = polygonWorkerRef.current;
     if (!worker || !geomKey || !geomReady) return;
-    if (groupsSentRef.current === groupsPayload) return;
-    groupsSentRef.current = groupsPayload;
+    if (groupsSentRef.current === drawnGroups) return;
+    groupsSentRef.current = drawnGroups;
     worker.postMessage({
       type: 'SET_GROUPS',
       uuid: geomKey,
       slot: 'groups',
-      groups: groupsPayload ?? 'all',
+      groups: drawnGroups ?? 'all',
     });
     // Only an annotation change gets the sidebar spinner; a pan/zoom rebuild
     // would otherwise flash it on every gesture.
-    if (groupsPayload) setIsLoadingPolygonAnnotations(true);
-  }, [groupsPayload, geomKey, geomReady]);
+    if (drawnGroups) setIsLoadingPolygonAnnotations(true);
+  }, [drawnGroups, geomKey, geomReady]);
 
   // --- Build the annotation-grouped geometry ---
   useEffect(() => {
     const worker = polygonWorkerRef.current;
     if (!worker || !geomKey || !geomReady || !cullState) return;
 
-    if (!groupsPayload) {
+    if (!drawnGroups) {
+      // Drop a build still in flight too, so it can't land after this; its
+      // spinner goes with it when the overlay is why nothing is built.
+      latestRequestRef.current.groups = ++requestCounterRef.current;
       setBinaryPolygonData(null);
+      if (expressionActive) setIsLoadingPolygonAnnotations(false);
       return;
     }
 
@@ -1605,7 +1588,7 @@ export const useCellsLayer = (
       viewBounds: cullState.bounds,
       triangulate: drawFilled,
     });
-  }, [groupsPayload, cullState, geomKey, geomReady, resolutionLevels, drawFilled]);
+  }, [drawnGroups, expressionActive, cullState, geomKey, geomReady, resolutionLevels, drawFilled]);
 
   // --- Build the base (annotation-agnostic) geometry ---
   // Only while the counts/gene-score overlay is actually drawing from it. It is
@@ -2087,6 +2070,11 @@ export const useCellsLayer = (
       cellsDataState={cellsDataState}
       setCellsDataState={setCellsDataState}
       onCellAnnotationSelected={onCellAnnotationSelected}
+      expressionOverlay={
+        expressionActive && expressionOverride
+          ? { kind: expressionOverride.kind, gene: expressionOverride.gene }
+          : null
+      }
       handleCellAnnotationsChange={handleCellAnnotationsChange}
       setBinaryPolygonData={setBinaryPolygonData}
       setIsLoadingPolygonAnnotations={setIsLoadingPolygonAnnotations}
@@ -2168,7 +2156,7 @@ export const useCellsLayer = (
     nCells,
     selectCellsInPolygon,
     // Which cells are drawn; a new value means a lasso should be re-run.
-    drawnCellGroups: groupsPayload,
+    drawnCellGroups: drawnGroups,
     polygonFetching,
     // Set when the cell-polygon vertex fetch fails; used above to stop
     // cellsGeometryLoading from spinning forever. Not itself alarming — many

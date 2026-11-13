@@ -21,6 +21,9 @@ import {
   TONSIL,
   viewTranscriptsAs,
   totalTranscripts,
+  geneRowName,
+  highlightedGene,
+  pairCheckbox,
 } from './helpers';
 
 // Every menu permutation of the three data layers (tissue image, cells,
@@ -270,11 +273,11 @@ for (const tissue of TISSUES) {
         await addGene(page, 'GENEB');
         await expect(totalTranscripts(page)).toBeVisible({ timeout: 30_000 });
         const both = await canvasShot(page);
-        await page.getByText(/^GENEA \(/).click();
-        await expect(page.getByText(/Highlighted/)).toBeVisible({ timeout: 30_000 });
+        await geneRowName(page, 'GENEA').click();
+        await expect(highlightedGene(page)).toBeVisible({ timeout: 30_000 });
         await expectCanvasChange(page, both, 'GENEA alone');
-        await page.getByText(/^GENEA \(/).click();
-        await expect(page.getByText(/Highlighted/)).toBeHidden();
+        await geneRowName(page, 'GENEA').click();
+        await expect(highlightedGene(page)).toBeHidden();
       });
 
       test('Paired: asks for two genes, then draws the pair', async ({ page }) => {
@@ -284,14 +287,7 @@ for (const tissue of TISSUES) {
         await expect(page.getByText('Select 2 genes to blend in the paired view.')).toBeVisible();
         const one = await canvasShot(page);
         await addGene(page, 'GENEB');
-        // each gene row carries an unlabeled "use in the pair" checkbox
-        for (const gene of ['GENEA', 'GENEB']) {
-          await page
-            .getByRole('paragraph')
-            .filter({ hasText: new RegExp(`^${gene} \\(`) })
-            .getByRole('checkbox')
-            .check();
-        }
+        for (const gene of ['GENEA', 'GENEB']) await pairCheckbox(page, gene).check();
         await expect(page.getByText('2 genes selected.')).toBeVisible({ timeout: 30_000 });
         await expectCanvasChange(page, one, 'paired view');
       });

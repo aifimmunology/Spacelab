@@ -15,6 +15,8 @@ import {
   segmentationSelect,
   TONSIL,
   totalTranscripts,
+  geneRowName,
+  highlightedGene,
 } from './helpers';
 
 // End-to-end journeys against the synthetic fixture (see
@@ -258,8 +260,8 @@ test.describe('tissue viewer', () => {
     await page.waitForTimeout(1500);
 
     const before = await canvasShot(page);
-    await page.getByText(/^GENEA \(/).click();
-    await expect(page.getByText(/Highlighted/)).toBeVisible({ timeout: 30_000 });
+    await geneRowName(page, 'GENEA').click();
+    await expect(highlightedGene(page)).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(1500);
 
     const after = await canvasShot(page);

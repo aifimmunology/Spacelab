@@ -2,10 +2,13 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// The app version lives in three places that must stay in sync:
+// The app version lives in five places that must stay in sync:
 //   1. package.json "version"            (bumped by the release process)
 //   2. src/config/constants.ts APP_VERSION (shown in the UI)
 //   3. the newest "### X.Y.Z" heading in CHANGELOG.md
+//   4. py/pyproject.toml, the spacelab PyPI package (pypi.yml refuses to publish
+//      on a mismatch, so a drift caught here doesn't wait until release)
+//   5. pyproject.toml, the data-prep pipeline
 // .github/workflows/release.yml extracts the release notes for a tag by
 // scanning CHANGELOG.md for that exact heading format, so both the value and
 // the "### X.Y.Z" shape are load-bearing.
@@ -25,6 +28,14 @@ describe('app version consistency', () => {
     expect(m, 'APP_VERSION declaration not found in src/config/constants.ts').not.toBeNull();
     expect(m![1]).toBe(pkgVersion);
   });
+
+  for (const file of ['py/pyproject.toml', 'pyproject.toml']) {
+    it(`${file} version matches package.json`, () => {
+      const m = read(file).match(/^version = "([^"]+)"$/m);
+      expect(m, `no top-level version = "..." in ${file}`).not.toBeNull();
+      expect(m![1]).toBe(pkgVersion);
+    });
+  }
 
   it('the newest CHANGELOG heading matches package.json', () => {
     const m = read('CHANGELOG.md').match(/^### (\d+\.\d+\.\d+)$/m);

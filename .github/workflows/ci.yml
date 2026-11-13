@@ -1,12 +1,20 @@
 name: CI
 
-# Static gates, unit tests, and the Docker build + Playwright e2e suite for
-# every PR. Fork-safe: triggered by pull_request (never pull_request_target)
-# and no job reads secrets.
+# Static gates, unit tests, benchmarks, bundle size, and the Docker build +
+# Playwright e2e suite for every PR. Fork-safe: triggered by pull_request (never
+# pull_request_target) and no job reads secrets.
+#
+# Tool versions are pinned (.bun-version, python-version) so a runner image
+# update can't change what CI runs: an unpinned Python once moved to 3.14, where
+# the locked numcodecs has no wheel and failed to build.
 
 on:
   pull_request:
     branches: [development, main]
+    # Docs-only changes have nothing here to check (docs.yml builds the docs).
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   # Allow manual runs from the Actions tab.
   workflow_dispatch:
 
@@ -23,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bunx biome ci .
 
@@ -34,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
 
@@ -45,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run test:coverage
       - name: Upload coverage report
@@ -57,25 +65,87 @@ jobs:
           retention-days: 14
 
   python:
-    name: Python (ruff + pytest)
+    name: Python ${{ matrix.python }} (ruff + pytest)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported (requires-python) and the data pipeline image's
+        # (batch_pipeline/Dockerfile).
+        python: ['3.10', '3.13']
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-          # Pinned to the data pipeline image's Python (batch_pipeline/Dockerfile).
-          # Unpinned, uv takes the runner's newest Python, and on 3.14 the locked
-          # numcodecs has no wheel and fails to build from source.
-          python-version: '3.13'
+          python-version: ${{ matrix.python }}
       - name: Lint (ruff)
         run: uvx ruff check .
       - name: Tests (pytest)
         run: uv run --group dev pytest
 
-  build-e2e:
-    name: Docker build + e2e (playwright)
+  # The worker hot paths at 1M cells / 5M transcripts, on this PR and on its base,
+  # reported in the job summary. Large slowdowns get a warning annotation but don't
+  # fail the job: shared runners vary too much for a hard gate.
+  bench:
+    name: Benchmarks (vs base)
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: Benchmark the base branch
+        # This PR's benchmarks run against the base's code; none on a manual run,
+        # or when a benchmark uses code the base doesn't have.
+        continue-on-error: true
+        run: |
+          git worktree add ../base "${{ github.event.pull_request.base.sha }}"
+          git ls-files '*.bench.ts' | xargs -I{} cp --parents {} ../base/
+          cd ../base
+          bun install --frozen-lockfile
+          bunx vitest bench --run --outputJson "$RUNNER_TEMP/base.json"
+      - name: Benchmark this PR
+        run: bunx vitest bench --run --outputJson "$RUNNER_TEMP/head.json"
+      - name: Compare
+        run: bun scripts/bench-compare.ts "$RUNNER_TEMP/head.json" "$RUNNER_TEMP/base.json" >> "$GITHUB_STEP_SUMMARY"
+
+  # Gzipped JS against bundle-budget.json, with the change from the base branch in
+  # the job summary. Fails only when over budget.
+  bundle:
+    name: Bundle size
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: Build and measure the base branch
+        continue-on-error: true
+        run: |
+          git worktree add ../base "${{ github.event.pull_request.base.sha }}"
+          cd ../base
+          bun install --frozen-lockfile
+          bun run build
+          bun "$GITHUB_WORKSPACE/scripts/bundle-size.ts" dist --out "$RUNNER_TEMP/base-bundle.json" --measure-only
+      - run: bun run build
+      - name: Check against the budget
+        run: bun scripts/bundle-size.ts dist --base "$RUNNER_TEMP/base-bundle.json" >> "$GITHUB_STEP_SUMMARY"
+
+  build-e2e:
+    name: Docker build + e2e (playwright ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Four runners split the ~100 tests; one took about 40 minutes alone.
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -110,28 +180,20 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - name: Install Playwright chromium
         run: bunx playwright install --with-deps chromium
 
-      - name: Run e2e suite against the container
-        run: E2E_BASE_URL=http://localhost:3000 bunx playwright test
+      - name: Run e2e shard against the container
+        run: E2E_BASE_URL=http://localhost:3000 bunx playwright test --shard=${{ matrix.shard }}/4
 
       - name: Upload traces and report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
           retention-days: 14
-
-      - name: Container logs (on failure)
-        if: failure()
-        run: docker logs spatial-app-ci 2>&1 || true
-
-      - name: Cleanup
-        if: always()
-        run: docker rm -f spatial-app-ci 2>/dev/null || true

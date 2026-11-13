@@ -22,6 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.13' # pinned, as in ci.yml
       - run: uv run --group docs sphinx-build -W -b html docs docs/_build/html
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -72,6 +72,7 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
-    "icons": "bun scripts/gen-icons.ts && biome format --write src/config/icons.json"
+    "icons": "bun scripts/gen-icons.ts && biome format --write src/config/icons.json",
+    "bench": "vitest bench --run"
   }
 }

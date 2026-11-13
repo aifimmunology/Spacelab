@@ -61,6 +61,9 @@ interface UseLassoToolArgs {
     gene: string,
     box: [number, number, number, number],
   ) => Promise<Float32Array>;
+  // A selection to put back once this tissue's cells are ready: the one a preset's
+  // reload carried over (see SessionShareValue).
+  restoreSelection?: { ring: number[]; tab?: string } | null;
 }
 
 type RGB = [number, number, number];
@@ -110,6 +113,7 @@ export const useLassoTool = ({
   transcriptsData,
   transcriptColors,
   loadTranscriptsInBox,
+  restoreSelection,
 }: UseLassoToolArgs) => {
   const [drawing, setDrawing] = useState(false);
   const [selection, setSelection] = useState<LassoSelection | null>(null);
@@ -189,6 +193,16 @@ export const useLassoTool = ({
     const current = selectionRef.current;
     if (current && current.uuid === uuidRef.current) runSelection(current.ring, true);
   }, [drawnCellGroups]);
+
+  // Put a carried-over selection back, once, when the cells can be selected.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current || !restoreSelection || !cellsReady || !uuid) return;
+    restoredRef.current = true;
+    const t = restoreSelection.tab;
+    if (t === 'cells' || t === 'transcripts' || t === 'expression') setTab(t);
+    runSelection(restoreSelection.ring, false);
+  }, [restoreSelection, cellsReady, uuid, runSelection]);
 
   const clear = useCallback(() => {
     generationRef.current++;
@@ -585,5 +599,8 @@ export const useLassoTool = ({
     complete,
     selectedCount: selection?.indices?.length ?? 0,
     selectedIndices: selection && selection.uuid === uuid ? selection.indices : null,
+    // The current lasso and chart, for a preset's reload to carry over.
+    ring: selection && selection.uuid === uuid ? selection.ring : null,
+    tab,
   };
 };

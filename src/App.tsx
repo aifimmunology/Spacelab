@@ -54,7 +54,9 @@ import {
   deleteSavedView,
   deleteSavedViews,
   parseLayersSlice,
+  parseSessionSlice,
   parseTranscriptsSlice,
+  parseUmapSlice,
   SHARE_PARAM,
   type ShareSlice,
   type SavedView,
@@ -90,6 +92,17 @@ const INITIAL_DATA_VISIBILITY: Record<string, boolean> = {
 
 // Stands in while the format is unknown; nothing loads then (no uuid is passed).
 const ALLEN_DATA_SOURCE: DataSource = { type: 'allenSpatialData' };
+
+// The sidebar panels a preset's reload may reopen.
+const SIDEBAR_SECTIONS: ActiveSelectionType[] = [
+  'dataset-info',
+  'tissue',
+  'cells',
+  'transcripts',
+  'lasso',
+  'presets',
+  'umap',
+];
 
 const PRESSABLE = {
   transition: `background-color 150ms, color 150ms, border-color 150ms, transform 180ms ${EASE_SPRING}`,
@@ -273,7 +286,17 @@ const App: React.FC = () => {
   // Clean view: hides all UI chrome (header, sidebar, minimap); the scale bar
   // stays and a floating button restores the UI.
   const [uiHidden, setUiHidden] = useState(false);
-  const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
+  // What a preset's reload carried over from the session it replaced: the open
+  // sidebar panel and the lasso selection (see SessionShareValue).
+  const restoredSession = useMemo(
+    () => parseSessionSlice(sliceValue('session')),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedDatasetUUID],
+  );
+  const [activeSection, setActiveSection] = useState<ActiveSelectionType>(() => {
+    const s = restoredSession?.section;
+    return SIDEBAR_SECTIONS.includes(s as ActiveSelectionType) ? (s as ActiveSelectionType) : null;
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [umapSide, setUmapSide] = useState<'left' | 'right' | null>(null);
   // null = follow the size-by-point-count default until the slider is moved.
@@ -687,6 +710,31 @@ const App: React.FC = () => {
     umapPointSizeOverride ??
     defaultUmapPointSize(umap.coordinates ? umap.coordinates.length / 2 : 0);
   useEffect(() => setUmapPointSize(null), [loadingUUID]);
+
+  // Shared/saved views and presets carry the UMAP pane: where it is open, its point
+  // size, and the gene it is colored by. Restored once the tissue is loading, after
+  // the per-tissue resets above (effects run in order).
+  const umapRestoredRef = useRef(false);
+  useEffect(() => {
+    if (umapRestoredRef.current || !loadingUUID) return;
+    const parsed = parseUmapSlice(sliceValue('umap'));
+    if (!parsed) return;
+    umapRestoredRef.current = true;
+    if (parsed.side) setUmapSide(parsed.side);
+    if (parsed.pointSize !== undefined) setUmapPointSize(parsed.pointSize);
+    if (parsed.gene) setUmapGene(parsed.gene);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadingUUID]);
+  const umapShareSlice: ShareSlice = {
+    key: 'umap',
+    serialize: () => ({
+      side: umapSide,
+      ...(umapPointSizeOverride !== null ? { pointSize: umapPointSizeOverride } : {}),
+      ...(umapGene ? { gene: umapGene } : {}),
+    }),
+    dropped: [],
+  };
+
   const umapStyle = useUmapColors(
     cells,
     umap.coordinates,
@@ -765,6 +813,7 @@ const App: React.FC = () => {
     transcriptsData,
     transcriptColors,
     loadTranscriptsInBox,
+    restoreSelection: restoredSession?.lasso ?? null,
   });
 
   const umapPaneWithLasso = useMemo(
@@ -810,6 +859,7 @@ const App: React.FC = () => {
     cells.shareSlice,
     transcriptsShareSlice,
     layersShareSlice,
+    umapShareSlice,
   ];
   // Set when this load is a preset being applied (see onApplyPreset): its name,
   // and the markers it uses that this tissue doesn't have.
@@ -979,6 +1029,11 @@ const App: React.FC = () => {
       presetChannels(),
     );
     slices.preset = { name: preset.name, missingChannels };
+    // Applying a preset reloads; keep the user's place across it (see SessionShareValue).
+    slices.session = {
+      ...(activeSection ? { section: activeSection } : {}),
+      ...(lasso.ring ? { lasso: { ring: lasso.ring, tab: lasso.tab } } : {}),
+    };
     const blob = encodeShareState({
       v: 1,
       uuid: selectedDatasetUUID,

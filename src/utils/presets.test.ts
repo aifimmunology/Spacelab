@@ -131,6 +131,7 @@ describe('presetSummary and parsePresetSlice', () => {
       genes: ['CD3E', 'MS4A1'],
       view: 'points',
       contrast: false,
+      umap: null,
     });
   });
 
@@ -206,5 +207,36 @@ describe('preset storage', () => {
       throw new Error('quota');
     };
     expect(savePreset('a', {}).error).toMatch(/full/);
+  });
+});
+
+describe('presets and the UMAP pane', () => {
+  const withUmap = (umap: unknown) => presetFromSlices({ umap }, [], false);
+
+  it('saves where the UMAP is, its point size and its color-by gene', () => {
+    expect(withUmap({ side: 'left', pointSize: 3, gene: 'CD3E' }).umap).toEqual({
+      side: 'left',
+      pointSize: 3,
+      gene: 'CD3E',
+    });
+  });
+
+  it('opens the UMAP where the preset had it', () => {
+    const { slices } = applyPresetToSlices(
+      { umap: { side: null } },
+      withUmap({ side: 'right' }),
+      [],
+    );
+    expect(slices.umap).toEqual({ side: 'right' });
+  });
+
+  it('never closes an open UMAP, but still applies its color-by and point size', () => {
+    const { slices } = applyPresetToSlices(
+      { umap: { side: 'left', gene: 'MS4A1', pointSize: 5 } },
+      withUmap({ side: null }),
+      [],
+    );
+    // the preset colors by the annotation (no gene) at the default size
+    expect(slices.umap).toEqual({ side: 'left' });
   });
 });

@@ -990,7 +990,17 @@ export function CellsLayerSettings({
       )}
 
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
-        <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Resolution</Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mr: 2 }}>
+          <Typography sx={{ whiteSpace: 'nowrap' }}>Resolution</Typography>
+          <Tooltip
+            arrow
+            title="Changes the resolution of cell segmentation polygons by subsampling verticies. Low, Medium, and High draw all polygons with corresponding resolutions. Auto adjusts resolution and rendered cells based on current view. Auto is recommended for most users."
+          >
+            <Box sx={{ display: 'flex', color: 'text.secondary' }}>
+              <Icon icon="material-symbols-light:info-outline" width={16} height={16} />
+            </Box>
+          </Tooltip>
+        </Box>
         <ToggleButtonGroup
           color="primary"
           value={polygonResolutionMode as PolygonResolutionModeType}

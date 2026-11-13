@@ -3,6 +3,8 @@ import {
   encodeShareState,
   decodeShareState,
   parseImageSlice,
+  parseSessionSlice,
+  parseUmapSlice,
   parseCellsSlice,
   parseTranscriptsSlice,
   parseLayersSlice,
@@ -607,5 +609,31 @@ describe('saved views are scoped to the tissue set', () => {
     // A delete in one scope rewrites the list; the rest must still be there.
     expect(deleteSavedView('id-0')).toHaveLength(MAX_SAVED_VIEWS + 4);
     expect(getSavedViews()).toHaveLength(MAX_SAVED_VIEWS + 4);
+  });
+});
+
+describe('umap slice guard', () => {
+  it('reads the pane and its settings, dropping malformed settings', () => {
+    expect(parseUmapSlice({ side: 'right', pointSize: 2, gene: 'CD4' })).toEqual({
+      side: 'right',
+      pointSize: 2,
+      gene: 'CD4',
+    });
+    expect(parseUmapSlice({ side: null, pointSize: -1, gene: '' })).toEqual({ side: null });
+    expect(parseUmapSlice({ side: 'top' })).toBeNull();
+    expect(parseUmapSlice('left')).toBeNull();
+  });
+});
+
+describe('session slice guard', () => {
+  it('keeps a well-formed lasso ring and drops a bad one', () => {
+    expect(
+      parseSessionSlice({ section: 'lasso', lasso: { ring: [0, 0, 1, 0, 1, 1], tab: 'cells' } }),
+    ).toEqual({
+      section: 'lasso',
+      lasso: { ring: [0, 0, 1, 0, 1, 1], tab: 'cells' },
+    });
+    expect(parseSessionSlice({ lasso: { ring: [0, 0, 1] } })).toEqual({});
+    expect(parseSessionSlice(null)).toBeNull();
   });
 });

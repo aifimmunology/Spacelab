@@ -51,7 +51,7 @@ function TissueViewerHelp({
 
         <LayerSection icon="material-symbols-light:link" title="Share View">
           Copy a shareable link that reproduces the current view — the selected tissue, all layer
-          settings, and the current zoom and position.
+          settings, the UMAP pane, and the current zoom and position.
         </LayerSection>
 
         <LayerSection icon="material-symbols-light:bookmark-outline" title="Save View">

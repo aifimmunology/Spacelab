@@ -13,10 +13,12 @@ import {
   type ImageShareValue,
   type LayersShareValue,
   type TranscriptsShareValue,
+  type UmapShareValue,
   parseCellsSlice,
   parseImageSlice,
   parseLayersSlice,
   parseTranscriptsSlice,
+  parseUmapSlice,
 } from './shareState';
 
 export const PRESETS_KEY = 'spacelab:presets';
@@ -39,6 +41,7 @@ export interface PresetSettings {
   cells?: Omit<CellsShareValue, 'segmentation'>;
   transcripts?: TranscriptsShareValue;
   layers?: LayersShareValue;
+  umap?: UmapShareValue;
 }
 
 export interface Preset {
@@ -110,6 +113,8 @@ export function presetFromSlices(
   if (transcripts) settings.transcripts = transcripts;
   const layers = parseLayersSlice(slices.layers);
   if (layers) settings.layers = layers;
+  const umap = parseUmapSlice(slices.umap);
+  if (umap) settings.umap = umap;
   return JSON.parse(JSON.stringify(settings)); // drops the undefined fields
 }
 
@@ -160,6 +165,13 @@ export function applyPresetToSlices(
   }
   if (settings.transcripts) slices.transcripts = settings.transcripts;
   if (settings.layers) slices.layers = settings.layers;
+  if (settings.umap) {
+    // A preset opens the UMAP where it was saved, but never closes one that is
+    // open: saved with the UMAP closed, it leaves the pane where it is. Its point
+    // size and color-by (a gene, or the annotation when it has none) still apply.
+    const here = parseUmapSlice(current.umap);
+    slices.umap = { ...settings.umap, side: settings.umap.side ?? here?.side ?? null };
+  }
   return { slices, missingChannels };
 }
 
@@ -179,14 +191,17 @@ export function presetSummary(preset: Preset): {
   // How the genes are drawn, as the Transcripts menu's View as names it.
   view: string | null;
   contrast: boolean;
+  // The UMAP pane the preset opens, or null when it leaves the pane as it is.
+  umap: { side: 'left' | 'right'; gene: string | null } | null;
 } {
-  const { image, cells, transcripts } = preset.settings;
+  const { image, cells, transcripts, umap } = preset.settings;
   return {
     channels: image?.active ?? [],
     annotation: cells?.annotation ?? null,
     genes: transcripts?.genes ?? [],
     view: transcripts ? VIEW_NAMES[transcripts.viewType] : null,
     contrast: !!image?.contrast,
+    umap: umap?.side ? { side: umap.side, gene: umap.gene ?? null } : null,
   };
 }
 

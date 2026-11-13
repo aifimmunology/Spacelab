@@ -11,19 +11,23 @@ const GENES_SHOWN = 5;
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
+// One data layer's line: its icon and name, then what the preset sets.
 function Row({ icon, label, children }: { icon: string; label: string; children: string }) {
   return (
     <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75, minWidth: 0 }}>
-      <Tooltip title={label} placement="left" arrow>
-        <Box sx={{ display: 'flex', color: 'text.secondary', mt: '1px', flexShrink: 0 }}>
-          <Icon icon={icon} width={16} height={16} aria-label={label} />
+      <Box sx={{ display: 'flex', color: 'text.secondary', mt: '1px', flexShrink: 0 }}>
+        <Icon icon={icon} width={16} height={16} aria-hidden />
+      </Box>
+      <Typography variant="caption" sx={{ minWidth: 0 }}>
+        <Box component="span" sx={{ color: 'text.secondary', fontWeight: 600 }}>
+          {label}:{' '}
         </Box>
-      </Tooltip>
-      <Typography
-        variant="caption"
-        sx={{ minWidth: 0, color: children === 'None' ? 'text.disabled' : 'text.primary' }}
-      >
-        {children}
+        <Box
+          component="span"
+          sx={{ color: children === 'None' ? 'text.disabled' : 'text.primary' }}
+        >
+          {children}
+        </Box>
       </Typography>
     </Box>
   );
@@ -66,7 +70,7 @@ export const PresetCard = React.memo(function PresetCard({
   onApply?: (preset: Preset) => void;
   onDelete: (id: string) => void;
 }) {
-  const { channels, annotation, genes, view, contrast } = presetSummary(preset);
+  const { channels, annotation, genes, view, contrast, umap } = presetSummary(preset);
   // The list is capped and the row wraps (never truncates), so the view mode at the
   // end always shows; a no-break space keeps it with the last gene.
   const genesText =
@@ -141,17 +145,22 @@ export const PresetCard = React.memo(function PresetCard({
       </Box>
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 1.25 }}>
-        <Row icon="material-symbols-light:image-outline" label="Image channels">
+        <Row icon="material-symbols-light:image-outline" label="Image">
           {channels.length
             ? `${channels.join(', ')}${contrast ? ' · contrast limits' : ''}`
             : 'None'}
         </Row>
-        <Row icon="material-symbols-light:scatter-plot-outline" label="Cell annotation">
+        <Row icon="material-symbols-light:scatter-plot-outline" label="Cells">
           {annotation ?? 'None'}
         </Row>
         <Row icon="material-symbols-light:genetics" label="Genes">
           {genesText}
         </Row>
+        {umap && (
+          <Row icon="material-symbols-light:bubble-chart-outline" label="UMAP">
+            {`${umap.side === 'left' ? 'Left' : 'Right'} · colored by ${umap.gene ?? 'annotation'}`}
+          </Row>
+        )}
       </Box>
     </Box>
   );

@@ -553,3 +553,47 @@ export function parseLayersSlice(value: unknown): LayersShareValue | null {
   if (typeof value.transcripts === 'boolean') out.transcripts = value.transcripts;
   return out;
 }
+
+export type UmapSide = 'left' | 'right';
+
+export interface UmapShareValue {
+  side: UmapSide | null; // where the UMAP pane is open; null = closed
+  pointSize?: number; // only when moved off the size-by-point-count default
+  gene?: string; // colored by this gene's expression; absent = by the cell annotation
+}
+
+// The UMAP pane. A bad side rejects the slice; the optional settings are each
+// dropped on their own when malformed.
+export function parseUmapSlice(value: unknown): UmapShareValue | null {
+  if (!isPlainObject(value)) return null;
+  const { side } = value;
+  if (side !== null && side !== 'left' && side !== 'right') return null;
+  const out: UmapShareValue = { side };
+  const pointSize = asFiniteNumber(value.pointSize);
+  if (pointSize !== undefined && pointSize > 0) out.pointSize = pointSize;
+  if (typeof value.gene === 'string' && value.gene.length > 0) out.gene = value.gene;
+  return out;
+}
+
+// What a reload to apply a preset carries over from the session it replaces, so
+// applying one doesn't cost the user their place: the open sidebar panel and the
+// lasso selection. Never part of a shared link or saved view (a lasso selection is
+// not shareable), only of the reload a preset makes.
+export interface SessionShareValue {
+  section?: string; // the open sidebar panel
+  lasso?: { ring: number[]; tab?: string };
+}
+
+export function parseSessionSlice(value: unknown): SessionShareValue | null {
+  if (!isPlainObject(value)) return null;
+  const out: SessionShareValue = {};
+  if (typeof value.section === 'string') out.section = value.section;
+  const lasso = value.lasso;
+  if (isPlainObject(lasso)) {
+    const ring = asNumberArray(lasso.ring);
+    if (ring && ring.length >= 6 && ring.length % 2 === 0) {
+      out.lasso = { ring, ...(typeof lasso.tab === 'string' ? { tab: lasso.tab } : {}) };
+    }
+  }
+  return out;
+}

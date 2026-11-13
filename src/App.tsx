@@ -73,6 +73,7 @@ import {
   presetFromSlices,
   savePreset,
 } from './utils/presets';
+import { compactRing } from './utils/compactRing';
 import PresetsMenu from './ui/PresetsMenu';
 import { resolveShareBase } from './utils/shareBase';
 import { resolveBucketUrl } from './utils/bucketUrl';
@@ -715,6 +716,10 @@ const App: React.FC = () => {
   // size, and the gene it is colored by. Restored once the tissue is loading, after
   // the per-tissue resets above (effects run in order).
   const umapRestoredRef = useRef(false);
+  // The restored color-by gene until the transcripts restore shows whether this
+  // tissue has it (it can only be one of the shared genes).
+  const [pendingUmapGene, setPendingUmapGene] = useState<string | null>(null);
+  const [umapDropped, setUmapDropped] = useState<string[]>([]);
   useEffect(() => {
     if (umapRestoredRef.current || !loadingUUID) return;
     const parsed = parseUmapSlice(sliceValue('umap'));
@@ -722,9 +727,30 @@ const App: React.FC = () => {
     umapRestoredRef.current = true;
     if (parsed.side) setUmapSide(parsed.side);
     if (parsed.pointSize !== undefined) setUmapPointSize(parsed.pointSize);
-    if (parsed.gene) setUmapGene(parsed.gene);
+    if (parsed.gene) {
+      setUmapGene(parsed.gene);
+      setPendingUmapGene(parsed.gene);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadingUUID]);
+  // A restored gene this tissue doesn't have falls back to the annotation instead of
+  // lingering as an invisible choice that the next save/share would carry on. If the
+  // transcripts restore already reported it, it isn't listed twice.
+  useEffect(() => {
+    const gene = pendingUmapGene;
+    if (!gene) return;
+    if (transcriptSelection.some((s) => s.label === gene)) {
+      setPendingUmapGene(null); // restored fine
+      return;
+    }
+    const sharedGenes = parseTranscriptsSlice(sliceValue('transcripts'))?.genes ?? [];
+    const reportedByTranscripts = transcriptsShareSlice.dropped.includes(gene);
+    if (!reportedByTranscripts && sharedGenes.includes(gene)) return; // still restoring
+    setPendingUmapGene(null);
+    setUmapGene(null);
+    if (!reportedByTranscripts) setUmapDropped([gene]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingUmapGene, transcriptSelection, transcriptsShareSlice.dropped]);
   const umapShareSlice: ShareSlice = {
     key: 'umap',
     serialize: () => ({
@@ -732,7 +758,7 @@ const App: React.FC = () => {
       ...(umapPointSizeOverride !== null ? { pointSize: umapPointSizeOverride } : {}),
       ...(umapGene ? { gene: umapGene } : {}),
     }),
-    dropped: [],
+    dropped: umapDropped,
   };
 
   const umapStyle = useUmapColors(
@@ -1046,7 +1072,8 @@ const App: React.FC = () => {
     // Applying a preset reloads; keep the user's place across it (see SessionShareValue).
     slices.session = {
       ...(activeSection ? { section: activeSection } : {}),
-      ...(lasso.ring ? { lasso: { ring: lasso.ring, tab: lasso.tab } } : {}),
+      // Compacted: a long hand-drawn lasso is thousands of floats in the reload URL.
+      ...(lasso.ring ? { lasso: { ring: compactRing(lasso.ring), tab: lasso.tab } } : {}),
     };
     const blob = encodeShareState({
       v: 1,

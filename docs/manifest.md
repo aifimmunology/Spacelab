@@ -69,12 +69,12 @@ rendered in the app:
   and `window.end` as the default slider position and `window.min` and `window.max` as the hard
   slider bounds; these override the contrast values baked into the OME-Zarr at prep time. A
   channel with `"active": false` is not displayed when the tissue opens, but can still be added
-  from the **Add marker** dropdown. A `color` you set is kept when the channel is added; channels
+  from the **Add channel** dropdown. A `color` you set is kept when the channel is added; channels
   without one are given the next unused palette color. If two entries share a label, only the
   first is used.
 
 `channelGroups`
-: Named sets of image channels that the **Add marker** dropdown offers as one entry, such as a
+: Named sets of image channels that the **Add channel** dropdown offers as one entry, such as a
   brightfield set. Choosing the entry adds all of its channels at once. Omit the field for no
   extra groups. See [Channel groups](#channel-groups).
 
@@ -214,7 +214,7 @@ Example manifest file using all of the above fields:
 
 Some imaging only makes sense with several channels shown together: the rounds of a
 brightfield acquisition, or the red, green and blue bands of an H&E image. `channelGroups`
-lets the manifest say which channels belong together, so the **Add marker** dropdown shows
+lets the manifest say which channels belong together, so the **Add channel** dropdown shows
 them as a single entry instead of one entry per channel.
 
 Each key is the name shown in the dropdown, and each value is a list of channel labels:

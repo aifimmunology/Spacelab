@@ -40,15 +40,15 @@ deliberately excluded to keep results clean.
 
 ## The tissue image layer
 
-The **Add marker** dropdown at the top of the image layer menu lists the image channels that
-are not on screen yet. Pick one to show it. Each displayed marker has its own visibility
-checkbox, color, contrast and gamma controls, and an **×** to remove it. Up to six markers can
+The **Add channel** dropdown at the top of the image layer menu lists the image channels that
+are not on screen yet. Pick one to show it. Each displayed channel has its own visibility
+checkbox, color, contrast and gamma controls, and an **×** to remove it. Up to six channels can
 be displayed at once; when the limit is reached, remove one before adding another.
 
 If the tissue's manifest has [`channelGroups`](manifest.md#channel-groups), related channels are
 offered as one entry with the number of channels beside it, such as **Brightfield, 3 channels**.
-Choosing it adds all of them together. An entry is greyed out, with a "remove N markers" hint,
-while there is not enough room under the six-marker limit.
+Choosing it adds all of them together. An entry is greyed out, with a "remove N channels" hint,
+while there is not enough room under the six-channel limit.
 
 ## The Transcripts layer
 

@@ -308,8 +308,8 @@ export default function ImageLayerMenu({
             size="small"
             fullWidth
             disabled
-            label="Markers"
-            value={atMax ? 'Maximum markers reached' : 'All available markers are displayed'}
+            label="Channels"
+            value={atMax ? 'Maximum channels reached' : 'All available channels are displayed'}
             slotProps={{ inputLabel: { shrink: true } }}
             sx={annotationFieldSx}
           />
@@ -340,7 +340,7 @@ export default function ImageLayerMenu({
                       sx={{ ml: 'auto', opacity: 0.7, whiteSpace: 'nowrap' }}
                     >
                       {shortBy > 0
-                        ? `remove ${shortBy} marker${shortBy > 1 ? 's' : ''}`
+                        ? `remove ${shortBy} channel${shortBy > 1 ? 's' : ''}`
                         : `${option.channels.length} channels`}
                     </Typography>
                   )}
@@ -350,9 +350,9 @@ export default function ImageLayerMenu({
             renderInput={(params) => (
               <TextField
                 {...params}
-                label="Add marker"
+                label="Add channel"
                 variant="outlined"
-                placeholder={atMax ? 'Maximum markers reached' : 'Select a marker to add…'}
+                placeholder={atMax ? 'Maximum channels reached' : 'Select a channel to add…'}
                 slotProps={dropdownInputSlotProps(params, 'material-symbols-light:blur-on')}
               />
             )}
@@ -361,7 +361,7 @@ export default function ImageLayerMenu({
 
         {channels.length > MAX_ACTIVE_CHANNELS && (
           <Typography variant="caption" sx={{ display: 'block', mt: 0.5, opacity: 0.7 }}>
-            Display up to {MAX_ACTIVE_CHANNELS} markers
+            Display up to {MAX_ACTIVE_CHANNELS} channels
           </Typography>
         )}
 
@@ -371,7 +371,7 @@ export default function ImageLayerMenu({
             onClose={() => setMaxAlertDismissed(true)}
             sx={{ mt: 1, fontSize: '0.8125rem' }}
           >
-            You're displaying the maximum of {MAX_ACTIVE_CHANNELS} markers. Remove a marker below
+            You're displaying the maximum of {MAX_ACTIVE_CHANNELS} channels. Remove a channel below
             before adding another.
           </Alert>
         )}
@@ -420,7 +420,7 @@ export default function ImageLayerMenu({
             >
               <TabOutline />
               <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-                <Tooltip title="Marker visibility">
+                <Tooltip title="Channel visibility">
                   <Checkbox
                     checked={isVisible}
                     onChange={(e) =>
@@ -458,10 +458,12 @@ export default function ImageLayerMenu({
                   </Typography>
                 </Tooltip>
 
-                <Tooltip title={isIsolated ? 'Show all markers' : 'Isolate marker'}>
+                <Tooltip title={isIsolated ? 'Show all channels' : 'Isolate channel'}>
                   <IconButton
                     size="small"
-                    aria-label={isIsolated ? `Show all markers` : `Isolate ${channel.channel_name}`}
+                    aria-label={
+                      isIsolated ? `Show all channels` : `Isolate ${channel.channel_name}`
+                    }
                     aria-pressed={isIsolated}
                     onClick={() => toggleIsolate(channel.channel_number)}
                     sx={{
@@ -501,7 +503,7 @@ export default function ImageLayerMenu({
                   </IconButton>
                 </Tooltip>
 
-                <Tooltip title="Remove marker">
+                <Tooltip title="Remove channel">
                   <IconButton
                     size="small"
                     aria-label={`Remove ${channel.channel_name}`}

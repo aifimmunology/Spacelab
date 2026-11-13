@@ -96,8 +96,8 @@ for (const tissue of TISSUES) {
           await page.getByRole('button', { name: `Isolate ${marker}` }).click();
           await expectCanvasChange(page, before, `isolating ${marker}`);
           const isolated = await canvasShot(page);
-          await page.getByRole('button', { name: 'Show all markers' }).click();
-          await expectCanvasChange(page, isolated, 'showing all markers');
+          await page.getByRole('button', { name: 'Show all channels' }).click();
+          await expectCanvasChange(page, isolated, 'showing all channels');
         });
 
         test(`removing ${marker} and adding it back`, async ({ page }) => {

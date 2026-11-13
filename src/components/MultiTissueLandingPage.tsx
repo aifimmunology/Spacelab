@@ -13,6 +13,7 @@ import {
   Button,
   Badge,
   Divider,
+  Collapse,
   Drawer,
   IconButton,
   InputAdornment,
@@ -21,7 +22,6 @@ import {
   TextField,
   Tooltip,
   Snackbar,
-  Collapse,
   Link,
   useMediaQuery,
 } from '@mui/material';
@@ -55,7 +55,7 @@ import {
   toMetadataValues,
   formatCellCount,
 } from '../utils/tissueFilter';
-import { EASE_OUT, enter, popIn, riseIn, slideInRight, stagger } from '../ui/motion';
+import { EASE_OUT, enter, popIn, riseIn, stagger } from '../ui/motion';
 
 interface TissueThumbnailProps {
   uuid: string;
@@ -167,15 +167,6 @@ interface MultiTissueLandingPageProps {
   // edge-triggered counter, not a boolean — see the effect below.
   bucketPromptRequestToken: number;
 }
-
-// Color mapping for dynamic filter sections
-const filterColors: ('primary' | 'secondary' | 'success' | 'warning' | 'info')[] = [
-  'primary',
-  'secondary',
-  'success',
-  'warning',
-  'info',
-];
 
 // Example links cycled through the bucket-URL field's animated placeholder
 // (see useTypewriterPlaceholder below) — one of each accepted form (gs://,
@@ -290,16 +281,55 @@ const softSurface = (theme: Theme, fill = 0.03, line = 0.08) => ({
   boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.text.primary, line)}`,
 });
 
-// Tonal button: the primary action without a slab of solid color on every card.
-const tonalButton = (theme: Theme) => ({
-  borderRadius: '8px',
-  textTransform: 'none',
-  fontWeight: 600,
-  boxShadow: 'none',
-  color: theme.palette.primary.main,
-  backgroundColor: alpha(theme.palette.primary.main, 0.12),
-  '&:hover': { backgroundColor: alpha(theme.palette.primary.main, 0.2), boxShadow: 'none' },
-});
+// A plain fade for the page and its panel contents (the tissue cards keep their
+// one-after-another landing).
+const fade = keyframes`
+  from { opacity: 0; }
+  to { opacity: 1; }
+`;
+
+// Hairline used for card edges and the card footer rule.
+const hairline = (theme: Theme, a = 0.1) => alpha(theme.palette.text.primary, a);
+
+// Side panel widths from sm up (phones use Drawers at their own widths).
+const FILTERS_WIDTH = 260;
+const RIGHT_PANEL_WIDTH = 360;
+// Width of a tissue card column. Fixed, not 1fr: the panels push the grid, and with
+// stretchy columns every card widened when one opened. Fixed, a column just drops.
+const CARD_WIDTH = 300;
+
+// A side panel from sm up, inline beside the grid so opening it makes room (the
+// grid re-centers its fixed-width columns). Collapse keeps it out of the a11y tree
+// while closed.
+function SidePanel({
+  side,
+  open,
+  children,
+}: {
+  side: 'left' | 'right';
+  open: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Collapse
+      orientation="horizontal"
+      in={open}
+      timeout={260}
+      easing={EASE_OUT}
+      sx={{ flexShrink: 0, height: '100%' }}
+    >
+      <Box
+        sx={(theme) => ({
+          height: '100%',
+          display: 'flex',
+          [side === 'left' ? 'borderRight' : 'borderLeft']: `1px solid ${theme.palette.divider}`,
+        })}
+      >
+        {children}
+      </Box>
+    </Collapse>
+  );
+}
 
 // Panel headings and the filter group labels.
 const PanelTitle = ({ children }: { children: React.ReactNode }) => (
@@ -330,118 +360,108 @@ const SectionLabel = ({ children }: { children: React.ReactNode }) => (
 // shallow compare actually bails out — don't add a prop built inline in the parent.
 const TissueCard = memo<TissueCardProps>(({ index, uuid, tissue, rootUrl, onSelect }) => {
   const tags = tissue.filterableMetadata
-    ? Object.entries(tissue.filterableMetadata).flatMap(([mKey, mVal]) =>
-        toMetadataValues(mVal)
-          .filter((v) => v && v !== 'Unknown')
-          .map((v) => ({ key: `${mKey}-${v}`, label: v })),
+    ? Object.values(tissue.filterableMetadata).flatMap((mVal) =>
+        toMetadataValues(mVal).filter((v) => v && v !== 'Unknown'),
       )
     : [];
+  const clamp = (lines: number) => ({
+    display: '-webkit-box',
+    WebkitLineClamp: lines,
+    WebkitBoxOrient: 'vertical',
+    overflow: 'hidden',
+  });
   return (
     <Card
-      sx={(theme) => {
-        const light = theme.palette.mode === 'light';
-        return {
-          width: { xs: '100%', sm: 320 },
-          maxWidth: 360,
-          display: 'flex',
-          flexDirection: 'column',
-          borderRadius: '14px',
-          backgroundImage: 'none',
-          backgroundColor: light
-            ? theme.palette.background.paper
-            : alpha(theme.palette.background.paper, 0.9),
-          boxShadow: light
-            ? `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.08)}, 0 1px 2px ${alpha('#10131a', 0.05)}`
-            : `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.08)}`,
-          ...enter(riseIn, { duration: 480, delay: stagger(index, 45, 12) }),
-          '&:hover': {
-            transform: 'translateY(-2px)',
-            boxShadow: light
-              ? `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.12)}, 0 10px 28px ${alpha('#10131a', 0.12)}`
-              : `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.16)}, 0 10px 28px rgba(0, 0, 0, 0.45)`,
-          },
-          '&:hover img': { transform: 'scale(1.04)' },
-        };
-      }}
+      sx={(theme) => ({
+        display: 'flex',
+        flexDirection: 'column',
+        borderRadius: '10px',
+        backgroundImage: 'none',
+        backgroundColor: theme.palette.background.paper,
+        boxShadow: `inset 0 0 0 1px ${hairline(theme)}`,
+        transition: 'box-shadow 150ms',
+        // Cards land one after another as a page loads.
+        ...enter(riseIn, { duration: 480, delay: stagger(index, 45, 12) }),
+        '&:hover': { boxShadow: `inset 0 0 0 1px ${hairline(theme, 0.24)}` },
+      })}
     >
-      {/* Inset with its own rounding, like the saved-view screenshots. */}
-      <Box sx={{ p: '1px', pb: 0 }}>
-        {/* Top corners follow the card's 14px radius minus the 1px inset. */}
-        <Box sx={{ borderRadius: '13px 13px 8px 8px', overflow: 'hidden' }}>
+      {/* The picture opens the tissue too; the button stays as the labelled action. */}
+      <Box
+        onClick={() => onSelect(uuid)}
+        sx={{ p: '1px', pb: 0, cursor: 'pointer', '& img': { transition: 'none' } }}
+      >
+        {/* Top corners follow the card's 10px radius minus the 1px inset. */}
+        <Box sx={{ borderRadius: '9px 9px 0 0', overflow: 'hidden' }}>
           <TissueThumbnail uuid={uuid} rootUrl={rootUrl} dataSourceType={tissue.dataSourceType} />
         </Box>
       </Box>
 
-      <CardContent sx={{ flexGrow: 1, px: 2, pt: 1.75, pb: 1.5 }}>
+      <CardContent sx={{ flexGrow: 1, px: 2, pt: 1.5, pb: 1.5, '&:last-child': { pb: 1.5 } }}>
         <Typography
-          variant="subtitle1"
           component="div"
-          sx={{ fontWeight: 600, lineHeight: 1.3, wordBreak: 'break-word' }}
+          sx={{ fontSize: '0.95rem', fontWeight: 600, lineHeight: 1.35, wordBreak: 'break-word' }}
         >
           {tissue.majorLabel ?? tissue.tissueID}
         </Typography>
-
-        {tissue.nCells && (
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 0.5,
-              mt: 0.25,
-              color: 'text.secondary',
-            }}
-          >
-            <Icon icon="material-symbols-light:scatter-plot-outline" width={16} height={16} />
-            <Typography variant="caption">{`${formatCellCount(tissue.nCells)} Cells`}</Typography>
-          </Box>
-        )}
-
         {tags.length > 0 && (
-          <Box sx={{ mt: 1.25, display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-            {tags.map((t) => (
+          // Not clickable, so no role: the sidebar's chips stay the only buttons.
+          <Box sx={{ mt: 1, display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+            {tags.map((tag, i) => (
               <Chip
-                key={t.key}
-                label={t.label}
+                // biome-ignore lint/suspicious/noArrayIndexKey: values can repeat across keys
+                key={`${i}-${tag}`}
+                label={tag}
                 size="small"
+                variant="outlined"
                 sx={(theme) => ({
                   height: 22,
-                  borderRadius: '6px',
                   fontSize: '0.72rem',
                   color: 'text.secondary',
-                  backgroundColor: alpha(theme.palette.text.primary, 0.06),
-                  '& .MuiChip-label': { px: 0.875 },
+                  borderColor: hairline(theme, 0.16),
+                  '& .MuiChip-label': { px: 1 },
                 })}
               />
             ))}
           </Box>
         )}
-
         {tissue.description && (
           <Typography
             variant="body2"
-            color="text.secondary"
-            sx={{
-              mt: 1.25,
-              fontSize: '0.8rem',
-              // Long manifest descriptions would stretch a whole row of cards.
-              display: '-webkit-box',
-              WebkitLineClamp: 3,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-            }}
             title={tissue.description}
+            sx={{ mt: 1, fontSize: '0.8rem', color: 'text.secondary', ...clamp(2) }}
           >
             {tissue.description}
           </Typography>
         )}
       </CardContent>
-      <CardActions sx={{ px: 2, pb: 2, pt: 0 }}>
+
+      <CardActions
+        disableSpacing
+        sx={(theme) => ({
+          px: 2,
+          py: 1,
+          gap: 1,
+          borderTop: `1px solid ${hairline(theme, 0.07)}`,
+        })}
+      >
+        {tissue.nCells && (
+          <Typography
+            variant="caption"
+            sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
+          >
+            {`${formatCellCount(tissue.nCells)} Cells`}
+          </Typography>
+        )}
         <Button
-          variant="contained"
-          disableElevation
-          fullWidth
+          size="small"
           onClick={() => onSelect(uuid)}
-          sx={tonalButton}
+          sx={{
+            ml: 'auto',
+            px: 1,
+            textTransform: 'none',
+            fontWeight: 600,
+            borderRadius: '6px',
+          }}
         >
           Load Tissue
         </Button>
@@ -501,8 +521,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
     url: '',
   });
 
-  // Collapse state for the side panels so the user can hide them and give the
-  // tissue cards more room.
+  // Open state for the side panels (see SidePanel).
   // Closed at every size: the toggles live in the search bubble, and the cards are
   // what the page is for. An active filter is still advertised by the badge there.
   const [filtersHidden, setFiltersHidden] = useState(true);
@@ -512,6 +531,20 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   const presetsHidden = rightPanel !== 'presets';
   const toggleRightPanel = (panel: 'saved' | 'presets') =>
     setRightPanel((prev) => (prev === panel ? null : panel));
+
+  // Escape closes the side panels (the search field's own Escape, which clears
+  // the query, stops there first when there is one).
+  const anyPanelOpen = !filtersHidden || rightPanel !== null;
+  useEffect(() => {
+    if (!anyPanelOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      setFiltersHidden(true);
+      setRightPanel(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [anyPanelOpen]);
 
   // Whether the "connect a data source" prompt (embedded below, in place of the
   // tissue grid) is showing — tracked separately from manifestStatus so a retry
@@ -697,13 +730,14 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   const filtersPanel = (
     <Box
       sx={{
-        width: { xs: 300, sm: 260 },
+        width: { xs: 300, sm: FILTERS_WIDTH },
         maxWidth: 300,
         flexShrink: 0,
         height: '100%',
         overflowY: 'auto',
-        borderRight: `1px solid ${theme.palette.divider}`,
         p: 3,
+        // From sm up, clear of the page-level search bubble, level with the cards.
+        pt: { xs: 3, sm: 9 },
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2.5 }}>
@@ -742,38 +776,38 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         <CircularProgress />
       ) : (
         <Stack spacing={2.5}>
-          {Object.entries(metadataOptions).map(([metaKey, metaValues], index) => {
-            const color = filterColors[index % filterColors.length];
-            return (
-              <Box key={metaKey}>
-                <SectionLabel>{metaKey}</SectionLabel>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                  {metaValues.map((val, i) => {
-                    const isActive = activeFilters[metaKey] === val;
-                    return (
-                      <Chip
-                        key={val}
-                        label={val}
-                        size="small"
-                        onClick={() => toggleFilter(metaKey, val)}
-                        color={isActive ? color : 'default'}
-                        variant="filled"
-                        sx={(t) => ({
-                          borderRadius: '8px',
-                          ...(!isActive && {
-                            backgroundColor: alpha(t.palette.text.primary, 0.06),
-                            '&:hover': { backgroundColor: alpha(t.palette.text.primary, 0.12) },
-                          }),
-                          ...enter(popIn, { delay: 80 * index + stagger(i, 20, 10) }),
-                          [TOUCH]: { height: 32 },
-                        })}
-                      />
-                    );
-                  })}
-                </Box>
+          {Object.entries(metadataOptions).map(([metaKey, metaValues]) => (
+            <Box key={metaKey}>
+              <SectionLabel>{metaKey}</SectionLabel>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                {metaValues.map((val) => {
+                  const isActive = activeFilters[metaKey] === val;
+                  // One neutral style for every group: selected is inverted ink, not a
+                  // different hue per metadata key.
+                  return (
+                    <Chip
+                      key={val}
+                      label={val}
+                      size="small"
+                      onClick={() => toggleFilter(metaKey, val)}
+                      variant="outlined"
+                      aria-pressed={isActive}
+                      sx={(t) => ({
+                        borderColor: isActive ? t.palette.text.primary : hairline(t, 0.16),
+                        ...(isActive
+                          ? {
+                              color: t.palette.background.paper,
+                              backgroundColor: `${t.palette.text.primary} !important`,
+                            }
+                          : { color: t.palette.text.secondary }),
+                        [TOUCH]: { height: 32 },
+                      })}
+                    />
+                  );
+                })}
               </Box>
-            );
-          })}
+            </Box>
+          ))}
         </Stack>
       )}
     </Box>
@@ -782,13 +816,13 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   const savedViewsPanel = (
     <Box
       sx={{
-        width: { xs: 320, sm: 360 },
+        width: { xs: 320, sm: RIGHT_PANEL_WIDTH },
         maxWidth: 400,
         flexShrink: 0,
         height: '100%',
         overflowY: 'auto',
-        borderLeft: `1px solid ${theme.palette.divider}`,
         p: 3,
+        pt: { xs: 3, sm: 9 },
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
@@ -913,7 +947,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
       </Box>
 
       <Stack spacing={1.5}>
-        {visibleSavedViews.map((view, i) => (
+        {visibleSavedViews.map((view) => (
           <Box
             key={view.id}
             sx={(t) => ({
@@ -921,7 +955,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               borderRadius: '12px',
               ...softSurface(t),
               transition: 'background-color 150ms, box-shadow 150ms',
-              ...enter(slideInRight, { duration: 420, delay: stagger(i, 50, 8) }),
+              ...enter(fade, { duration: 240, easing: 'ease-out' }),
               '&:hover': softSurface(t, 0.05, 0.14),
               // Quiet until the card is pointed at, as on the preset cards.
               '& .view-delete': { opacity: 0.5, transition: 'opacity 150ms' },
@@ -998,15 +1032,13 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               </Tooltip>
               <Button
                 size="small"
-                variant="outlined"
                 onClick={() => onLoadSavedView(view.blob)}
                 sx={{
                   flexShrink: 0,
                   minWidth: 0,
-                  ml: 0.5,
-                  px: 1.25,
-                  py: 0.25,
-                  borderRadius: '8px',
+                  px: 1,
+                  fontWeight: 600,
+                  borderRadius: '6px',
                   textTransform: 'none',
                 }}
               >
@@ -1024,13 +1056,13 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   const presetsPanel = (
     <Box
       sx={{
-        width: { xs: 320, sm: 360 },
+        width: { xs: 320, sm: RIGHT_PANEL_WIDTH },
         maxWidth: 400,
         flexShrink: 0,
         height: '100%',
         overflowY: 'auto',
-        borderLeft: `1px solid ${theme.palette.divider}`,
         p: 3,
+        pt: { xs: 3, sm: 9 },
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
@@ -1057,11 +1089,8 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         sidebar.
       </Typography>
       <Stack spacing={1.5}>
-        {presets.map((preset, i) => (
-          <Box
-            key={preset.id}
-            sx={enter(slideInRight, { duration: 420, delay: stagger(i, 50, 8) })}
-          >
+        {presets.map((preset) => (
+          <Box key={preset.id} sx={enter(fade, { duration: 240, easing: 'ease-out' })}>
             <PresetCard preset={preset} onDelete={onDeletePreset} raised />
           </Box>
         ))}
@@ -1072,6 +1101,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   return (
     <Box
       sx={{
+        position: 'relative',
         display: 'flex',
         flexDirection: 'row',
         // dvh, not vh: mobile browsers report 100vh as the viewport WITHOUT their
@@ -1082,10 +1112,152 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
         backgroundColor: PAGE_BACKGROUND[mode],
         color: theme.palette.text.primary,
         overflow: 'hidden',
-        ...enter(riseIn, { duration: 500, easing: EASE_OUT }),
+        ...enter(fade, { duration: 240, easing: 'ease-out' }),
       }}
     >
-      {/* FILTERS PANEL — Drawer on a phone, inline Collapse from sm up */}
+      {/* SEARCH — anchored to the page, not the card column: the panels resize the
+          column, and a bubble centred in it moved its own toggles out from under the
+          pointer, so a second click to close landed on the field. Same floating-bubble
+          treatment as the pager. The bubble IS the
+          field's chrome, so the input's own outline is removed — which means the
+          focus ring has to move to the bubble too. */}
+      {listReady && !showBucketPrompt && (
+        <Paper
+          elevation={6}
+          sx={{
+            position: 'absolute',
+            top: 12,
+            // Centred with left/right + auto margins, like the pager below.
+            left: 0,
+            right: 0,
+            mx: 'auto',
+            zIndex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            width: { xs: 'calc(100% - 16px)', sm: 480, md: 620, lg: 720 },
+            maxWidth: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 24px)' },
+            px: { xs: 0.25, sm: 1 },
+            py: 0.25,
+            borderRadius: 6,
+            backgroundColor: alpha(theme.palette.background.paper, 0.94),
+            backgroundImage: 'none',
+            backdropFilter: 'blur(8px)',
+            border: `1px solid ${theme.palette.divider}`,
+            boxShadow: `0 8px 24px ${alpha('#000', mode === 'dark' ? 0.4 : 0.1)}`,
+            transition: theme.transitions.create(['border-color', 'box-shadow'], {
+              duration: theme.transitions.duration.shorter,
+            }),
+            '&:focus-within': {
+              borderColor: theme.palette.primary.main,
+              boxShadow: `0 0 0 3px ${alpha(theme.palette.primary.main, 0.2)}`,
+            },
+          }}
+        >
+          <TextField
+            fullWidth
+            size="small"
+            value={query}
+            inputRef={searchRef}
+            onChange={handleQueryChange}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && query !== '') {
+                e.preventDefault(); // one Escape, one thing: keep the panels open
+                clearSearch();
+              }
+            }}
+            placeholder={
+              isPhone ? 'Search tissues…' : 'Search tissues by name, description, metadata…'
+            }
+            sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}
+            slotProps={{
+              htmlInput: {
+                'aria-label': 'Search tissues',
+                autoComplete: 'off',
+                spellCheck: false,
+              },
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <Icon icon="material-symbols-light:search" width={22} height={22} />
+                  </InputAdornment>
+                ),
+                endAdornment: query ? (
+                  <InputAdornment position="end">
+                    <IconButton size="small" aria-label="Clear search" onClick={clearSearch}>
+                      <Icon icon="material-symbols-light:close" width={20} height={20} />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null,
+              },
+            }}
+          />
+
+          <Divider orientation="vertical" flexItem sx={{ my: 0.75 }} />
+
+          {/* The only way into the panels now that both start closed, so they sit
+              with the search rather than on the old edge rails (which cost ~57px
+              of column width on a phone to show one chevron). */}
+          <Tooltip title={filtersHidden ? 'Show filters' : 'Hide filters'} arrow>
+            <IconButton
+              color={filtersHidden ? 'default' : 'primary'}
+              onClick={() => setFiltersHidden((v) => !v)}
+              aria-label={filtersHidden ? 'Show filters' : 'Hide filters'}
+              aria-expanded={!filtersHidden}
+            >
+              {/* Hiding the panel by default risks an invisible active filter, so
+                  the count is advertised here. */}
+              <Badge badgeContent={activeFilterCount} color="primary">
+                <Icon
+                  icon="material-symbols-light:filter-list-rounded"
+                  width={isPhone ? 20 : 24}
+                  height={isPhone ? 20 : 24}
+                />
+              </Badge>
+            </IconButton>
+          </Tooltip>
+
+          {savedViewsColumnHasContent && (
+            <Tooltip title={savedViewsHidden ? 'Show saved views' : 'Hide saved views'} arrow>
+              <IconButton
+                color={savedViewsHidden ? 'default' : 'primary'}
+                onClick={() => toggleRightPanel('saved')}
+                aria-label={savedViewsHidden ? 'Show saved views' : 'Hide saved views'}
+                aria-expanded={!savedViewsHidden}
+              >
+                <Badge badgeContent={visibleSavedViews.length} color="primary">
+                  <Icon
+                    icon="material-symbols-light:bookmarks-outline"
+                    width={isPhone ? 20 : 24}
+                    height={isPhone ? 20 : 24}
+                  />
+                </Badge>
+              </IconButton>
+            </Tooltip>
+          )}
+
+          {/* Like saved views, only offered once there is something to show. */}
+          {presets.length > 0 && (
+            <Tooltip title={presetsHidden ? 'Show presets' : 'Hide presets'} arrow>
+              <IconButton
+                color={presetsHidden ? 'default' : 'primary'}
+                onClick={() => toggleRightPanel('presets')}
+                aria-label={presetsHidden ? 'Show presets' : 'Hide presets'}
+                aria-expanded={!presetsHidden}
+              >
+                <Badge badgeContent={presets.length} color="primary">
+                  <Icon
+                    icon="material-symbols-light:library-add-outline-rounded"
+                    width={isPhone ? 20 : 24}
+                    height={isPhone ? 20 : 24}
+                  />
+                </Badge>
+              </IconButton>
+            </Tooltip>
+          )}
+        </Paper>
+      )}
+
+      {/* FILTERS PANEL — Drawer on a phone, an inline SidePanel from sm up */}
       {isPhone ? (
         <Drawer
           anchor="left"
@@ -1096,14 +1268,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
           {filtersPanel}
         </Drawer>
       ) : (
-        <Collapse
-          orientation="horizontal"
-          in={!filtersHidden}
-          timeout={300}
-          sx={{ flexShrink: 0, height: '100%' }}
-        >
+        <SidePanel side="left" open={!filtersHidden}>
           {filtersPanel}
-        </Collapse>
+        </SidePanel>
       )}
 
       {/* TISSUE CARDS — a full-height scroller with the search and the pager floating
@@ -1143,140 +1310,6 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               },
             }}
           />
-        )}
-
-        {/* Same floating-bubble treatment as the pager below. The bubble IS the
-            field's chrome, so the input's own outline is removed — which means the
-            focus ring has to move to the bubble too. */}
-        {listReady && !showBucketPrompt && (
-          <Paper
-            elevation={6}
-            sx={{
-              position: 'absolute',
-              top: 12,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 1,
-              display: 'flex',
-              alignItems: 'center',
-              width: { xs: 'calc(100% - 16px)', sm: 480, md: 620, lg: 720 },
-              maxWidth: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 24px)' },
-              px: { xs: 0.25, sm: 1 },
-              py: 0.25,
-              borderRadius: 6,
-              backgroundColor: alpha(theme.palette.background.paper, 0.94),
-              backgroundImage: 'none',
-              backdropFilter: 'blur(8px)',
-              border: `1px solid ${theme.palette.divider}`,
-              boxShadow: `0 8px 24px ${alpha('#000', mode === 'dark' ? 0.4 : 0.1)}`,
-              transition: theme.transitions.create(['border-color', 'box-shadow'], {
-                duration: theme.transitions.duration.shorter,
-              }),
-              '&:focus-within': {
-                borderColor: theme.palette.primary.main,
-                boxShadow: `0 0 0 3px ${alpha(theme.palette.primary.main, 0.2)}`,
-              },
-            }}
-          >
-            <TextField
-              fullWidth
-              size="small"
-              value={query}
-              inputRef={searchRef}
-              onChange={handleQueryChange}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape' && query !== '') clearSearch();
-              }}
-              placeholder={
-                isPhone ? 'Search tissues…' : 'Search tissues by name, description, metadata…'
-              }
-              sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}
-              slotProps={{
-                htmlInput: {
-                  'aria-label': 'Search tissues',
-                  autoComplete: 'off',
-                  spellCheck: false,
-                },
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <Icon icon="material-symbols-light:search" width={22} height={22} />
-                    </InputAdornment>
-                  ),
-                  endAdornment: query ? (
-                    <InputAdornment position="end">
-                      <IconButton size="small" aria-label="Clear search" onClick={clearSearch}>
-                        <Icon icon="material-symbols-light:close" width={20} height={20} />
-                      </IconButton>
-                    </InputAdornment>
-                  ) : null,
-                },
-              }}
-            />
-
-            <Divider orientation="vertical" flexItem sx={{ my: 0.75 }} />
-
-            {/* The only way into the panels now that both start closed, so they sit
-                with the search rather than on the old edge rails (which cost ~57px
-                of column width on a phone to show one chevron). */}
-            <Tooltip title={filtersHidden ? 'Show filters' : 'Hide filters'} arrow>
-              <IconButton
-                color={filtersHidden ? 'default' : 'primary'}
-                onClick={() => setFiltersHidden((v) => !v)}
-                aria-label={filtersHidden ? 'Show filters' : 'Hide filters'}
-                aria-expanded={!filtersHidden}
-              >
-                {/* Hiding the panel by default risks an invisible active filter, so
-                    the count is advertised here. */}
-                <Badge badgeContent={activeFilterCount} color="primary">
-                  <Icon
-                    icon="material-symbols-light:filter-list-rounded"
-                    width={isPhone ? 20 : 24}
-                    height={isPhone ? 20 : 24}
-                  />
-                </Badge>
-              </IconButton>
-            </Tooltip>
-
-            {savedViewsColumnHasContent && (
-              <Tooltip title={savedViewsHidden ? 'Show saved views' : 'Hide saved views'} arrow>
-                <IconButton
-                  color={savedViewsHidden ? 'default' : 'primary'}
-                  onClick={() => toggleRightPanel('saved')}
-                  aria-label={savedViewsHidden ? 'Show saved views' : 'Hide saved views'}
-                  aria-expanded={!savedViewsHidden}
-                >
-                  <Badge badgeContent={visibleSavedViews.length} color="primary">
-                    <Icon
-                      icon="material-symbols-light:bookmarks-outline"
-                      width={isPhone ? 20 : 24}
-                      height={isPhone ? 20 : 24}
-                    />
-                  </Badge>
-                </IconButton>
-              </Tooltip>
-            )}
-
-            {/* Like saved views, only offered once there is something to show. */}
-            {presets.length > 0 && (
-              <Tooltip title={presetsHidden ? 'Show presets' : 'Hide presets'} arrow>
-                <IconButton
-                  color={presetsHidden ? 'default' : 'primary'}
-                  onClick={() => toggleRightPanel('presets')}
-                  aria-label={presetsHidden ? 'Show presets' : 'Hide presets'}
-                  aria-expanded={!presetsHidden}
-                >
-                  <Badge badgeContent={presets.length} color="primary">
-                    <Icon
-                      icon="material-symbols-light:library-add-outline-rounded"
-                      width={isPhone ? 20 : 24}
-                      height={isPhone ? 20 : 24}
-                    />
-                  </Badge>
-                </IconButton>
-              </Tooltip>
-            )}
-          </Paper>
         )}
 
         <Box
@@ -1454,7 +1487,13 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
           ) : emptyKind !== 'none' ? (
             <Stack
               spacing={1.5}
-              sx={{ alignItems: 'center', mt: 8, textAlign: 'center', px: 2, ...enter(riseIn) }}
+              sx={{
+                alignItems: 'center',
+                mt: 8,
+                textAlign: 'center',
+                px: 2,
+                ...enter(fade, { duration: 240, easing: 'ease-out' }),
+              }}
             >
               <Icon icon="material-symbols-light:search-off" width={48} height={48} />
               <Typography variant="h6">{emptyCopy.primary}</Typography>
@@ -1483,7 +1522,16 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
               </Stack>
             </Stack>
           ) : (
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
+            // Fixed-width columns, centred as a block: a short last row still starts
+            // at the left, and opening a panel drops a column instead of widening cards.
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', sm: `repeat(auto-fill, ${CARD_WIDTH}px)` },
+                justifyContent: 'center',
+                gap: { xs: 2, sm: 2.5 },
+              }}
+            >
               {visible.map((row, i) => (
                 <TissueCard
                   key={row.uuid}
@@ -1597,14 +1645,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             {savedViewsPanel}
           </Drawer>
         ) : (
-          <Collapse
-            orientation="horizontal"
-            in={!savedViewsHidden}
-            timeout={300}
-            sx={{ flexShrink: 0, height: '100%' }}
-          >
+          <SidePanel side="right" open={!savedViewsHidden}>
             {savedViewsPanel}
-          </Collapse>
+          </SidePanel>
         ))}
 
       {/* PRESETS PANEL — same treatment, sharing the right edge with saved views. */}
@@ -1619,14 +1662,9 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             {presetsPanel}
           </Drawer>
         ) : (
-          <Collapse
-            orientation="horizontal"
-            in={!presetsHidden}
-            timeout={300}
-            sx={{ flexShrink: 0, height: '100%' }}
-          >
+          <SidePanel side="right" open={!presetsHidden}>
             {presetsPanel}
-          </Collapse>
+          </SidePanel>
         ))}
       <Snackbar
         open={linkSnack.open && linkSnack.copied}

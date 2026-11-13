@@ -15,9 +15,12 @@ export const SCROLL_ZOOM_SPEED = 0.0075;
 
 // Behind the tissue image, the UMAP and the gallery thumbnails.
 export const VIEWER_BACKGROUND = { light: '#e8e8e8', dark: '#000' } as const;
-// The page behind the cards and the viewer stage: a step behind white in light mode,
-// with a slight cool cast so white cards read as raised surfaces on it.
-export const PAGE_BACKGROUND = { light: '#e9edf2', dark: '#0d0f13' } as const;
+// The page behind the gallery cards: a neutral step behind white in light mode, so
+// white cards read as raised surfaces on it.
+export const PAGE_BACKGROUND = { light: '#ededed', dark: '#0f0f0f' } as const;
+// Letterboxing around the gallery thumbnails, in both themes: the thumbnails are
+// rendered on black, so any other color frames each one as a black slab in bars.
+export const THUMBNAIL_BACKGROUND = '#000';
 export const HEADER_HEIGHT = 55; // affects header height and vertical side menu width
 
 // data locations

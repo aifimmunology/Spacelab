@@ -861,13 +861,26 @@ const App: React.FC = () => {
     layersShareSlice,
     umapShareSlice,
   ];
+  // The shared/preset view is reported on only while its tissue is first open. The
+  // layers keep their dropped names after you leave, so without this, going back to
+  // the gallery changed the count (the preset's missing channels drop out) and
+  // re-opened the warning there, and reopening the tissue would warn again.
+  const [leftSharedTissue, setLeftSharedTissue] = useState(false);
+  useEffect(() => {
+    const shared = sharedStateRef.current;
+    if (shared && selectedDatasetUUID !== shared.uuid) setLeftSharedTissue(true);
+  }, [selectedDatasetUUID]);
+  const shareLive =
+    !leftSharedTissue &&
+    !!selectedDatasetUUID &&
+    sharedStateRef.current?.uuid === selectedDatasetUUID;
+
   // Set when this load is a preset being applied (see onApplyPreset): its name,
   // and the markers it uses that this tissue doesn't have.
-  const appliedPreset = parsePresetSlice(sliceValue('preset'));
-  const droppedShareNames = [
-    ...(appliedPreset?.missingChannels ?? []),
-    ...shareSlices.flatMap((s) => s.dropped),
-  ];
+  const appliedPreset = shareLive ? parsePresetSlice(sliceValue('preset')) : null;
+  const droppedShareNames = shareLive
+    ? [...(appliedPreset?.missingChannels ?? []), ...shareSlices.flatMap((s) => s.dropped)]
+    : [];
 
   // Restore the whole-layer visibility toggles from a shared/saved view, once.
   // handleDataVisibility keeps dataVisibility + the per-layer booleans in sync.
@@ -930,7 +943,8 @@ const App: React.FC = () => {
   const [shareDroppedOpen, setShareDroppedOpen] = useState(false);
   useEffect(() => {
     if (droppedShareNames.length > 0) setShareDroppedOpen(true);
-  }, [droppedShareNames.length]);
+    else if (!shareLive) setShareDroppedOpen(false); // left the tissue: don't carry it over
+  }, [droppedShareNames.length, shareLive]);
 
   // --- Saved views ---
   // Save captures the current view (share blob + a thumbnail) into localStorage;
@@ -1163,7 +1177,7 @@ const App: React.FC = () => {
 
         {/* A preset applied with everything it uses present here. */}
         <Snackbar
-          open={presetAppliedOpen && droppedShareNames.length === 0}
+          open={presetAppliedOpen && !!appliedPreset && droppedShareNames.length === 0}
           autoHideDuration={4000}
           onClose={() => setPresetAppliedOpen(false)}
           anchorOrigin={{ vertical: 'top', horizontal: 'center' }}

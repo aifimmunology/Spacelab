@@ -19,13 +19,16 @@ const VERTS = 13; // per polygon, closed ring, as the polygon store pads them
 const OFFSET = VERTS * 2;
 const SIDE = 20_000; // tissue extent, world units
 
-const rng = (() => {
-  let s = 42;
+// Deterministic [0, 1) source; a fresh one per use, so every iteration does the
+// same work however many iterations vitest runs.
+const seeded = (seed: number) => {
+  let s = seed;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 2 ** 32;
   };
-})();
+};
+const rng = seeded(42);
 
 // Small round cells scattered over the tissue.
 const coords = new Float32Array(N_CELLS * OFFSET);
@@ -90,7 +93,7 @@ describe('transcripts (5M points)', () => {
       transcriptQualityScoreThreshold: 20,
       maxPointsPerTranscript: 800_000,
       omeTiffScaleFactor: 1,
-      rng,
+      rng: seeded(7),
     });
   });
 });

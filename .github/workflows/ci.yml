@@ -103,6 +103,7 @@ jobs:
         # or when a benchmark uses code the base doesn't have.
         continue-on-error: true
         run: |
+          [ -n "${{ github.event.pull_request.base.sha }}" ] || { echo "_No base branch on a manual run._" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
           git worktree add ../base "${{ github.event.pull_request.base.sha }}"
           git ls-files '*.bench.ts' | xargs -I{} cp --parents {} ../base/
           cd ../base
@@ -129,6 +130,7 @@ jobs:
       - name: Build and measure the base branch
         continue-on-error: true
         run: |
+          [ -n "${{ github.event.pull_request.base.sha }}" ] || { echo "_No base branch on a manual run._" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
           git worktree add ../base "${{ github.event.pull_request.base.sha }}"
           cd ../base
           bun install --frozen-lockfile
@@ -197,3 +199,11 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 14
+
+      - name: Container logs (on failure)
+        if: failure()
+        run: docker logs spatial-app-ci 2>&1 || true
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f spatial-app-ci 2>/dev/null || true

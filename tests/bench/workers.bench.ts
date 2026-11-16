@@ -6,8 +6,8 @@ import {
   buildCellGroup,
   initGeometry,
   selectCellsInRing,
-} from './polygonsProcessing';
-import { filterAndSampleTranscripts } from './transcriptsProcessing';
+} from '../../src/workers/polygonsProcessing';
+import { filterAndSampleTranscripts } from '../../src/workers/transcriptsProcessing';
 
 // The worker hot paths at the scale the app is built for (CLAUDE.md): a 1M-cell
 // tissue and a gene with millions of transcripts. CI runs these on the PR and its

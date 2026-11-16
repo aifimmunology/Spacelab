@@ -287,7 +287,7 @@ export const useTranscriptsLayer = (
     selectedDatasetUUID,
     [],
   );
-  const [pointSize, setPointSize] = usePerDatasetState<number>(selectedDatasetUUID, 1);
+  const [pointSize, setPointSize] = usePerDatasetState<number>(selectedDatasetUUID, 0.5);
   const [pointOpacity, setPointOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.75);
   const [maxPoints, setMaxPoints] = usePerDatasetState<number>(selectedDatasetUUID, 100000);
   // Streamed (hlod) points only: share the budget by each gene's abundance in

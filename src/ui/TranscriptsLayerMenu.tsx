@@ -247,7 +247,7 @@ function ViewTranscriptsAsToggle({
   setHeatmapOpacity = () => {},
   heatmapGridSize = 30,
   setHeatmapGridSize = () => {},
-  transcriptPointSize = 2,
+  transcriptPointSize = 0.5,
   setTranscriptPointSize = () => {},
   transcriptPointOpacity = 0.75,
   setTranscriptPointOpacity = () => {},

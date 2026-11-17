@@ -269,6 +269,30 @@ test.describe('tissue viewer', () => {
     expect(before.equals(after)).toBe(false);
   });
 
+  test('switching tissue closes an open group editor', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await openTranscripts(page);
+    await page.getByRole('button', { name: 'New group' }).click();
+    await page.getByLabel('Group name').fill('My markers');
+    await page.getByRole('combobox', { name: 'Add genes to group' }).click();
+    await page.getByRole('option', { name: 'GENEA', exact: true }).click();
+    await page.getByRole('button', { name: 'Save group' }).click();
+    await page.getByRole('button', { name: 'Edit My markers' }).click();
+    await expect(page.getByText('Edit gene group')).toBeVisible();
+
+    // To another tissue and back: its group form must not still be open for a group
+    // the other tissue never had.
+    await page.getByRole('button', { name: 'Gallery' }).click();
+    const card = page
+      .locator('.MuiCard-root')
+      .filter({ has: page.getByText(SPLEEN, { exact: true }) });
+    await card.getByRole('button', { name: 'Load Tissue' }).click();
+    await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+    await openTranscripts(page);
+    await expect(page.getByText('Edit gene group')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Edit My markers' })).toHaveCount(0);
+  });
+
   test('a folded gene group marks the gene shown alone inside it', async ({ page }) => {
     await openTissue(page, TONSIL);
     await openTranscripts(page);

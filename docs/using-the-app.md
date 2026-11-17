@@ -143,6 +143,10 @@ Groups are kept for each tissue while the page is open. To keep them, save a vie
 copy a share link: all three carry the groups, by gene name. A preset applied to another tissue
 brings its groups along, and any gene that tissue lacks shows as "not in this panel".
 
+Opening a share link or applying a preset reloads the tissue with the groups it carries, in place of
+any you made before. One that carries no groups leaves the tissue with none, so save a view first
+if you want to keep yours.
+
 ## Selecting cells with the lasso
 
 The lasso icon at the bottom of the sidebar rail (below the divider that separates

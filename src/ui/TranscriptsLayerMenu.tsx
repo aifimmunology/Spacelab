@@ -734,6 +734,12 @@ export function TranscriptsLayerMenu({
     [geneGroups],
   );
   const closeEditor = React.useCallback(() => setEditing(null), []);
+  // The form for a group that is gone (another tissue's groups, a restored link that made
+  // new ids) would show empty fields and a Delete button that does nothing: close it.
+  const editedGroupGone = !!editing?.id && !geneGroups.some((g) => g.id === editing.id);
+  React.useEffect(() => {
+    if (editedGroupGone) setEditing(null);
+  }, [editedGroupGone]);
   // A group just made opens, so its genes are in view with chips to add more.
   const saveGroup = React.useCallback(
     (id: string | null, name: string, genes: string[]) => {
@@ -1030,7 +1036,7 @@ export function TranscriptsLayerMenu({
 
   // The form for the group being made or edited. A new group starts with no genes.
   const renderEditor = () => {
-    if (!editing) return null;
+    if (!editing || editedGroupGone) return null;
     const group = editing.id ? geneGroups.find((g) => g.id === editing.id) : undefined;
     return (
       <CustomGroupEditor

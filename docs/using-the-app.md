@@ -66,6 +66,10 @@ choice applies to every tissue and is remembered in this browser.
 expression) or **Scores** (cells colored by a weighted score across the genes). The color
 legends for Paired, Expression and Scores float over the tissue, just below the minimap.
 
+The gene count and **New group** / **Clear all** row, and in Scores the **Score genes as** choice
+and the **Calculate gene scores**, **Bulk edit** and **Reset** controls, stay at the top of the
+menu. Only the list of genes scrolls under them.
+
 Expression and Scores color the Cells layer's polygons, so they need the Cells layer shown; if
 it is hidden, the Transcripts menu says so and offers to show it. While they're on, the Cells
 menu says what is coloring the cells, and your cell annotation is kept, dimmed, rather than

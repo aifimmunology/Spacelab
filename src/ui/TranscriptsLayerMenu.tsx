@@ -1198,114 +1198,73 @@ export function TranscriptsLayerMenu({
             )}
           </>
         )}
-      </Box>
-
-      <Box
-        onScroll={(e) => setListScrolled(e.currentTarget.scrollTop > 0)}
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: 'auto',
-          scrollbarWidth: 'thin',
-          px: 2,
-          pt: 0.75,
-          pb: 2,
-        }}
-      >
-        {editing && editing.id === null && renderEditor()}
-        {!hasSelection && !groupSections ? (
-          // The open form says what to do next; this would only repeat it.
-          editing ? null : (
-            <Box
-              sx={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                py: 4,
-              }}
-            >
-              <Box sx={{ opacity: 0.6, textAlign: 'center' }}>
-                <IconifyIcon icon="material-symbols-light:genetics" width={40} height={40} />
-                <Typography variant="body2" sx={{ mt: 1 }}>
-                  Select or paste genes above to view transcripts
-                </Typography>
-              </Box>
-              <Typography variant="caption" sx={{ mt: 2, mb: 0.75, color: 'text.secondary' }}>
-                or build a reusable set
-              </Typography>
-              <NewGroupButton
-                disabled={!canAddGroup}
-                tooltip={newGroupLabel}
-                onClick={() => setEditing({ id: null })}
-              />
-            </Box>
-          )
-        ) : (
-          <>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.75, px: 0.5 }}>
-              {groupSections && (
-                <Tooltip title={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'} arrow>
-                  <IconButton
-                    size="small"
-                    aria-label={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
-                    onClick={() => setAllGroupsOpen(!anyGroupOpen)}
-                    sx={{ p: 0.25, color: 'text.secondary' }}
-                  >
-                    <IconifyIcon
-                      icon={
-                        anyGroupOpen
-                          ? 'material-symbols-light:unfold-less'
-                          : 'material-symbols-light:unfold-more'
-                      }
-                      width={18}
-                      height={18}
-                    />
-                  </IconButton>
-                </Tooltip>
-              )}
-              <Typography
-                variant="caption"
-                sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
-              >
-                {hasSelection ? (
-                  <>
-                    <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>
-                      {selection.length} {selection.length === 1 ? 'gene' : 'genes'}
-                    </Box>
-                    {totalTranscripts > 0 && ` · ${totalTranscripts.toLocaleString()} transcripts`}
-                  </>
-                ) : (
-                  'Turn on a group, or search for genes above'
-                )}
-              </Typography>
-              <NewGroupButton
-                push
-                disabled={!canAddGroup}
-                tooltip={newGroupLabel}
-                onClick={() => setEditing({ id: null })}
-              />
-              {hasSelection && (
-                <Link
-                  component="button"
-                  variant="caption"
-                  onClick={() => {
-                    setSelection([]);
-                    setOtherGenesOff([]);
-                    setPasteNotFound([]);
-                  }}
-                  sx={{ [TOUCH]: { py: 1 } }}
+        {/* Stays with the controls above: the count, New group and Clear all don't scroll away. */}
+        {(hasSelection || groupSections) && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pb: 0.75, px: 0.5 }}>
+            {groupSections && (
+              <Tooltip title={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'} arrow>
+                <IconButton
+                  size="small"
+                  aria-label={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
+                  onClick={() => setAllGroupsOpen(!anyGroupOpen)}
+                  sx={{ p: 0.25, color: 'text.secondary' }}
                 >
-                  Clear all
-                </Link>
+                  <IconifyIcon
+                    icon={
+                      anyGroupOpen
+                        ? 'material-symbols-light:unfold-less'
+                        : 'material-symbols-light:unfold-more'
+                    }
+                    width={18}
+                    height={18}
+                  />
+                </IconButton>
+              </Tooltip>
+            )}
+            <Typography
+              variant="caption"
+              sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
+            >
+              {hasSelection ? (
+                <>
+                  <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>
+                    {selection.length} {selection.length === 1 ? 'gene' : 'genes'}
+                  </Box>
+                  {totalTranscripts > 0 && ` · ${totalTranscripts.toLocaleString()} transcripts`}
+                </>
+              ) : (
+                'Turn on a group, or search for genes above'
               )}
-            </Box>
-
+            </Typography>
+            <NewGroupButton
+              push
+              disabled={!canAddGroup}
+              tooltip={newGroupLabel}
+              onClick={() => setEditing({ id: null })}
+            />
+            {hasSelection && (
+              <Link
+                component="button"
+                variant="caption"
+                onClick={() => {
+                  setSelection([]);
+                  setOtherGenesOff([]);
+                  setPasteNotFound([]);
+                }}
+                sx={{ [TOUCH]: { py: 1 } }}
+              >
+                Clear all
+              </Link>
+            )}
+          </Box>
+        )}
+        {/* Gene scores: how to score, and Calculate, stay with the controls; only the genes scroll. */}
+        {hasSelection && isScoresMode && (
+          <>
             {hasSelection && isScoresMode && (
               <Box
                 sx={{
-                  mt: 1,
-                  mb: 1.5,
+                  mb: 1,
                   p: 1,
                   border: '1px solid',
                   borderColor: 'divider',
@@ -1364,7 +1323,132 @@ export function TranscriptsLayerMenu({
                 </FormControl>
               </Box>
             )}
+            <Box sx={{ pb: 1 }}>
+              {selection.length < 2 ? (
+                !dismissedAlerts.scoresSelect && (
+                  <Alert severity="info" onClose={() => dismissAlert('scoresSelect')}>
+                    Select 2+ genes to compute a per-cell gene score.
+                  </Alert>
+                )
+              ) : (
+                <>
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <Button
+                      variant="contained"
+                      size="small"
+                      disabled={scoreCalculating}
+                      onClick={handleCalculateScore}
+                    >
+                      {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
+                    </Button>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                      <Link
+                        component="button"
+                        variant="caption"
+                        onClick={() => setShowBulkWeights((v) => !v)}
+                      >
+                        {showBulkWeights ? 'Hide bulk edit' : 'Bulk edit'}
+                      </Link>
+                      <Link component="button" variant="caption" onClick={handleResetWeights}>
+                        Reset
+                      </Link>
+                    </Box>
+                  </Box>
+                  {showBulkWeights && (
+                    <Box sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
+                      <TextField
+                        size="small"
+                        placeholder="0.5, GeneA:0.5, GeneB=0.7"
+                        fullWidth
+                        value={pasteWeightsText}
+                        onChange={(e) => setPasteWeightsText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            applyPastedWeights(pasteWeightsText);
+                            setPasteWeightsText('');
+                          }
+                        }}
+                        sx={annotationFieldSx}
+                        slotProps={{
+                          htmlInput: { style: { fontSize: '0.75rem', padding: '4px 8px' } },
+                        }}
+                      />
+                      <Button
+                        variant="contained"
+                        size="small"
+                        onClick={() => {
+                          applyPastedWeights(pasteWeightsText);
+                          setPasteWeightsText('');
+                        }}
+                        disabled={!pasteWeightsText.trim()}
+                        sx={{ ml: 1, whiteSpace: 'nowrap' }}
+                      >
+                        Apply
+                      </Button>
+                    </Box>
+                  )}
+                  {scoreMissing.length > 0 && (
+                    <Alert severity="warning" sx={{ mt: 1 }} onClose={() => setScoreMissing([])}>
+                      Not in the per-cell expression matrix (excluded from the score):{' '}
+                      {scoreMissing.join(', ')}
+                    </Alert>
+                  )}
+                </>
+              )}
+            </Box>
+          </>
+        )}
+      </Box>
 
+      <Box
+        onScroll={(e) => setListScrolled(e.currentTarget.scrollTop > 0)}
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          scrollbarWidth: 'thin',
+          px: 2,
+          pt: 0.75,
+          pb: 2,
+        }}
+      >
+        {editing && editing.id === null && renderEditor()}
+        {!hasSelection && !groupSections ? (
+          // The open form says what to do next; this would only repeat it.
+          editing ? null : (
+            <Box
+              sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                py: 4,
+              }}
+            >
+              <Box sx={{ opacity: 0.6, textAlign: 'center' }}>
+                <IconifyIcon icon="material-symbols-light:genetics" width={40} height={40} />
+                <Typography variant="body2" sx={{ mt: 1 }}>
+                  Select or paste genes above to view transcripts
+                </Typography>
+              </Box>
+              <Typography variant="caption" sx={{ mt: 2, mb: 0.75, color: 'text.secondary' }}>
+                or build a reusable set
+              </Typography>
+              <NewGroupButton
+                disabled={!canAddGroup}
+                tooltip={newGroupLabel}
+                onClick={() => setEditing({ id: null })}
+              />
+            </Box>
+          )
+        ) : (
+          <>
             <Box sx={{ mb: 2 }}>
               {groupSections
                 ? groupSections.map(({ key, group, rows }, gi) => {
@@ -1403,7 +1487,7 @@ export function TranscriptsLayerMenu({
             </Box>
 
             {/* The color legends float over the tissue (see TranscriptsLegend); only prompts and alerts stay here. */}
-            {!hasSelection ? null : isCountsMode ? (
+            {hasSelection && isCountsMode && (
               <Box sx={{ mt: 2 }}>
                 {!focusedTranscript ? (
                   <Typography variant="body2">
@@ -1415,87 +1499,7 @@ export function TranscriptsLayerMenu({
                   </Alert>
                 ) : null}
               </Box>
-            ) : isScoresMode ? (
-              <Box sx={{ mt: 2 }}>
-                {selection.length < 2 ? (
-                  !dismissedAlerts.scoresSelect && (
-                    <Alert severity="info" onClose={() => dismissAlert('scoresSelect')}>
-                      Select 2+ genes to compute a per-cell gene score.
-                    </Alert>
-                  )
-                ) : (
-                  <>
-                    <Box
-                      sx={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <Button
-                        variant="contained"
-                        size="small"
-                        disabled={scoreCalculating}
-                        onClick={handleCalculateScore}
-                      >
-                        {scoreCalculating ? 'Calculating gene scores…' : 'Calculate gene scores'}
-                      </Button>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                        <Link
-                          component="button"
-                          variant="caption"
-                          onClick={() => setShowBulkWeights((v) => !v)}
-                        >
-                          {showBulkWeights ? 'Hide bulk edit' : 'Bulk edit'}
-                        </Link>
-                        <Link component="button" variant="caption" onClick={handleResetWeights}>
-                          Reset
-                        </Link>
-                      </Box>
-                    </Box>
-                    {showBulkWeights && (
-                      <Box sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
-                        <TextField
-                          size="small"
-                          placeholder="0.5, GeneA:0.5, GeneB=0.7"
-                          fullWidth
-                          value={pasteWeightsText}
-                          onChange={(e) => setPasteWeightsText(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              applyPastedWeights(pasteWeightsText);
-                              setPasteWeightsText('');
-                            }
-                          }}
-                          sx={annotationFieldSx}
-                          slotProps={{
-                            htmlInput: { style: { fontSize: '0.75rem', padding: '4px 8px' } },
-                          }}
-                        />
-                        <Button
-                          variant="contained"
-                          size="small"
-                          onClick={() => {
-                            applyPastedWeights(pasteWeightsText);
-                            setPasteWeightsText('');
-                          }}
-                          disabled={!pasteWeightsText.trim()}
-                          sx={{ ml: 1, whiteSpace: 'nowrap' }}
-                        >
-                          Apply
-                        </Button>
-                      </Box>
-                    )}
-                    {scoreMissing.length > 0 && (
-                      <Alert severity="warning" sx={{ mt: 1 }} onClose={() => setScoreMissing([])}>
-                        Not in the per-cell expression matrix (excluded from the score):{' '}
-                        {scoreMissing.join(', ')}
-                      </Alert>
-                    )}
-                  </>
-                )}
-              </Box>
-            ) : null}
+            )}
           </>
         )}
       </Box>

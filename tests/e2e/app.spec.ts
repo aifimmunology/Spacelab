@@ -16,8 +16,10 @@ import {
   TONSIL,
   totalTranscripts,
   geneRowName,
+  genesInput,
   highlightedGene,
   openTranscripts,
+  viewTranscriptsAs,
 } from './helpers';
 
 // End-to-end journeys against the synthetic fixture (see
@@ -267,6 +269,76 @@ test.describe('tissue viewer', () => {
 
     const after = await canvasShot(page);
     expect(before.equals(after)).toBe(false);
+  });
+
+  test('the gene count row stays in view while the gene list scrolls', async ({ page }) => {
+    // Short enough that the genes below don't all fit.
+    await page.setViewportSize({ width: 1280, height: 520 });
+    await openTissue(page, TONSIL);
+    await openTranscripts(page);
+    const genes = Array.from({ length: 10 }, (_, i) => `GENE${String.fromCharCode(65 + i)}`);
+    for (const gene of genes) {
+      await genesInput(page).click();
+      await page.getByRole('option', { name: gene, exact: true }).click();
+    }
+    await page.keyboard.press('Escape');
+
+    const count = page.getByText(/^10 genes/);
+    const newGroup = page.getByRole('button', { name: 'New group' });
+    await expect(count).toBeVisible();
+    const before = { count: await count.boundingBox(), button: await newGroup.boundingBox() };
+    const firstRow = (await geneRowName(page, genes[0]).boundingBox())?.y ?? 0;
+
+    await geneRowName(page, genes[genes.length - 1]).scrollIntoViewIfNeeded();
+    // The list moved under the row, which didn't.
+    await expect
+      .poll(async () => (await geneRowName(page, genes[0]).boundingBox())?.y ?? 0)
+      .toBeLessThan(firstRow);
+    await expect(count).toBeInViewport();
+    await expect(newGroup).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Clear all' })).toBeInViewport();
+    expect(await count.boundingBox()).toEqual(before.count);
+    expect(await newGroup.boundingBox()).toEqual(before.button);
+  });
+
+  test('Scores keeps its options and Calculate in view while only the genes scroll', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 700 });
+    await openTissue(page, TONSIL);
+    await openTranscripts(page);
+    const genes = Array.from({ length: 14 }, (_, i) => `GENE${String.fromCharCode(65 + i)}`);
+    for (const gene of genes) {
+      await genesInput(page).click();
+      await page.getByRole('option', { name: gene, exact: true }).click();
+    }
+    await page.keyboard.press('Escape');
+    await viewTranscriptsAs(page).getByRole('button', { name: 'Gene scores' }).click();
+
+    const scoreAs = page.getByText('Score genes as');
+    const calculate = page.getByRole('button', { name: 'Calculate gene scores' });
+    const bulkEdit = page.getByRole('button', { name: 'Bulk edit' });
+    await expect(calculate).toBeVisible();
+    // The mode switch animates in; measure once it has settled.
+    await page.waitForTimeout(1000);
+    const before = {
+      scoreAs: await scoreAs.boundingBox(),
+      calculate: await calculate.boundingBox(),
+      bulkEdit: await bulkEdit.boundingBox(),
+    };
+    const firstRow = (await geneRowName(page, genes[0]).boundingBox())?.y ?? 0;
+
+    await geneRowName(page, genes[genes.length - 1]).scrollIntoViewIfNeeded();
+    // The genes moved under the controls, which didn't.
+    await expect
+      .poll(async () => (await geneRowName(page, genes[0]).boundingBox())?.y ?? 0)
+      .toBeLessThan(firstRow);
+    await expect(scoreAs).toBeInViewport();
+    await expect(calculate).toBeInViewport();
+    await expect(bulkEdit).toBeInViewport();
+    expect(await scoreAs.boundingBox()).toEqual(before.scoreAs);
+    expect(await calculate.boundingBox()).toEqual(before.calculate);
+    expect(await bulkEdit.boundingBox()).toEqual(before.bulkEdit);
   });
 
   test('switching tissue closes an open group editor', async ({ page }) => {

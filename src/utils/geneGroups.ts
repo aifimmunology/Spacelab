@@ -99,6 +99,28 @@ export const customGroupsToShare = (groups: CustomGeneGroup[]): SharedGroups =>
 export const customGroupsFromShare = (shared: SharedGroups): CustomGeneGroup[] =>
   shared.map(([name, genes]) => ({ id: newGroupId(), name, genes }));
 
+// The groups after saving one: appended when `id` is null (under `newId`), else the group
+// with that id updated. Null when nothing would be saved: no name or no genes, the group
+// cap is reached, or the group being edited is gone. The one rule set behind the save, so
+// the answer it gives and the list it makes can't disagree.
+export const saveCustomGroup = (
+  groups: CustomGeneGroup[],
+  id: string | null,
+  name: string,
+  genes: string[],
+  newId: string,
+): CustomGeneGroup[] | null => {
+  const clean = cleanGroupName(name);
+  if (!clean || genes.length === 0) return null;
+  if (id === null) {
+    return groups.length >= MAX_CUSTOM_GROUPS
+      ? null
+      : [...groups, { id: newId, name: clean, genes }];
+  }
+  if (!groups.some((g) => g.id === id)) return null;
+  return groups.map((g) => (g.id === id ? { ...g, name: clean, genes } : g));
+};
+
 // What the menus list: a custom group is a plain group, never "active" on open.
 export const customToGeneGroups = (groups: CustomGeneGroup[]): GeneGroup[] =>
   groups.map((g) => ({ id: g.id, name: g.name, genes: g.genes, active: false }));

@@ -11,6 +11,7 @@ import {
   parseGeneTokens,
   parseSharedGroups,
   resolveGeneGroups,
+  saveCustomGroup,
 } from './geneGroups';
 
 describe('parseGeneGroups', () => {
@@ -114,5 +115,40 @@ describe('parseGeneTokens', () => {
       'CD19',
     ]);
     expect(parseGeneTokens('  ')).toEqual([]);
+  });
+});
+
+describe('saveCustomGroup', () => {
+  const one = [{ id: 'a', name: 'A', genes: ['CD4'] }];
+
+  it('appends a new group under the given id, trimming and capping the name', () => {
+    expect(saveCustomGroup(one, null, '  B  ', ['CD8A'], 'b')).toEqual([
+      ...one,
+      { id: 'b', name: 'B', genes: ['CD8A'] },
+    ]);
+    const long = saveCustomGroup([], null, 'x'.repeat(MAX_GROUP_NAME + 5), ['G'], 'b');
+    expect(long?.[0].name).toHaveLength(MAX_GROUP_NAME);
+  });
+
+  it('updates the group with that id in place, keeping the order', () => {
+    const two = [...one, { id: 'b', name: 'B', genes: ['CD8A'] }];
+    expect(saveCustomGroup(two, 'a', 'A2', ['CD3E'], 'unused')).toEqual([
+      { id: 'a', name: 'A2', genes: ['CD3E'] },
+      two[1],
+    ]);
+  });
+
+  it('saves nothing, and says so with null, when there is nothing to save', () => {
+    expect(saveCustomGroup(one, null, ' ', ['CD8A'], 'b')).toBeNull(); // no name
+    expect(saveCustomGroup(one, null, 'B', [], 'b')).toBeNull(); // no genes
+    expect(saveCustomGroup(one, 'gone', 'B', ['CD8A'], 'b')).toBeNull(); // edited group is gone
+    const full = Array.from({ length: MAX_CUSTOM_GROUPS }, (_, i) => ({
+      id: `g${i}`,
+      name: `G${i}`,
+      genes: ['A'],
+    }));
+    expect(saveCustomGroup(full, null, 'New', ['A'], 'n')).toBeNull(); // at the cap
+    // At the cap, an existing group can still be edited.
+    expect(saveCustomGroup(full, 'g0', 'Renamed', ['A'], 'n')?.[0].name).toBe('Renamed');
   });
 });

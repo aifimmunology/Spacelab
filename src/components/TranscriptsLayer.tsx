@@ -37,14 +37,13 @@ import { useStoredState } from '../utils/useStoredState';
 import {
   type CustomGeneGroup,
   type GeneGroup,
-  MAX_CUSTOM_GROUPS,
-  cleanGroupName,
   customGroupsFromShare,
   customGroupsToShare,
   customToGeneGroups,
   newGroupId,
   parseGeneGroups,
   resolveGeneGroups,
+  saveCustomGroup as saveGroupIn,
 } from '../utils/geneGroups';
 
 const NO_GROUPS: GeneGroup[] = [];
@@ -282,25 +281,17 @@ export const useTranscriptsLayer = (
     [manifestGroups, customGroups],
   );
   // Read by the save below, which stays stable for the memoized menu and still needs to
-  // know whether the cap is hit before it hands out an id.
+  // know, before it answers, whether the group can be saved.
   const customGroupsRef = useRef(customGroups);
   customGroupsRef.current = customGroups;
   // Saves a group under `id`, or as a new one when `id` is null; returns the saved group's
-  // id, or null when nothing was saved (bad input, or the group cap is reached).
+  // id, or null when nothing was saved (see saveGroupIn).
   const saveCustomGroup = useCallback(
     (id: string | null, name: string, genes: string[]): string | null => {
-      const clean = cleanGroupName(name);
-      if (!clean || genes.length === 0) return null;
-      if (id === null && customGroupsRef.current.length >= MAX_CUSTOM_GROUPS) return null;
       const savedId = id ?? newGroupId();
-      setCustomGroups((prev) =>
-        id === null
-          ? // Checked again on the latest list, in case two saves land together.
-            prev.length >= MAX_CUSTOM_GROUPS
-            ? prev
-            : [...prev, { id: savedId, name: clean, genes }]
-          : prev.map((g) => (g.id === id ? { ...g, name: clean, genes } : g)),
-      );
+      if (!saveGroupIn(customGroupsRef.current, id, name, genes, savedId)) return null;
+      // Again on the latest list, in case a delete or another save landed first.
+      setCustomGroups((prev) => saveGroupIn(prev, id, name, genes, savedId) ?? prev);
       return savedId;
     },
     [setCustomGroups],

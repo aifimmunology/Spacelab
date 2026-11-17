@@ -242,6 +242,14 @@ function useTypewriterPlaceholder(examples: string[]): string {
   return text;
 }
 
+// The typewriter ticks every 25-45ms. Held here rather than in the page, so each
+// tick re-renders this text alone: as page state it re-rendered the whole gallery
+// ~30×/s even while the prompt was hidden, and the re-renders swapped out the
+// hovered icon's <path> mid-press, so Chrome dropped the click.
+function TypewriterPlaceholder({ examples }: { examples: string[] }) {
+  return <>{useTypewriterPlaceholder(examples)}</>;
+}
+
 // The greeting collapses away when the search opens, so the page's h1 can't live
 // on it — this keeps a stable one in the accessibility tree either way.
 const visuallyHidden = {
@@ -294,6 +302,12 @@ const hairline = (theme: Theme, a = 0.1) => alpha(theme.palette.text.primary, a)
 // Side panel widths from sm up (phones use Drawers at their own widths).
 const FILTERS_WIDTH = 260;
 const RIGHT_PANEL_WIDTH = 360;
+// The search bubble's width from lg up. It is centred on the page, not the card
+// column, so below a panel's threshold viewport width it reaches over that
+// panel's header.
+const SEARCH_WIDTH_LG = 720;
+const searchClears = (panelWidth: number) =>
+  `@media (min-width: ${2 * panelWidth + SEARCH_WIDTH_LG}px)`;
 // Width of a tissue card column. Fixed, not 1fr: the panels push the grid, and with
 // stretchy columns every card widened when one opened. Fixed, a column just drops.
 const CARD_WIDTH = 300;
@@ -328,6 +342,50 @@ function SidePanel({
         {children}
       </Box>
     </Collapse>
+  );
+}
+
+// Body of a side panel (filters, saved views, presets). The header row (close,
+// title, clear) stays put and only the content under it scrolls.
+function SidePanelBody({
+  side,
+  header,
+  children,
+}: {
+  side: 'left' | 'right';
+  header: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const left = side === 'left';
+  return (
+    <Box
+      sx={{
+        width: left ? { xs: 300, sm: FILTERS_WIDTH } : { xs: 320, sm: RIGHT_PANEL_WIDTH },
+        maxWidth: left ? 300 : 400,
+        flexShrink: 0,
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1,
+          flexShrink: 0,
+          px: 3,
+          pb: left ? 2.5 : 1,
+          // From sm up, below the search bubble where it reaches over the panel;
+          // where it can't, the panel's ordinary top padding.
+          pt: { xs: 3, sm: 8 },
+          [searchClears(left ? FILTERS_WIDTH : RIGHT_PANEL_WIDTH)]: { pt: 3 },
+        }}
+      >
+        {header}
+      </Box>
+      <Box sx={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', px: 3, pb: 3 }}>{children}</Box>
+    </Box>
   );
 }
 
@@ -572,7 +630,6 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
     if (manifestStatus === 'failed') setFiltersHidden(true);
   }, [manifestStatus]);
   const [bucketUrlInput, setBucketUrlInput] = useState('');
-  const animatedPlaceholder = useTypewriterPlaceholder(BUCKET_URL_EXAMPLES);
   const handleBucketUrlSubmit = () => {
     const trimmed = bucketUrlInput.trim();
     if (trimmed && manifestStatus !== 'loading') onBucketUrlSubmit(trimmed);
@@ -728,46 +785,38 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
   // bubble. On a phone they open as Drawers: pushed inline at 80vw they squeezed
   // the card column to 42px. Assigned to consts so one body serves both containers.
   const filtersPanel = (
-    <Box
-      sx={{
-        width: { xs: 300, sm: FILTERS_WIDTH },
-        maxWidth: 300,
-        flexShrink: 0,
-        height: '100%',
-        overflowY: 'auto',
-        p: 3,
-        // From sm up, clear of the page-level search bubble, level with the cards.
-        pt: { xs: 3, sm: 9 },
-      }}
+    <SidePanelBody
+      side="left"
+      header={
+        <>
+          <PanelTitle>Filters</PanelTitle>
+          {hasFilters && (
+            <Link
+              component="button"
+              variant="caption"
+              onClick={clearFilters}
+              sx={{ ml: 'auto', [TOUCH]: { py: 1 } }}
+            >
+              Clear
+            </Link>
+          )}
+          <Tooltip title="Close filters panel" arrow>
+            <IconButton
+              onClick={() => setFiltersHidden(true)}
+              size="small"
+              aria-label="Close filters panel"
+              sx={{ ml: hasFilters ? 0 : 'auto', mr: -0.5, color: 'text.secondary' }}
+            >
+              <Icon
+                icon="material-symbols-light:left-panel-close-outline-rounded"
+                width={22}
+                height={22}
+              />
+            </IconButton>
+          </Tooltip>
+        </>
+      }
     >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2.5 }}>
-        <PanelTitle>Filters</PanelTitle>
-        {hasFilters && (
-          <Link
-            component="button"
-            variant="caption"
-            onClick={clearFilters}
-            sx={{ ml: 'auto', [TOUCH]: { py: 1 } }}
-          >
-            Clear
-          </Link>
-        )}
-        <Tooltip title="Close filters panel" arrow>
-          <IconButton
-            onClick={() => setFiltersHidden(true)}
-            size="small"
-            aria-label="Close filters panel"
-            sx={{ ml: hasFilters ? 0 : 'auto', mr: -0.5, color: 'text.secondary' }}
-          >
-            <Icon
-              icon="material-symbols-light:left-panel-close-outline-rounded"
-              width={22}
-              height={22}
-            />
-          </IconButton>
-        </Tooltip>
-      </Box>
-
       {manifestStatus === 'failed' ? (
         <Typography variant="body2" color="text.secondary">
           Filters unavailable.
@@ -810,60 +859,53 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
           ))}
         </Stack>
       )}
-    </Box>
+    </SidePanelBody>
   );
 
   const savedViewsPanel = (
-    <Box
-      sx={{
-        width: { xs: 320, sm: RIGHT_PANEL_WIDTH },
-        maxWidth: 400,
-        flexShrink: 0,
-        height: '100%',
-        overflowY: 'auto',
-        p: 3,
-        pt: { xs: 3, sm: 9 },
-      }}
-    >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-        <Tooltip title="Close saved views panel" arrow>
-          <IconButton
-            onClick={() => setRightPanel(null)}
-            size="small"
-            sx={{ ml: -0.5, color: 'text.secondary' }}
-            aria-label="Close saved views panel"
+    <SidePanelBody
+      side="right"
+      header={
+        <>
+          <Tooltip title="Close saved views panel" arrow>
+            <IconButton
+              onClick={() => setRightPanel(null)}
+              size="small"
+              sx={{ ml: -0.5, color: 'text.secondary' }}
+              aria-label="Close saved views panel"
+            >
+              <Icon
+                icon="material-symbols-light:right-panel-close-outline-rounded"
+                width={22}
+                height={22}
+              />
+            </IconButton>
+          </Tooltip>
+          <PanelTitle>Saved views</PanelTitle>
+          <Link
+            component="button"
+            variant="caption"
+            sx={{ ml: 'auto', flexShrink: 0, [TOUCH]: { py: 1 } }}
+            onClick={() => {
+              // Only the views listed above. Corrupt entries are NOT swept in here
+              // (they have their own button) and foreign ones are left alone.
+              const ids = visibleSavedViews.map((v) => v.id);
+              if (ids.length === 0) return;
+              const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
+              const prompt = !scopeKnown
+                ? // Nothing was classifiable, so this really is everything in the browser.
+                  `Clear all ${n} in this browser, including any saved for other tissue sets?`
+                : foreignCount > 0
+                  ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
+                  : `Clear all ${n}?`;
+              if (window.confirm(prompt)) onClearSavedViews(ids);
+            }}
           >
-            <Icon
-              icon="material-symbols-light:right-panel-close-outline-rounded"
-              width={22}
-              height={22}
-            />
-          </IconButton>
-        </Tooltip>
-        <PanelTitle>Saved views</PanelTitle>
-        <Link
-          component="button"
-          variant="caption"
-          sx={{ ml: 'auto', flexShrink: 0, [TOUCH]: { py: 1 } }}
-          onClick={() => {
-            // Only the views listed above. Corrupt entries are NOT swept in here
-            // (they have their own button) and foreign ones are left alone.
-            const ids = visibleSavedViews.map((v) => v.id);
-            if (ids.length === 0) return;
-            const n = `${ids.length} saved view${ids.length === 1 ? '' : 's'}`;
-            const prompt = !scopeKnown
-              ? // Nothing was classifiable, so this really is everything in the browser.
-                `Clear all ${n} in this browser, including any saved for other tissue sets?`
-              : foreignCount > 0
-                ? `Clear the ${n} for this tissue set? ${foreignCount} saved for other tissue sets will be kept.`
-                : `Clear all ${n}?`;
-            if (window.confirm(prompt)) onClearSavedViews(ids);
-          }}
-        >
-          Clear all
-        </Link>
-      </Box>
-
+            Clear all
+          </Link>
+        </>
+      }
+    >
       {/* Slots used out of the cap, which counts only the views listed below (the
           cap is per tissue set). Hidden when the scope isn't known, since then the
           count wouldn't describe what saving does — and saving is refused anyway. */}
@@ -1048,42 +1090,36 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
           </Box>
         ))}
       </Stack>
-    </Box>
+    </SidePanelBody>
   );
 
   // Presets are made and applied in the tissue viewer; here they can be reviewed
   // and deleted.
   const presetsPanel = (
-    <Box
-      sx={{
-        width: { xs: 320, sm: RIGHT_PANEL_WIDTH },
-        maxWidth: 400,
-        flexShrink: 0,
-        height: '100%',
-        overflowY: 'auto',
-        p: 3,
-        pt: { xs: 3, sm: 9 },
-      }}
+    <SidePanelBody
+      side="right"
+      header={
+        <>
+          <Tooltip title="Close presets panel" arrow>
+            <IconButton
+              onClick={() => setRightPanel(null)}
+              size="small"
+              sx={{ ml: -0.5, color: 'text.secondary' }}
+              aria-label="Close presets panel"
+            >
+              <Icon
+                icon="material-symbols-light:right-panel-close-outline-rounded"
+                width={22}
+                height={22}
+              />
+            </IconButton>
+          </Tooltip>
+          <PanelTitle>Presets</PanelTitle>
+          {/* Like saved views' "Clear all": only the presets listed here. */}
+          <ClearAllPresets presets={presets} onClear={onClearPresets} />
+        </>
+      }
     >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-        <Tooltip title="Close presets panel" arrow>
-          <IconButton
-            onClick={() => setRightPanel(null)}
-            size="small"
-            sx={{ ml: -0.5, color: 'text.secondary' }}
-            aria-label="Close presets panel"
-          >
-            <Icon
-              icon="material-symbols-light:right-panel-close-outline-rounded"
-              width={22}
-              height={22}
-            />
-          </IconButton>
-        </Tooltip>
-        <PanelTitle>Presets</PanelTitle>
-        {/* Like saved views' "Clear all": only the presets listed here. */}
-        <ClearAllPresets presets={presets} onClear={onClearPresets} />
-      </Box>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
         Saved in the tissue viewer. Open a tissue, then apply one from the Presets panel in its
         sidebar.
@@ -1095,7 +1131,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
           </Box>
         ))}
       </Stack>
-    </Box>
+    </SidePanelBody>
   );
 
   return (
@@ -1134,7 +1170,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
             zIndex: 1,
             display: 'flex',
             alignItems: 'center',
-            width: { xs: 'calc(100% - 16px)', sm: 480, md: 620, lg: 720 },
+            width: { xs: 'calc(100% - 16px)', sm: 480, md: 620, lg: SEARCH_WIDTH_LG },
             maxWidth: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 24px)' },
             px: { xs: 0.25, sm: 1 },
             py: 0.25,
@@ -1449,7 +1485,7 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {animatedPlaceholder}
+                      <TypewriterPlaceholder examples={BUCKET_URL_EXAMPLES} />
                       <Box
                         component="span"
                         sx={{

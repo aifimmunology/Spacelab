@@ -34,9 +34,21 @@ import {
 } from '../ui/TranscriptsLayerMenu';
 import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
 import { useStoredState } from '../utils/useStoredState';
-import { type GeneGroup, parseGeneGroups, resolveGeneGroups } from '../utils/geneGroups';
+import {
+  type CustomGeneGroup,
+  type GeneGroup,
+  MAX_CUSTOM_GROUPS,
+  cleanGroupName,
+  customGroupsFromShare,
+  customGroupsToShare,
+  customToGeneGroups,
+  newGroupId,
+  parseGeneGroups,
+  resolveGeneGroups,
+} from '../utils/geneGroups';
 
 const NO_GROUPS: GeneGroup[] = [];
+const NO_CUSTOM_GROUPS: CustomGeneGroup[] = [];
 
 // The cells layer, as Expression and Scores (which color it) need it in this menu.
 export interface CellsLink {
@@ -250,9 +262,46 @@ export const useTranscriptsLayer = (
   const [geneGroupsState, setGeneGroups] = useState<{ uuid: string; groups: GeneGroup[] } | null>(
     null,
   );
-  const geneGroups = useMemo(
+  const manifestGroups = useMemo(
     () => (geneGroupsState?.uuid === selectedDatasetUUID ? geneGroupsState.groups : NO_GROUPS),
     [geneGroupsState, selectedDatasetUUID],
+  );
+  // The user's own groups, per tissue like the other settings. Shared links, saved
+  // views and presets carry them (transcripts slice `groups`); nothing else stores them.
+  const [customGroups, setCustomGroups] = usePerDatasetState<CustomGeneGroup[]>(
+    selectedDatasetUUID,
+    NO_CUSTOM_GROUPS,
+  );
+  // What the menus list: the manifest's groups, then the user's. Rebuilt only when a
+  // group is added, edited or removed (not on pan/zoom), so folded sections stay memoized.
+  const geneGroups = useMemo(
+    () =>
+      customGroups.length === 0
+        ? manifestGroups
+        : [...manifestGroups, ...customToGeneGroups(customGroups)],
+    [manifestGroups, customGroups],
+  );
+  // Saves a group under `id`, or as a new one when `id` is null. Stable, for the memoized menu.
+  const saveCustomGroup = useCallback(
+    (id: string | null, name: string, genes: string[]): string | null => {
+      const clean = cleanGroupName(name);
+      if (!clean || genes.length === 0) return null;
+      const savedId = id ?? newGroupId();
+      setCustomGroups((prev) => {
+        if (id === null) {
+          return prev.length >= MAX_CUSTOM_GROUPS
+            ? prev
+            : [...prev, { id: savedId, name: clean, genes }];
+        }
+        return prev.map((g) => (g.id === id ? { ...g, name: clean, genes } : g));
+      });
+      return savedId;
+    },
+    [setCustomGroups],
+  );
+  const deleteCustomGroup = useCallback(
+    (id: string) => setCustomGroups((prev) => prev.filter((g) => g.id !== id)),
+    [setCustomGroups],
   );
   useEffect(() => {
     if (!selectedDatasetUUID) return;
@@ -627,6 +676,9 @@ export const useTranscriptsLayer = (
     if (parsedTranscriptsShare.blendedUpperBound !== undefined)
       setBlendedHeatmapUpperBound(parsedTranscriptsShare.blendedUpperBound);
     if (parsedTranscriptsShare.colors) setTranscriptColorOverrides(parsedTranscriptsShare.colors);
+    // Genes the panel lacks stay in their group: it still works in a tissue that has them.
+    if (parsedTranscriptsShare.groups)
+      setCustomGroups(customGroupsFromShare(parsedTranscriptsShare.groups));
 
     // Scores mode: restore weights for genes still in the panel, then flag a
     // one-shot auto-Calculate (handled by the effect below once selection/weights
@@ -661,6 +713,7 @@ export const useTranscriptsLayer = (
     setHeatmapGridSize,
     setBlendedHeatmapUpperBound,
     setTranscriptColorOverrides,
+    setCustomGroups,
   ]);
 
   // Genes of the manifest's "active" gene groups are turned on when a tissue first opens.
@@ -713,6 +766,7 @@ export const useTranscriptsLayer = (
       weights?: Record<string, number>;
       zScore?: boolean;
       proportional?: boolean;
+      groups?: [string, string[]][];
     } = {
       genes: selection.map((s) => s.label),
       viewType,
@@ -734,6 +788,7 @@ export const useTranscriptsLayer = (
     if (viewType === 'scores' && useZScore) base.zScore = true;
     // Always written, so opening a link with it off turns the receiver's off too.
     base.proportional = proportionalDensity;
+    if (customGroups.length) base.groups = customGroupsToShare(customGroups);
     return base;
   }, [
     selection,
@@ -752,6 +807,7 @@ export const useTranscriptsLayer = (
     transcriptColorOverrides,
     geneWeights,
     useZScore,
+    customGroups,
   ]);
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'transcripts', serialize: serializeTranscriptsShare, dropped: shareDropped }),
@@ -1198,6 +1254,8 @@ export const useTranscriptsLayer = (
       geneTotals={geneTotals}
       geneSort={geneSort}
       geneGroups={geneGroups}
+      onSaveGroup={saveCustomGroup}
+      onDeleteGroup={deleteCustomGroup}
       otherGenesOff={otherGenesOff}
       setOtherGenesOff={setOtherGenesOff}
       groupOpen={geneGroupOpen}
@@ -1303,7 +1361,7 @@ export const useTranscriptsLayer = (
     renderLegend,
     isAvailable,
     selection,
-    // The manifest's gene groups, for menus that list the selected genes by group.
+    // The manifest's gene groups and the user's own, for menus that list genes by group.
     geneGroups,
     // Loaded points per selected gene (world-space, quality-filtered, possibly
     // downsampled) — the lasso panel counts genes inside its region from these.

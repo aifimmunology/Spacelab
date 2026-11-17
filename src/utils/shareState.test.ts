@@ -322,6 +322,20 @@ describe('cells slice guard', () => {
     });
   });
 
+  it('reads custom gene groups leniently, and leaves them out when there are none', () => {
+    const base = { genes: ['A'], viewType: 'points' };
+    expect(parseTranscriptsSlice(base)).not.toHaveProperty('groups');
+    expect(
+      parseTranscriptsSlice({ ...base, groups: [['T', ['CD4', 'CD8A']], 'junk', ['E', []]] })
+        ?.groups,
+    ).toEqual([['T', ['CD4', 'CD8A']]]);
+    // A bad groups field never rejects the slice.
+    expect(parseTranscriptsSlice({ ...base, groups: 'x' })).toEqual({
+      genes: ['A'],
+      viewType: 'points',
+    });
+  });
+
   it('drops malformed optional settings but keeps the core fields', () => {
     expect(
       parseCellsSlice({

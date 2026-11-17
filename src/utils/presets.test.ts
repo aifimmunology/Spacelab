@@ -55,6 +55,18 @@ describe('presetFromSlices', () => {
     expect(p.layers).toEqual({ cells: false });
   });
 
+  it('carries custom gene groups by gene name, and applies them over the current slices', () => {
+    const groups = [['T cells', ['CD3E', 'CD4']]];
+    const p = presetFromSlices(
+      { transcripts: { genes: ['CD3E'], viewType: 'points', groups } },
+      TISSUE_A,
+      false,
+    );
+    expect(p.transcripts?.groups).toEqual(groups);
+    const { slices } = applyPresetToSlices({}, p, TISSUE_A);
+    expect((slices.transcripts as { groups?: unknown }).groups).toEqual(groups);
+  });
+
   it('leaves contrast out unless asked', () => {
     expect(presetFromSlices(sliceA, TISSUE_A, false).image?.contrast).toBeUndefined();
   });

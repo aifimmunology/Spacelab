@@ -17,6 +17,7 @@ import {
   totalTranscripts,
   geneRowName,
   highlightedGene,
+  openTranscripts,
 } from './helpers';
 
 // End-to-end journeys against the synthetic fixture (see
@@ -268,6 +269,34 @@ test.describe('tissue viewer', () => {
     expect(before.equals(after)).toBe(false);
   });
 
+  test('a folded gene group marks the gene shown alone inside it', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await openTranscripts(page);
+    await page.getByRole('button', { name: 'New group' }).click();
+    await page.getByLabel('Group name').fill('My markers');
+    for (const gene of ['GENEA', 'GENEB']) {
+      await page.getByRole('combobox', { name: 'Add genes to group' }).click();
+      await page.getByRole('option', { name: gene, exact: true }).click();
+    }
+    await page.getByRole('button', { name: 'Save group' }).click();
+    await page.getByLabel('Toggle all My markers genes').check();
+
+    await geneRowName(page, 'GENEA').click();
+    await expect(highlightedGene(page)).toBeVisible({ timeout: 30_000 });
+    // Open, the group's own header already says where the lit gene is.
+    await expect(page.getByLabel('GENEA is shown alone')).toBeVisible();
+
+    // Folded, the row is gone but the header keeps the marker, so the gene can be found again.
+    await page.getByRole('button', { name: 'Collapse My markers' }).click();
+    await expect(highlightedGene(page)).toHaveCount(0);
+    await expect(page.getByLabel('GENEA is shown alone')).toBeVisible();
+
+    // Clicking the gene again turns the highlight off, and the header's marker with it.
+    await page.getByRole('button', { name: 'Expand My markers' }).click();
+    await geneRowName(page, 'GENEA').click();
+    await expect(page.getByLabel('GENEA is shown alone')).toHaveCount(0);
+  });
+
   for (const tissue of [TONSIL, SPLEEN]) {
     test(`no console errors while loading ${tissue}`, async ({ page }) => {
       const errors = collectErrors(page);
@@ -306,6 +335,42 @@ test.describe('share links', () => {
     // shared view skips the landing page and opens the viewer directly
     await expect(fresh.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
     await expect(fresh.getByRole('button', { name: 'Load Tissue' })).toHaveCount(0);
+    await context.close();
+  });
+
+  test('share URL restores a custom gene group', async ({ page, browser }) => {
+    await openTissue(page, TONSIL);
+    await openTranscripts(page);
+    await page.getByRole('button', { name: 'New group' }).click();
+    await page.getByLabel('Group name').fill('My markers');
+    // Genes are added through the same dropdown as the main Genes field.
+    const groupGenes = page.getByRole('combobox', { name: 'Add genes to group' });
+    for (const gene of ['GENEA', 'GENEB']) {
+      await groupGenes.click();
+      await page.getByRole('option', { name: gene, exact: true }).click();
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('2 genes', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'GENEA' })).toBeVisible();
+    await page.getByRole('button', { name: 'Save group' }).click();
+    await expect(page.getByRole('button', { name: 'Edit My markers' })).toBeVisible();
+    // A group just made opens, offering its genes to turn on.
+    await expect(page.getByRole('button', { name: 'Add GENEA' })).toBeVisible();
+
+    // The next new group starts empty, even with the last group's genes turned on.
+    await page.getByLabel('Toggle all My markers genes').check();
+    await expect(page.getByText('2 genes · ', { exact: false }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'New group' }).click();
+    await expect(page.getByText(/No genes yet/)).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Genes in this group' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+
+    const { fresh, context } = await openShareLinkFresh(page, browser);
+    await expect(fresh.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+    await openTranscripts(fresh);
+    await expect(fresh.getByRole('button', { name: 'Edit My markers' })).toBeVisible({
+      timeout: 30_000,
+    });
     await context.close();
   });
 

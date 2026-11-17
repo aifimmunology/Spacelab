@@ -18,6 +18,8 @@
 //    links omit the key (restore no-ops to defaults); newer links carry unknown
 //    keys that an older build simply ignores.
 
+import { parseSharedGroups, type SharedGroups } from './geneGroups';
+
 export const SHARE_PARAM = 'share';
 
 export interface SharedState {
@@ -473,6 +475,7 @@ export interface TranscriptsShareValue {
   weights?: Record<string, number>; // per-gene score weights (only when viewType === 'scores')
   zScore?: boolean; // standardize genes before averaging (only when viewType === 'scores')
   proportional?: boolean; // streamed points share the budget by abundance, not evenly
+  groups?: SharedGroups; // the user's own gene groups, by gene name
 }
 
 export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | null {
@@ -533,6 +536,8 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
     if (Object.keys(weights).length) out.weights = weights;
   }
   if (typeof value.zScore === 'boolean') out.zScore = value.zScore;
+  const groups = parseSharedGroups(value.groups);
+  if (groups) out.groups = groups;
   return out;
 }
 

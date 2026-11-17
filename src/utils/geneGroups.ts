@@ -15,7 +15,24 @@ export interface GeneGroup {
   name: string;
   genes: string[];
   active: boolean;
+  // Set on the user's own groups (see CustomGeneGroup); manifest groups have none.
+  id?: string;
 }
+
+// Trims, drops non-strings and empties, and removes repeats ignoring case: the
+// cleanup a manifest group and a custom group both get. `max` stops reading early.
+const cleanGenes = (list: unknown[], max = Infinity): string[] => {
+  const seen = new Set<string>();
+  const genes: string[] = [];
+  for (const g of list) {
+    if (genes.length >= max) break;
+    const gene = typeof g === 'string' ? g.trim() : '';
+    if (!gene || seen.has(gene.toLowerCase())) continue;
+    seen.add(gene.toLowerCase());
+    genes.push(gene);
+  }
+  return genes;
+};
 
 // Malformed input is dropped piece by piece, like the manifest's other optional
 // fields: non-string genes, duplicate genes and empty groups are skipped.
@@ -26,14 +43,7 @@ export const parseGeneGroups = (raw: unknown): GeneGroup[] => {
     const isObject = !!value && typeof value === 'object' && !Array.isArray(value);
     const list = isObject ? (value as { genes?: unknown }).genes : value;
     if (!name.trim() || !Array.isArray(list)) continue;
-    const seen = new Set<string>();
-    const genes: string[] = [];
-    for (const g of list) {
-      const gene = typeof g === 'string' ? g.trim() : '';
-      if (!gene || seen.has(gene.toLowerCase())) continue;
-      seen.add(gene.toLowerCase());
-      genes.push(gene);
-    }
+    const genes = cleanGenes(list);
     if (genes.length > 0) {
       const active = isObject && (value as { active?: unknown }).active === true;
       groups.push({ name, genes, active });
@@ -42,7 +52,69 @@ export const parseGeneGroups = (raw: unknown): GeneGroup[] => {
   return groups;
 };
 
+// --- Custom groups: gene lists the user makes in the Transcripts menu ---
+//
+// Kept per tissue and carried by shared links, saved views and presets (the
+// transcripts slice's `groups`). Genes are stored by name, not panel index, so a
+// group still works in another tissue; the genes that panel lacks show as "not in
+// this panel". The caps keep a link within what URLs reliably carry.
+export const MAX_GROUP_NAME = 60;
+export const MAX_CUSTOM_GROUPS = 25;
+export const MAX_GENES_PER_GROUP = 500;
+
+export interface CustomGeneGroup {
+  id: string;
+  name: string;
+  genes: string[];
+}
+
+// Share form: [name, genes][] pairs, not an object, which would reorder integer-like
+// names ("1") to the front. The id is left out and made again on restore.
+export type SharedGroups = [string, string[]][];
+
+let nextGroupId = 0;
+export const newGroupId = () => `g${Date.now().toString(36)}${(nextGroupId++).toString(36)}`;
+
+// A user-typed group name: trimmed and cut to the cap.
+export const cleanGroupName = (name: string) => name.trim().slice(0, MAX_GROUP_NAME);
+
+// Lenient like the manifest's groups: a bad entry is dropped on its own, never the
+// whole list. Repeats of a name are kept (the id tells groups apart).
+export const parseSharedGroups = (raw: unknown): SharedGroups | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const out: SharedGroups = [];
+  for (const entry of raw) {
+    if (out.length >= MAX_CUSTOM_GROUPS) break;
+    if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !Array.isArray(entry[1])) continue;
+    const name = cleanGroupName(entry[0]);
+    const genes = cleanGenes(entry[1], MAX_GENES_PER_GROUP);
+    if (name && genes.length > 0) out.push([name, genes]);
+  }
+  return out.length > 0 ? out : undefined;
+};
+
+export const customGroupsToShare = (groups: CustomGeneGroup[]): SharedGroups =>
+  groups.map((g) => [g.name, g.genes]);
+
+export const customGroupsFromShare = (shared: SharedGroups): CustomGeneGroup[] =>
+  shared.map(([name, genes]) => ({ id: newGroupId(), name, genes }));
+
+// What the menus list: a custom group is a plain group, never "active" on open.
+export const customToGeneGroups = (groups: CustomGeneGroup[]): GeneGroup[] =>
+  groups.map((g) => ({ id: g.id, name: g.name, genes: g.genes, active: false }));
+
+// Genes pasted or typed as a list: commas, semicolons or whitespace between them,
+// with the quotes and brackets of a Python-style list stripped. Repeats are dropped.
+export const parseGeneTokens = (text: string): string[] =>
+  cleanGenes(text.split(/[\s,;]+/).map((t) => t.replace(/^["'[\]()]+|["'[\]()]+$/g, '')));
+
+// The group's key in a menu: a custom group's name may repeat or match a manifest
+// group's, so it is keyed by id.
+export const groupKey = (group: { id?: string; name: string }) =>
+  group.id ? `custom:${group.id}` : group.name;
+
 export interface ResolvedGeneGroup {
+  id?: string;
   name: string;
   active: boolean;
   // Group genes present in the panel, as dropdown selections.
@@ -59,12 +131,12 @@ export const resolveGeneGroups = (
   transcriptNames.forEach((n, i) => {
     byLower.set(n.toLowerCase(), i);
   });
-  return groups.map(({ name, genes, active }) => {
+  return groups.map(({ id, name, genes, active }) => {
     const found: ResolvedGeneGroup['genes'] = [];
     for (const g of genes) {
       const idx = byLower.get(g.toLowerCase());
       if (idx !== undefined) found.push({ label: transcriptNames[idx], value: idx });
     }
-    return { name, active, genes: found, missing: genes.length - found.length };
+    return { id, name, active, genes: found, missing: genes.length - found.length };
   });
 };

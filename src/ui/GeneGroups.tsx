@@ -1,5 +1,14 @@
 import * as React from 'react';
-import { Box, ButtonBase, Checkbox, Collapse, Tooltip, Typography } from '@mui/material';
+import {
+  Box,
+  ButtonBase,
+  Checkbox,
+  Collapse,
+  IconButton,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import { Icon as IconifyIcon } from '@iconify/react';
 
 import type { TranscriptsDropdownSelectionType } from '../config/types';
@@ -19,11 +28,18 @@ interface GeneGroupSectionProps {
   setSelection?: SetState<TranscriptsDropdownSelectionType>;
   // Called with the genes the header's checkbox turns off.
   onGenesOff?: (genes: Gene[]) => void;
+  // Given the group's key; set for the user's own groups, which get an edit button.
+  // Stable, so the section can bail out.
+  onEdit?: (groupKey: string) => void;
   // Identifies the group to onToggleOpen.
   groupKey: string;
   open: boolean;
   // Given the group's key and whether it is open now; stable, so the section can bail out.
   onToggleOpen: (groupKey: string, open: boolean) => void;
+  // Set when the gene shown alone (or coloring the cells) is in this group: the header
+  // then wears the row's highlight, so the gene can be found again with the group folded.
+  // Says why, for the tooltip; a string, so the memoized section still bails out.
+  highlight?: string;
   // Transcripts of the group's selected genes, once loaded.
   total: number;
   // The selected genes' colors and counts, drawn as one bar while the group is folded.
@@ -44,9 +60,11 @@ export const GeneGroupSection = React.memo(function GeneGroupSection({
   selected,
   setSelection,
   onGenesOff,
+  onEdit,
   open,
   groupKey,
   onToggleOpen,
+  highlight,
   total,
   composition,
   children,
@@ -76,9 +94,17 @@ export const GeneGroupSection = React.memo(function GeneGroupSection({
           display: 'flex',
           alignItems: 'center',
           borderRadius: '8px',
-          backgroundColor: nOn > 0 ? 'action.hover' : 'transparent',
-          transition: 'background-color 150ms',
-          '&:hover': { backgroundColor: 'action.selected' },
+          // Same tint and ring as the highlighted gene's row.
+          backgroundColor: highlight
+            ? (theme) => alpha(theme.palette.primary.main, 0.12)
+            : nOn > 0
+              ? 'action.hover'
+              : 'transparent',
+          boxShadow: (theme) =>
+            highlight ? `inset 0 0 0 1px ${alpha(theme.palette.primary.main, 0.5)}` : 'none',
+          transition: 'background-color 150ms, box-shadow 200ms',
+          '&:hover': { backgroundColor: highlight ? undefined : 'action.selected' },
+          '&:hover .group-edit, &:focus-within .group-edit': { opacity: 1 },
         }}
       >
         <ButtonBase
@@ -129,6 +155,13 @@ export const GeneGroupSection = React.memo(function GeneGroupSection({
           >
             {setSelection ? `${nOn}/${genes.length}` : nOn}
           </Typography>
+          {highlight && (
+            <Tooltip title={highlight} arrow>
+              <Box component="span" sx={{ display: 'flex', flexShrink: 0, color: 'primary.main' }}>
+                <IconifyIcon icon="material-symbols-light:visibility-outline" width={15} />
+              </Box>
+            </Tooltip>
+          )}
           {/* Folded: the genes' shares in one bar, so the group's makeup stays visible. */}
           {!open && compositionSum > 0 && (
             <Box
@@ -171,6 +204,25 @@ export const GeneGroupSection = React.memo(function GeneGroupSection({
             </Typography>
           )}
         </ButtonBase>
+        {onEdit && (
+          <Tooltip title="Edit group" arrow>
+            <IconButton
+              className="group-edit"
+              size="small"
+              aria-label={`Edit ${name}`}
+              onClick={() => onEdit(groupKey)}
+              sx={{
+                p: 0.5,
+                color: 'text.secondary',
+                opacity: 0.45,
+                transition: 'opacity 150ms',
+                [TOUCH]: { opacity: 1, p: 0.75 },
+              }}
+            >
+              <IconifyIcon icon="material-symbols-light:edit-outline" width={17} height={17} />
+            </IconButton>
+          </Tooltip>
+        )}
         {setSelection && (
           <Tooltip title={allOn ? 'Turn off all genes' : 'Turn on all genes'} arrow>
             <Checkbox

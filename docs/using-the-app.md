@@ -118,8 +118,30 @@ the others: its checkbox turns all of them on or off, and a gene you turn off st
 Click a group's header to fold it. A folded group keeps a small bar of its genes' colors, sized by
 their transcript counts, so you can still see its makeup. The button beside **Clear all** folds or
 expands every group at once. A group opens when it has genes on, until you fold or expand it
-yourself. Groups marked `"active": true` in the manifest are already on when the tissue opens,
-unless you open a shared link, which restores its own genes.
+yourself. When a gene in a group is shown alone (Points) or coloring the cells (Expression), the
+group's header takes the same blue highlight and eye icon as that gene's row, so you can still find
+the gene after folding the group. Groups marked `"active": true` in the manifest are already on when
+the tissue opens, unless you open a shared link, which restores its own genes.
+
+#### Your own groups
+
+**New group** (above the gene list) makes a group of your own. Give it a name, then add its genes
+with the same dropdown as the main **Genes** field: search the panel and pick, or paste a list
+(commas, spaces or new lines between genes, or a Python-style list) to add them all at once. The
+genes appear as chips you can remove, or clear all at once with **Clear genes**. A new group always
+starts with no genes. Genes the panel doesn't have (from a preset made in another tissue) stay in
+the group, shown dimmed, and are counted as "not in this panel". A group holds up to 500 genes,
+names are up to 60 characters, and you can make up to 25 groups per tissue.
+
+Your groups follow the manifest's, and work like them: the checkbox turns all of their genes on or
+off, and they fold. A group you just made opens, ready to turn on. Hover a group's header and click
+the pencil to rename it, change its genes or delete it. Deleting a group leaves its genes on; they
+move to **Other genes**. The UMAP menu lists your groups too, but you can only edit them in the
+Transcripts menu.
+
+Groups are kept for each tissue while the page is open. To keep them, save a view, make a preset or
+copy a share link: all three carry the groups, by gene name. A preset applied to another tissue
+brings its groups along, and any gene that tissue lacks shows as "not in this panel".
 
 ## Selecting cells with the lasso
 

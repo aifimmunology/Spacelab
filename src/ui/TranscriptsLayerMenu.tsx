@@ -1,12 +1,12 @@
 import * as React from 'react';
 import {
   Box,
+  ButtonBase,
   Typography,
   Slider,
   TextField,
   Tooltip,
   FormControl,
-  Autocomplete,
   Checkbox,
   Alert,
   Button,
@@ -18,16 +18,11 @@ import {
   FormLabel,
   Radio,
   RadioGroup,
-  createFilterOptions,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { Icon as IconifyIcon } from '@iconify/react';
 
-import {
-  annotationFieldSx,
-  annotationPopupSlotProps,
-  dropdownInputSlotProps,
-} from './dropdownStyle';
+import { annotationFieldSx } from './dropdownStyle';
 
 import type { TranscriptsDropdownSelectionType, TranscriptsData } from '../config/types';
 import CustomLoadingCircle from './Loading';
@@ -37,14 +32,16 @@ import { enter, slideInLeft, stagger } from './motion';
 import { TOUCH } from './touch';
 import { segmentedToggleSx } from './segmented';
 import { GeneGroupSection } from './GeneGroups';
-import { type GeneGroup, resolveGeneGroups } from '../utils/geneGroups';
+import { CustomGroupEditor } from './CustomGroupEditor';
+import { GeneSearch } from './GeneSearch';
+import {
+  type GeneGroup,
+  MAX_CUSTOM_GROUPS,
+  groupKey,
+  resolveGeneGroups,
+} from '../utils/geneGroups';
 
-// Type to narrow past the first GENE_OPTION_LIMIT matches.
-const GENE_OPTION_LIMIT = 200;
-const filterGeneOptions = createFilterOptions<{ label: string; value: number }>({
-  limit: GENE_OPTION_LIMIT,
-});
-
+const NO_GENES: string[] = [];
 const NO_COMPOSITION: { color: [number, number, number]; n: number }[] = [];
 
 // Order of the genes dropdown.
@@ -461,6 +458,55 @@ function ViewTranscriptsAsToggle({
   );
 }
 
+// The entry point for a custom gene group, drawn like the dashed "+ gene" chips so it
+// reads as "add one" without competing with the group headers.
+function NewGroupButton({
+  disabled,
+  tooltip,
+  onClick,
+  push,
+}: {
+  disabled: boolean;
+  tooltip: string;
+  onClick: () => void;
+  // Pushes the button to the row's right edge.
+  push?: boolean;
+}) {
+  return (
+    <Tooltip title={tooltip} arrow>
+      <span style={push ? { marginLeft: 'auto' } : undefined}>
+        <ButtonBase
+          disabled={disabled}
+          onClick={onClick}
+          aria-label="New group"
+          sx={{
+            gap: 0.25,
+            pl: 0.5,
+            pr: 1,
+            py: 0.25,
+            borderRadius: '8px',
+            border: '1px dashed',
+            borderColor: 'divider',
+            color: 'text.secondary',
+            fontSize: '0.75rem',
+            transition: 'border-color 150ms, color 150ms, background-color 150ms',
+            '&:hover': {
+              borderColor: 'primary.main',
+              color: 'primary.main',
+              backgroundColor: (theme) => alpha(theme.palette.primary.main, 0.06),
+            },
+            '&.Mui-disabled': { opacity: 0.5 },
+            [TOUCH]: { py: 0.75 },
+          }}
+        >
+          <IconifyIcon icon="material-symbols-light:add" width={16} height={16} />
+          New group
+        </ButtonBase>
+      </span>
+    </Tooltip>
+  );
+}
+
 interface TranscriptsLayerMenuProps {
   isAvailable: boolean;
   viewType: string;
@@ -471,7 +517,12 @@ interface TranscriptsLayerMenuProps {
   // the format doesn't give them up front, which sorts the dropdown alphabetically.
   geneTotals: number[] | null;
   geneSort: GeneSort;
+  // The manifest's groups, then the user's own (the ones with an id), which can be edited.
   geneGroups: GeneGroup[];
+  // Saves a custom group under `id`, or as a new one when `id` is null; returns the
+  // group's id (null when nothing was saved). Stable.
+  onSaveGroup: (id: string | null, name: string, genes: string[]) => string | null;
+  onDeleteGroup: (id: string) => void;
   // Genes in no group that were turned off; the "Other genes" group lists them to turn back on.
   otherGenesOff: TranscriptsDropdownSelectionType;
   setOtherGenesOff: SetState<TranscriptsDropdownSelectionType>;
@@ -534,6 +585,8 @@ export function TranscriptsLayerMenu({
   geneTotals,
   geneSort,
   geneGroups,
+  onSaveGroup,
+  onDeleteGroup,
   otherGenesOff,
   groupOpen,
   setGroupOpen,
@@ -600,7 +653,29 @@ export function TranscriptsLayerMenu({
     const added = new Set(selection.map((g) => g.value));
     return geneOptions.filter((g) => !added.has(g.value));
   }, [geneOptions, selection]);
-  const [geneInput, setGeneInput] = React.useState('');
+  // A pasted list adds every gene that matches the panel at once (ignoring case); the
+  // rest are listed in a notice.
+  const pasteGenes = React.useCallback(
+    (tokens: string[]) => {
+      const byLower = new Map<string, number>();
+      transcriptNames.forEach((n, i) => {
+        byLower.set(n.toLowerCase(), i);
+      });
+      const found: { label: string; value: number }[] = [];
+      const notFound: string[] = [];
+      for (const tok of tokens) {
+        const idx = byLower.get(tok.toLowerCase());
+        if (idx === undefined) notFound.push(tok);
+        else found.push({ label: transcriptNames[idx], value: idx });
+      }
+      setSelection((prev) => {
+        const have = new Set(prev.map((s) => s.value));
+        return [...prev, ...found.filter((g) => !have.has(g.value) && have.add(g.value))];
+      });
+      setPasteNotFound(notFound);
+    },
+    [transcriptNames, setSelection, setPasteNotFound],
+  );
   const resolvedGroups = React.useMemo(
     () => resolveGeneGroups(geneGroups, transcriptNames),
     [geneGroups, transcriptNames],
@@ -616,7 +691,7 @@ export function TranscriptsLayerMenu({
     if (resolvedGroups.length === 0) return null;
     const byValue = new Map(selection.map((g) => [g.value, g]));
     const sections = resolvedGroups.map((group) => ({
-      key: group.name,
+      key: groupKey(group),
       group,
       rows: group.genes.flatMap((g) => byValue.get(g.value) ?? []),
     }));
@@ -648,6 +723,27 @@ export function TranscriptsLayerMenu({
     (key: string, open: boolean) => setGroupOpen((prev) => ({ ...prev, [key]: !open })),
     [setGroupOpen],
   );
+  // The custom group form: open for a new group (id null) or for the group with that id.
+  const [editing, setEditing] = React.useState<{ id: string | null } | null>(null);
+  // Given a section's key; stable (geneGroups changes only when a group is edited).
+  const editGroup = React.useCallback(
+    (key: string) => {
+      const id = geneGroups.find((g) => groupKey(g) === key)?.id;
+      if (id) setEditing({ id });
+    },
+    [geneGroups],
+  );
+  const closeEditor = React.useCallback(() => setEditing(null), []);
+  // A group just made opens, so its genes are in view with chips to add more.
+  const saveGroup = React.useCallback(
+    (id: string | null, name: string, genes: string[]) => {
+      const saved = onSaveGroup(id, name, genes);
+      if (id === null && saved)
+        setGroupOpen((prev) => ({ ...prev, [groupKey({ id: saved, name })]: true }));
+    },
+    [onSaveGroup, setGroupOpen],
+  );
+  const customCount = geneGroups.filter((g) => g.id).length;
   const selectedValues = React.useMemo(() => new Set(selection.map((g) => g.value)), [selection]);
   // The gene list is scrolled: a hairline then separates it from the controls above.
   const [listScrolled, setListScrolled] = React.useState(false);
@@ -932,6 +1028,33 @@ export function TranscriptsLayerMenu({
     );
   };
 
+  // The form for the group being made or edited. A new group starts with no genes.
+  const renderEditor = () => {
+    if (!editing) return null;
+    const group = editing.id ? geneGroups.find((g) => g.id === editing.id) : undefined;
+    return (
+      <CustomGroupEditor
+        key={editing.id ?? 'new'}
+        id={editing.id}
+        initialName={group?.name ?? ''}
+        initialGenes={group ? group.genes : NO_GENES}
+        takenNames={geneGroups.filter((g) => g.id !== editing.id).map((g) => g.name)}
+        geneOptions={geneOptions}
+        disabled={namesLoading}
+        onSave={saveGroup}
+        onDelete={onDeleteGroup}
+        onClose={closeEditor}
+      />
+    );
+  };
+  const canAddGroup = !namesLoading && !editing && customCount < MAX_CUSTOM_GROUPS;
+  const newGroupLabel =
+    customCount >= MAX_CUSTOM_GROUPS
+      ? `Up to ${MAX_CUSTOM_GROUPS} custom groups`
+      : editing
+        ? 'Finish the open group first'
+        : 'Make a group of your own genes';
+
   return (
     // The search field and view controls stay put; the gene list scrolls under them.
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
@@ -946,82 +1069,16 @@ export function TranscriptsLayerMenu({
         }}
       >
         <Box sx={{ mb: 1.5 }}>
-          <FormControl fullWidth size="small">
-            <Autocomplete
-              // Picking a gene adds it to the list below; the field never holds a selection.
-              options={addableGenes}
-              filterOptions={filterGeneOptions}
-              value={null}
-              inputValue={geneInput}
-              onInputChange={(_, text, reason) => setGeneInput(reason === 'reset' ? '' : text)}
-              onChange={(_, picked) => {
-                if (!picked) return;
-                // MUI only resets the text when it differs from the pick's name.
-                setGeneInput('');
-                setSelection((prev) =>
-                  prev.some((g) => g.value === picked.value) ? prev : [...prev, picked],
-                );
-              }}
-              getOptionLabel={(option) => option.label}
-              isOptionEqualToValue={(option, value) => option.value === value.value}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="Genes"
-                  variant="outlined"
-                  disabled={namesLoading}
-                  slotProps={dropdownInputSlotProps(params, 'material-symbols-light:genetics')}
-                  placeholder="Search or paste genes to add"
-                  // Paste a delimited list to add every gene that matches the panel
-                  // at once. Handles commas / semicolons / whitespace / newlines as
-                  // well as Python-style quoted lists, e.g. "AIM2", "MS4A1" or
-                  // ['AIM2', 'MS4A1']. A single bare token with no delimiter/quote
-                  // falls through to normal paste-to-filter.
-                  onPaste={(e) => {
-                    const text = e.clipboardData.getData('text');
-                    if (!text || !/[\s,;'"[\]]/.test(text)) return;
-                    e.preventDefault();
-                    // strip surrounding quotes/brackets/parens from each token
-                    const tokens = text
-                      .split(/[\s,;]+/)
-                      .map((t) => t.replace(/^["'[\]()]+|["'[\]()]+$/g, '').trim())
-                      .filter(Boolean);
-                    if (tokens.length === 0) return;
-                    const byLower = new Map<string, number>();
-                    transcriptNames.forEach((n, i) => {
-                      byLower.set(n.toLowerCase(), i);
-                    });
-                    const notFound: string[] = [];
-                    const seenMissing = new Set<string>();
-                    setSelection((prev) => {
-                      const next = [...prev];
-                      const have = new Set(next.map((s) => s.value));
-                      for (const tok of tokens) {
-                        const idx = byLower.get(tok.toLowerCase());
-                        if (idx === undefined) {
-                          const key = tok.toLowerCase();
-                          if (!seenMissing.has(key)) {
-                            seenMissing.add(key);
-                            notFound.push(tok);
-                          }
-                        } else if (!have.has(idx)) {
-                          next.push({ label: transcriptNames[idx], value: idx });
-                          have.add(idx);
-                        }
-                      }
-                      return next;
-                    });
-                    setPasteNotFound(notFound);
-                  }}
-                />
-              )}
-              disabled={namesLoading}
-              fullWidth
-              size="small"
-              sx={annotationFieldSx}
-              slotProps={annotationPopupSlotProps}
-            />
-          </FormControl>
+          <GeneSearch
+            options={addableGenes}
+            disabled={namesLoading}
+            onPick={(picked) =>
+              setSelection((prev) =>
+                prev.some((g) => g.value === picked.value) ? prev : [...prev, picked],
+              )
+            }
+            onPasteGenes={pasteGenes}
+          />
 
           {/* Notice listing pasted genes not in the panel; persists until closed. */}
           {pasteNotFound.length > 0 && (
@@ -1149,22 +1206,35 @@ export function TranscriptsLayerMenu({
           pb: 2,
         }}
       >
+        {editing && editing.id === null && renderEditor()}
         {!hasSelection && !groupSections ? (
-          <Box
-            sx={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              py: 4,
-              opacity: 0.6,
-            }}
-          >
-            <IconifyIcon icon="material-symbols-light:genetics" width={40} height={40} />
-            <Typography variant="body2" sx={{ mt: 1 }}>
-              Select or paste genes above to view transcripts
-            </Typography>
-          </Box>
+          // The open form says what to do next; this would only repeat it.
+          editing ? null : (
+            <Box
+              sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                py: 4,
+              }}
+            >
+              <Box sx={{ opacity: 0.6, textAlign: 'center' }}>
+                <IconifyIcon icon="material-symbols-light:genetics" width={40} height={40} />
+                <Typography variant="body2" sx={{ mt: 1 }}>
+                  Select or paste genes above to view transcripts
+                </Typography>
+              </Box>
+              <Typography variant="caption" sx={{ mt: 2, mb: 0.75, color: 'text.secondary' }}>
+                or build a reusable set
+              </Typography>
+              <NewGroupButton
+                disabled={!canAddGroup}
+                tooltip={newGroupLabel}
+                onClick={() => setEditing({ id: null })}
+              />
+            </Box>
+          )
         ) : (
           <>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.75, px: 0.5 }}>
@@ -1203,6 +1273,12 @@ export function TranscriptsLayerMenu({
                   'Turn on a group, or search for genes above'
                 )}
               </Typography>
+              <NewGroupButton
+                push
+                disabled={!canAddGroup}
+                tooltip={newGroupLabel}
+                onClick={() => setEditing({ id: null })}
+              />
               {hasSelection && (
                 <Link
                   component="button"
@@ -1212,7 +1288,7 @@ export function TranscriptsLayerMenu({
                     setOtherGenesOff([]);
                     setPasteNotFound([]);
                   }}
-                  sx={{ ml: 'auto', [TOUCH]: { py: 1 } }}
+                  sx={{ [TOUCH]: { py: 1 } }}
                 >
                   Clear all
                 </Link>
@@ -1286,8 +1362,16 @@ export function TranscriptsLayerMenu({
             <Box sx={{ mb: 2 }}>
               {groupSections
                 ? groupSections.map(({ key, group, rows }, gi) => {
+                    if (group.id && editing?.id === group.id) return renderEditor();
                     const open = isGroupOpen(key, rows.length);
                     const summary = groupSummaries.get(key);
+                    // The lit gene's group wears its highlight too, so the gene is findable folded.
+                    const highlight =
+                      focusName && rows.some((g) => g.label === focusName)
+                        ? isCountsMode
+                          ? `${focusName} is coloring the cells`
+                          : `${focusName} is shown alone`
+                        : undefined;
                     return (
                       <GeneGroupSection
                         key={key}
@@ -1297,8 +1381,10 @@ export function TranscriptsLayerMenu({
                         selected={selectedValues}
                         setSelection={setSelection}
                         onGenesOff={rememberOff}
+                        onEdit={group.id ? editGroup : undefined}
                         open={open}
                         onToggleOpen={toggleGroup}
+                        highlight={highlight}
                         total={summary?.total ?? 0}
                         composition={summary?.composition ?? NO_COMPOSITION}
                       >

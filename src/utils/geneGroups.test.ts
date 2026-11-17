@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { parseGeneGroups, resolveGeneGroups } from './geneGroups';
+import {
+  MAX_CUSTOM_GROUPS,
+  MAX_GENES_PER_GROUP,
+  MAX_GROUP_NAME,
+  customGroupsFromShare,
+  customGroupsToShare,
+  customToGeneGroups,
+  groupKey,
+  parseGeneGroups,
+  parseGeneTokens,
+  parseSharedGroups,
+  resolveGeneGroups,
+} from './geneGroups';
 
 describe('parseGeneGroups', () => {
   it('keeps manifest order and drops malformed pieces', () => {
@@ -36,5 +48,71 @@ describe('resolveGeneGroups', () => {
       { label: 'CD8A', value: 2 },
     ]);
     expect(g.missing).toBe(1);
+  });
+});
+
+describe('parseSharedGroups', () => {
+  it('keeps order, trims and dedupes genes, and drops bad entries one by one', () => {
+    expect(
+      parseSharedGroups([
+        ['B', ['CD19', 'cd19', ' MS4A1 ', 3, '']],
+        ['1', ['CD4']],
+        'junk',
+        [4, ['CD4']],
+        ['NoList', 'CD4'],
+        ['Empty', []],
+        [' ', ['CD3E']],
+      ]),
+    ).toEqual([
+      ['B', ['CD19', 'MS4A1']],
+      ['1', ['CD4']],
+    ]);
+  });
+
+  it('returns nothing for a missing, malformed or empty list', () => {
+    for (const raw of [undefined, null, 'x', {}, 4, []])
+      expect(parseSharedGroups(raw)).toBeUndefined();
+  });
+
+  it('applies the name, group and gene caps', () => {
+    const genes = Array.from({ length: MAX_GENES_PER_GROUP + 10 }, (_, i) => `G${i}`);
+    const [first] = parseSharedGroups([['x'.repeat(MAX_GROUP_NAME + 20), genes]]) ?? [];
+    expect(first[0]).toHaveLength(MAX_GROUP_NAME);
+    expect(first[1]).toHaveLength(MAX_GENES_PER_GROUP);
+    const many = Array.from({ length: MAX_CUSTOM_GROUPS + 5 }, (_, i) => [`g${i}`, ['A']]);
+    expect(parseSharedGroups(many)).toHaveLength(MAX_CUSTOM_GROUPS);
+  });
+});
+
+describe('custom groups', () => {
+  it('round-trips through the share form with fresh ids', () => {
+    const custom = customGroupsFromShare([
+      ['Same', ['A']],
+      ['Same', ['B', 'C']],
+    ]);
+    expect(new Set(custom.map((g) => g.id)).size).toBe(2);
+    expect(customGroupsToShare(custom)).toEqual([
+      ['Same', ['A']],
+      ['Same', ['B', 'C']],
+    ]);
+  });
+
+  it('lists as inactive groups keyed apart from manifest groups of the same name', () => {
+    const [group] = customToGeneGroups([{ id: 'x1', name: 'T', genes: ['CD4'] }]);
+    expect(group).toEqual({ id: 'x1', name: 'T', genes: ['CD4'], active: false });
+    expect(groupKey(group)).not.toBe(groupKey({ name: 'T' }));
+    expect(resolveGeneGroups([group], ['CD4'])[0].id).toBe('x1');
+  });
+});
+
+describe('parseGeneTokens', () => {
+  it('splits delimited and Python-style lists, ignoring quotes and repeats', () => {
+    expect(parseGeneTokens(`['CD3E', "cd3e"]; CD4,\nCD8A (CD19)`)).toEqual([
+      'CD3E',
+      'CD4',
+      'CD8A',
+      'CD19',
+    ]);
+    expect(parseGeneTokens('  ')).toEqual([]);
   });
 });

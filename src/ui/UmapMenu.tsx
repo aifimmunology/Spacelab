@@ -15,7 +15,7 @@ import { alpha } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 
 import type { UmapColorOption, UmapSide } from '../components/UmapPane';
-import type { GeneGroup } from '../utils/geneGroups';
+import { type GeneGroup, groupKey } from '../utils/geneGroups';
 import { annotationFieldSx } from './dropdownStyle';
 import { GeneGroupSection } from './GeneGroups';
 import { enter, slideInLeft, stagger } from './motion';
@@ -46,7 +46,7 @@ interface UmapMenuProps {
   // The UMAP sits above/below the tissue instead of beside it (narrow screens).
   stacked: boolean;
   options: UmapColorOption[];
-  // The manifest's gene groups: the genes are listed under them, as in the Transcripts menu.
+  // The manifest's gene groups and the user's own (read-only here): the genes are listed under them, as in the Transcripts menu.
   geneGroups: GeneGroup[];
   // Folded or open per group (open until folded); kept by the caller so it outlives this menu.
   groupOpen: Record<string, boolean>;
@@ -86,7 +86,7 @@ export function UmapMenu({
       const members = new Set(group.genes.map((g) => g.toLowerCase()));
       for (const m of members) inAGroup.add(m);
       const rows = shown.filter((o) => members.has(o.label.toLowerCase()));
-      return rows.length > 0 ? [section(group.name, group.name, rows)] : [];
+      return rows.length > 0 ? [section(groupKey(group), group.name, rows)] : [];
     });
     const other = shown.filter((o) => !inAGroup.has(o.label.toLowerCase()));
     if (other.length > 0) out.push(section(OTHER_GENES, 'Other genes', other));

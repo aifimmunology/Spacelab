@@ -1,14 +1,14 @@
 # Development
 
-Working on Spacelab itself (the app, the server, or the package) uses Bun and
-Docker rather than the `spacelab` package.
+To work on Spacelab itself (the app, the server or the package), you use Bun and Docker instead
+of the `spacelab` package.
 
 ## Development setup
 
-Prerequisites: <a href="https://bun.sh" target="_blank">Bun</a>, plus
-<a href="https://docs.docker.com/get-docker/" target="_blank">Docker</a> for the
-production build and Python + <a href="https://docs.astral.sh/uv/" target="_blank">uv</a>
-for the data-prep pipeline, the `spacelab` package and the Python tests.
+You need <a href="https://bun.sh" target="_blank">Bun</a>. You also need
+<a href="https://docs.docker.com/get-docker/" target="_blank">Docker</a> for the production
+build, and Python with <a href="https://docs.astral.sh/uv/" target="_blank">uv</a> for the data
+prep scripts, the `spacelab` package and the Python tests.
 
 Install Bun:
 
@@ -16,7 +16,7 @@ Install Bun:
 curl -fsSL https://bun.sh/install | bash
 ```
 
-Note: You may need to restart your terminal after install with `exec /bin/zsh` or `exec /bin/bash`.
+You may need to restart your terminal after installing, with `exec /bin/zsh` or `exec /bin/bash`.
 
 Clone the repo, generate the small synthetic dataset, and run the app on it:
 
@@ -28,12 +28,12 @@ bun run fixture        # writes tests/fixtures/synthetic-data/; needs uv
 DATA_DIR=tests/fixtures/synthetic-data bun run dev
 ```
 
-The dataset isn't committed (it is hundreds of zarr files); the scripts in
-`tests/fixtures/` generate it identically every time.
+The dataset isn't committed because it is hundreds of zarr files. The scripts in
+`tests/fixtures/` generate exactly the same files every time.
 
-The app is served at <http://localhost:3000/>. All commands are run from the repo root.
+The app runs at <http://localhost:3000/>. Run all commands from the repo root.
 
-To build and run the `spacelab` package from your checkout:
+To build and run the `spacelab` package from your copy of the repo:
 
 ```bash
 ./py/build.sh                                        # vite build, bundled into py/, then uv build
@@ -58,68 +58,68 @@ spatial-data-explorer/
 └── docs/                # this documentation (Sphinx)
 ```
 
-Unit tests are colocated with the code (`src/**/*.test.ts`).
+Unit tests sit next to the code they test (`src/**/*.test.ts`).
 
 ## Local development (hot reload)
 
-For day-to-day development, run the Vite dev server instead of rebuilding the
-Docker image on every change. It serves the app with hot module reload **and**
-serves your local data directory at the same origin (mirroring `server.js` in
-production), so the app loads real data while you edit.
+For everyday work, run the Vite dev server instead of rebuilding the Docker image after every
+change. It serves the app with hot reload **and** serves your local data folder from the same
+address, the same way `server.js` does in production, so the app loads real data while you edit.
 
 ```bash
 bun install
 DATA_DIR=/path/to/pipeline_data_app_ready bun run dev
 ```
 
-The app opens at <http://localhost:3000/> and reloads on save. With no real data
-handy, run `bun run fixture` and use `DATA_DIR=tests/fixtures/synthetic-data`.
+The app opens at <http://localhost:3000/> and reloads when you save. If you don't have real data,
+run `bun run fixture` and use `DATA_DIR=tests/fixtures/synthetic-data`.
 
 :::{note}
-The data directory is served by a small dev-only Vite plugin (`serveDataDir` in
-`vite.config.ts`). Production is unaffected — it uses `server.js`. Before
-shipping, still verify with the real Docker build ({doc}`deployment`), since
-that's what runs in production.
+The data folder is served by a small Vite plugin that only runs in development (`serveDataDir`
+in `vite.config.ts`). Production doesn't use it; it uses `server.js`. Before releasing, still
+test with the real Docker build ({doc}`deployment`), since that is what runs in production.
 :::
 
 ## Testing
 
-Every PR runs lint, typecheck, unit tests, Python tests, and a Docker build +
-Playwright e2e suite in CI (`.github/workflows/ci.yml`) — all jobs must pass
-before merge. Locally:
+Every pull request runs lint, type checks, unit tests, Python tests, and a Docker build with the
+Playwright end-to-end (e2e) tests in CI (`.github/workflows/ci.yml`). All of them must pass
+before merging. To run them locally:
 
 | Layer | Command |
 | --- | --- |
-| Lint + format (JS/TS, Biome) | `bun run lint` — autofix with `bun run lint:fix` |
-| Typecheck (`tsc` over `src/` and tests) | `bun run typecheck` |
-| Unit + server tests (Vitest) | `bun run test` — coverage with `bun run test:coverage` |
+| Lint and format (JS/TS, Biome) | `bun run lint`, or `bun run lint:fix` to fix issues |
+| Type check (`tsc` over `src/` and tests) | `bun run typecheck` |
+| Unit and server tests (Vitest) | `bun run test`, or `bun run test:coverage` for coverage |
 | Python lint (ruff) | `uvx ruff check .` |
 | Python pipeline tests (pytest) | `uv run --group dev pytest` |
-| E2E (Playwright) | `bun run build && bun run test:e2e` — first time: `bunx playwright install chromium` |
+| E2E (Playwright) | `bun run build && bun run test:e2e`. The first time, run `bunx playwright install chromium`. |
 
-Everything the JS side of CI checks, in one line:
+All of the JavaScript checks CI runs, in one line:
 
 ```bash
 bun run lint && bun run typecheck && bun run test
 ```
 
-The e2e suite runs against a deterministic synthetic dataset generated into
-`tests/fixtures/synthetic-data/` (not committed). It holds one tissue per format
-the app reads: "Synthetic Tonsil" in the allen (`*-spatial-viz.zarr`) format and
-"Synthetic Spleen" as a scverse SpatialData store, written by the real
-`spatialdata` library. Both carry a flat alternative segmentation as well as
-their own outlines. Its on-disk contract is documented in
-`tests/fixtures/FIXTURE_CONTRACT.md`, and it is generated with `bun run fixture`
-(`uv run --group dev python tests/fixtures/generate_fixture.py`; needs `uv` on
-your PATH). Generation is byte-for-byte deterministic. The Python contract tests
-generate it themselves when it is missing; the e2e suite stops with a pointer to
-`bun run fixture`.
+The e2e tests run against a synthetic dataset that is generated into
+`tests/fixtures/synthetic-data/` and not committed. It has one tissue for each format the app
+reads: "Synthetic Tonsil" in the allen (`*-spatial-viz.zarr`) format, and "Synthetic Spleen" as
+a scverse SpatialData store written by the `spatialdata` library. Both have an alternative
+segmentation as well as their own outlines. The expected file layout is described in
+`tests/fixtures/FIXTURE_CONTRACT.md`. Generate the dataset with `bun run fixture`
+(`uv run --group dev python tests/fixtures/generate_fixture.py`, which needs `uv` on your PATH).
+It comes out identical every time. The Python tests generate it themselves if it is missing. The
+e2e tests stop and tell you to run `bun run fixture`.
 
-`tests/e2e/layers.spec.ts` walks every menu permutation of the three data layers
-on both tissues: image markers (hide, isolate, remove/add), cells (segmentation
-× annotation, View as (Solid / Outline) × Resolution, layer and category visibility,
-opacity) and transcripts (Transcript points, Paired heatmap, Expression, and Gene scores, the last
-two on both segmentations). To run the e2e suite locally:
+`tests/e2e/layers.spec.ts` tries every menu combination of the three data layers on both
+tissues:
+
+- image channels (hide, show alone, remove and add)
+- cells (segmentation × annotation, View as (Solid / Outline) × Resolution, layer and category
+  visibility, opacity)
+- transcripts (Points, Paired, Expression and Scores, with the last two on both segmentations)
+
+To run the e2e tests locally:
 
 ```bash
 bun run fixture
@@ -133,5 +133,5 @@ bunx playwright test   # first time: bunx playwright install chromium
 uv run --group docs sphinx-build -b html docs docs/_build/html
 ```
 
-Open `docs/_build/html/index.html`. For live reload while editing, use
+Then open `docs/_build/html/index.html`. To rebuild automatically while you edit, use
 `uv run --group docs sphinx-autobuild docs docs/_build/html`.

@@ -2,10 +2,10 @@
 
 {{ badges }}
 
-A web application for visualizing multi-tissue and multi-modal spatial data. 
-Control mIF tissue images, cell segmentations with annotations, and transcripts positions 
-from Xenium, Atera, and CellDIVE runs. View <a href="https://spatialdata.scverse.org/en/stable/index.html" target="_blank" rel="noopener noreferrer">SpatialData</a>
-objects simply with `spacelab prep`. 
+A web app for viewing spatial data from many tissues and data types. Explore multiplexed
+immunofluorescence images, cell segmentations with annotations, and transcript positions from
+Xenium, Atera and CellDIVE runs. View <a href="https://spatialdata.scverse.org/en/stable/index.html" target="_blank" rel="noopener noreferrer">SpatialData</a>
+objects after running `spacelab prep`.
 
 ## Multi-Tissue Gallery Page
 ```{image} images/spacelab-gallery-page.png

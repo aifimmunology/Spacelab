@@ -1,7 +1,7 @@
 # Running in Docker
 
-The production image type-checks and builds the app, then serves it with
-`server.js`, which serves both `dist/` and the data directory.
+The production image type-checks and builds the app, then runs `server.js`, which serves both
+the app (`dist/`) and the data folder.
 
 ```bash
 docker build -t spatial-app .
@@ -11,8 +11,8 @@ docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 \
 
 The app and data are served at <http://localhost:3000/>.
 
-To smoke-test the image without real data, generate the synthetic fixture with
-`bun run fixture` and mount it instead (this is what CI does):
+To test the image without real data, generate the synthetic dataset with `bun run fixture` and
+mount it instead. CI does the same:
 
 ```bash
 docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 \
@@ -21,8 +21,8 @@ docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 \
 
 ## Iframe testing
 
-The public-facing app is served inside an iframe on a public URL that masks the
-app's own URL. To mimic that locally:
+The public app is shown inside an iframe on a public URL, which hides the app's own URL. To test
+this locally:
 
 1. Run the dev server on `localhost:3000` (see {doc}`development`).
 2. From the repo root, run `python3 -m http.server 8080`.

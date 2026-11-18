@@ -1,24 +1,26 @@
 # Customizations
-Many aspects of the app can be customized on a per-tissue basis. The `tissue-set-manifest.json` file serves 
-a dual purpose of letting the app know what data are present and how they should be customized. All colors
-can be customized per-tissue, as can metadata, mIF contrast limits, etc. 
 
-`tissue-set-manifest.json` is keyed by the file name (excluding `.zarr`), one entry per tissue. After
-it is generated you can hand-edit any entry to customize how the tissue appears.
-All of the fields below are optional, and anything missing or malformed falls back
-to the default behavior. 
+Much of how the app shows each tissue can be customized. The `tissue-set-manifest.json` file
+does two jobs: it tells the app which data are available, and it holds each tissue's
+customizations. You can set colors, metadata, image contrast limits and more for each tissue.
+
+`tissue-set-manifest.json` has one entry per tissue, keyed by the file name (without `.zarr`).
+After the file is generated, you can edit any entry by hand to change how that tissue appears.
+Every field below is optional. If a field is missing or invalid, the app uses its default
+behavior.
 
 
 ## Deployment options
 
-One key at the root of the manifest is an option for the whole deployment, not a tissue:
+One key at the top level of the manifest applies to the whole deployment instead of a single
+tissue:
 
 `allowCloudConnect`
-: Whether users can connect the app to their own cloud storage. It defaults to `true`. Set it to
-  `false` to hide the **Connect a data source** (database) icon from the header and the "Connect a
-  Data Source" section from the help drawer, so the app only shows the tissues in this manifest.
-  Only the manifest served by the deployment itself is read for this option; the manifest of a
-  connected cloud folder cannot change it. Anything other than `false` leaves the icon on.
+: Whether users can connect the app to their own cloud storage. The default is `true`. Set it to
+  `false` to hide the **Connect a data source** (database) icon in the header and the "Connect a
+  Data Source" section in the help menu, so the app only shows the tissues in this manifest.
+  The app only reads this option from the deployment's own manifest. The manifest in a connected
+  cloud folder can't change it. Any value other than `false` keeps the icon.
 
   ```json
   {
@@ -27,56 +29,54 @@ One key at the root of the manifest is an option for the whole deployment, not a
   }
   ```
 
-  Because it sits beside the tissue entries, tools that read the manifest skip this key rather than
-  treating it as a tissue.
+  Because this key sits next to the tissue entries, tools that read the manifest skip it instead
+  of treating it as a tissue.
 
 ## Fields
 
 `majorLabel`
-: The card heading (the large text on the card). Set it to anything — sample
-  name, condition, donor — not just a tissue ID.
+: The heading on the tissue card. It can be anything, such as a sample name, condition or donor,
+  not just a tissue ID.
 
 `description`
-: Longer free-form text shown on the tissue card.
+: Longer free text shown on the tissue card.
 
 `filterableMetadata`
-: Key/value pairs used in the gallery page filters and search.
+: Key/value pairs used for the gallery page filters and search.
 
-See this image for examples of how `majorLabel`, `description`, and `filterableMetadata` are
-rendered in the app: 
+This image shows how `majorLabel`, `description` and `filterableMetadata` appear in the app:
 
 ```{image} images/tissue-manifest-example-card.png
-:alt: tissue-manifest-example-card
+:alt: A tissue card showing its majorLabel, description and filterableMetadata
 :width: 400px
 ```
 
 `sampleInfo`
-: An ordered list of `{ "label", "value" }` rows shown in the `Data info` tab
-  in the app once a tissue is loaded. Omit it, or leave it empty, to show
-  nothing; rows missing a `label` are skipped.
+: An ordered list of `{ "label", "value" }` rows shown in the **Data info** tab once a tissue is
+  open. Leave it out, or leave it empty, to show nothing. Rows without a `label` are skipped.
 
-`sampleInfo` is rendered in the app like this:
+`sampleInfo` appears in the app like this:
 
 ```{image} images/tissue-manifest-example-sidebar.png
-:alt: tissue-manifest-example-sidebar
+:alt: The Data info tab showing sampleInfo rows
 :width: 400px
 ```
 
 
 `channels`
-: Per-channel display settings, matched to the image's channels by exact `label`. Each entry
-  takes `color` (hex, such as `"FFFFFF"`), `active` and `window`. The app reads `window.start`
-  and `window.end` as the default slider position and `window.min` and `window.max` as the hard
-  slider bounds; these override the contrast values baked into the OME-Zarr at prep time. A
-  channel with `"active": false` is not displayed when the tissue opens, but can still be added
-  from the **Add channel** dropdown. A `color` you set is kept when the channel is added; channels
-  without one are given the next unused palette color. If two entries share a label, only the
-  first is used.
+: Display settings for each image channel, matched to the image's channels by exact `label`.
+  Each entry takes `color` (hex, such as `"FFFFFF"`), `active` and `window`. The app uses
+  `window.start` and `window.end` as the slider's starting position, and `window.min` and
+  `window.max` as the slider's limits. These replace the contrast values stored in the OME-Zarr
+  when it was prepared. A channel with `"active": false` isn't shown when the tissue opens, but
+  you can still add it from the **Add channel** dropdown. A channel keeps the `color` you set
+  when it is added. Channels without one get the next unused palette color. If two entries have
+  the same label, only the first is used.
 
 `channelGroups`
 : Named sets of image channels that the **Add channel** dropdown offers as one entry, such as a
-  brightfield set. Choosing the entry adds all of its channels at once. Omit the field for no
-  extra groups. See [Channel groups](#channel-groups).
+  brightfield set. Choosing the entry adds all of its channels at once. Leave the field out for
+  no groups. See [Channel groups](#channel-groups).
 
   ```json
   "channelGroups": {
@@ -85,25 +85,28 @@ rendered in the app:
   ```
 
 `obsColumnsToKeep`
-: Restricts the annotation dropdown to the listed obs columns. Omit the field
-  entirely to show every available column.
+: Limits the annotation dropdown to the listed obs columns. Leave the field out to show every
+  column.
 
 `cellTypeHierarchy`
-: A multi-level cell annotation (e.g. `label_L1` > `label_L2` > `label_L3`): which obs
-  columns are its levels, and which cell types sit under each top-level group. The
-  Cells layer legend then groups the cell types of a finer level under their parent.
-  Omit the field for no grouping. See [Cell type hierarchy](#cell-type-hierarchy).
+: A cell annotation with several levels (for example `label_L1` > `label_L2` > `label_L3`): which
+  obs columns are its levels, and which cell types belong under each top-level group. The Cells
+  layer legend then groups the cell types of a finer level under their parent. Leave the field
+  out for no grouping. See [Cell type hierarchy](#cell-type-hierarchy).
 
 `geneGroups`
-: Named lists of genes. Each group appears in the Transcripts menu in the order listed here,
-  with a checkbox that turns all of its genes on or off at once (a dash means only some are on;
-  expand a group to toggle its genes one by one). Selected genes are listed under their group. A group is either a plain
-  list of genes, or an object with the list under `genes` and an optional boolean `active`;
-  the tissue opens with the genes of every `"active": true` group already on. Other groups
-  start off. Gene names are matched to the panel without regard to case; names the panel
-  does not have are skipped and counted in the expanded group. Non-string entries and empty
-  groups are ignored. A shared link restores its own gene selection instead of the active
-  groups. Omit the field for no groups. See [The Transcripts layer](using-the-app.md).
+: Named lists of genes. Each group appears in the Transcripts menu in the order listed, with a
+  checkbox that turns all of its genes on or off. A dash in the checkbox means only some are on.
+  Expand a group to turn its genes on or off one at a time. Selected genes are listed under their
+  group.
+
+  A group is either a plain list of genes, or an object with the list under `genes` and an
+  optional `active` true/false value. When the tissue opens, the genes of every `"active": true`
+  group are already on, and the other groups start off. Gene names are matched to the panel
+  without regard to case. Names the panel doesn't have are skipped and counted in the expanded
+  group. Entries that aren't text, and empty groups, are ignored. A shared link uses its own gene
+  selection instead of the active groups. Leave the field out for no groups. See [The
+  Transcripts layer](using-the-app.md).
 
   ```json
   "geneGroups": {
@@ -112,7 +115,7 @@ rendered in the app:
   }
   ```
 
-  The groups are shown in the Transcripts menu like this (the T cell group expanded):
+  The groups appear in the Transcripts menu like this (with the T cell group expanded):
 
   ```{image} images/transcripts-gene-groups-example.png
   :alt: The Transcripts layer with the T cell gene group expanded
@@ -120,44 +123,43 @@ rendered in the app:
   ```
 
 `segmentations`
-: Additional cell outlines, as a list of `{ "label", "path" }` entries. They are
-  offered in a **Segmentation** dropdown at the top of the Cells layer menu, above
-  the cell annotations, in the order listed here. The **first entry is what the tissue
-  opens with**; the tissue's own outlines come last, as "Xenium segmentations", and are
-  what the tissue opens with when the list is empty. The dropdown only appears when the
-  list is non-empty. Entries without a string `label` or a non-empty `path` are skipped. See
-  [Alternative segmentations](#alternative-segmentations) for where the files go
+: Extra sets of cell outlines, as a list of `{ "label", "path" }` entries. They appear in a
+  **Segmentation** dropdown at the top of the Cells layer menu, above the cell annotations, in the
+  order listed. **The tissue opens with the first entry.** The tissue's own outlines are listed
+  last, as "Xenium segmentations", and the tissue opens with them if the list is empty. The
+  dropdown only appears when the list has entries. Entries without a text `label` or a `path` are
+  skipped. See [Alternative segmentations](#alternative-segmentations) for where the files go
   and how they must be structured.
 
 `customColors`
-: Per obs column, `{ "continuous": <bool>, "colors": <dict | list> }`:
+: For each obs column, `{ "continuous": <bool>, "colors": <dict | list> }`:
 
-  - `continuous: false` → categorical; `colors` is `{ category: [R,G,B] }`.
-    Any category you omit keeps its default palette color, and `colors` may be
-    omitted entirely.
-  - `continuous: true` → gradient; `colors` is a list of at least two `[R,G,B]`
-    stops. Fewer than two valid stops falls back to viridis.
+  - `continuous: false` means categorical. `colors` is `{ category: [R,G,B] }`. Any category you
+    leave out keeps its default color, and you can leave out `colors` entirely.
+  - `continuous: true` means a color scale. `colors` is a list of at least two `[R,G,B]` colors.
+    With fewer than two valid colors, the app uses viridis.
 
-  The `continuous` flag also overrides the app's automatic type detection — set
-  `continuous: false` to color a numeric column (like an integer ID) as discrete
-  categories. Custom gradients apply to continuous cell annotations only; the
-  gene-expression ("view as counts") overlay stays viridis.
-  Colors are `[R, G, B]` integers in `0–255`; malformed values are ignored
-  individually and fall back to the default.
+  The `continuous` flag also overrides the app's own guess at the column type. Set
+  `continuous: false` to color a numeric column, such as an integer ID, as separate categories.
+  Custom color scales only apply to continuous cell annotations. The gene expression coloring
+  ("view as counts") always uses viridis. Colors are `[R, G, B]` whole numbers from `0` to `255`.
+  Invalid values are ignored one by one and replaced with the default.
 
-`nCells`: Autogenerated. Probably won't need to edit.
+`nCells`
+: Filled in automatically. You usually don't need to edit it.
 
 
-Example manifest file using all of the above fields:
+An example manifest that uses all of the fields above:
+
 ```javascript
 {
   "<SpatialDataFileName>": {
     "majorLabel": "Sample A",
     "description": "This is my favorite tissue...",
-    "nCells": "120k", 
-    "filterableMetadata": { 
-            "species": "Human", 
-            "platform": "Xenium", 
+    "nCells": "120k",
+    "filterableMetadata": {
+            "species": "Human",
+            "platform": "Xenium",
             "tissueType": "PBMC",
             "disease": "Healthy"
         },
@@ -168,17 +170,17 @@ Example manifest file using all of the above fields:
       { "label": "Disease",       "value": "N/A" }
     ],
     "channels": [
-      { "label": "DAPI",  "color": "0000FF", "active": true,  "window": { 
-                "min": 0, "max": 13200, "start": 100, "end": 4000 } 
+      { "label": "DAPI",  "color": "0000FF", "active": true,  "window": {
+                "min": 0, "max": 13200, "start": 100, "end": 4000 }
             },
-      { "label": "CD45",  "color": "00FF00", "active": true,  "window": { 
-                "min": 0, "max": 9900,  "start": 50,  "end": 3000 } 
+      { "label": "CD45",  "color": "00FF00", "active": true,  "window": {
+                "min": 0, "max": 9900,  "start": 50,  "end": 3000 }
             },
-      { "label": "panCK", "color": "FF0000", "active": false, "window": { 
-                "min": 0, "max": 8000,  "start": 80,  "end": 2500 } 
+      { "label": "panCK", "color": "FF0000", "active": false, "window": {
+                "min": 0, "max": 8000,  "start": 80,  "end": 2500 }
             },
-      { "label": "CD20",  "color": "FFFF00", "active": false, "window": { 
-                "min": 0, "max": 7500,  "start": 60,  "end": 2200 } 
+      { "label": "CD20",  "color": "FFFF00", "active": false, "window": {
+                "min": 0, "max": 7500,  "start": 60,  "end": 2200 }
             }
     ],
 
@@ -212,10 +214,10 @@ Example manifest file using all of the above fields:
 
 ## Channel groups
 
-Some imaging only makes sense with several channels shown together: the rounds of a
-brightfield acquisition, or the red, green and blue bands of an H&E image. `channelGroups`
-lets the manifest say which channels belong together, so the **Add channel** dropdown shows
-them as a single entry instead of one entry per channel.
+Some images only make sense with several channels shown together, such as the rounds of a
+brightfield image or the red, green and blue channels of an H&E image. `channelGroups` tells the
+app which channels belong together, so the **Add channel** dropdown shows them as one entry
+instead of one entry per channel.
 
 Each key is the name shown in the dropdown, and each value is a list of channel labels:
 
@@ -232,39 +234,38 @@ Each key is the name shown in the dropdown, and each value is a list of channel 
 }
 ```
 
-In the dropdown, the group is listed as **Brightfield**, with "2 channels" beside it. Choosing it
-adds both channels, and each then appears in the marker list with its own visibility, color and
-contrast controls.
+In the dropdown, this group is listed as **Brightfield**, with "2 channels" next to it. Choosing
+it adds both channels. Each one then appears in the channel list with its own visibility, color
+and contrast controls.
 
-How groups are resolved:
+How groups work:
 
-- Labels are matched exactly against the image's channel labels. A label the image doesn't
-  have is skipped.
-- A channel belongs to at most one group: the first one, in the order listed, that names it.
-- A group left with fewer than two channels is ignored, and its channels stay individually
-  selectable.
-- Grouped channels are no longer offered one by one. Channels that are in no group appear as
-  usual.
-- The dropdown shows a group until all of its channels are displayed.
-- The viewer displays at most six markers. A group is disabled, with a "remove N markers" hint,
-  while there is not enough room for all of its channels.
+- Labels must exactly match the image's channel labels. A label the image doesn't have is
+  skipped.
+- A channel can only be in one group: the first group, in the order listed, that names it.
+- A group with fewer than two channels left is ignored, and its channels can be added one by one.
+- Channels in a group are no longer offered on their own. Channels that aren't in any group are
+  listed as usual.
+- A group stays in the dropdown until all of its channels are shown.
+- The viewer shows at most six channels. A group is disabled, with a "remove N markers" hint,
+  when there isn't room for all of its channels.
 - Channels named `<name>_R`, `<name>_G` and `<name>_B` (as written for H&E images) are grouped
-  automatically as `<name>`. You only need `channelGroups` for these if you want a different
-  name or order, or for sets that don't follow that pattern.
+  automatically as `<name>`. You only need `channelGroups` for these if you want a different name
+  or order, or for sets that use other names.
 
-Groups only control how channels are added. To have a group already on screen when the tissue
-opens, give its channels `"active": true` in `channels`; its other channels can be set to
-`"active": false`. To keep the channels of a group visually consistent, give each a `color` and
-the same `window` in `channels`.
+Groups only control how channels are added. To show a group when the tissue opens, set its
+channels to `"active": true` in `channels`, and set other channels to `"active": false` if you
+like. To keep a group's channels looking consistent, give each one a `color` and the same
+`window` in `channels`.
 
 ## Cell type hierarchy
 
-Cell types are often annotated at several resolutions, each in its own obs column: a
-coarse `label_L1` (Lymphoid, Myeloid, Stromal, ...), a finer `label_L2` (B cell, CD4 T
-cell, FRC, ...), and so on. `cellTypeHierarchy` tells the app how those columns nest.
-The manifest is the only place the app gets it from: it is written by hand, and never
-built from, or checked against, the data. It exists purely to group cells in the legend,
-so it can be as tidy or as rough as you like.
+Cell types are often annotated at several levels of detail, each in its own obs column. For
+example, `label_L1` might hold broad types (Lymphoid, Myeloid, Stromal, ...) and `label_L2` finer
+ones (B cell, CD4 T cell, FRC, ...). `cellTypeHierarchy` tells the app how these columns fit
+together. The app only gets this from the manifest. You write it by hand, and the app never
+builds it from or checks it against the data. It is only used to group cell types in the legend,
+so it doesn't need to be complete.
 
 ```javascript
 "cellTypeHierarchy": {
@@ -283,50 +284,47 @@ so it can be as tidy or as rough as you like.
 ```
 
 `levels`
-: The obs columns, coarsest first. At least two. The first is the top level.
+: The obs columns, from broadest to finest. You need at least two. The first is the top level.
 
 `children`
-: One entry for each value of the top-level column (`Stromal`, `Myeloid`, ...). Under
-  it, for each of the finer `levels` you want grouped, list the cell types that fall
-  under that parent in that column. Spelling and case must match the obs values
-  exactly.
+: One entry for each value of the top-level column (`Stromal`, `Myeloid`, ...). Inside each entry,
+  for each finer level you want grouped, list the cell types in that column that belong under
+  this parent. Names must match the obs values exactly, including case.
 
 In the app:
 
-- The `levels` columns are listed first in the Cells layer annotation dropdown, in the
-  order given, ahead of the other columns.
-- Plotting a finer level (`label_L2`, `label_L3`) groups its legend, and the legend on a
-  downloaded image, under the top-level parent. The groups appear in the order the
-  parents are listed in `children`, and cell types within a group are sorted by cell
-  count. Plotting the top level itself, or any column not in `levels`, is not grouped.
-- A cell type not listed under any parent is shown as a group of its own, after the
-  listed groups, so a missing entry is visible rather than lost.
+- The `levels` columns are listed first in the Cells layer annotation dropdown, in the order
+  given, before the other columns.
+- Showing a finer level (`label_L2`, `label_L3`) groups its legend under the top-level parents,
+  including in downloaded images. Groups appear in the order the parents are listed in
+  `children`, and cell types within a group are sorted by cell count. Showing the top level, or
+  any column not in `levels`, isn't grouped.
+- A cell type that isn't listed under any parent gets its own group, after the listed groups, so
+  you can see it is missing.
 
 Notes:
 
-- The app does not validate the hierarchy against the data. Names that match no value in
-  the obs column are simply never used, and the same cell type may be listed under
-  several parents. The legend finds a cell type's group by name, so a name listed more
-  than once is placed under the first parent (in `children` order) that lists it.
-- Each tissue has its own entry, so list the cell types that tissue has, or copy the
-  same block into every entry.
-- The field is ignored, with no grouping, if `levels` has fewer than two columns or
-  `children` is empty. Malformed pieces inside it (non-string names, children listed
-  for a column that is not a level) are skipped individually.
-- A hierarchy stored in the data files is not read. The allen format's old
-  `celltype_hierarchy` zarr attribute, and `--cell-levels` in the prep scripts (now
-  ignored), no longer do anything: copy the groupings you want into `cellTypeHierarchy`.
+- The app doesn't check the hierarchy against the data. Names that don't match any value in the
+  obs column are never used, and a cell type can be listed under several parents. The legend
+  finds a cell type's group by name, so a cell type listed more than once goes under the first
+  parent (in `children` order) that lists it.
+- Each tissue has its own entry, so list the cell types that tissue has, or copy the same block
+  into every entry.
+- The field is ignored, with no grouping, if `levels` has fewer than two columns or `children` is
+  empty. Invalid parts, such as names that aren't text or children listed for a column that isn't
+  a level, are skipped one by one.
+- A hierarchy stored in the data files isn't used. The allen format's old `celltype_hierarchy`
+  zarr attribute and the `--cell-levels` option in the prep scripts no longer do anything. Copy
+  the groupings you want into `cellTypeHierarchy`.
 
 ## Alternative segmentations
 
-Each `segmentations` entry's `path` names a flat polygon zarr group inside the
-tissue's `cells/uns/` directory. The group holds a `polygon_vertices` float32
-array with the same number of vertices for every cell, and a `.zattrs` with
-`polygon_offset` (2 × vertices per cell). Cell *i* of the group must be row *i*
-of the tissue's obs table. Because the first entry is shown by default, its cell
-count should match the obs table: with a different count the cells cannot be
-coloured by annotation, and a lasso cannot name their barcodes.
+Each `segmentations` entry's `path` names a flat polygon zarr group inside the tissue's
+`cells/uns/` folder. The group holds a `polygon_vertices` float32 array with the same number of
+vertices for every cell, and a `.zattrs` file with `polygon_offset` (2 × vertices per cell).
+Cell *i* in the group must be row *i* of the tissue's obs table. Because the first entry is
+shown by default, its cell count should match the obs table. If the counts differ, the cells
+can't be colored by annotation, and the lasso can't give their barcodes.
 
 To make one from a GeoJSON file (for example Baysor output), run
-`scripts/geojson_to_flat_zarr.py` on it and use the output directory name as
-the `path`.
+`scripts/geojson_to_flat_zarr.py` on it and use the output folder name as the `path`.

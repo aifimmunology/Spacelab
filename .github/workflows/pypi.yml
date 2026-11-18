@@ -1,11 +1,17 @@
 name: PyPI
 
 # Builds the frontend, bundles it into the `spacelab` wheel, and publishes it via
-# PyPI trusted publishing (OIDC, no tokens). Called by release.yml on a version
-# bump; run manually to rehearse against TestPyPI.
+# PyPI trusted publishing (OIDC, no tokens). Runs after each Release run on main;
+# run manually to rehearse against TestPyPI, or to retry a failed upload to PyPI.
+#
+# It starts from Release finishing rather than being called by release.yml: PyPI
+# doesn't support trusted publishing from a reusable workflow. The login matches
+# this file, but the upload's attestation names the caller, so PyPI rejects it.
 
 on:
-  workflow_call:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
     inputs:
       target:
@@ -15,10 +21,40 @@ on:
         default: testpypi
 
 jobs:
+  # After a Release run, publish only a version PyPI doesn't have yet: Release also
+  # succeeds when the version's tag already exists and there is nothing new.
+  check:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - id: check
+        run: |
+          v=$(jq -r .version package.json)
+          if [ "${{ github.event_name }}" = workflow_run ] &&
+             curl -sf "https://pypi.org/pypi/spacelab/$v/json" >/dev/null; then
+            echo "spacelab $v is already on PyPI. Nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The commit Release ran on, not whatever main is now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version

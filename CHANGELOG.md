@@ -5,6 +5,13 @@ All notable changes to SpaceLab are documented in this file.
 The version numbers track the **SpaceLab** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
+### 0.30.1
+- Expression gradient: a new sidebar tool under the lasso. Draw a line of up to 5 points on the tissue to chart one gene's per-cell expression along it, drawn beside the line. Set the band of cells in µm (up to 100) or cells (up to 10), the bin size, and the chart's colors, and download the results as CSV. Needs a dense or CSC expression matrix.
+- Custom gene groups: make your own named gene groups in the Transcripts menu. They are kept in share links, saved views and presets.
+- Gallery: side panels sit beside fixed-width cards with a steady search bar, and the drawer scrolls and pads correctly. Presets now restore the UMAP and warn when its gene is missing.
+- Help menu entries for the lasso and expression gradient. Docs: a new Cells layer section, usage screenshots, and simpler wording throughout.
+- Fixes: the Transcripts menu's group buttons, the default transcript point size, and publishing to PyPI (0.30.0 did not reach PyPI).
+
 ### 0.30.0
 - Presets: save the displayed markers (optionally with contrast limits), cell annotation, genes and layer visibility under a name, then apply them to any tissue from the new Presets panel. Anything a tissue doesn't have is listed in a warning. Presets can also be reviewed and deleted from the gallery.
 - Gene groups: the manifest's `geneGroups` appear as collapsible groups in the Transcripts and UMAP menus, each with a checkbox to turn all its genes on or off (including "Other genes"). The manifest's `channelGroups` add several image markers at once.

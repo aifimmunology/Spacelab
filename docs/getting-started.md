@@ -2,7 +2,7 @@
 
 ## Installation
 
-Spacelab needs Python 3.10+.
+Spacelab needs Python 3.10 or later.
 
 ```bash
 pip install spacelab
@@ -10,50 +10,53 @@ pip install spacelab
 
 ## Run the app
 
-Point `spacelab` to a directory with data and `tissue-set-manifest.json`, or run it from inside one:
+Point `spacelab` to a folder with data and a `tissue-set-manifest.json`, or run it from inside
+that folder:
 
 ```bash
 spacelab /path/to/data
 ```
 
-The app is served at <http://localhost:3000/> and opens in your browser. Run
-`spacelab` in a directory without a manifest to connect to data in cloud storage
-(Google Cloud Storage or Amazon S3) from the app instead.
+The app runs at <http://localhost:3000/> and opens in your browser. If you run `spacelab` in a
+folder without a manifest, you can connect to data in cloud storage (Google Cloud Storage or
+Amazon S3) from the app instead. To stop users from connecting their own cloud data to a
+deployment, set [`allowCloudConnect`](manifest.md#deployment-options) to `false` in its manifest.
 
 | Option | Default | |
 | --- | --- | --- |
 | `--port` | `3000` | Port to serve on |
-| `--host` | `127.0.0.1` | Interface to bind; `0.0.0.0` exposes it on your network |
+| `--host` | `127.0.0.1` | Network address to listen on. `0.0.0.0` makes it reachable from your network. |
 | `--no-browser` | off | Don't open a browser tab |
 
 ## Prepare a `SpatialData` Zarr
 
-The app can read <a href="https://spatialdata.scverse.org" target="_blank" rel="noopener noreferrer">SpatialData</a> 
-Zarr stores without additional processing but this is not recommended as performance will 
-be sluggish for even modest tissues. 
+The app can read <a href="https://spatialdata.scverse.org" target="_blank" rel="noopener noreferrer">SpatialData</a>
+Zarr stores as they are, but we don't recommend it: the app will be slow even for small tissues.
 
-To optimize a `SpatialData` Zarr for the app, simply run
+To prepare a `SpatialData` Zarr for the app, run:
+
 ```bash
 spacelab prep SpatialData.zarr
 ```
 
-Or for a batch run, point `spacelab` to a directory of multiple `SpatialData` Zarr stores:
+To prepare several at once, point `spacelab` to a folder of `SpatialData` Zarr stores:
+
 ```bash
 spacelab prep /path/to/many/zarrs
 ```
 
 This command does four things:
-- Adds `thumbnail.png` to `images/`. It is created from `images/morphology_focus` and serves as a 
-  lightweight image to display in the gallery page. 
-- Adds `shapes.zarr` to `shapes/cell_boundaries`. This is simply another representation of `shapes.parquet`
-  that is optimized for this app. 
-- Adds `points.zarr` to `points/transcripts`. This holds the same transcripts as `points.parquet`, sorted
-  so the app can stream just the ones in view. See {doc}`transcript-lod`.
-- Creates `tissue-set-manifest.json` in the same directory as `SpatialData.zarr`. This file serves 
-  as the manifest which tells that app what tisssues belong in the gallery view and also allows users 
-  to make per-tissue customizations to the app. See the {doc}`manifest` section for more info. 
 
-Note:
-`images/morphology_focus` must be a multiscaled pyramidal OME-Zarr. The performance of the app can also 
-be significally affected by the chosen tile size. See {doc}`converting-data` for recommendations on 
-ensuring the data are in the best format for this app. 
+- Adds `thumbnail.png` to `images/`. It is made from `images/morphology_focus` and is a small
+  image shown on the gallery page.
+- Adds `shapes.zarr` to `shapes/cell_boundaries`. This is another copy of `shapes.parquet`,
+  stored in a format the app reads faster.
+- Adds `points.zarr` to `points/transcripts`. This holds the same transcripts as
+  `points.parquet`, sorted so the app can load only the ones in view. See {doc}`transcript-lod`.
+- Creates `tissue-set-manifest.json` in the same folder as `SpatialData.zarr`. This file tells
+  the app which tissues to show in the gallery, and lets you customize each tissue. See
+  {doc}`manifest` for details.
+
+`images/morphology_focus` must be a multiscale (pyramidal) OME-Zarr. The image tile size can
+also have a large effect on performance. See {doc}`converting-data` for how to get your data
+into the best format for the app.

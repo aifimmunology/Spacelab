@@ -11,6 +11,7 @@
 
 import { cellBox, cellsInBox, coalesce, expand, intersects, rangesFor } from './cells';
 import { chooseDepth } from './depth';
+import type { GenePlan } from './share';
 import type { Box, Extent, GeneIndex, RowRange } from './types';
 
 export interface CoordsSource {
@@ -26,6 +27,9 @@ export interface SchedulerOptions {
   budgetBytes: number; // cached cell bytes (levels >= 1) before eviction
   keepMargin: number; // cells within this many view sizes of the view are never evicted
   cancelViews: number; // in-flight ranges this many view widths away are aborted
+  // Depth and row target from a budget shared across genes (share.ts); without
+  // it the gene picks its own depth within Pmax and draws every row.
+  plan?: (view: Box) => GenePlan | undefined;
 }
 
 export const DEFAULT_SCHEDULER_OPTIONS: SchedulerOptions = {
@@ -85,6 +89,7 @@ export class GeneScheduler {
   private queue: { d: number; range: RowRange }[] = [];
   private wanted = new Map<number, number[]>();
   private composed = new Map<number, Composed>();
+  private plan: GenePlan | null = null;
   private clock = 0;
   private disposed = false;
   private started: Promise<void> | null = null;
@@ -112,8 +117,9 @@ export class GeneScheduler {
       this.started = this.store.readCoords(index.levelStart(0), index.levelEnd(0)).then((data) => {
         if (this.disposed) return;
         this.level0 = data;
-        this.onChange({ levels: [0], depthChanged: false });
+        // Plan the share first, so level 0 is first drawn already thinned to it.
         this.flush();
+        this.onChange({ levels: [0], depthChanged: false });
       });
     }
     return this.started;
@@ -158,6 +164,18 @@ export class GeneScheduler {
     return c ? { births: c.births, until: c.until } : null;
   }
 
+  // Share of the drawn levels' points to keep (thinPoints) so the gene draws its
+  // planned rows. Taken over every planned level, loaded or not: it changes once
+  // per view and arriving cells only add points at it. Counting only what has
+  // loaded instead overfills the view, then thins points already on screen
+  // again with every cell that lands.
+  get keep(): number {
+    const p = this.plan;
+    if (!p) return 1;
+    const planned = p.counts.reduce((a, b) => a + b, 0);
+    return planned > 0 ? Math.min(1, p.target / planned) : 1;
+  }
+
   // Rows in the buffers of the visible levels.
   visibleRows(): number {
     let n = 0;
@@ -187,7 +205,9 @@ export class GeneScheduler {
 
   private run(view: Box) {
     const { index, extent, opts } = this;
-    const { D } = chooseDepth(view, index, extent, opts.Pmax);
+    const keep = this.keep;
+    this.plan = opts.plan?.(view) ?? null;
+    const D = this.plan ? this.plan.D : chooseDepth(view, index, extent, opts.Pmax).D;
     const depthChanged = D !== this.currentDepth;
     this.currentDepth = D;
     const halo = expand(view, opts.halo);
@@ -220,13 +240,15 @@ export class GeneScheduler {
     this.cancelFar(view);
     this.pump();
     for (const d of this.evict(view)) if (!changed.includes(d)) changed.push(d);
-    if (changed.length || depthChanged) this.onChange({ levels: changed, depthChanged });
+    if (changed.length || depthChanged || this.keep !== keep)
+      this.onChange({ levels: changed, depthChanged });
   }
 
   // Rebuilds level d's buffer from the cached cells it wants; false if unchanged.
   private recompose(d: number): boolean {
     const cached = this.loaded.get(d);
-    const cells = (this.wanted.get(d) ?? []).filter((c) => cached?.has(c));
+    const wanted = this.wanted.get(d) ?? [];
+    const cells = wanted.filter((c) => cached?.has(c));
     const key = cells.join(',');
     const prev = this.composed.get(d);
     if (prev?.key === key) return false;

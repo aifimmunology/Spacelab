@@ -20,7 +20,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
       - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.13' # pinned, as in ci.yml
       - name: Check versions match
         run: |
           js=$(jq -r .version package.json)

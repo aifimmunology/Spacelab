@@ -10,6 +10,7 @@ import {
   evictGeometries,
   pointInRing,
   selectCellsInRing,
+  selectCellsAlongPath,
   type GeomCache,
 } from './polygonsProcessing';
 
@@ -396,8 +397,98 @@ describe('selectCellsInRing', () => {
     expect(Array.from(selectCellsInRing(g, [0, 0, 10, 0, 10, 10, 0, 10]))).toEqual([0]);
   });
 
+  it('skips outlines whose cell has no annotation value, so is not drawn', () => {
+    const g = lattice();
+    const ring = [15, 15, 35, 15, 35, 35, 15, 35];
+    // Cell 43 is unlabeled; nothing past index 62 is in the obs table.
+    const groups = buildCellGroup({ 0: [42, 62], 1: [44] }, g.nCells);
+    expect(Array.from(selectCellsInRing(g, ring, groups))).toEqual([42, 62]);
+    // 'all' (continuous, or a mismatched segmentation) draws every outline.
+    expect(Array.from(selectCellsInRing(g, ring, buildCellGroup('all', g.nCells)))).toEqual([
+      42, 43, 62, 63,
+    ]);
+  });
+
   it('returns a tight buffer, safe to transfer', () => {
     const hits = selectCellsInRing(lattice(), [15, 15, 35, 15, 35, 35, 15, 35]);
     expect(hits.buffer.byteLength).toBe(hits.byteLength);
+  });
+});
+
+describe('selectCellsAlongPath', () => {
+  // The same 20 x 20 lattice: centers at multiples of 10, cell id = row * 20 + col.
+  const stride = 8;
+  const lattice = () => {
+    const coords = new Float32Array(400 * stride);
+    for (let r = 0; r < 20; r++) {
+      for (let c = 0; c < 20; c++) {
+        coords.set(squareAt(c * 10, r * 10), (r * 20 + c) * stride);
+      }
+    }
+    return initGeometry('lattice', coords, stride);
+  };
+  const sorted = (r: { indices: Uint32Array; distances: Float32Array }) =>
+    Array.from(r.indices, (cell, k) => [cell, r.distances[k]] as const).sort((a, b) => a[0] - b[0]);
+
+  it('takes the cells within half the width, with their distance along the path', () => {
+    // Along row 5 (y = 50) from x = 15 to x = 45, half width 5: centers 20, 30, 40 on that row.
+    const hits = sorted(selectCellsAlongPath(lattice(), [15, 50, 45, 50], 5));
+    expect(hits).toEqual([
+      [102, 5],
+      [103, 15],
+      [104, 25],
+    ]);
+  });
+
+  it('cuts the ends square but rounds the bends', () => {
+    const g = lattice();
+    // Ends exactly on centers: a square end keeps the center it sits on, not the one past it.
+    const straight = sorted(selectCellsAlongPath(g, [20, 50, 40, 50], 5)).map(([c]) => c);
+    expect(straight).toEqual([102, 103, 104]);
+    // An L bend at (40, 50): (50, 40) is outside both arms' rectangles but within the
+    // rounded corner (distance ~14 > 10, so out at half width 10; in at 15).
+    const bend = [20, 50, 40, 50, 40, 90];
+    expect(sorted(selectCellsAlongPath(g, bend, 10)).map(([c]) => c)).not.toContain(85);
+    expect(sorted(selectCellsAlongPath(g, bend, 15)).map(([c]) => c)).toContain(85);
+  });
+
+  it('counts a cell at a bend once, at its nearest segment', () => {
+    const hits = selectCellsAlongPath(lattice(), [20, 50, 40, 50, 40, 90], 5);
+    const cells = Array.from(hits.indices);
+    expect(new Set(cells).size).toBe(cells.length);
+    // The corner cell (40, 50) sits at the end of the first segment: 20 along.
+    const corner = cells.indexOf(104);
+    expect(hits.distances[corner]).toBe(20);
+    // (40, 70) is on the second arm, 20 past the corner.
+    expect(hits.distances[cells.indexOf(144)]).toBe(40);
+  });
+
+  it('matches a brute-force distance test on a straight diagonal', () => {
+    const g = lattice();
+    const [ax, ay, bx, by] = [5, 12, 170, 150];
+    const half = 12;
+    const l = Math.hypot(bx - ax, by - ay);
+    const expected: number[] = [];
+    for (let i = 0; i < g.nCells; i++) {
+      const px = g.centerX[i] - ax;
+      const py = g.centerY[i] - ay;
+      const t = (px * (bx - ax) + py * (by - ay)) / l;
+      const d = Math.abs(px * (by - ay) - py * (bx - ax)) / l;
+      if (t >= 0 && t <= l && d <= half) expected.push(i);
+    }
+    expect(expected.length).toBeGreaterThan(10);
+    const got = sorted(selectCellsAlongPath(g, [ax, ay, bx, by], half)).map(([c]) => c);
+    expect(got).toEqual(expected);
+  });
+
+  it('skips undrawn cells and refuses a degenerate path', () => {
+    const g = lattice();
+    const groups = buildCellGroup({ 0: [102, 104] }, g.nCells);
+    expect(sorted(selectCellsAlongPath(g, [15, 50, 45, 50], 5, groups)).map(([c]) => c)).toEqual([
+      102, 104,
+    ]);
+    expect(selectCellsAlongPath(g, [15, 50], 5).indices.length).toBe(0);
+    expect(selectCellsAlongPath(g, [15, 50, 45, 50], 0).indices.length).toBe(0);
+    expect(selectCellsAlongPath(g, [15, 50, Number.NaN, 50], 5).indices.length).toBe(0);
   });
 });

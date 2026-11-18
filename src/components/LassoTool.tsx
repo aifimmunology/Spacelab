@@ -38,6 +38,9 @@ interface UseLassoToolArgs {
   // Cell outlines the worker holds; barcodes must line up one-to-one with them.
   nCells: number;
   selectCells: (ring: number[]) => Promise<Uint32Array>;
+  // Which cells the Cells layer draws (the lasso selects only those); a new value
+  // re-runs the current lasso.
+  drawnCellGroups: unknown;
   loadBarcodes: (uuid: string) => Promise<string[]>;
   // Used to name the downloaded file.
   tissueLabel: string;
@@ -58,6 +61,9 @@ interface UseLassoToolArgs {
     gene: string,
     box: [number, number, number, number],
   ) => Promise<Float32Array>;
+  // A selection to put back once this tissue's cells are ready: the one a preset's
+  // reload carried over (see SessionShareValue).
+  restoreSelection?: { ring: number[]; tab?: string } | null;
 }
 
 type RGB = [number, number, number];
@@ -95,6 +101,7 @@ export const useLassoTool = ({
   cellsReady,
   nCells,
   selectCells,
+  drawnCellGroups,
   loadBarcodes,
   tissueLabel,
   cellsDataState,
@@ -106,6 +113,7 @@ export const useLassoTool = ({
   transcriptsData,
   transcriptColors,
   loadTranscriptsInBox,
+  restoreSelection,
 }: UseLassoToolArgs) => {
   const [drawing, setDrawing] = useState(false);
   const [selection, setSelection] = useState<LassoSelection | null>(null);
@@ -142,13 +150,14 @@ export const useLassoTool = ({
     setSelection(null);
   }, [uuid]);
 
-  const complete = useCallback(
-    (ring: number[]) => {
+  // Selects the cells inside `ring`. A re-run keeps the old indices on screen
+  // until the new ones arrive.
+  const runSelection = useCallback(
+    (ring: number[], rerun: boolean) => {
       const currentUuid = uuidRef.current;
       if (!currentUuid) return;
       const generation = ++generationRef.current;
-      setDrawing(false);
-      setSelection({ uuid: currentUuid, ring, indices: null, error: null });
+      if (!rerun) setSelection({ uuid: currentUuid, ring, indices: null, error: null });
       selectCells(ring)
         .then((indices) => {
           if (generation !== generationRef.current) return;
@@ -167,6 +176,33 @@ export const useLassoTool = ({
     },
     [selectCells],
   );
+
+  const complete = useCallback(
+    (ring: number[]) => {
+      setDrawing(false);
+      runSelection(ring, false);
+    },
+    [runSelection],
+  );
+
+  // The drawn cells changed (another annotation, or one that finished loading):
+  // re-run the lasso so it never holds cells that are not on screen.
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  useEffect(() => {
+    const current = selectionRef.current;
+    if (current && current.uuid === uuidRef.current) runSelection(current.ring, true);
+  }, [drawnCellGroups]);
+
+  // Put a carried-over selection back, once, when the cells can be selected.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current || !restoreSelection || !cellsReady || !uuid) return;
+    restoredRef.current = true;
+    const t = restoreSelection.tab;
+    if (t === 'cells' || t === 'transcripts' || t === 'expression') setTab(t);
+    runSelection(restoreSelection.ring, false);
+  }, [restoreSelection, cellsReady, uuid, runSelection]);
 
   const clear = useCallback(() => {
     generationRef.current++;
@@ -374,7 +410,7 @@ export const useLassoTool = ({
     });
     return {
       kind: 'bars',
-      title: 'Transcripts',
+      title: 'Transcripts per gene',
       mode: 'count',
       bars,
       note: anyEstimated
@@ -563,5 +599,8 @@ export const useLassoTool = ({
     complete,
     selectedCount: selection?.indices?.length ?? 0,
     selectedIndices: selection && selection.uuid === uuid ? selection.indices : null,
+    // The current lasso and chart, for a preset's reload to carry over.
+    ring: selection && selection.uuid === uuid ? selection.ring : null,
+    tab,
   };
 };

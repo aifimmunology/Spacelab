@@ -25,7 +25,11 @@ if (!process.env.E2E_BASE_URL && !existsSync(`${FIXTURE_DIR}/tissue-set-manifest
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 60_000,
-  fullyParallel: false, // journeys share one small server; keep runs deterministic
+  // Tests are spread across CI shards one by one (by file, two spec files would
+  // split four shards unevenly), but each runner still runs one at a time: the
+  // journeys share one small server, and runs stay deterministic.
+  fullyParallel: true,
+  workers: 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

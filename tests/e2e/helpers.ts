@@ -162,10 +162,20 @@ export function collectErrors(page: Page): string[] {
   return errors;
 }
 
-// The transcripts menu renders "Total transcripts" and its "(N)" count as sibling elements.
-export function totalTranscripts(page: Page, count: RegExp = /^\([1-9][\d,]*\)$/) {
-  return page
-    .getByText('Total transcripts', { exact: true })
-    .locator('xpath=following-sibling::*[1]')
-    .filter({ hasText: count });
+// The gene list's header, e.g. "2 genes · 12,345 transcripts". The transcript count
+// only appears once the selected genes' data has loaded.
+export function totalTranscripts(page: Page) {
+  return page.getByText(/^\d+ genes? · [1-9][\d,]* transcripts$/);
 }
+
+// A selected gene's row in the transcripts menu: clicking its name shows that gene
+// alone (Points) or colors the cells by it (Expression).
+export const geneRowName = (page: Page, gene: string) =>
+  page.getByText(gene, { exact: true }).first();
+
+// The marker on the gene shown alone; its tooltip text is its accessible name.
+export const highlightedGene = (page: Page) => page.getByLabel('Highlighted');
+
+// The Paired view's "use in the pair" checkbox on a gene's row.
+export const pairCheckbox = (page: Page, gene: string) =>
+  page.getByRole('checkbox', { name: `Pair ${gene}` });

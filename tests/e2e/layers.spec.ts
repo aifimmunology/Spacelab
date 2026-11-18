@@ -21,6 +21,9 @@ import {
   TONSIL,
   viewTranscriptsAs,
   totalTranscripts,
+  geneRowName,
+  highlightedGene,
+  pairCheckbox,
 } from './helpers';
 
 // Every menu permutation of the three data layers (tissue image, cells,
@@ -93,8 +96,8 @@ for (const tissue of TISSUES) {
           await page.getByRole('button', { name: `Isolate ${marker}` }).click();
           await expectCanvasChange(page, before, `isolating ${marker}`);
           const isolated = await canvasShot(page);
-          await page.getByRole('button', { name: 'Show all markers' }).click();
-          await expectCanvasChange(page, isolated, 'showing all markers');
+          await page.getByRole('button', { name: 'Show all channels' }).click();
+          await expectCanvasChange(page, isolated, 'showing all channels');
         });
 
         test(`removing ${marker} and adding it back`, async ({ page }) => {
@@ -199,7 +202,7 @@ for (const tissue of TISSUES) {
           await expect(page.getByText(cat, { exact: true })).toBeVisible();
       });
 
-      // View cells as × Resolution, on the tissue's own outlines.
+      // View as (Solid / Outline) × Resolution, on the tissue's own outlines.
       for (const viewAs of ['Solid', 'Outline']) {
         for (const resolution of ['Auto', 'Low', 'Medium', 'High']) {
           test(`${DEFAULT_SEGMENTATION}: ${viewAs} × ${resolution} resolution`, async ({
@@ -270,11 +273,11 @@ for (const tissue of TISSUES) {
         await addGene(page, 'GENEB');
         await expect(totalTranscripts(page)).toBeVisible({ timeout: 30_000 });
         const both = await canvasShot(page);
-        await page.getByText(/^GENEA \(/).click();
-        await expect(page.getByText(/Highlighted/)).toBeVisible({ timeout: 30_000 });
+        await geneRowName(page, 'GENEA').click();
+        await expect(highlightedGene(page)).toBeVisible({ timeout: 30_000 });
         await expectCanvasChange(page, both, 'GENEA alone');
-        await page.getByText(/^GENEA \(/).click();
-        await expect(page.getByText(/Highlighted/)).toBeHidden();
+        await geneRowName(page, 'GENEA').click();
+        await expect(highlightedGene(page)).toBeHidden();
       });
 
       test('Paired: asks for two genes, then draws the pair', async ({ page }) => {
@@ -284,14 +287,7 @@ for (const tissue of TISSUES) {
         await expect(page.getByText('Select 2 genes to blend in the paired view.')).toBeVisible();
         const one = await canvasShot(page);
         await addGene(page, 'GENEB');
-        // each gene row carries an unlabeled "use in the pair" checkbox
-        for (const gene of ['GENEA', 'GENEB']) {
-          await page
-            .getByRole('paragraph')
-            .filter({ hasText: new RegExp(`^${gene} \\(`) })
-            .getByRole('checkbox')
-            .check();
-        }
+        for (const gene of ['GENEA', 'GENEB']) await pairCheckbox(page, gene).check();
         await expect(page.getByText('2 genes selected.')).toBeVisible({ timeout: 30_000 });
         await expectCanvasChange(page, one, 'paired view');
       });
@@ -304,7 +300,7 @@ for (const tissue of TISSUES) {
           await addGene(page, 'GENEA');
           const before = await canvasShot(page);
           await viewTranscriptsAs(page).getByRole('button', { name: 'Expression' }).click();
-          await expect(page.getByText(/Expression view/)).toBeVisible({ timeout: 30_000 });
+          await expect(page.getByText('Colors the cell polygons')).toBeVisible({ timeout: 30_000 });
           await expectCanvasChange(page, before, `counts on ${segmentation}`);
         });
 

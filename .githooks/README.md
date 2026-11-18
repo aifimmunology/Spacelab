@@ -10,7 +10,15 @@ git config core.hooksPath .githooks
 ## run-checks.sh — lint / typecheck / test gate
 
 `bun run lint && bun run typecheck && bun run test`. Invoked from `pre-push`; it is not a
-hook itself. Takes ~3s. Nothing runs on commit, so commit as often as you like.
+hook itself. Takes ~3s.
+
+## pre-commit — format staged files
+
+Formats the staged JS/TS/JSON/CSS files with the repo's Biome config (plus its safe lint
+fixes) and re-stages them, so an editor's own formatter never reaches a commit. It never
+blocks a commit: issues that need a hand are reported, and `pre-push` / CI stop on them. A
+file that also has unstaged changes is checked but not rewritten, since re-staging it would
+sweep those changes into the commit. Takes about a second, so commit as often as you like.
 
 ## pre-push — checks + SpaceLab code review
 
@@ -35,6 +43,8 @@ What it reviews, from the refs git passes on stdin:
 | `SPATIAL_REVIEW=0 git push` | runs | skipped |
 | `SPATIAL_CHECKS=0 git push` | skipped | runs |
 | `git push --no-verify` | skipped | skipped |
+
+Formatting on commit: `SPATIAL_FORMAT=0 git commit ...` or `git commit --no-verify` skips it.
 
 `SPATIAL_CHECKS=0` is the deliberate escape hatch for genuine emergencies (a broken
 dependency, a WIP push to a scratch branch).

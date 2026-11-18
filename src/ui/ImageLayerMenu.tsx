@@ -2,6 +2,7 @@ import {
   Alert,
   Autocomplete,
   Box,
+  Link,
   Typography,
   Slider,
   Checkbox,
@@ -228,6 +229,8 @@ function TabOutline() {
 
 interface ImageLayerMenuProps {
   channels: Channel[];
+  // Manifest `channelGroups`: named sets of channel labels offered as one picker option.
+  channelGroups?: Record<string, string[]>;
   // Pyramid levels of the loaded image (finest first), for the intensity histograms.
   imageLevels: any[] | null;
   activeChannels: number[];
@@ -246,6 +249,7 @@ interface ImageLayerMenuProps {
   setMaxAlertDismissed: SetState<boolean>;
   addChannels: (channelNumbers: number[]) => void;
   removeChannel: (channelNumber: number) => void;
+  clearChannels: () => void;
   toggleIsolate: (channelNumber: number) => void;
 }
 
@@ -253,6 +257,7 @@ interface ImageLayerMenuProps {
 // remove) + an "add marker" picker over the channels available in the data ----
 export default function ImageLayerMenu({
   channels,
+  channelGroups,
   imageLevels,
   activeChannels,
   channelVisibility,
@@ -270,17 +275,18 @@ export default function ImageLayerMenu({
   setMaxAlertDismissed,
   addChannels,
   removeChannel,
+  clearChannels,
   toggleIsolate,
 }: ImageLayerMenuProps) {
   const byNumber = new Map<number, Channel>(channels.map((ch) => [ch.channel_number, ch]));
   const activeList = activeChannels
     .map((n) => byNumber.get(n))
     .filter((ch): ch is Channel => ch !== undefined);
-  // Pickable options: one per channel, except that an RGB triple ("H&E R/G/B")
-  // collapses into a single option that adds all of its bands at once. An option
+  // Pickable options: one per channel, except that a manifest channel group or an RGB
+  // triple ("H&E R/G/B") collapses into a single option that adds all of its bands at once. An option
   // drops off the list once every channel it carries is already displayed.
   const activeSet = new Set(activeChannels);
-  const available = buildChannelOptions(channels)
+  const available = buildChannelOptions(channels, channelGroups)
     .map((option) => ({ ...option, missing: option.channels.filter((n) => !activeSet.has(n)) }))
     .filter((option) => option.missing.length > 0)
     .sort((a, b) => a.label.localeCompare(b.label));
@@ -302,8 +308,8 @@ export default function ImageLayerMenu({
             size="small"
             fullWidth
             disabled
-            label="Markers"
-            value={atMax ? 'Maximum markers reached' : 'All available markers are displayed'}
+            label="Channels"
+            value={atMax ? 'Maximum channels reached' : 'All available channels are displayed'}
             slotProps={{ inputLabel: { shrink: true } }}
             sx={annotationFieldSx}
           />
@@ -334,7 +340,7 @@ export default function ImageLayerMenu({
                       sx={{ ml: 'auto', opacity: 0.7, whiteSpace: 'nowrap' }}
                     >
                       {shortBy > 0
-                        ? `remove ${shortBy} marker${shortBy > 1 ? 's' : ''}`
+                        ? `remove ${shortBy} channel${shortBy > 1 ? 's' : ''}`
                         : `${option.channels.length} channels`}
                     </Typography>
                   )}
@@ -344,9 +350,9 @@ export default function ImageLayerMenu({
             renderInput={(params) => (
               <TextField
                 {...params}
-                label="Add marker"
+                label="Add channel"
                 variant="outlined"
-                placeholder={atMax ? 'Maximum markers reached' : 'Select a marker to add…'}
+                placeholder={atMax ? 'Maximum channels reached' : 'Select a channel to add…'}
                 slotProps={dropdownInputSlotProps(params, 'material-symbols-light:blur-on')}
               />
             )}
@@ -355,7 +361,7 @@ export default function ImageLayerMenu({
 
         {channels.length > MAX_ACTIVE_CHANNELS && (
           <Typography variant="caption" sx={{ display: 'block', mt: 0.5, opacity: 0.7 }}>
-            Display up to {MAX_ACTIVE_CHANNELS} markers
+            Display up to {MAX_ACTIVE_CHANNELS} channels
           </Typography>
         )}
 
@@ -365,7 +371,7 @@ export default function ImageLayerMenu({
             onClose={() => setMaxAlertDismissed(true)}
             sx={{ mt: 1, fontSize: '0.8125rem' }}
           >
-            You're displaying the maximum of {MAX_ACTIVE_CHANNELS} markers. Remove a marker below
+            You're displaying the maximum of {MAX_ACTIVE_CHANNELS} channels. Remove a channel below
             before adding another.
           </Alert>
         )}
@@ -373,6 +379,18 @@ export default function ImageLayerMenu({
 
       {/* Displayed markers */}
       <Box>
+        {activeList.length > 0 && (
+          <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 0.5 }}>
+            <Link
+              component="button"
+              variant="caption"
+              onClick={clearChannels}
+              sx={{ [TOUCH]: { py: 1 } }}
+            >
+              Clear all
+            </Link>
+          </Box>
+        )}
         {activeList.map((channel: Channel, i: number) => {
           const isVisible = channelVisibility[channel.channel_number] ?? true;
           const contrastRange = channelContrast[channel.channel_number] ?? [
@@ -402,7 +420,7 @@ export default function ImageLayerMenu({
             >
               <TabOutline />
               <Box sx={{ display: 'flex', alignItems: 'center', mb: 0 }}>
-                <Tooltip title="Marker visibility">
+                <Tooltip title="Channel visibility">
                   <Checkbox
                     checked={isVisible}
                     onChange={(e) =>
@@ -416,15 +434,19 @@ export default function ImageLayerMenu({
                   />
                 </Tooltip>
 
-                <ColorSwatchPicker
-                  color={channelColorOverrides[channel.channel_number] || channel.color}
-                  onColorChange={(newRgb) => {
-                    setChannelColorOverrides((prev) => ({
-                      ...prev,
-                      [channel.channel_number]: newRgb,
-                    }));
-                  }}
-                />
+                <Box sx={{ display: 'flex', ml: 0.5, mr: 1 }}>
+                  <ColorSwatchPicker
+                    compact
+                    label={`Change ${channel.channel_name} color`}
+                    color={channelColorOverrides[channel.channel_number] || channel.color}
+                    onColorChange={(newRgb) => {
+                      setChannelColorOverrides((prev) => ({
+                        ...prev,
+                        [channel.channel_number]: newRgb,
+                      }));
+                    }}
+                  />
+                </Box>
 
                 <Tooltip title={channel.channel_name}>
                   <Typography
@@ -436,10 +458,12 @@ export default function ImageLayerMenu({
                   </Typography>
                 </Tooltip>
 
-                <Tooltip title={isIsolated ? 'Show all markers' : 'Isolate marker'}>
+                <Tooltip title={isIsolated ? 'Show all channels' : 'Isolate channel'}>
                   <IconButton
                     size="small"
-                    aria-label={isIsolated ? `Show all markers` : `Isolate ${channel.channel_name}`}
+                    aria-label={
+                      isIsolated ? `Show all channels` : `Isolate ${channel.channel_name}`
+                    }
                     aria-pressed={isIsolated}
                     onClick={() => toggleIsolate(channel.channel_number)}
                     sx={{
@@ -479,7 +503,7 @@ export default function ImageLayerMenu({
                   </IconButton>
                 </Tooltip>
 
-                <Tooltip title="Remove marker">
+                <Tooltip title="Remove channel">
                   <IconButton
                     size="small"
                     aria-label={`Remove ${channel.channel_name}`}

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Formats the staged files with the repo's Biome config (plus its safe lint fixes)
+# and re-stages them, so an editor's own formatter never reaches a commit.
+# Never blocks: lint errors that need a hand are reported here and stopped by
+# pre-push / CI.
+#
+# A file with unstaged changes as well is only checked, not rewritten: re-staging
+# it would sweep the unstaged changes into the commit.
+#
+# Bypass: SPATIAL_FORMAT=0 git commit ...   (or  git commit --no-verify)
+
+set -euo pipefail
+
+[ "${SPATIAL_FORMAT:-1}" = "0" ] && exit 0
+
+cd "$(git rev-parse --show-toplevel)"
+
+# GUI git clients often start from a minimal PATH that misses bun's install dir.
+[ -d "$HOME/.bun/bin" ] && PATH="$HOME/.bun/bin:$PATH"
+if ! command -v bun >/dev/null 2>&1; then
+  echo "[spatial-format] bun not found; skipping formatting."
+  exit 0
+fi
+
+PATTERNS=('*.js' '*.jsx' '*.ts' '*.tsx' '*.json' '*.jsonc' '*.css')
+
+# Staged files (added, copied, modified, renamed) Biome handles. NUL-separated for
+# odd file names; plain read loops, as macOS ships bash 3.2 (no mapfile).
+UNSTAGED=" "
+while IFS= read -r -d '' f; do UNSTAGED+="$f "; done \
+  < <(git diff --name-only -z -- "${PATTERNS[@]}")
+
+WHOLE=()
+PARTIAL=()
+while IFS= read -r -d '' f; do
+  case "$UNSTAGED" in
+    *" $f "*) PARTIAL+=("$f") ;;
+    *) WHOLE+=("$f") ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR -z -- "${PATTERNS[@]}")
+
+BIOME=(bunx biome check --no-errors-on-unmatched --files-ignore-unknown=true)
+
+if [ "${#WHOLE[@]}" -gt 0 ]; then
+  if ! "${BIOME[@]}" --write "${WHOLE[@]}" >/dev/null 2>&1; then
+    echo "[spatial-format] Formatted, but Biome still reports issues to fix by hand"
+    echo "  (pre-push will stop on them):  bunx biome check ${WHOLE[*]}"
+  fi
+  git add -- "${WHOLE[@]}"
+fi
+
+if [ "${#PARTIAL[@]}" -gt 0 ] && ! "${BIOME[@]}" "${PARTIAL[@]}" >/dev/null 2>&1; then
+  echo "[spatial-format] Not reformatted (they also have unstaged changes):"
+  printf '  %s\n' "${PARTIAL[@]}"
+  echo "  Run  bun run lint:fix  and stage them again."
+fi
+
+exit 0

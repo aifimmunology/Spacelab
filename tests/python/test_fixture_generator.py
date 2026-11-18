@@ -240,6 +240,9 @@ assert rep.ok, rep.failures
 """
 
 
+# The store's reader is the `hlod` extra, which needs zarr 3 and so Python 3.11+;
+# the rest of the package supports 3.10.
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="spacelab.hlod needs zarr 3 (Python 3.11+)")
 def test_spatialdata_transcript_store(manifest):
     """The SpatialData tissue carries the Hilbert LOD transcript store prep writes,
     built from its own points parquet, deep enough to have levels to stream, and

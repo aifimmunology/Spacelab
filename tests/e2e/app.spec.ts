@@ -1,9 +1,11 @@
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import {
+  addGene,
   ALT_SEGMENTATION,
   CELL_TYPES,
   canvasShot,
   chooseAnnotation,
+  expectCanvasChange,
   chooseSegmentation,
   collectErrors,
   DEFAULT_SEGMENTATION,
@@ -15,6 +17,11 @@ import {
   segmentationSelect,
   TONSIL,
   totalTranscripts,
+  geneRowName,
+  genesInput,
+  highlightedGene,
+  openTranscripts,
+  viewTranscriptsAs,
 } from './helpers';
 
 // End-to-end journeys against the synthetic fixture (see
@@ -258,12 +265,134 @@ test.describe('tissue viewer', () => {
     await page.waitForTimeout(1500);
 
     const before = await canvasShot(page);
-    await page.getByText(/^GENEA \(/).click();
-    await expect(page.getByText(/Highlighted/)).toBeVisible({ timeout: 30_000 });
+    await geneRowName(page, 'GENEA').click();
+    await expect(highlightedGene(page)).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(1500);
 
     const after = await canvasShot(page);
     expect(before.equals(after)).toBe(false);
+  });
+
+  test('the gene count row stays in view while the gene list scrolls', async ({ page }) => {
+    // Short enough that the genes below don't all fit.
+    await page.setViewportSize({ width: 1280, height: 520 });
+    await openTissue(page, TONSIL);
+    await openTranscripts(page);
+    const genes = Array.from({ length: 10 }, (_, i) => `GENE${String.fromCharCode(65 + i)}`);
+    for (const gene of genes) {
+      await genesInput(page).click();
+      await page.getByRole('option', { name: gene, exact: true }).click();
+    }
+    await page.keyboard.press('Escape');
+
+    const count = page.getByText(/^10 genes/);
+    const newGroup = page.getByRole('button', { name: 'New group' });
+    await expect(count).toBeVisible();
+    const before = { count: await count.boundingBox(), button: await newGroup.boundingBox() };
+    const firstRow = (await geneRowName(page, genes[0]).boundingBox())?.y ?? 0;
+
+    await geneRowName(page, genes[genes.length - 1]).scrollIntoViewIfNeeded();
+    // The list moved under the row, which didn't.
+    await expect
+      .poll(async () => (await geneRowName(page, genes[0]).boundingBox())?.y ?? 0)
+      .toBeLessThan(firstRow);
+    await expect(count).toBeInViewport();
+    await expect(newGroup).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Clear all' })).toBeInViewport();
+    expect(await count.boundingBox()).toEqual(before.count);
+    expect(await newGroup.boundingBox()).toEqual(before.button);
+  });
+
+  test('Scores keeps its options and Calculate in view while only the genes scroll', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 700 });
+    await openTissue(page, TONSIL);
+    await openTranscripts(page);
+    const genes = Array.from({ length: 14 }, (_, i) => `GENE${String.fromCharCode(65 + i)}`);
+    for (const gene of genes) {
+      await genesInput(page).click();
+      await page.getByRole('option', { name: gene, exact: true }).click();
+    }
+    await page.keyboard.press('Escape');
+    await viewTranscriptsAs(page).getByRole('button', { name: 'Gene scores' }).click();
+
+    const scoreAs = page.getByText('Score genes as');
+    const calculate = page.getByRole('button', { name: 'Calculate gene scores' });
+    const bulkEdit = page.getByRole('button', { name: 'Bulk edit' });
+    await expect(calculate).toBeVisible();
+    // The mode switch animates in; measure once it has settled.
+    await page.waitForTimeout(1000);
+    const before = {
+      scoreAs: await scoreAs.boundingBox(),
+      calculate: await calculate.boundingBox(),
+      bulkEdit: await bulkEdit.boundingBox(),
+    };
+    const firstRow = (await geneRowName(page, genes[0]).boundingBox())?.y ?? 0;
+
+    await geneRowName(page, genes[genes.length - 1]).scrollIntoViewIfNeeded();
+    // The genes moved under the controls, which didn't.
+    await expect
+      .poll(async () => (await geneRowName(page, genes[0]).boundingBox())?.y ?? 0)
+      .toBeLessThan(firstRow);
+    await expect(scoreAs).toBeInViewport();
+    await expect(calculate).toBeInViewport();
+    await expect(bulkEdit).toBeInViewport();
+    expect(await scoreAs.boundingBox()).toEqual(before.scoreAs);
+    expect(await calculate.boundingBox()).toEqual(before.calculate);
+    expect(await bulkEdit.boundingBox()).toEqual(before.bulkEdit);
+  });
+
+  test('switching tissue closes an open group editor', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await openTranscripts(page);
+    await page.getByRole('button', { name: 'New group' }).click();
+    await page.getByLabel('Group name').fill('My markers');
+    await page.getByRole('combobox', { name: 'Add genes to group' }).click();
+    await page.getByRole('option', { name: 'GENEA', exact: true }).click();
+    await page.getByRole('button', { name: 'Save group' }).click();
+    await page.getByRole('button', { name: 'Edit My markers' }).click();
+    await expect(page.getByText('Edit gene group')).toBeVisible();
+
+    // To another tissue and back: its group form must not still be open for a group
+    // the other tissue never had.
+    await page.getByRole('button', { name: 'Gallery' }).click();
+    const card = page
+      .locator('.MuiCard-root')
+      .filter({ has: page.getByText(SPLEEN, { exact: true }) });
+    await card.getByRole('button', { name: 'Load Tissue' }).click();
+    await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+    await openTranscripts(page);
+    await expect(page.getByText('Edit gene group')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Edit My markers' })).toHaveCount(0);
+  });
+
+  test('a folded gene group marks the gene shown alone inside it', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await openTranscripts(page);
+    await page.getByRole('button', { name: 'New group' }).click();
+    await page.getByLabel('Group name').fill('My markers');
+    for (const gene of ['GENEA', 'GENEB']) {
+      await page.getByRole('combobox', { name: 'Add genes to group' }).click();
+      await page.getByRole('option', { name: gene, exact: true }).click();
+    }
+    await page.getByRole('button', { name: 'Save group' }).click();
+    await page.getByLabel('Toggle all My markers genes').check();
+
+    await geneRowName(page, 'GENEA').click();
+    await expect(highlightedGene(page)).toBeVisible({ timeout: 30_000 });
+    // Open, the group's own header already says where the lit gene is.
+    await expect(page.getByLabel('GENEA is shown alone')).toBeVisible();
+
+    // Folded, the row is gone but the header keeps the marker, so the gene can be found again.
+    await page.getByRole('button', { name: 'Collapse My markers' }).click();
+    await expect(highlightedGene(page)).toHaveCount(0);
+    await expect(page.getByLabel('GENEA is shown alone')).toBeVisible();
+
+    // Clicking the gene again turns the highlight off, and the header's marker with it.
+    await page.getByRole('button', { name: 'Expand My markers' }).click();
+    await geneRowName(page, 'GENEA').click();
+    await expect(page.getByLabel('GENEA is shown alone')).toHaveCount(0);
   });
 
   for (const tissue of [TONSIL, SPLEEN]) {
@@ -273,6 +402,119 @@ test.describe('tissue viewer', () => {
       expect(errors).toEqual([]);
     });
   }
+});
+
+const gradientButton = (page: Page) =>
+  page.getByRole('button', { name: 'Expression gradient', exact: true });
+const lineArea = (page: Page) => page.getByLabel('Line drawing area');
+
+// Clicks points on the drawing overlay, as fractions of its size. The overlay spans the
+// whole canvas, under the sidebar too, so keep x past ~0.4 (where the tissue starts).
+async function clickLine(page: Page, points: [number, number][]): Promise<void> {
+  const box = await lineArea(page).boundingBox();
+  if (!box) throw new Error('no line drawing area');
+  for (const [fx, fy] of points) {
+    await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+  }
+}
+
+test.describe('expression gradient', () => {
+  test('asks for genes from the Transcripts menu first', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await expect(gradientButton(page)).toBeEnabled({ timeout: 30_000 });
+    await gradientButton(page).click();
+    await expect(page.getByText(/Add genes in the Transcripts menu first/)).toBeVisible();
+    await page.getByRole('button', { name: 'Open the Transcripts menu' }).click();
+    await expect(genesInput(page)).toBeVisible();
+  });
+
+  for (const tissue of [TONSIL, SPLEEN]) {
+    test(`${tissue}: a drawn line charts a gene along it`, async ({ page }) => {
+      const errors = collectErrors(page);
+      await openTissue(page, tissue);
+      await addGene(page, 'GENEA');
+      await gradientButton(page).click();
+      await expect(page.getByRole('button', { name: 'Plot GENEA along the line' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await expect(page.getByRole('button', { name: 'Draw line' })).toBeEnabled({
+        timeout: 30_000,
+      });
+      const before = await canvasShot(page);
+
+      await page.getByRole('button', { name: 'Draw line' }).click();
+      await clickLine(page, [
+        [0.42, 0.55],
+        [0.52, 0.4],
+        [0.64, 0.55],
+      ]);
+      await page.keyboard.press('Enter');
+      await expect(lineArea(page)).toHaveCount(0);
+      await expect(page.getByText(/cells? along/)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Download the gradient' })).toBeEnabled({
+        timeout: 30_000,
+      });
+      await expectCanvasChange(page, before, 'the line and its chart should be drawn');
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('a line finishes itself at the fifth point', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await addGene(page, 'GENEA');
+    await gradientButton(page).click();
+    await page.getByRole('button', { name: 'Draw line' }).click();
+    await expect(page.getByText(/up to 5 points/)).toBeVisible();
+    await expect(page.getByText(/not kept in saved views, share links or presets/)).toBeVisible();
+    await clickLine(page, [
+      [0.42, 0.5],
+      [0.47, 0.4],
+      [0.52, 0.5],
+      [0.57, 0.4],
+    ]);
+    await expect(lineArea(page)).toBeVisible();
+    await clickLine(page, [[0.62, 0.5]]);
+    await expect(lineArea(page)).toHaveCount(0);
+    await expect(page.getByText(/cells? along/)).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('settings change the chart colors, background opacity and bin size', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await addGene(page, 'GENEA');
+    await gradientButton(page).click();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByRole('slider', { name: 'Bin size' })).toHaveAttribute(
+      'aria-valuenow',
+      '10',
+    );
+    await expect(page.getByRole('slider', { name: 'Chart background opacity' })).toHaveAttribute(
+      'aria-valuenow',
+      '47',
+    );
+    await expect(page.getByRole('button', { name: 'Change axis and label color' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Change chart background color' })).toBeVisible();
+  });
+
+  test('the help drawer describes the lasso and expression gradient tools', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await page.getByRole('button', { name: 'Help' }).click();
+    await expect(page.getByText('Expression Gradient', { exact: true })).toBeVisible();
+    await expect(page.getByText(/chart how a gene's expression changes along it/)).toBeVisible();
+    await expect(page.getByText('Lasso Select', { exact: true })).toBeVisible();
+    await expect(page.getByText(/select the cells inside it/)).toBeVisible();
+  });
+
+  test('the band width is capped at 100 µm or 10 cells', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await addGene(page, 'GENEA');
+    await gradientButton(page).click();
+    const slider = page.getByRole('slider', { name: 'Line width' });
+    await expect(slider).toHaveAttribute('aria-valuemax', '100');
+    await page.getByRole('button', { name: 'Width in cells' }).click();
+    await expect(slider).toHaveAttribute('aria-valuemax', '10');
+    await expect(page.getByText(/Max 10 cells/)).toBeVisible();
+  });
 });
 
 // Share menu -> copy link, then open that URL in a new browser context.
@@ -304,6 +546,42 @@ test.describe('share links', () => {
     // shared view skips the landing page and opens the viewer directly
     await expect(fresh.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
     await expect(fresh.getByRole('button', { name: 'Load Tissue' })).toHaveCount(0);
+    await context.close();
+  });
+
+  test('share URL restores a custom gene group', async ({ page, browser }) => {
+    await openTissue(page, TONSIL);
+    await openTranscripts(page);
+    await page.getByRole('button', { name: 'New group' }).click();
+    await page.getByLabel('Group name').fill('My markers');
+    // Genes are added through the same dropdown as the main Genes field.
+    const groupGenes = page.getByRole('combobox', { name: 'Add genes to group' });
+    for (const gene of ['GENEA', 'GENEB']) {
+      await groupGenes.click();
+      await page.getByRole('option', { name: gene, exact: true }).click();
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('2 genes', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'GENEA' })).toBeVisible();
+    await page.getByRole('button', { name: 'Save group' }).click();
+    await expect(page.getByRole('button', { name: 'Edit My markers' })).toBeVisible();
+    // A group just made opens, offering its genes to turn on.
+    await expect(page.getByRole('button', { name: 'Add GENEA' })).toBeVisible();
+
+    // The next new group starts empty, even with the last group's genes turned on.
+    await page.getByLabel('Toggle all My markers genes').check();
+    await expect(page.getByText('2 genes · ', { exact: false }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'New group' }).click();
+    await expect(page.getByText(/No genes yet/)).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Genes in this group' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+
+    const { fresh, context } = await openShareLinkFresh(page, browser);
+    await expect(fresh.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+    await openTranscripts(fresh);
+    await expect(fresh.getByRole('button', { name: 'Edit My markers' })).toBeVisible({
+      timeout: 30_000,
+    });
     await context.close();
   });
 

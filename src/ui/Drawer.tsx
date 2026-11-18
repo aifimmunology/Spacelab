@@ -27,9 +27,11 @@ function LayerSection({ icon, title, children }: LayerSectionProps) {
 function TissueViewerHelp({
   cellsAvailable,
   transcriptsAvailable,
+  canConnectDataSource,
 }: {
   cellsAvailable: boolean;
   transcriptsAvailable: boolean;
+  canConnectDataSource: boolean;
 }) {
   return (
     <>
@@ -49,13 +51,19 @@ function TissueViewerHelp({
 
         <LayerSection icon="material-symbols-light:link" title="Share View">
           Copy a shareable link that reproduces the current view — the selected tissue, all layer
-          settings, and the current zoom and position.
+          settings, the UMAP pane, and the current zoom and position.
         </LayerSection>
 
         <LayerSection icon="material-symbols-light:bookmark-outline" title="Save View">
           Save the current view (with a thumbnail) to your browser to revisit later. Saved views
           appear in the "Saved views" panel on the tissue selection screen, where you can reopen or
           delete them; up to 10 are kept before the oldest are overwritten.
+        </LayerSection>
+
+        <LayerSection icon="material-symbols-light:library-add-outline-rounded" title="Presets">
+          Save the markers, cell annotation, genes and layers you've set up under a name, then apply
+          them to any tissue from the Presets panel in the sidebar. Anything a tissue doesn't have
+          is listed in a warning.
         </LayerSection>
 
         <LayerSection icon="material-symbols-light:image-outline" title="Tissue Image Layer">
@@ -77,14 +85,31 @@ function TissueViewerHelp({
           </LayerSection>
         )}
 
-        <ConnectDataSourceHelp />
+        {cellsAvailable && (
+          <LayerSection icon="material-symbols-light:lasso-select-rounded" title="Lasso Select">
+            Draw a region on the tissue to select the cells inside it. See what the selection holds
+            and download its cell barcodes.
+          </LayerSection>
+        )}
+
+        {cellsAvailable && transcriptsAvailable && (
+          <LayerSection
+            icon="material-symbols-light:edit-line-outline-rounded"
+            title="Expression Gradient"
+          >
+            Draw a line on the tissue to chart how a gene's expression changes along it. The chart
+            is drawn beside the line, from the cells within a width you choose.
+          </LayerSection>
+        )}
+
+        {canConnectDataSource && <ConnectDataSourceHelp />}
       </Stack>
     </>
   );
 }
 
-// Shown regardless of which screen the user is on, since the header's cloud
-// icon (that opens this same flow) is visible everywhere too.
+// Shown on every screen, since the header's data source icon (which opens this same flow) is
+// too. Both are hidden when the manifest sets allowCloudConnect to false.
 function ConnectDataSourceHelp() {
   return (
     <LayerSection icon="material-symbols-light:database-outline" title="Connect a Data Source">
@@ -98,7 +123,7 @@ function ConnectDataSourceHelp() {
   );
 }
 
-function TissueGalleryHelp() {
+function TissueGalleryHelp({ canConnectDataSource }: { canConnectDataSource: boolean }) {
   return (
     <>
       <Typography variant="body2" color="text.secondary">
@@ -128,7 +153,12 @@ function TissueGalleryHelp() {
           left it, or the trash icon to delete it.
         </LayerSection>
 
-        <ConnectDataSourceHelp />
+        <LayerSection icon="material-symbols-light:library-add-outline-rounded" title="Presets">
+          Presets you saved in the viewer are listed from the button next to saved views. Review or
+          delete them here; open a tissue to apply one.
+        </LayerSection>
+
+        {canConnectDataSource && <ConnectDataSourceHelp />}
       </Stack>
     </>
   );
@@ -138,10 +168,12 @@ export default function InfoDrawer({
   isTissueSelected,
   cellsAvailable,
   transcriptsAvailable,
+  canConnectDataSource,
 }: {
   isTissueSelected: boolean;
   cellsAvailable: boolean;
   transcriptsAvailable: boolean;
+  canConnectDataSource: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
 
@@ -190,9 +222,10 @@ export default function InfoDrawer({
             <TissueViewerHelp
               cellsAvailable={cellsAvailable}
               transcriptsAvailable={transcriptsAvailable}
+              canConnectDataSource={canConnectDataSource}
             />
           ) : (
-            <TissueGalleryHelp />
+            <TissueGalleryHelp canConnectDataSource={canConnectDataSource} />
           )}
 
           {/* Support link */}

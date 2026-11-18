@@ -23,6 +23,7 @@ import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
 import { describeDataLoadError } from '../utils/dataLoadError';
 import { colorsForAddedChannels } from '../utils/channelColors';
+import { usePerDatasetState } from '../utils/usePerDatasetState';
 
 const DTYPE_BYTES: Record<string, number> = {
   Uint8: 1,
@@ -37,29 +38,6 @@ const DTYPE_BYTES: Record<string, number> = {
 
 const NO_DROPPED: string[] = []; // image channels are uuid-stable, so nothing is ever dropped
 
-// --- custom hook to persist state automatically by dataset UUID ---
-function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
-  const [stateMap, setStateMap] = useState<Record<string, T>>({});
-  const initRef = useRef(initialValue); // cache initial value to prevent reference loops
-
-  // get current value from map, or fallback to the initial value
-  const value = uuid && stateMap[uuid] !== undefined ? stateMap[uuid] : initRef.current;
-
-  const setValue = useCallback(
-    (action: T | ((prev: T) => T)) => {
-      if (!uuid) return;
-      setStateMap((prevMap) => {
-        const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
-        const nextVal = typeof action === 'function' ? (action as (prev: T) => T)(prevVal) : action;
-        return { ...prevMap, [uuid]: nextVal };
-      });
-    },
-    [uuid],
-  );
-
-  return [value, setValue] as const;
-}
-
 // Encapsulates the tissue image layer: OME-Zarr loading, the shared view state,
 // per-channel visibility/contrast/color, the rendered image layers, the minimap
 // overview + bounding box, and the tissue sidebar UI. Mirrors useCellsLayer /
@@ -72,6 +50,7 @@ export const useImageLayer = (
   manifestChannels: any[] | undefined,
   rootUrl: string,
   dataSource: DataSource,
+  channelGroups?: Record<string, string[]>,
 ) => {
   // The loader is kept with the uuid it was loaded for, so for the render(s)
   // between a tissue switch and the new image resolving, the previous tissue's
@@ -119,6 +98,7 @@ export const useImageLayer = (
 
   const SHOW_DELAY_MS = 120; // ignore tile loads that resolve almost instantly
   const SETTLE_MS = 800; // hide if no tile has loaded for this long (no onViewportLoad)
+  const FIRST_LOAD_MAX_MS = 30_000; // hide a first load that never reports back
 
   const endTileLoad = useCallback(() => {
     if (showTimerRef.current != null) {
@@ -157,6 +137,27 @@ export const useImageLayer = (
     },
     [],
   );
+
+  // Opening a tissue: show the indicator from the start, since onTileLoad only
+  // fires once a tile has finished and the first ones are the slowest. Cleared by
+  // the first onViewportLoad, by tiles going quiet once they arrive, or at worst
+  // after FIRST_LOAD_MAX_MS.
+  const visibleRef = useRef(tissueLayerVisible);
+  visibleRef.current = tissueLayerVisible;
+  useEffect(() => {
+    if (!selectedDatasetUUID || !visibleRef.current) return;
+    if (showTimerRef.current != null) clearTimeout(showTimerRef.current);
+    showTimerRef.current = null;
+    if (settleTimerRef.current != null) clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = window.setTimeout(endTileLoad, FIRST_LOAD_MAX_MS);
+    loadingRef.current = true;
+    setTilesLoading(true);
+  }, [selectedDatasetUUID, endTileLoad]);
+
+  // A hidden image fetches nothing, so nothing would clear the indicator.
+  useEffect(() => {
+    if (!tissueLayerVisible || imageLoadError) endTileLoad();
+  }, [tissueLayerVisible, imageLoadError, endTileLoad]);
 
   const extensions = useMemo(() => [new ColorPaletteExtension(), new GammaExtension()], []);
 
@@ -397,7 +398,7 @@ export const useImageLayer = (
       visibility: channelVisibility,
       contrast: channelContrast,
       ...(Object.keys(channelColorOverrides).length ? { colors: channelColorOverrides } : {}),
-      ...(Object.keys(channelGamma).length ? { 'gamma correction': channelGamma } : {}),
+      ...(Object.keys(channelGamma).length ? { gamma: channelGamma } : {}),
       ...(viewport ? { viewport } : {}),
     };
   }, [
@@ -601,6 +602,11 @@ export const useImageLayer = (
           defaults,
           channelColorOverrides,
           CHANNEL_DEFAULT_COLORS,
+          new Set(
+            (omeTiffConfig?.channels ?? [])
+              .filter((ch: Channel) => ch.colorFromManifest)
+              .map((ch: Channel) => ch.channel_number),
+          ),
         );
         if (Object.keys(assigned).length > 0) {
           setChannelColorOverrides((prev) => ({ ...prev, ...assigned }));
@@ -650,6 +656,12 @@ export const useImageLayer = (
     [setActiveChannels, isolatedChannel, setIsolatedChannel, setPreIsolationVisibility],
   );
 
+  const clearChannels = useCallback(() => {
+    setActiveChannels([]);
+    setIsolatedChannel(null);
+    setPreIsolationVisibility(null);
+  }, [setActiveChannels, setIsolatedChannel, setPreIsolationVisibility]);
+
   // Quick-isolate a marker: hide every other active channel, keep this one on.
   // Re-clicking the isolated marker restores the pre-isolation eye-toggle state
   // (channels that were already unchecked stay unchecked). Isolating a different
@@ -695,6 +707,7 @@ export const useImageLayer = (
   const renderControls = () => (
     <ImageLayerMenu
       channels={omeTiffConfig?.channels ?? []}
+      channelGroups={channelGroups}
       imageLevels={loader?.data ?? null}
       activeChannels={activeChannels}
       channelVisibility={channelVisibility}
@@ -712,6 +725,7 @@ export const useImageLayer = (
       setMaxAlertDismissed={setMaxAlertDismissed}
       addChannels={addChannels}
       removeChannel={removeChannel}
+      clearChannels={clearChannels}
       toggleIsolate={toggleIsolate}
     />
   );

@@ -32,6 +32,7 @@ import type {
   ZarrGroupSource,
 } from '../config/types';
 import { CHANNEL_DEFAULT_COLORS, parseHexColor } from '../config/constants';
+import { type ExpressionMatrixLayout, expressionMatrixLayout } from './dataLoaders';
 import { finiteRange } from '../utils/cellScores';
 import { readDataFrameColumn, readDataFrameIndex } from '../spatialdata/annData';
 import { annotationColumns, displayCellCount, resolveCellsLayout } from '../spatialdata/cells';
@@ -635,6 +636,24 @@ type ScoresResult = {
 // Counterpart of useCellExpressionData + loadCellScores, sharing one worker so
 // the expression matrix is read once per dataset. The worker is only started
 // when counts or scores are first asked for — most sessions never are.
+// The layout of the X in the table joined to a SpatialData store's cell outlines;
+// null when there is no such table or it has no X.
+export const probeSpatialDataExpressionMatrix = async (
+  rootUrl: string,
+  uuid: string,
+  elements?: SpatialDataElementNames,
+): Promise<ExpressionMatrixLayout> => {
+  try {
+    const store = await openSpatialDataStore(rootUrl, uuid, elements);
+    const table = (await resolveCellsLayout(store, elements))?.tableName;
+    if (!table) return null;
+    const root = zarr.root(new zarr.FetchStore(`${store.url}/tables/${table}`));
+    return expressionMatrixLayout(await zarr.open(root.resolve('X')));
+  } catch {
+    return null;
+  }
+};
+
 export const useSpatialDataCellExpression = (
   rootUrl: string,
   uuid: string | null,
@@ -800,6 +819,7 @@ export const useSpatialDataOMEZarrConfig = (
             channel_number: idx,
             channel_name: ch.label || `Channel ${idx}`,
             color: parseHexColor(mch?.color) ?? CHANNEL_DEFAULT_COLORS[idx] ?? [255, 255, 255],
+            colorFromManifest: !!parseHexColor(mch?.color),
             active: mch?.active ?? ch.active ?? true,
             contrast: {
               min: win?.min ?? 0,

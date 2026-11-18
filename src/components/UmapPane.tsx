@@ -12,7 +12,7 @@ import { HEADER_HEIGHT, SCROLL_ZOOM_SPEED, VIEWER_BACKGROUND } from '../config/c
 import { formatContinuousValue, VIRIDIS_STOPS } from '../utils/functions';
 import type { Opaque } from '../utils/opaque';
 import { getPolygonTooltip, removeDeckTooltip } from '../utils/tooltips';
-import CustomLoadingCircle from '../ui/Loading';
+import { LoadingPill } from '../ui/Loading';
 import { EASE_OUT, enter, popIn, slideInLeft, slideInRight } from '../ui/motion';
 import { revealProps, useRevealLayers } from './revealLayers';
 import type { UmapStatus } from './umapData';
@@ -23,6 +23,8 @@ export interface UmapColorOption {
   label: string;
   active: boolean;
   onSelect: () => void;
+  // A gene's transcript color.
+  color?: [number, number, number];
 }
 
 export type UmapSide = 'left' | 'right';
@@ -95,6 +97,9 @@ interface UmapPaneProps {
   colorLabel?: string;
   // [min, max] of the gene coloring the points; draws a viridis legend when set.
   expressionRange?: [number, number] | null;
+  // What the points are waiting on once the embedding is loaded (a gene's
+  // expression, the worker's recolor); null when nothing is.
+  loadingText?: string | null;
 }
 
 const boundsOf = (xy: Float32Array) => {
@@ -127,6 +132,7 @@ const UmapPane: React.FC<UmapPaneProps> = ({
   highlightIndices: highlightBox,
   colorLabel,
   expressionRange = null,
+  loadingText = null,
 }) => {
   const coordinates = coordinatesBox.value;
   const colors = colorsBox?.value ?? null;
@@ -323,24 +329,14 @@ const UmapPane: React.FC<UmapPaneProps> = ({
             </div>
           </Box>
         )}
-        {status === 'loading' && (
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 12,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              px: 1.5,
-              py: 0.75,
-              borderRadius: 1,
-              backgroundColor: 'background.paper',
-              boxShadow: 3,
-              opacity: 0.92,
-              pointerEvents: 'none',
-            }}
-          >
-            <CustomLoadingCircle size={16} text="loading UMAP…" />
-          </Box>
+        {status === 'loading' ? (
+          <LoadingPill text="loading UMAP…" />
+        ) : (
+          status === 'ready' &&
+          loadingText && (
+            // Recolors usually land within a frame or two; only a slow one shows.
+            <LoadingPill text={loadingText} delay={150} />
+          )
         )}
         {status === 'error' && (
           <Typography

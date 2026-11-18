@@ -5,6 +5,15 @@ All notable changes to SpaceLab are documented in this file.
 The version numbers track the **SpaceLab** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
+### 0.30.0
+- Presets: save the displayed markers (optionally with contrast limits), cell annotation, genes and layer visibility under a name, then apply them to any tissue from the new Presets panel. Anything a tissue doesn't have is listed in a warning. Presets can also be reviewed and deleted from the gallery.
+- Gene groups: the manifest's `geneGroups` appear as collapsible groups in the Transcripts and UMAP menus, each with a checkbox to turn all its genes on or off (including "Other genes"). The manifest's `channelGroups` add several image markers at once.
+- Transcripts: optional "Scale density by abundance" for streamed points, smoother zoom transitions, and a setting to sort the genes dropdown by abundance. The menu is reorganized, with controls that stay in view and compact gene rows.
+- Expression and Scores views: the Cells menu now says what is coloring the cells, keeps your annotation (Undo returns to it), and the Transcripts menu warns when the Cells layer is hidden. Saving, sharing or opening a view in Scores mode explains that gene scores must be recalculated.
+- Lasso panel redesigned: a selection summary with its share of the tissue, and Cells / Genes / Density views that describe what they show. Cells without an annotation value are no longer counted.
+- Cells and image layers: Solid / Outline moved to the Cells menu, color dots change colors consistently across markers, cell types and genes, "Clear all" for image markers, and the tile-loading indicator now shows on first load.
+- Fixes: gamma is now restored from shared links and saved views, color pickers no longer open off screen, the page no longer overflows the window, and the manifest can hide the connect-data-source button (`allowCloudConnect`).
+
 ### 0.28.0
 - UMAP plot: a pane beside (or above, on narrow screens) the tissue, colored by the cell annotation or a gene's expression, linked to the lasso selection, with its own point size and color-by controls in the sidebar.
 - Secondary annotation: pick a second categorical column in the Cells layer to see its share inside each primary group, and open "View heatmap" for a plot of primary groups against secondary categories with a "Fraction of total" abundance chart and a PNG download.

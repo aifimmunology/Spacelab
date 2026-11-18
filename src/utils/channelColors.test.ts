@@ -42,4 +42,21 @@ describe('colorsForAddedChannels', () => {
       1: BLUE,
     });
   });
+
+  it('leaves a pinned (manifest) color alone, even white or already displayed', () => {
+    const defaults = new Map<number, RGB>([
+      [1, WHITE],
+      [2, WHITE],
+    ]);
+    expect(colorsForAddedChannels([1, 2], [WHITE], defaults, {}, PALETTE, new Set([1, 2]))).toEqual(
+      {},
+    );
+  });
+
+  it('still lets a user pick override a pinned color', () => {
+    const defaults = new Map<number, RGB>([[1, WHITE]]);
+    expect(
+      colorsForAddedChannels([1], [ORANGE], defaults, { 1: ORANGE }, PALETTE, new Set([1])),
+    ).toEqual({ 1: BLUE });
+  });
 });

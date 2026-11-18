@@ -25,8 +25,37 @@ import {
 import { affineModelMatrix, useHlodTranscripts } from './hlodTranscripts';
 import { revealProps } from './revealLayers';
 import { FADE_IN } from './fadeInPoints';
-import { TranscriptsLayerMenu, TranscriptsLayerSettings } from '../ui/TranscriptsLayerMenu';
+import { THIN } from './thinPoints';
+import {
+  type GeneSort,
+  TranscriptsLayerMenu,
+  TranscriptsLayerSettings,
+  TranscriptsLegend,
+} from '../ui/TranscriptsLayerMenu';
 import { parseTranscriptsSlice, type ShareSlice } from '../utils/shareState';
+import { useStoredState } from '../utils/useStoredState';
+import {
+  type CustomGeneGroup,
+  type GeneGroup,
+  customGroupsFromShare,
+  customGroupsToShare,
+  customToGeneGroups,
+  newGroupId,
+  parseGeneGroups,
+  resolveGeneGroups,
+  saveCustomGroup as saveGroupIn,
+} from '../utils/geneGroups';
+
+const NO_GROUPS: GeneGroup[] = [];
+const NO_CUSTOM_GROUPS: CustomGeneGroup[] = [];
+
+// The cells layer, as Expression and Scores (which color it) need it in this menu.
+export interface CellsLink {
+  visible: boolean;
+  show: () => void;
+  // The cells layer's own settings panel: one set of polygon opacity/outline state.
+  renderSettings: () => React.ReactNode;
+}
 
 // Hilbert-path point radius in world units (image pixels), so points grow as the
 // view zooms in, clamped to [floor, MAX] screen pixels; all of it scales with the
@@ -227,14 +256,99 @@ export const useTranscriptsLayer = (
     dataSource.elements,
   );
 
+  // The manifest's optional "geneGroups" (see utils/geneGroups.ts), shown as toggleable groups.
+  // Tagged with its tissue so a slow fetch or a tissue switch never applies the wrong groups.
+  const [geneGroupsState, setGeneGroups] = useState<{ uuid: string; groups: GeneGroup[] } | null>(
+    null,
+  );
+  const manifestGroups = useMemo(
+    () => (geneGroupsState?.uuid === selectedDatasetUUID ? geneGroupsState.groups : NO_GROUPS),
+    [geneGroupsState, selectedDatasetUUID],
+  );
+  // The user's own groups, per tissue like the other settings. Shared links, saved
+  // views and presets carry them (transcripts slice `groups`); nothing else stores them.
+  const [customGroups, setCustomGroups] = usePerDatasetState<CustomGeneGroup[]>(
+    selectedDatasetUUID,
+    NO_CUSTOM_GROUPS,
+  );
+  // What the menus list: the manifest's groups, then the user's. Rebuilt only when a
+  // group is added, edited or removed (not on pan/zoom), so folded sections stay memoized.
+  const geneGroups = useMemo(
+    () =>
+      customGroups.length === 0
+        ? manifestGroups
+        : [...manifestGroups, ...customToGeneGroups(customGroups)],
+    [manifestGroups, customGroups],
+  );
+  // Read by the save below, which stays stable for the memoized menu and still needs to
+  // know, before it answers, whether the group can be saved.
+  const customGroupsRef = useRef(customGroups);
+  customGroupsRef.current = customGroups;
+  // Saves a group under `id`, or as a new one when `id` is null; returns the saved group's
+  // id, or null when nothing was saved (see saveGroupIn).
+  const saveCustomGroup = useCallback(
+    (id: string | null, name: string, genes: string[]): string | null => {
+      const savedId = id ?? newGroupId();
+      if (!saveGroupIn(customGroupsRef.current, id, name, genes, savedId)) return null;
+      // Again on the latest list, in case a delete or another save landed first.
+      setCustomGroups((prev) => saveGroupIn(prev, id, name, genes, savedId) ?? prev);
+      return savedId;
+    },
+    [setCustomGroups],
+  );
+  const deleteCustomGroup = useCallback(
+    (id: string) => setCustomGroups((prev) => prev.filter((g) => g.id !== id)),
+    [setCustomGroups],
+  );
+  useEffect(() => {
+    if (!selectedDatasetUUID) return;
+    let cancelled = false;
+    fetch(`${rootUrl}/tissue-set-manifest.json`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled) return;
+        const groups = parseGeneGroups(data?.[selectedDatasetUUID]?.geneGroups);
+        setGeneGroups({ uuid: selectedDatasetUUID, groups });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDatasetUUID, rootUrl]);
+
   // --- CHANGED: Apply the per-dataset state hook ---
   const [selection, setSelection] = usePerDatasetState<TranscriptsDropdownSelectionType>(
     selectedDatasetUUID,
     [],
   );
-  const [pointSize, setPointSize] = usePerDatasetState<number>(selectedDatasetUUID, 1);
+  // Genes in no gene group that were turned off, kept so the menu's "Other genes"
+  // group can turn them back on, like a manifest group's genes.
+  // Which gene groups the menu has folded. Kept here, not in the menu, so it
+  // survives switching to another layer's menu (which unmounts this one).
+  const [geneGroupOpen, setGeneGroupOpen] = usePerDatasetState<Record<string, boolean>>(
+    selectedDatasetUUID,
+    {},
+  );
+  const [otherGenesOff, setOtherGenesOff] = usePerDatasetState<TranscriptsDropdownSelectionType>(
+    selectedDatasetUUID,
+    [],
+  );
+  const [pointSize, setPointSize] = usePerDatasetState<number>(selectedDatasetUUID, 0.5);
   const [pointOpacity, setPointOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.75);
   const [maxPoints, setMaxPoints] = usePerDatasetState<number>(selectedDatasetUUID, 100000);
+  // Streamed (hlod) points only: share the budget by each gene's abundance in
+  // view instead of evenly. Off by default, so a rare gene keeps its density.
+  // A user preference: one value for every tissue, kept across sessions.
+  const [proportionalDensity, setProportionalDensity] = useStoredState(
+    'spacelab:transcripts:proportionalDensity',
+    false,
+  );
+  // Order of the genes dropdown, a user preference like the one above. Abundance
+  // needs per-gene totals, which only the streamed store has for free.
+  const [geneSort, setGeneSort] = useStoredState<GeneSort>(
+    'spacelab:transcripts:geneSort',
+    'alphabetical',
+  );
   const [viewType, setViewType] = usePerDatasetState<string>(selectedDatasetUUID, 'points');
   const [heatmapOpacity, setHeatmapOpacity] = usePerDatasetState<number>(selectedDatasetUUID, 0.8);
   const [heatmapGridSize, setHeatmapGridSize] = usePerDatasetState<number>(selectedDatasetUUID, 30);
@@ -329,12 +443,14 @@ export const useTranscriptsLayer = (
     selection,
     maxPoints,
     viewDetail,
+    proportionalDensity,
   );
   const {
     names: transcriptNames,
     isAvailable,
     loading: namesLoading,
   } = usesHlod ? hlodTranscripts : usesPointsParquet ? parquetAvailability : zarrAvailability;
+  const geneTotals = usesHlod ? hlodTranscripts.geneTotals : null;
   const { transcriptsData, loading: dataLoading } = usesHlod
     ? { transcriptsData: hlodTranscripts.transcriptsData, loading: false }
     : usesPointsParquet
@@ -545,6 +661,9 @@ export const useTranscriptsLayer = (
       setPointOpacity(parsedTranscriptsShare.pointOpacity);
     if (parsedTranscriptsShare.maxPoints !== undefined)
       setMaxPoints(parsedTranscriptsShare.maxPoints);
+    // Links from before the setting existed leave the user's preference alone.
+    if (parsedTranscriptsShare.proportional !== undefined)
+      setProportionalDensity(parsedTranscriptsShare.proportional);
     if (parsedTranscriptsShare.qScore !== undefined)
       setQScoreThreshold(parsedTranscriptsShare.qScore);
     if (parsedTranscriptsShare.heatmapOpacity !== undefined)
@@ -554,6 +673,9 @@ export const useTranscriptsLayer = (
     if (parsedTranscriptsShare.blendedUpperBound !== undefined)
       setBlendedHeatmapUpperBound(parsedTranscriptsShare.blendedUpperBound);
     if (parsedTranscriptsShare.colors) setTranscriptColorOverrides(parsedTranscriptsShare.colors);
+    // Genes the panel lacks stay in their group: it still works in a tissue that has them.
+    if (parsedTranscriptsShare.groups)
+      setCustomGroups(customGroupsFromShare(parsedTranscriptsShare.groups));
 
     // Scores mode: restore weights for genes still in the panel, then flag a
     // one-shot auto-Calculate (handled by the effect below once selection/weights
@@ -588,6 +710,35 @@ export const useTranscriptsLayer = (
     setHeatmapGridSize,
     setBlendedHeatmapUpperBound,
     setTranscriptColorOverrides,
+    setCustomGroups,
+  ]);
+
+  // Genes of the manifest's "active" gene groups are turned on when a tissue first opens.
+  // Once per tissue, so going back to it keeps whatever the user left; a shared link
+  // brings its own selection, so it wins.
+  const activatedGroupsRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!selectedDatasetUUID || activatedGroupsRef.current.has(selectedDatasetUUID)) return;
+    if (geneGroupsState?.uuid !== selectedDatasetUUID) return; // manifest not read yet
+    if (namesLoading || !transcriptNames || transcriptNames.length === 0) return;
+    activatedGroupsRef.current.add(selectedDatasetUUID);
+    if (parsedTranscriptsShare) return;
+    const initial = resolveGeneGroups(
+      geneGroupsState.groups.filter((g) => g.active),
+      transcriptNames,
+    ).flatMap((g) => g.genes);
+    if (initial.length === 0) return;
+    setSelection((prev) => {
+      const have = new Set(prev.map((g) => g.value));
+      return [...prev, ...initial.filter((g) => !have.has(g.value) && have.add(g.value))];
+    });
+  }, [
+    selectedDatasetUUID,
+    geneGroupsState,
+    namesLoading,
+    transcriptNames,
+    parsedTranscriptsShare,
+    setSelection,
   ]);
 
   // Serializes the gene selection (by label) + view type + the paired/focused
@@ -611,6 +762,8 @@ export const useTranscriptsLayer = (
       colors?: Record<string, [number, number, number]>;
       weights?: Record<string, number>;
       zScore?: boolean;
+      proportional?: boolean;
+      groups?: [string, string[]][];
     } = {
       genes: selection.map((s) => s.label),
       viewType,
@@ -630,6 +783,9 @@ export const useTranscriptsLayer = (
     // is recomputed on restore). Restore auto-runs Calculate.
     if (viewType === 'scores' && Object.keys(geneWeights).length) base.weights = geneWeights;
     if (viewType === 'scores' && useZScore) base.zScore = true;
+    // Always written, so opening a link with it off turns the receiver's off too.
+    base.proportional = proportionalDensity;
+    if (customGroups.length) base.groups = customGroupsToShare(customGroups);
     return base;
   }, [
     selection,
@@ -637,6 +793,7 @@ export const useTranscriptsLayer = (
     pointSize,
     pointOpacity,
     maxPoints,
+    proportionalDensity,
     qScoreThreshold,
     heatmapOpacity,
     heatmapGridSize,
@@ -647,6 +804,7 @@ export const useTranscriptsLayer = (
     transcriptColorOverrides,
     geneWeights,
     useZScore,
+    customGroups,
   ]);
   const shareSlice: ShareSlice = useMemo(
     () => ({ key: 'transcripts', serialize: serializeTranscriptsShare, dropped: shareDropped }),
@@ -983,21 +1141,24 @@ export const useTranscriptsLayer = (
         // One layer per gene and level, drawn coarse to fine. Positions stay in
         // the points' units (modelMatrix maps them to world) and each level's
         // array only changes when its fetches land, so deck re-uploads nothing
-        // while panning; deeper levels are hidden, not dropped, on zoom-out.
+        // while panning; deeper levels fade out, then hide (not drop), on zoom-out.
         const modelMatrix = hlodModelMatrix;
         return hlodTranscripts.levels
           .filter(({ gene }) => !isolatedTranscript || gene === isolatedTranscript)
-          .map(({ gene, level, positions, visible: shown, births, shownAt, fadeUntil }) => {
+          .map(({ gene, level, positions, visible: shown, keep, births, ...fade }) => {
             const color = transcriptColorOverrides[gene] || colorMap[gene] || [128, 128, 128];
             return new ScatterplotLayer({
               id: `transcripts-${gene}-L${level}`,
               ...revealProps({ group: `transcripts-${gene}` }),
               data: hlodLayerData(positions, births),
               visible: visible && shown,
-              // Points streamed in on zoom/pan fade up instead of popping in.
-              extensions: [FADE_IN],
-              fadeShownAt: shownAt,
-              fadeUntil,
+              // Points streamed in on zoom/pan fade up instead of popping in;
+              // THIN draws the gene's share of the shared point budget.
+              extensions: [FADE_IN, THIN],
+              thinKeep: keep,
+              fadeShownAt: fade.shownAt,
+              fadeHiddenAt: fade.hiddenAt,
+              fadeUntil: fade.fadeUntil,
               opacity: pointOpacity,
               modelMatrix,
               getFillColor: color as [number, number, number],
@@ -1077,13 +1238,25 @@ export const useTranscriptsLayer = (
   ]);
 
   // --- Transcripts sidebar panel (see ui/TranscriptsLayerMenu) ---
-  const renderControls = () => (
+  // `cells` comes from App at render time: the cells hook is built after this one.
+  const renderControls = (cells?: CellsLink) => (
     <TranscriptsLayerMenu
+      cellsHidden={!!cells && !cells.visible}
+      onShowCells={cells?.show}
       isAvailable={isAvailable}
       viewType={viewType}
       isCountsMode={isCountsMode}
       isScoresMode={isScoresMode}
       transcriptNames={transcriptNames}
+      geneTotals={geneTotals}
+      geneSort={geneSort}
+      geneGroups={geneGroups}
+      onSaveGroup={saveCustomGroup}
+      onDeleteGroup={deleteCustomGroup}
+      otherGenesOff={otherGenesOff}
+      setOtherGenesOff={setOtherGenesOff}
+      groupOpen={geneGroupOpen}
+      setGroupOpen={setGeneGroupOpen}
       namesLoading={namesLoading}
       selection={selection}
       setSelection={setSelection}
@@ -1115,7 +1288,6 @@ export const useTranscriptsLayer = (
       expressionLoading={expressionLoading}
       expressionRange={expressionRange}
       scoreCalculating={scoreCalculating}
-      scoreRange={scoreRange}
       scoreMissing={scoreMissing}
       setScoreMissing={setScoreMissing}
       handleCalculateScore={handleCalculateScore}
@@ -1129,13 +1301,12 @@ export const useTranscriptsLayer = (
   );
 
   // --- Transcripts settings panel (see ui/TranscriptsLayerMenu) ---
-  const renderSettings = () => (
+  const renderSettings = (cells?: CellsLink) => (
     <TranscriptsLayerSettings
+      renderCellsSettings={cells?.renderSettings}
       isAvailable={isAvailable}
       isCountsMode={isCountsMode}
       isScoresMode={isScoresMode}
-      dismissedAlerts={dismissedAlerts}
-      dismissAlert={dismissAlert}
       setViewType={setViewType}
       heatmapOpacity={heatmapOpacity}
       setHeatmapOpacity={setHeatmapOpacity}
@@ -1147,6 +1318,8 @@ export const useTranscriptsLayer = (
       setPointOpacity={setPointOpacity}
       maxPoints={maxPoints}
       setMaxPoints={setMaxPoints}
+      proportionalDensity={proportionalDensity}
+      setProportionalDensity={setProportionalDensity}
       menuAlignment={menuAlignment}
       handleMenuChange={handleMenuChange}
       qScoreThreshold={qScoreThreshold}
@@ -1155,15 +1328,38 @@ export const useTranscriptsLayer = (
       handleBlendedHeatmapUpperBoundChange={handleBlendedHeatmapUpperBoundChange}
       pairedTranscripts={pairedTranscripts}
       viewportStreaming={usesHlod}
+      geneSort={geneSort}
+      setGeneSort={setGeneSort}
+      canSortByAbundance={!!geneTotals}
     />
   );
+
+  const hasLegend =
+    (viewType === 'paired' && pairedTranscripts.length === 2) ||
+    (viewType === 'counts' && !!focusedTranscript && (expressionLoading || !!expressionRange)) ||
+    (viewType === 'scores' && (scoreCalculating || !!scoreRange));
+  const renderLegend = () =>
+    hasLegend ? (
+      <TranscriptsLegend
+        viewType={viewType}
+        pairedTranscripts={pairedTranscripts}
+        focusedTranscript={focusedTranscript}
+        expressionLoading={expressionLoading}
+        expressionRange={expressionRange}
+        scoreCalculating={scoreCalculating}
+        scoreRange={scoreRange}
+      />
+    ) : null;
 
   return {
     layers,
     renderControls,
     renderSettings,
+    renderLegend,
     isAvailable,
     selection,
+    // The manifest's gene groups and the user's own, for menus that list genes by group.
+    geneGroups,
     // Loaded points per selected gene (world-space, quality-filtered, possibly
     // downsampled) — the lasso panel counts genes inside its region from these.
     transcriptsData,
@@ -1188,6 +1384,7 @@ export const useTranscriptsLayer = (
     // polygons. Sourced from "counts" (single focused gene) or "scores" (computed
     // weighted-average across selected genes); both feed the same viridis overlay.
     expressionActive: isCountsMode || (isScoresMode && scoreValues != null),
+    expressionKind: (isScoresMode ? 'scores' : 'expression') as 'expression' | 'scores',
     expressionGene: isScoresMode ? 'Gene score' : focusedTranscript,
     expressionValues: isScoresMode ? scoreValues : expressionValues,
     expressionRange: isScoresMode ? scoreRange : expressionRange,

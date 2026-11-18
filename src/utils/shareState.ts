@@ -18,6 +18,8 @@
 //    links omit the key (restore no-ops to defaults); newer links carry unknown
 //    keys that an older build simply ignores.
 
+import { parseSharedGroups, type SharedGroups } from './geneGroups';
+
 export const SHARE_PARAM = 'share';
 
 export interface SharedState {
@@ -399,7 +401,8 @@ export function parseImageSlice(value: unknown): ImageShareValue | null {
   };
   const colors = asColorMap(value.colors);
   if (colors) out.colors = colors;
-  const gamma = asGammaMap(value.gamma);
+  // Links made before the key was fixed wrote it as 'gamma correction'.
+  const gamma = asGammaMap(value.gamma ?? value['gamma correction']);
   if (gamma) out.gamma = gamma;
   const viewport = asViewport(value.viewport);
   if (viewport) out.viewport = viewport;
@@ -471,6 +474,8 @@ export interface TranscriptsShareValue {
   colors?: Record<string, [number, number, number]>; // per-gene color overrides (by name)
   weights?: Record<string, number>; // per-gene score weights (only when viewType === 'scores')
   zScore?: boolean; // standardize genes before averaging (only when viewType === 'scores')
+  proportional?: boolean; // streamed points share the budget by abundance, not evenly
+  groups?: SharedGroups; // the user's own gene groups, by gene name
 }
 
 export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | null {
@@ -511,6 +516,7 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
   if (pointOpacity !== undefined) out.pointOpacity = pointOpacity;
   const maxPoints = asFiniteNumber(value.maxPoints);
   if (maxPoints !== undefined) out.maxPoints = maxPoints;
+  if (typeof value.proportional === 'boolean') out.proportional = value.proportional;
   const qScore = asFiniteNumber(value.qScore);
   if (qScore !== undefined) out.qScore = qScore;
   const heatmapOpacity = asFiniteNumber(value.heatmapOpacity);
@@ -530,6 +536,8 @@ export function parseTranscriptsSlice(value: unknown): TranscriptsShareValue | n
     if (Object.keys(weights).length) out.weights = weights;
   }
   if (typeof value.zScore === 'boolean') out.zScore = value.zScore;
+  const groups = parseSharedGroups(value.groups);
+  if (groups) out.groups = groups;
   return out;
 }
 
@@ -548,5 +556,49 @@ export function parseLayersSlice(value: unknown): LayersShareValue | null {
   if (typeof value.tissue === 'boolean') out.tissue = value.tissue;
   if (typeof value.cells === 'boolean') out.cells = value.cells;
   if (typeof value.transcripts === 'boolean') out.transcripts = value.transcripts;
+  return out;
+}
+
+export type UmapSide = 'left' | 'right';
+
+export interface UmapShareValue {
+  side: UmapSide | null; // where the UMAP pane is open; null = closed
+  pointSize?: number; // only when moved off the size-by-point-count default
+  gene?: string; // colored by this gene's expression; absent = by the cell annotation
+}
+
+// The UMAP pane. A bad side rejects the slice; the optional settings are each
+// dropped on their own when malformed.
+export function parseUmapSlice(value: unknown): UmapShareValue | null {
+  if (!isPlainObject(value)) return null;
+  const { side } = value;
+  if (side !== null && side !== 'left' && side !== 'right') return null;
+  const out: UmapShareValue = { side };
+  const pointSize = asFiniteNumber(value.pointSize);
+  if (pointSize !== undefined && pointSize > 0) out.pointSize = pointSize;
+  if (typeof value.gene === 'string' && value.gene.length > 0) out.gene = value.gene;
+  return out;
+}
+
+// What a reload to apply a preset carries over from the session it replaces, so
+// applying one doesn't cost the user their place: the open sidebar panel and the
+// lasso selection. Never part of a shared link or saved view (a lasso selection is
+// not shareable), only of the reload a preset makes.
+export interface SessionShareValue {
+  section?: string; // the open sidebar panel
+  lasso?: { ring: number[]; tab?: string };
+}
+
+export function parseSessionSlice(value: unknown): SessionShareValue | null {
+  if (!isPlainObject(value)) return null;
+  const out: SessionShareValue = {};
+  if (typeof value.section === 'string') out.section = value.section;
+  const lasso = value.lasso;
+  if (isPlainObject(lasso)) {
+    const ring = asNumberArray(lasso.ring);
+    if (ring && ring.length >= 6 && ring.length % 2 === 0) {
+      out.lasso = { ring, ...(typeof lasso.tab === 'string' ? { tab: lasso.tab } : {}) };
+    }
+  }
   return out;
 }

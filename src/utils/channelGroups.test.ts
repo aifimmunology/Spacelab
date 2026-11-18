@@ -111,4 +111,53 @@ describe('buildChannelOptions', () => {
   it('returns nothing for no channels', () => {
     expect(buildChannelOptions([])).toEqual([]);
   });
+
+  describe('manifest channelGroups', () => {
+    const bf = [ch(0, 'DAPI'), ch(1, 'T1_BFMono'), ch(2, 'T2_BFMono'), ch(3, 'T3_BFMono')];
+
+    it('offers the named channels as one option, in the group order', () => {
+      expect(
+        buildChannelOptions(bf, { Brightfield: ['T1_BFMono', 'T2_BFMono', 'T3_BFMono'] }),
+      ).toEqual([
+        { label: 'DAPI', channels: [0] },
+        { label: 'Brightfield', channels: [1, 2, 3] },
+      ]);
+    });
+
+    it('does not depend on the channel names looking like anything', () => {
+      expect(buildChannelOptions([ch(0, 'foo'), ch(1, 'bar')], { Pair: ['foo', 'bar'] })).toEqual([
+        { label: 'Pair', channels: [0, 1] },
+      ]);
+    });
+
+    it('drops unknown labels, and ignores a group left with fewer than two channels', () => {
+      expect(
+        buildChannelOptions(bf, { A: ['T1_BFMono', 'nope'], B: ['T2_BFMono', 'T3_BFMono', 'x'] }),
+      ).toEqual([
+        { label: 'DAPI', channels: [0] },
+        { label: 'T1_BFMono', channels: [1] },
+        { label: 'B', channels: [2, 3] },
+      ]);
+    });
+
+    it('gives a channel to the first group that names it', () => {
+      expect(
+        buildChannelOptions(bf, { A: ['T1_BFMono', 'T2_BFMono'], B: ['T2_BFMono', 'T3_BFMono'] }),
+      ).toEqual([
+        { label: 'DAPI', channels: [0] },
+        { label: 'A', channels: [1, 2] },
+        { label: 'T3_BFMono', channels: [3] },
+      ]);
+    });
+
+    it('still auto-groups R/G/B triples the manifest does not mention', () => {
+      const all = [...bf, ch(4, 'HE_R'), ch(5, 'HE_G'), ch(6, 'HE_B')];
+      expect(buildChannelOptions(all, { Brightfield: ['T1_BFMono', 'T2_BFMono'] })).toEqual([
+        { label: 'DAPI', channels: [0] },
+        { label: 'Brightfield', channels: [1, 2] },
+        { label: 'T3_BFMono', channels: [3] },
+        { label: 'HE', channels: [4, 5, 6] },
+      ]);
+    });
+  });
 });

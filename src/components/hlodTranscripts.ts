@@ -1,7 +1,8 @@
 // Transcripts from a Hilbert LOD points.zarr (src/hlod): the deck.gl-side
 // adapter. One GeneScheduler per selected gene streams that gene's levels for
 // the current view; this hook feeds them the view box (world -> the points'
-// own units), splits the on-screen point budget across genes, and hands
+// own units), splits the on-screen point budget across genes (evenly, or with
+// `proportional` in proportion to their transcripts in view, hlod/share.ts), and hands
 // TranscriptsLayer one stable Float32Array per gene and level. Deselected genes
 // are parked (fetching stopped, cache kept) in an LRU of PARKED_GENES so
 // switching back is free. Paired reads whole-gene data through
@@ -13,11 +14,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TranscriptsData, TranscriptsDropdownSelectionType } from '../config/types';
 import { HlodStore } from '../hlod/store';
 import { GeneScheduler } from '../hlod/scheduler';
+import { type GenePlan, planShares } from '../hlod/share';
 import type { Box } from '../hlod/types';
 import type { HlodSource } from '../spatialdata/sidecars';
 import { invert } from '../spatialdata/transforms';
 import type { Affine2D } from '../utils/affine';
-import { FADE_S, fadeClock } from './fadeInPoints';
+import { FADE_S, fadeClock, NOT_HIDING } from './fadeInPoints';
 
 const PARKED_GENES = 3;
 // Cached cells across every active and parked gene, split evenly between them.
@@ -29,11 +31,15 @@ export interface HlodLevel {
   gene: string;
   level: number;
   positions: Float32Array; // [x, y, ...] in the points' units; see modelMatrix
+  // Drawn: at the current depth, or hidden on zoom-out and still fading away.
   visible: boolean;
-  // Fade-in (see fadeInPoints.ts): when each point entered the buffer, when the
-  // level last turned visible, and when the last of its points finishes fading.
+  keep: number; // share of the points to draw; see thinPoints.ts
+  // Fade (see fadeInPoints.ts): when each point entered the buffer, when the
+  // level last turned visible, when it started fading out (NOT_HIDING if it
+  // isn't), and when the last of its points finishes fading.
   births: Float32Array | null;
   shownAt: number;
+  hiddenAt: number;
   fadeUntil: number;
 }
 
@@ -79,6 +85,7 @@ export const useHlodTranscripts = (
   selection: TranscriptsDropdownSelectionType,
   maxPoints: number,
   viewDetail: any,
+  proportional = false,
 ) => {
   const [store, setStore] = useState<HlodStore | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,6 +99,7 @@ export const useHlodTranscripts = (
     new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>(),
   );
   const nextRequest = useRef(0);
+  const fadeOutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const storeRef = useRef<HlodStore | null>(null);
   const wanted = useRef(new Set<string>());
   const opening = useRef(new Set<string>()); // genes whose cell index is in flight
@@ -151,6 +159,8 @@ export const useHlodTranscripts = (
       parkedGenes.clear();
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
+      if (fadeOutTimer.current) clearTimeout(fadeOutTimer.current);
+      fadeOutTimer.current = null;
     };
   }, [url, source]);
 
@@ -169,7 +179,35 @@ export const useHlodTranscripts = (
     [store],
   );
 
+  // Even split: each gene picks its own depth within an equal share and draws
+  // every row it loads.
   const perGenePmax = Math.max(1, Math.floor(maxPoints / Math.max(1, selection.length)));
+
+  // Proportional: one plan per view box for every active gene; each scheduler
+  // asks for its own entry when its debounced update runs, and they all share
+  // the box object.
+  const budget = useRef(maxPoints);
+  budget.current = maxPoints;
+  const proportionalRef = useRef(proportional);
+  proportionalRef.current = proportional;
+  const planCache = useRef<{ view: Box; key: string; plans: Map<number, GenePlan> } | null>(null);
+  const planFor = useCallback((view: Box, gene: number): GenePlan | undefined => {
+    if (!proportionalRef.current) return undefined;
+    const indexes = [...active.current.values()].map((s) => s.index);
+    const key = `${budget.current}:${indexes.map((i) => i.gene).join(',')}`;
+    const c = planCache.current;
+    if (c?.view === view && c.key === key) return c.plans.get(gene);
+    const s = storeRef.current;
+    if (!s) return undefined;
+    const plans = planShares(view, indexes, s.extent, budget.current);
+    planCache.current = { view, key, plans };
+    return plans.get(gene);
+  }, []);
+  // Adding or dropping a gene changes every gene's share.
+  const replan = useCallback(() => {
+    if (!lastBox.current) return;
+    for (const s of active.current.values()) s.update(lastBox.current);
+  }, []);
 
   const rebalance = useCallback(() => {
     const budget = Math.floor(CACHE_BYTES / Math.max(1, active.current.size + parked.current.size));
@@ -199,7 +237,6 @@ export const useHlodTranscripts = (
         parked.current.delete(gene);
         active.current.set(gene, resumed);
         resumed.setPmax(perGenePmax);
-        if (lastBox.current) resumed.update(lastBox.current);
         continue;
       }
       opening.current.add(gene);
@@ -208,10 +245,17 @@ export const useHlodTranscripts = (
         .then((index) => {
           // Deselected, or another tissue opened, while the index was in flight.
           if (storeRef.current !== store || !wanted.current.has(gene)) return;
-          const s = new GeneScheduler(store, index, store.extent, { Pmax: perGenePmax }, bump);
+          const plan = (view: Box) => planFor(view, index.gene);
+          const s = new GeneScheduler(
+            store,
+            index,
+            store.extent,
+            { Pmax: perGenePmax, plan },
+            bump,
+          );
           active.current.set(gene, s);
           rebalance();
-          if (lastBox.current) s.update(lastBox.current);
+          replan();
           s.start().catch((err) => console.warn(`hlod: level 0 of ${gene} failed`, err));
         })
         .catch((err) => console.warn(`hlod: index of ${gene} failed`, err))
@@ -220,12 +264,16 @@ export const useHlodTranscripts = (
         });
     }
     rebalance();
+    replan();
     bump();
-  }, [store, selection, geneId, perGenePmax, bump, rebalance]);
+  }, [store, selection, geneId, perGenePmax, bump, rebalance, replan, planFor]);
 
   useEffect(() => {
+    void proportional;
+    void maxPoints;
     for (const s of active.current.values()) s.setPmax(perGenePmax);
-  }, [perGenePmax]);
+    replan();
+  }, [perGenePmax, maxPoints, proportional, replan]);
 
   useEffect(() => {
     if (!store || !toPoints) return;
@@ -263,8 +311,11 @@ export const useHlodTranscripts = (
   );
 
   // A deeper level hidden on zoom-out keeps its buffer, so zooming back in shows
-  // it whole: the time it turned visible fades it in. Keyed `gene:level`.
-  const shownRef = useRef(new Map<string, { visible: boolean; shownAt: number }>());
+  // it whole: the time it turned visible fades it in, and the time it turned
+  // hidden fades it out. Keyed `gene:level`.
+  const shownRef = useRef(
+    new Map<string, { visible: boolean; shownAt: number; hiddenAt: number }>(),
+  );
 
   // `version` is the change signal: the schedulers mutate in place.
   const levels = useMemo<HlodLevel[]>(() => {
@@ -273,6 +324,7 @@ export const useHlodTranscripts = (
     const now = fadeClock();
     const shown = shownRef.current;
     const seen = new Set<string>();
+    let fadeOutEnds = 0;
     for (const { label } of selection) {
       const s = active.current.get(label);
       if (!s) continue;
@@ -284,24 +336,50 @@ export const useHlodTranscripts = (
         seen.add(key);
         const prev = shown.get(key);
         // First sight is covered by the points' own entry times (or, for level 0,
-        // the gene's sweep-in); only a hidden -> visible flip fades the level.
-        const shownAt = prev && !prev.visible && visible ? now : (prev?.shownAt ?? 0);
-        shown.set(key, { visible, shownAt });
+        // the gene's sweep-in); only a hidden -> visible flip fades the level. One
+        // shown again mid fade-out picks up from how faded it already is.
+        let shownAt = prev?.shownAt ?? 0;
+        let hiddenAt = prev?.hiddenAt ?? NOT_HIDING;
+        if (prev && !prev.visible && visible) {
+          const left = Math.max(0, 1 - (now - prev.hiddenAt) / FADE_S);
+          shownAt = now - FADE_S * left;
+          hiddenAt = NOT_HIDING;
+        } else if (prev?.visible && !visible) {
+          hiddenAt = now;
+        } else if (!prev && !visible) {
+          hiddenAt = -FADE_S; // first seen hidden: nothing to fade out
+        }
+        shown.set(key, { visible, shownAt, hiddenAt });
+        const fadingOut = !visible && now < hiddenAt + FADE_S;
+        if (fadingOut) fadeOutEnds = Math.max(fadeOutEnds, hiddenAt + FADE_S);
         const fade = s.levelFade(d);
         out.push({
           gene: label,
           level: d,
           positions,
-          visible,
+          visible: visible || fadingOut,
+          keep: s.keep,
           births: fade?.births ?? null,
           shownAt,
-          fadeUntil: Math.max(fade?.until ?? 0, shownAt) + FADE_S,
+          hiddenAt: visible ? NOT_HIDING : hiddenAt,
+          fadeUntil: Math.max(fade?.until ?? 0, shownAt, fadingOut ? hiddenAt : 0) + FADE_S,
         });
       }
     }
     for (const key of shown.keys()) if (!seen.has(key)) shown.delete(key);
+    // Re-render once the last fade-out ends, so faded levels stop being drawn.
+    if (fadeOutEnds > 0) {
+      if (fadeOutTimer.current) clearTimeout(fadeOutTimer.current);
+      fadeOutTimer.current = setTimeout(
+        () => {
+          fadeOutTimer.current = null;
+          bump();
+        },
+        (fadeOutEnds - now) * 1000 + 30,
+      );
+    }
     return out;
-  }, [selection, version]);
+  }, [selection, version, bump]);
 
   // The menu shows each gene's full count from the store, fixed however much
   // of it is drawn; an entry appears once the gene's level 0 has landed (until
@@ -338,9 +416,19 @@ export const useHlodTranscripts = (
       ),
     [store],
   );
+  // Each gene's transcripts in the tissue, aligned with `names`: read from the
+  // store's in-memory row offsets, so it costs nothing to fetch.
+  const geneTotals = useMemo(() => {
+    if (!store) return null;
+    return names.map((g) => {
+      const [start, end] = store.geneRows(geneId.get(g)!);
+      return end - start;
+    });
+  }, [store, names, geneId]);
 
   return {
     names,
+    geneTotals,
     isAvailable: !!store,
     loading: !!url && !store && !error,
     error,

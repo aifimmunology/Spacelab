@@ -1,5 +1,10 @@
 import type { Channel } from '../config/types';
 
+// A tissue's manifest can name its own groups with `channelGroups`
+// ({ "Brightfield": ["T1_BFMono", "T2_BFMono", "T3_BFMono"] }): each lists exact channel labels
+// that the picker offers as ONE option adding them all. That covers anything the R/G/B naming
+// below can't, and it never depends on how channels happen to be named.
+//
 // Data prep splits an RGB image (post-Xenium H&E, say) into three single-band
 // channels labelled "<name>_R", "<name>_G" and "<name>_B". The bands only mean
 // anything viewed together, so the "add marker" picker offers a complete triple
@@ -19,7 +24,46 @@ export interface ChannelOption {
 // channels arrive in, a triple taking the position of its first band. An
 // incomplete triple (say R and G but no B) is NOT a group — those bands stay
 // individually selectable.
-export function buildChannelOptions(channels: Channel[]): ChannelOption[] {
+export function buildChannelOptions(
+  channels: Channel[],
+  manifestGroups?: Record<string, string[]>,
+): ChannelOption[] {
+  const named = manifestChannelGroups(channels, manifestGroups);
+  const grouped = new Set(named.flatMap((g) => g.channels));
+  const rest = channels.filter((ch) => !grouped.has(ch.channel_number));
+  const options = [...named, ...buildRgbOptions(rest)];
+  // Keep the arrival order: a group takes the position of its first channel.
+  const order = new Map(channels.map((ch, i) => [ch.channel_number, i]));
+  const first = (o: ChannelOption) => Math.min(...o.channels.map((n) => order.get(n) ?? 0));
+  return options.sort((a, b) => first(a) - first(b));
+}
+
+// Manifest groups resolved against the tissue's channels. Unknown labels are dropped, a channel
+// belongs to the first group that names it, and a group left with fewer than two channels isn't a
+// group (its channels stay individually selectable).
+function manifestChannelGroups(
+  channels: Channel[],
+  manifestGroups?: Record<string, string[]>,
+): ChannelOption[] {
+  if (!manifestGroups) return [];
+  const byLabel = new Map(channels.map((ch) => [ch.channel_name, ch.channel_number]));
+  const taken = new Set<number>();
+  const out: ChannelOption[] = [];
+  for (const [label, names] of Object.entries(manifestGroups)) {
+    if (!Array.isArray(names)) continue;
+    const numbers: number[] = [];
+    for (const name of names) {
+      const n = byLabel.get(name);
+      if (n !== undefined && !taken.has(n) && !numbers.includes(n)) numbers.push(n);
+    }
+    if (numbers.length < 2) continue;
+    for (const n of numbers) taken.add(n);
+    out.push({ label, channels: numbers });
+  }
+  return out;
+}
+
+function buildRgbOptions(channels: Channel[]): ChannelOption[] {
   // name -> band letter -> channel_number
   const bandsByName = new Map<string, Map<string, number>>();
   for (const ch of channels) {

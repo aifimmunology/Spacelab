@@ -3,6 +3,8 @@ import {
   encodeShareState,
   decodeShareState,
   parseImageSlice,
+  parseSessionSlice,
+  parseUmapSlice,
   parseCellsSlice,
   parseTranscriptsSlice,
   parseLayersSlice,
@@ -155,6 +157,14 @@ describe('image slice guard', () => {
       active: [0, 2],
       visibility: { '0': true, '1': false, '2': true },
       contrast: { '0': [1, 2] },
+    });
+  });
+
+  it("reads gamma, including from links that wrote it as 'gamma correction'", () => {
+    const base = { active: [0], visibility: { '0': true }, contrast: { '0': [1, 2] } };
+    expect(parseImageSlice({ ...base, gamma: { '0': 1.5 } })?.gamma).toEqual({ '0': 1.5 });
+    expect(parseImageSlice({ ...base, 'gamma correction': { '0': 2 } })?.gamma).toEqual({
+      '0': 2,
     });
   });
 
@@ -312,6 +322,20 @@ describe('cells slice guard', () => {
     });
   });
 
+  it('reads custom gene groups leniently, and leaves them out when there are none', () => {
+    const base = { genes: ['A'], viewType: 'points' };
+    expect(parseTranscriptsSlice(base)).not.toHaveProperty('groups');
+    expect(
+      parseTranscriptsSlice({ ...base, groups: [['T', ['CD4', 'CD8A']], 'junk', ['E', []]] })
+        ?.groups,
+    ).toEqual([['T', ['CD4', 'CD8A']]]);
+    // A bad groups field never rejects the slice.
+    expect(parseTranscriptsSlice({ ...base, groups: 'x' })).toEqual({
+      genes: ['A'],
+      viewType: 'points',
+    });
+  });
+
   it('drops malformed optional settings but keeps the core fields', () => {
     expect(
       parseCellsSlice({
@@ -413,6 +437,15 @@ describe('transcripts slice guard', () => {
       blendedUpperBound: 50,
       colors: { A: [1, 2, 3] },
     });
+  });
+
+  it('keeps proportional density only when it is a boolean', () => {
+    const base = { genes: ['A'], viewType: 'points' };
+    expect(parseTranscriptsSlice({ ...base, proportional: true })?.proportional).toBe(true);
+    expect(parseTranscriptsSlice({ ...base, proportional: false })?.proportional).toBe(false);
+    expect(parseTranscriptsSlice({ ...base, proportional: 'yes' })).not.toHaveProperty(
+      'proportional',
+    );
   });
 
   it('drops malformed optional settings but keeps the core fields', () => {
@@ -590,5 +623,31 @@ describe('saved views are scoped to the tissue set', () => {
     // A delete in one scope rewrites the list; the rest must still be there.
     expect(deleteSavedView('id-0')).toHaveLength(MAX_SAVED_VIEWS + 4);
     expect(getSavedViews()).toHaveLength(MAX_SAVED_VIEWS + 4);
+  });
+});
+
+describe('umap slice guard', () => {
+  it('reads the pane and its settings, dropping malformed settings', () => {
+    expect(parseUmapSlice({ side: 'right', pointSize: 2, gene: 'CD4' })).toEqual({
+      side: 'right',
+      pointSize: 2,
+      gene: 'CD4',
+    });
+    expect(parseUmapSlice({ side: null, pointSize: -1, gene: '' })).toEqual({ side: null });
+    expect(parseUmapSlice({ side: 'top' })).toBeNull();
+    expect(parseUmapSlice('left')).toBeNull();
+  });
+});
+
+describe('session slice guard', () => {
+  it('keeps a well-formed lasso ring and drops a bad one', () => {
+    expect(
+      parseSessionSlice({ section: 'lasso', lasso: { ring: [0, 0, 1, 0, 1, 1], tab: 'cells' } }),
+    ).toEqual({
+      section: 'lasso',
+      lasso: { ring: [0, 0, 1, 0, 1, 1], tab: 'cells' },
+    });
+    expect(parseSessionSlice({ lasso: { ring: [0, 0, 1] } })).toEqual({});
+    expect(parseSessionSlice(null)).toBeNull();
   });
 });

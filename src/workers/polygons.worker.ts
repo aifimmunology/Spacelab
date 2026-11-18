@@ -18,8 +18,14 @@
 //                triangulate: each group also carries triangle `indices`
 //   SELECT     { uuid, requestId, ring }   ring: flat world-space [x, y, ...] lasso
 //              → replies SELECT_DONE { requestId, payload } with the ascending
-//                indices of cells whose center is inside (transferred), or a null
-//                payload when `uuid` is no longer the active geometry
+//                indices of drawn cells (in a 'groups' group) whose center is
+//                inside (transferred), or a null payload when `uuid` is no longer
+//                the active geometry. Waits for the 'groups' slot if it is not set
+//                yet, so a lasso never counts cells before it knows which are drawn.
+//   SELECT_PATH { uuid, requestId, path, halfWidth }   path: flat world-space line
+//              → replies SELECT_DONE { requestId, payload } with { indices, distances }
+//                of the drawn cells within halfWidth of the path (both transferred),
+//                for an expression gradient; null payload and waiting as for SELECT.
 
 import {
   initGeometry,
@@ -27,6 +33,7 @@ import {
   buildBinary,
   evictGeometries,
   selectCellsInRing,
+  selectCellsAlongPath,
   type GeomCache,
   type GroupsCache,
 } from './polygonsProcessing';
@@ -43,10 +50,41 @@ const geoms = new Map<string, GeomCache>();
 
 let geom: GeomCache | null = null;
 const groupsBySlot: Partial<Record<Slot, GroupsCache>> = {};
+// Answers deferred until the 'groups' slot lands; each re-reads `geom` when run.
+let waitingSelects: (() => void)[] = [];
+
+const answerSelect = (uuid: string, requestId: number, ring: number[]) => {
+  const hits =
+    geom && geom.uuid === uuid ? selectCellsInRing(geom, ring, groupsBySlot.groups) : null;
+  ctx.postMessage(
+    { type: 'SELECT_DONE', uuid, requestId, payload: hits },
+    hits ? { transfer: [hits.buffer] } : undefined,
+  );
+};
+
+const answerSelectPath = (uuid: string, requestId: number, path: number[], halfWidth: number) => {
+  const hits =
+    geom && geom.uuid === uuid
+      ? selectCellsAlongPath(geom, path, halfWidth, groupsBySlot.groups)
+      : null;
+  ctx.postMessage(
+    { type: 'SELECT_DONE', uuid, requestId, payload: hits },
+    hits ? { transfer: [hits.indices.buffer, hits.distances.buffer] } : undefined,
+  );
+};
+
+const flushWaitingSelects = () => {
+  const waiting = waitingSelects;
+  waitingSelects = [];
+  for (const answer of waiting) answer();
+};
 
 // Makes `g` the active geometry (most recently used). Groups are cell indices
 // into one specific geometry, so the caller re-sends them after every switch.
 const activate = (uuid: string, g: GeomCache) => {
+  // Lassos waiting on the old geometry's groups get the null "geometry changed" reply.
+  geom = null;
+  flushWaitingSelects();
   geoms.delete(uuid);
   geoms.set(uuid, g);
   geom = g;
@@ -77,12 +115,13 @@ ctx.onmessage = (e: MessageEvent) => {
       return;
     }
 
-    if (type === 'SELECT') {
-      const hits = geom && geom.uuid === uuid ? selectCellsInRing(geom, msg.ring) : null;
-      ctx.postMessage(
-        { type: 'SELECT_DONE', uuid, requestId: msg.requestId, payload: hits },
-        hits ? { transfer: [hits.buffer] } : undefined,
-      );
+    if (type === 'SELECT' || type === 'SELECT_PATH') {
+      const answer =
+        type === 'SELECT'
+          ? () => answerSelect(uuid, msg.requestId, msg.ring)
+          : () => answerSelectPath(uuid, msg.requestId, msg.path, msg.halfWidth);
+      if (geom && geom.uuid === uuid && !groupsBySlot.groups) waitingSelects.push(answer);
+      else answer();
       return;
     }
 
@@ -91,6 +130,7 @@ ctx.onmessage = (e: MessageEvent) => {
     if (type === 'SET_GROUPS') {
       const slot = msg.slot as Slot;
       groupsBySlot[slot] = buildCellGroup(msg.groups, geom.nCells);
+      if (slot === 'groups') flushWaitingSelects();
       return;
     }
 

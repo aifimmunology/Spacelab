@@ -20,11 +20,13 @@ import {
   resolveDataSourceType,
   useSpatialDataDatasetInfo,
 } from './components/spatialDataLoaders';
-import { useTranscriptsLayer } from './components/TranscriptsLayer';
+import { type CellsLink, useTranscriptsLayer } from './components/TranscriptsLayer';
 import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';
 import { useLassoTool } from './components/LassoTool';
 import LassoOverlay from './components/LassoOverlay';
+import LineOverlay from './components/LineOverlay';
+import { useExpressionGradient } from './components/ExpressionGradientTool';
 import {
   ROOT_URL,
   HEADER_HEIGHT,
@@ -34,7 +36,7 @@ import {
 } from './config/constants';
 import HeaderBar from './ui/Header';
 import TissueLoadingScreen from './ui/TissueLoadingScreen';
-import CustomLoadingCircle from './ui/Loading';
+import { LoadingPills } from './ui/Loading';
 import SideBarMenu from './ui/SideBarMenu';
 import DatasetInfoDisplay from './ui/DataInfoMenu';
 import MultiTissueLandingPage from './components/MultiTissueLandingPage';
@@ -54,13 +56,32 @@ import {
   deleteSavedView,
   deleteSavedViews,
   parseLayersSlice,
+  parseSessionSlice,
+  parseTranscriptsSlice,
+  parseUmapSlice,
   SHARE_PARAM,
   type ShareSlice,
   type SavedView,
 } from './utils/shareState';
+import {
+  type ChannelRef,
+  type Preset,
+  PRESETS_KEY,
+  applyPresetToSlices,
+  deletePreset,
+  deletePresets,
+  getPresets,
+  parsePresetSlice,
+  presetFromSlices,
+  savePreset,
+} from './utils/presets';
+import { compactRing } from './utils/compactRing';
+import PresetsMenu from './ui/PresetsMenu';
 import { resolveShareBase } from './utils/shareBase';
 import { resolveBucketUrl } from './utils/bucketUrl';
+import { parseTissueManifest } from './utils/tissueManifest';
 import { removeDeckTooltip } from './utils/tooltips';
+import { usePerDatasetState } from './utils/usePerDatasetState';
 import { EASE_OUT, EASE_SPRING, enter, popIn, riseIn, zoomIn } from './ui/motion';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
@@ -76,6 +97,18 @@ const INITIAL_DATA_VISIBILITY: Record<string, boolean> = {
 // Stands in while the format is unknown; nothing loads then (no uuid is passed).
 const ALLEN_DATA_SOURCE: DataSource = { type: 'allenSpatialData' };
 
+// The sidebar panels a preset's reload may reopen.
+const SIDEBAR_SECTIONS: ActiveSelectionType[] = [
+  'dataset-info',
+  'tissue',
+  'cells',
+  'transcripts',
+  'lasso',
+  'gradient',
+  'presets',
+  'umap',
+];
+
 const PRESSABLE = {
   transition: `background-color 150ms, color 150ms, border-color 150ms, transform 180ms ${EASE_SPRING}`,
   '&:active': { transform: 'scale(0.9)' },
@@ -83,29 +116,6 @@ const PRESSABLE = {
 
 const getSystemTheme = (): 'light' | 'dark' =>
   window.matchMedia?.(DARK_MODE_QUERY).matches ? 'dark' : 'light';
-
-// --- custom hook to persist state automatically by dataset UUID ---
-function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
-  const [stateMap, setStateMap] = useState<Record<string, T>>({});
-  const initRef = useRef(initialValue); // cache initial value to prevent reference loops
-
-  // get current value from map, or fallback to the initial value
-  const value = uuid && stateMap[uuid] !== undefined ? stateMap[uuid] : initRef.current;
-
-  const setValue = useCallback(
-    (action: T | ((prev: T) => T)) => {
-      if (!uuid) return;
-      setStateMap((prevMap) => {
-        const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
-        const nextVal = typeof action === 'function' ? (action as (prev: T) => T)(prevVal) : action;
-        return { ...prevMap, [uuid]: nextVal };
-      });
-    },
-    [uuid],
-  );
-
-  return [value, setValue] as const;
-}
 
 // main app component — owns app state and composes the image, cells, and
 // transcripts layer hooks; the DeckGL canvas itself lives in <DeckLayers />.
@@ -258,7 +268,17 @@ const App: React.FC = () => {
   // Clean view: hides all UI chrome (header, sidebar, minimap); the scale bar
   // stays and a floating button restores the UI.
   const [uiHidden, setUiHidden] = useState(false);
-  const [activeSection, setActiveSection] = useState<ActiveSelectionType>(null);
+  // What a preset's reload carried over from the session it replaced: the open
+  // sidebar panel and the lasso selection (see SessionShareValue).
+  const restoredSession = useMemo(
+    () => parseSessionSlice(sliceValue('session')),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedDatasetUUID],
+  );
+  const [activeSection, setActiveSection] = useState<ActiveSelectionType>(() => {
+    const s = restoredSession?.section;
+    return SIDEBAR_SECTIONS.includes(s as ActiveSelectionType) ? (s as ActiveSelectionType) : null;
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [umapSide, setUmapSide] = useState<'left' | 'right' | null>(null);
   // null = follow the size-by-point-count default until the slider is moved.
@@ -280,6 +300,9 @@ const App: React.FC = () => {
   // they have to agree, so they read the same object rather than fetching their own
   // copies (two fetches can disagree across a mid-session redeploy or a single 5xx).
   const [tissueManifest, setTissueManifest] = useState<TissueSet | null>(null);
+  // The deployment's own manifest decides whether users may connect a cloud bucket. A connected
+  // bucket's manifest never changes it, so a bucket can't hide the way back to this deployment.
+  const [allowCloudConnect, setAllowCloudConnect] = useState(true);
   const [manifestStatus, setManifestStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   // Set only when a USER-provided bucket URL fails to resolve or load, so the
   // landing page's prompt can show it next to the field the user just submitted
@@ -377,7 +400,9 @@ const App: React.FC = () => {
       .then(({ data, notFound }) => {
         if (cancelled) return;
         if (data && typeof data === 'object' && !Array.isArray(data)) {
-          setTissueManifest(data as TissueSet);
+          const parsed = parseTissueManifest(data);
+          setTissueManifest(parsed.tissues);
+          if (rootUrl === ROOT_URL) setAllowCloudConnect(parsed.allowCloudConnect);
           setManifestStatus('ready');
           setBucketUrlError(null);
           setManifestFetchError(null);
@@ -503,6 +528,12 @@ const App: React.FC = () => {
     return rows.length > 0 ? rows : undefined;
   }, [tissueManifestEntry]);
 
+  // Which gene groups the UMAP menu has folded; outlives the menu, which unmounts
+  // whenever another layer's menu is opened.
+  const [umapGroupOpen, setUmapGroupOpen] = usePerDatasetState<Record<string, boolean>>(
+    selectedDatasetUUID,
+    {},
+  );
   const [dataVisibility, setDataVisibility] = usePerDatasetState<Record<string, boolean>>(
     selectedDatasetUUID,
     INITIAL_DATA_VISIBILITY,
@@ -538,6 +569,7 @@ const App: React.FC = () => {
     tissueManifestEntry?.channels,
     rootUrl,
     layerDataSource,
+    tissueManifestEntry?.channelGroups,
   );
 
   // Message for the alert below, named after the tissue that failed. Captured
@@ -568,7 +600,9 @@ const App: React.FC = () => {
     layers: transcriptLayers,
     renderControls: renderTranscriptControls,
     renderSettings: renderTranscriptSettings,
+    renderLegend: renderTranscriptLegend,
     selection: transcriptSelection,
+    geneGroups,
     transcriptsData,
     viewType: transcriptsViewType,
     isolatedTranscript,
@@ -576,6 +610,7 @@ const App: React.FC = () => {
     transcriptColors,
     shareSlice: transcriptsShareSlice,
     expressionActive,
+    expressionKind,
     expressionGene,
     expressionValues,
     expressionRange,
@@ -603,6 +638,7 @@ const App: React.FC = () => {
     sliceValue('cells'),
     {
       active: expressionActive,
+      kind: expressionKind,
       values: expressionValues,
       range: expressionRange,
       gene: expressionGene,
@@ -612,6 +648,13 @@ const App: React.FC = () => {
     rootUrl,
     layerDataSource,
   );
+  // What the transcripts menu needs of the cells layer, which its Expression and
+  // Scores views color: whether it is shown, and its polygon settings.
+  const cellsLink: CellsLink = {
+    visible: cellsLayerVisible,
+    show: () => handleDataVisibility('cells', true),
+    renderSettings: cells.renderSettings,
+  };
   // The UMAP's own gene coloring: independent of the tissue's overlay, so picking
   // a gene here never changes the spatial view. null = follow the cell annotation.
   const [umapGene, setUmapGene] = useState<string | null>(null);
@@ -649,6 +692,56 @@ const App: React.FC = () => {
     umapPointSizeOverride ??
     defaultUmapPointSize(umap.coordinates ? umap.coordinates.length / 2 : 0);
   useEffect(() => setUmapPointSize(null), [loadingUUID]);
+
+  // Shared/saved views and presets carry the UMAP pane: where it is open, its point
+  // size, and the gene it is colored by. Restored once the tissue is loading, after
+  // the per-tissue resets above (effects run in order).
+  const umapRestoredRef = useRef(false);
+  // The restored color-by gene until the transcripts restore shows whether this
+  // tissue has it (it can only be one of the shared genes).
+  const [pendingUmapGene, setPendingUmapGene] = useState<string | null>(null);
+  const [umapDropped, setUmapDropped] = useState<string[]>([]);
+  useEffect(() => {
+    if (umapRestoredRef.current || !loadingUUID) return;
+    const parsed = parseUmapSlice(sliceValue('umap'));
+    if (!parsed) return;
+    umapRestoredRef.current = true;
+    if (parsed.side) setUmapSide(parsed.side);
+    if (parsed.pointSize !== undefined) setUmapPointSize(parsed.pointSize);
+    if (parsed.gene) {
+      setUmapGene(parsed.gene);
+      setPendingUmapGene(parsed.gene);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadingUUID]);
+  // A restored gene this tissue doesn't have falls back to the annotation instead of
+  // lingering as an invisible choice that the next save/share would carry on. If the
+  // transcripts restore already reported it, it isn't listed twice.
+  useEffect(() => {
+    const gene = pendingUmapGene;
+    if (!gene) return;
+    if (transcriptSelection.some((s) => s.label === gene)) {
+      setPendingUmapGene(null); // restored fine
+      return;
+    }
+    const sharedGenes = parseTranscriptsSlice(sliceValue('transcripts'))?.genes ?? [];
+    const reportedByTranscripts = transcriptsShareSlice.dropped.includes(gene);
+    if (!reportedByTranscripts && sharedGenes.includes(gene)) return; // still restoring
+    setPendingUmapGene(null);
+    setUmapGene(null);
+    if (!reportedByTranscripts) setUmapDropped([gene]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingUmapGene, transcriptSelection, transcriptsShareSlice.dropped]);
+  const umapShareSlice: ShareSlice = {
+    key: 'umap',
+    serialize: () => ({
+      side: umapSide,
+      ...(umapPointSizeOverride !== null ? { pointSize: umapPointSizeOverride } : {}),
+      ...(umapGene ? { gene: umapGene } : {}),
+    }),
+    dropped: umapDropped,
+  };
+
   const umapStyle = useUmapColors(
     cells,
     umap.coordinates,
@@ -686,10 +779,16 @@ const App: React.FC = () => {
         label,
         active: activeUmapGene === label,
         onSelect: () => setUmapGene(label),
+        color: transcriptColors[label] as [number, number, number] | undefined,
       });
     }
     return options;
-  }, [cells.cellsDataState.cellAnnotationsSelection, transcriptSelection, activeUmapGene]);
+  }, [
+    cells.cellsDataState.cellAnnotationsSelection,
+    transcriptSelection,
+    activeUmapGene,
+    transcriptColors,
+  ]);
 
   // Lasso select: the polygon worker (owned by the cells hook) finds the cells
   // in a drawn region; barcodes come from the obs index of whichever format
@@ -708,6 +807,7 @@ const App: React.FC = () => {
     cellsReady: cells.cellsReady,
     nCells: cells.nCells,
     selectCells: cells.selectCellsInPolygon,
+    drawnCellGroups: cells.drawnCellGroups,
     loadBarcodes,
     tissueLabel:
       tissueManifestEntry?.majorLabel || tissueManifestEntry?.tissueID || selectedDatasetUUID || '',
@@ -720,7 +820,36 @@ const App: React.FC = () => {
     transcriptsData,
     transcriptColors,
     loadTranscriptsInBox,
+    restoreSelection: restoredSession?.lasso ?? null,
   });
+
+  // Expression gradients: one gene's per-cell expression along a drawn path, charted on the
+  // tissue. The polygon worker finds the cells in the band around the path.
+  const gradient = useExpressionGradient({
+    open: activeSection === 'gradient' && !uiHidden,
+    uuid: selectedDatasetUUID,
+    expressionUuid: loadingUUID,
+    rootUrl,
+    isSpatialData,
+    elements: spatialDataElements,
+    cellsReady: cells.cellsReady,
+    nCells: cells.nCells,
+    cellSizeWorld: cells.cellSizeWorld,
+    selectCellsAlongPath: cells.selectCellsAlongPath,
+    drawnCellGroups: cells.drawnCellGroups,
+    umPerUnit: image.omeTiffConfig?.physical_size_x || 0.2125,
+    zoom: image.viewState?.detail?.zoom ?? 0,
+    transcriptSelection,
+    transcriptColors,
+    geneGroups,
+    onOpenTranscripts: () => setActiveSection('transcripts'),
+    tissueLabel:
+      tissueManifestEntry?.majorLabel || tissueManifestEntry?.tissueID || selectedDatasetUUID || '',
+  });
+  const overlayLayers = useMemo(
+    () => [...lasso.layers, ...gradient.layers],
+    [lasso.layers, gradient.layers],
+  );
 
   const umapPaneWithLasso = useMemo(
     () => ({
@@ -728,8 +857,21 @@ const App: React.FC = () => {
       highlightIndices: opaque(lasso.selectedIndices),
       colorLabel: umapColorOptions.find((o) => o.active)?.label,
       expressionRange: umapGeneColoring && !umapGenePending ? umapGeneColoring.range : null,
+      loadingText: umapGenePending
+        ? `loading ${activeUmapGene} expression…`
+        : umapStyle.pending
+          ? 'coloring UMAP…'
+          : null,
     }),
-    [umapPaneProps, lasso.selectedIndices, umapColorOptions, umapGeneColoring, umapGenePending],
+    [
+      umapPaneProps,
+      lasso.selectedIndices,
+      umapColorOptions,
+      umapGeneColoring,
+      umapGenePending,
+      activeUmapGene,
+      umapStyle.pending,
+    ],
   );
 
   // Whole-layer visibility (the sidebar eye toggles) lives here in App, not in a
@@ -752,8 +894,28 @@ const App: React.FC = () => {
     cells.shareSlice,
     transcriptsShareSlice,
     layersShareSlice,
+    umapShareSlice,
   ];
-  const droppedShareNames = shareSlices.flatMap((s) => s.dropped);
+  // The shared/preset view is reported on only while its tissue is first open. The
+  // layers keep their dropped names after you leave, so without this, going back to
+  // the gallery changed the count (the preset's missing channels drop out) and
+  // re-opened the warning there, and reopening the tissue would warn again.
+  const [leftSharedTissue, setLeftSharedTissue] = useState(false);
+  useEffect(() => {
+    const shared = sharedStateRef.current;
+    if (shared && selectedDatasetUUID !== shared.uuid) setLeftSharedTissue(true);
+  }, [selectedDatasetUUID]);
+  const shareLive =
+    !leftSharedTissue &&
+    !!selectedDatasetUUID &&
+    sharedStateRef.current?.uuid === selectedDatasetUUID;
+
+  // Set when this load is a preset being applied (see onApplyPreset): its name,
+  // and the markers it uses that this tissue doesn't have.
+  const appliedPreset = shareLive ? parsePresetSlice(sliceValue('preset')) : null;
+  const droppedShareNames = shareLive
+    ? [...(appliedPreset?.missingChannels ?? []), ...shareSlices.flatMap((s) => s.dropped)]
+    : [];
 
   // Restore the whole-layer visibility toggles from a shared/saved view, once.
   // handleDataVisibility keeps dataVisibility + the per-layer booleans in sync.
@@ -771,26 +933,43 @@ const App: React.FC = () => {
 
   // Encode the current view into a share blob (the base64url payload). Shared by
   // the share-link button and the save-view button. Null when no tissue is loaded.
-  const getShareBlob = (): string | null => {
-    if (!selectedDatasetUUID) return null;
+  // Every layer's current slice, as a share blob or a preset is built from.
+  const currentSlices = (): Record<string, unknown> => {
     const slices: Record<string, unknown> = {};
     for (const s of shareSlices) {
       const value = s.serialize();
       if (value !== undefined) slices[s.key] = value;
     }
+    return slices;
+  };
+
+  const getShareBlob = (): string | null => {
+    if (!selectedDatasetUUID) return null;
     return encodeShareState({
       v: 1,
       uuid: selectedDatasetUUID,
-      slices,
+      slices: currentSlices(),
       // Only when it's a connected bucket, not this deployment's own default
       // origin — see the rootUrl field comment in utils/shareState.ts.
       ...(rootUrl !== ROOT_URL ? { rootUrl } : {}),
     });
   };
 
+  // Gene scores are computed on demand and too large for a link, so a share link,
+  // saved view or preset made in the Scores view keeps only the genes and weights.
+  // Said when saving, so nobody expects the colored cells to come back, and when
+  // one is opened, with what to click.
+  const [scoresNotice, setScoresNotice] = useState<'saved' | 'opened' | null>(() =>
+    parseTranscriptsSlice(sliceValue('transcripts'))?.viewType === 'scores' ? 'opened' : null,
+  );
+  const noteIfScoresView = () => {
+    if (transcriptsViewType === 'scores') setScoresNotice('saved');
+  };
+
   const getShareUrl = (): string => {
     const blob = getShareBlob();
     if (!blob) return window.location.href;
+    noteIfScoresView();
     return `${SHARE_BASE}?${SHARE_PARAM}=${blob}`;
   };
 
@@ -799,7 +978,8 @@ const App: React.FC = () => {
   const [shareDroppedOpen, setShareDroppedOpen] = useState(false);
   useEffect(() => {
     if (droppedShareNames.length > 0) setShareDroppedOpen(true);
-  }, [droppedShareNames.length]);
+    else if (!shareLive) setShareDroppedOpen(false); // left the tissue: don't carry it over
+  }, [droppedShareNames.length, shareLive]);
 
   // --- Saved views ---
   // Save captures the current view (share blob + a thumbnail) into localStorage;
@@ -857,13 +1037,64 @@ const App: React.FC = () => {
     // tissue set, never one saved against a tissue set we don't serve.
     const { views, persisted } = addSavedView(blob, thumbnail, name, manifestUUIDs);
     setSavedViews(views);
-    if (persisted) setSavedToastOpen(true);
-    else setSaveFailed("Couldn't save the view — this browser's storage for this site is full.");
+    if (persisted) {
+      setSavedToastOpen(true);
+      noteIfScoresView();
+    } else setSaveFailed("Couldn't save the view — this browser's storage for this site is full.");
   };
 
   const onLoadSavedView = (blob: string) => {
     window.location.search = `?${SHARE_PARAM}=${blob}`;
   };
+
+  // --- Presets (see utils/presets.ts) ---
+  // Named, tissue-independent settings. Applying one rewrites the open tissue's
+  // share blob with the preset's settings and reloads with it, like a saved view.
+  const [presets, setPresets] = useState<Preset[]>(getPresets);
+  // Follow saves and deletes made in other tabs of the app.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PRESETS_KEY) setPresets(getPresets());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  const [presetAppliedOpen, setPresetAppliedOpen] = useState(!!appliedPreset);
+  const presetChannels = (): ChannelRef[] => image.omeTiffConfig?.channels ?? [];
+
+  const onSavePreset = (name: string, includeContrast: boolean): string | undefined => {
+    const settings = presetFromSlices(currentSlices(), presetChannels(), includeContrast);
+    const { presets: next, error } = savePreset(name, settings);
+    setPresets(next);
+    if (!error) noteIfScoresView();
+    return error;
+  };
+
+  const onApplyPreset = (preset: Preset) => {
+    if (!selectedDatasetUUID) return;
+    const { slices, missingChannels } = applyPresetToSlices(
+      currentSlices(),
+      preset.settings,
+      presetChannels(),
+    );
+    slices.preset = { name: preset.name, missingChannels };
+    // Applying a preset reloads; keep the user's place across it (see SessionShareValue).
+    slices.session = {
+      ...(activeSection ? { section: activeSection } : {}),
+      // Compacted: a long hand-drawn lasso is thousands of floats in the reload URL.
+      ...(lasso.ring ? { lasso: { ring: compactRing(lasso.ring), tab: lasso.tab } } : {}),
+    };
+    const blob = encodeShareState({
+      v: 1,
+      uuid: selectedDatasetUUID,
+      slices,
+      ...(rootUrl !== ROOT_URL ? { rootUrl } : {}),
+    });
+    window.location.search = `?${SHARE_PARAM}=${blob}`;
+  };
+
+  const onDeletePreset = (id: string) => setPresets(deletePreset(id));
+  const onClearPresets = (ids: string[]) => setPresets(deletePresets(ids));
 
   const onDeleteSavedView = (id: string) => {
     setSavedViews(deleteSavedView(id));
@@ -946,7 +1177,7 @@ const App: React.FC = () => {
             transcriptsAvailable={transcriptsAvailable}
             onHideUI={() => setUiHidden(true)}
             onResetViewport={image.resetViewport}
-            onConnectDataSource={handleConnectDataSource}
+            onConnectDataSource={allowCloudConnect ? handleConnectDataSource : undefined}
             onReturnToSelection={() => {
               setSelectedDatasetUUID(null);
               setActiveSection(null);
@@ -974,7 +1205,48 @@ const App: React.FC = () => {
           anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
         >
           <Alert severity="warning" variant="filled" onClose={() => setShareDroppedOpen(false)}>
-            {`Some shared selections are no longer in this dataset${droppedShareNames.length ? `: ${droppedShareNames.join(', ')}` : ''}.`}
+            {appliedPreset
+              ? `Applied “${appliedPreset.name}”, but this tissue doesn't have: ${droppedShareNames.join(', ')}.`
+              : `Some shared selections are no longer in this dataset${droppedShareNames.length ? `: ${droppedShareNames.join(', ')}` : ''}.`}
+          </Alert>
+        </Snackbar>
+
+        {/* A preset applied with everything it uses present here. */}
+        <Snackbar
+          open={presetAppliedOpen && !!appliedPreset && droppedShareNames.length === 0}
+          autoHideDuration={4000}
+          onClose={() => setPresetAppliedOpen(false)}
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        >
+          <Alert severity="success" variant="filled" onClose={() => setPresetAppliedOpen(false)}>
+            {`Applied “${appliedPreset?.name ?? ''}”.`}
+          </Alert>
+        </Snackbar>
+
+        {/* Saved, shared or opened in the Scores view: what comes back, and what to click. */}
+        <Snackbar
+          open={scoresNotice !== null}
+          autoHideDuration={12000}
+          onClose={(_, reason) => reason !== 'clickaway' && setScoresNotice(null)}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        >
+          <Alert severity="info" variant="filled" onClose={() => setScoresNotice(null)}>
+            {scoresNotice === 'opened'
+              ? "Gene scores aren't saved, but the genes and their weights were restored. Click Calculate gene scores in the "
+              : "Gene scores aren't saved. The genes and their weights are, so after opening it, click Calculate gene scores in the "}
+            {/* The sidebar's Transcripts icon, so the menu is easy to find; kept on one
+                line with its name. */}
+            <span style={{ whiteSpace: 'nowrap' }}>
+              <Icon
+                icon="material-symbols-light:genetics"
+                width={16}
+                height={16}
+                style={{ verticalAlign: 'text-bottom' }}
+                aria-hidden
+              />{' '}
+              Transcripts
+            </span>{' '}
+            menu to color the cells{scoresNotice === 'opened' ? '.' : ' again.'}
           </Alert>
         </Snackbar>
 
@@ -1046,6 +1318,9 @@ const App: React.FC = () => {
             onLoadSavedView={onLoadSavedView}
             onDeleteSavedView={onDeleteSavedView}
             onClearSavedViews={onClearSavedViews}
+            presets={presets}
+            onDeletePreset={onDeletePreset}
+            onClearPresets={onClearPresets}
             shareBase={SHARE_BASE}
             rootUrl={rootUrl}
             onBucketUrlSubmit={handleBucketUrlSubmit}
@@ -1103,33 +1378,14 @@ const App: React.FC = () => {
                   height: 'auto',
                   zIndex: 10,
                   pointerEvents: 'none',
-                  // On the frame: the pill's own transform centers it.
-                  ...enter(riseIn),
                 }}
               >
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    top: 12,
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    px: 1.5,
-                    py: 0.75,
-                    borderRadius: 1,
-                    backgroundColor: 'background.paper',
-                    boxShadow: 3,
-                    opacity: 0.92,
-                  }}
-                >
-                  {/* Cell geometry is the longer of the two waits, so it wins the
-                    label when both are in flight. */}
-                  <CustomLoadingCircle
-                    size={16}
-                    text={
-                      cells.cellsGeometryLoading ? 'loading cell polygons…' : 'loading image tiles…'
-                    }
-                  />
-                </Box>
+                <LoadingPills
+                  texts={[
+                    ...(cells.cellsGeometryLoading ? ['loading cell polygons…'] : []),
+                    ...(image.tilesLoading ? ['loading image tiles…'] : []),
+                  ]}
+                />
               </Box>
             )}
             {!uiHidden && (
@@ -1165,10 +1421,24 @@ const App: React.FC = () => {
                 renderCellsHeatmap={cells.renderHeatmap}
                 heatmapOpen={cells.heatmapOpen}
                 setHeatmapOpen={cells.setHeatmapOpen}
-                renderTranscriptControls={renderTranscriptControls}
-                renderTranscriptSettings={renderTranscriptSettings}
+                renderTranscriptControls={() => renderTranscriptControls(cellsLink)}
+                renderTranscriptSettings={() => renderTranscriptSettings(cellsLink)}
                 renderLassoSettings={lasso.renderSettings}
                 renderLassoControls={lasso.renderControls}
+                gradientUnavailableReason={gradient.unavailableReason}
+                gradientHasLine={gradient.hasLine}
+                renderGradientControls={gradient.renderControls}
+                renderGradientSettings={gradient.renderSettings}
+                renderPresetsControls={() => (
+                  <PresetsMenu
+                    presets={presets}
+                    onSave={onSavePreset}
+                    onApply={onApplyPreset}
+                    onDelete={onDeletePreset}
+                    onClear={onClearPresets}
+                  />
+                )}
+                presetCount={presets.length}
                 umapAvailable={umapAvailable}
                 umapSide={umapSide}
                 setUmapSide={setUmapSide}
@@ -1176,6 +1446,9 @@ const App: React.FC = () => {
                 setUmapPointSize={setUmapPointSize}
                 umapColorOptions={umapColorOptions}
                 umapGeneMissing={umapGeneMissing}
+                umapGeneGroups={geneGroups}
+                umapGroupOpen={umapGroupOpen}
+                setUmapGroupOpen={setUmapGroupOpen}
               />
             )}
             <DeckLayers
@@ -1184,8 +1457,9 @@ const App: React.FC = () => {
               cellsLayers={cells.layers}
               transcriptLayers={transcriptLayers}
               onInteractionEnd={flushTranscripts}
-              overlayLayers={lasso.layers}
+              overlayLayers={overlayLayers}
               showMinimap={!uiHidden}
+              legend={dataVisibility.transcripts ? renderTranscriptLegend() : null}
               umapSide={umapSide}
               umap={umapPaneWithLasso}
               umapPointSize={umapPointSize}
@@ -1197,6 +1471,15 @@ const App: React.FC = () => {
               color={lasso.color}
               clearFill={lasso.clearFill}
               dashed={lasso.dashed}
+              umapSide={umapSide}
+            />
+            <LineOverlay
+              active={gradient.drawing}
+              deckRef={deckRef}
+              onComplete={gradient.complete}
+              maxPoints={gradient.maxPoints}
+              color={gradient.color}
+              bandWidthPx={gradient.bandWidthPx}
               umapSide={umapSide}
             />
           </Box>

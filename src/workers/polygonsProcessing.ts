@@ -257,6 +257,93 @@ export const selectCellsInRing = (
   return hits.slice(0, m).sort();
 };
 
+// Cells whose bbox center lies within `halfWidth` of a path (flat world-space
+// [x, y, ...], two or more points), for an expression gradient. Each cell goes to its
+// nearest segment, so a bend never counts a cell twice; the bends are rounded so
+// the outside of a corner keeps its cells, while the path's two ends are cut
+// square. `distances` is each hit's position along the path (world units).
+// Only drawn cells count, as for selectCellsInRing.
+export const selectCellsAlongPath = (
+  cache: GeomCache,
+  path: ArrayLike<number>,
+  halfWidth: number,
+  groups?: GroupsCache,
+): { indices: Uint32Array; distances: Float32Array } => {
+  const empty = { indices: new Uint32Array(0), distances: new Float32Array(0) };
+  const nSeg = path.length / 2 - 1;
+  if (nSeg < 1 || !(halfWidth > 0)) return empty;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let k = 0; k < path.length; k += 2) {
+    const x = path[k];
+    const y = path[k + 1];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return empty;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  // Unit direction, length and start offset of each segment.
+  const dx = new Float64Array(nSeg);
+  const dy = new Float64Array(nSeg);
+  const len = new Float64Array(nSeg);
+  const start = new Float64Array(nSeg);
+  let total = 0;
+  for (let k = 0; k < nSeg; k++) {
+    const ex = path[2 * k + 2] - path[2 * k];
+    const ey = path[2 * k + 3] - path[2 * k + 1];
+    const l = Math.hypot(ex, ey);
+    len[k] = l;
+    dx[k] = l > 0 ? ex / l : 0;
+    dy[k] = l > 0 ? ey / l : 0;
+    start[k] = total;
+    total += l;
+  }
+
+  const candidates = queryGrid(cache.grid, cache.centerX, cache.centerY, [
+    minX - halfWidth,
+    minY - halfWidth,
+    maxX + halfWidth,
+    maxY + halfWidth,
+  ]);
+  const cellGroup = groups?.cellGroup;
+  const limit = halfWidth * halfWidth;
+  const indices = new Uint32Array(candidates.length);
+  const distances = new Float32Array(candidates.length);
+  let m = 0;
+  for (let c = 0; c < candidates.length; c++) {
+    const cell = candidates[c];
+    if (cellGroup && cellGroup[cell] < 0) continue;
+    const x = cache.centerX[cell];
+    const y = cache.centerY[cell];
+    let best = Infinity;
+    let bestS = 0;
+    for (let k = 0; k < nSeg; k++) {
+      const px = x - path[2 * k];
+      const py = y - path[2 * k + 1];
+      let t = px * dx[k] + py * dy[k];
+      // Square ends: nothing before the first point or past the last.
+      if ((k === 0 && t < 0) || (k === nSeg - 1 && t > len[k])) continue;
+      if (t < 0) t = 0;
+      else if (t > len[k]) t = len[k];
+      const ox = px - t * dx[k];
+      const oy = py - t * dy[k];
+      const d = ox * ox + oy * oy;
+      if (d < best) {
+        best = d;
+        bestS = start[k] + t;
+      }
+    }
+    if (best <= limit) {
+      indices[m] = cell;
+      distances[m++] = bestS;
+    }
+  }
+  return { indices: indices.slice(0, m), distances: distances.slice(0, m) };
+};
+
 // The full per-dataset geometry cache: cell count, bbox centers, mean extent,
 // and the culling grid, all derived from the flat vertex array.
 export const initGeometry = (

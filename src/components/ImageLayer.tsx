@@ -23,6 +23,7 @@ import { GammaExtension } from './GammaExtension';
 import { parseImageSlice, type ShareSlice } from '../utils/shareState';
 import { describeDataLoadError } from '../utils/dataLoadError';
 import { colorsForAddedChannels } from '../utils/channelColors';
+import { usePerDatasetState } from '../utils/usePerDatasetState';
 
 const DTYPE_BYTES: Record<string, number> = {
   Uint8: 1,
@@ -36,29 +37,6 @@ const DTYPE_BYTES: Record<string, number> = {
 };
 
 const NO_DROPPED: string[] = []; // image channels are uuid-stable, so nothing is ever dropped
-
-// --- custom hook to persist state automatically by dataset UUID ---
-function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
-  const [stateMap, setStateMap] = useState<Record<string, T>>({});
-  const initRef = useRef(initialValue); // cache initial value to prevent reference loops
-
-  // get current value from map, or fallback to the initial value
-  const value = uuid && stateMap[uuid] !== undefined ? stateMap[uuid] : initRef.current;
-
-  const setValue = useCallback(
-    (action: T | ((prev: T) => T)) => {
-      if (!uuid) return;
-      setStateMap((prevMap) => {
-        const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
-        const nextVal = typeof action === 'function' ? (action as (prev: T) => T)(prevVal) : action;
-        return { ...prevMap, [uuid]: nextVal };
-      });
-    },
-    [uuid],
-  );
-
-  return [value, setValue] as const;
-}
 
 // Encapsulates the tissue image layer: OME-Zarr loading, the shared view state,
 // per-channel visibility/contrast/color, the rendered image layers, the minimap

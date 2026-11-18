@@ -85,6 +85,23 @@ function TissueViewerHelp({
           </LayerSection>
         )}
 
+        {cellsAvailable && (
+          <LayerSection icon="material-symbols-light:lasso-select-rounded" title="Lasso Select">
+            Draw a region on the tissue to select the cells inside it. See what the selection holds
+            and download its cell barcodes.
+          </LayerSection>
+        )}
+
+        {cellsAvailable && transcriptsAvailable && (
+          <LayerSection
+            icon="material-symbols-light:edit-line-outline-rounded"
+            title="Expression Gradient"
+          >
+            Draw a line on the tissue to chart how a gene's expression changes along it. The chart
+            is drawn beside the line, from the cells within a width you choose.
+          </LayerSection>
+        )}
+
         {canConnectDataSource && <ConnectDataSourceHelp />}
       </Stack>
     </>

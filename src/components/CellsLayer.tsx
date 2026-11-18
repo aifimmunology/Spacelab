@@ -1308,8 +1308,9 @@ export const useCellsLayer = (
   const baseGroupsSentRef = useRef(false);
   // Lasso queries in flight, settled by the worker's SELECT_DONE. A geometry
   // switch or unmount rejects them: their cell indices belong to the old geometry.
+  // Payload: lasso hits (Uint32Array) or an expression gradient's { indices, distances }.
   const pendingSelectsRef = useRef(
-    new Map<number, { resolve: (hits: Uint32Array) => void; reject: (err: Error) => void }>(),
+    new Map<number, { resolve: (hits: any) => void; reject: (err: Error) => void }>(),
   );
   const rejectPendingSelects = useCallback((reason: string) => {
     for (const { reject } of pendingSelectsRef.current.values()) reject(new Error(reason));
@@ -1386,6 +1387,24 @@ export const useCellsLayer = (
     return new Promise<Uint32Array>((resolve, reject) => {
       pendingSelectsRef.current.set(requestId, { resolve, reject });
       worker.postMessage({ type: 'SELECT', uuid: uuidRef.current, requestId, ring });
+    });
+  }, []);
+
+  // Drawn cells whose center is within halfWidth of a path (flat world-space
+  // [x, y, ...]), with each one's distance along it, for an expression gradient.
+  const selectCellsAlongPath = useCallback((path: number[], halfWidth: number) => {
+    const worker = polygonWorkerRef.current;
+    if (!worker || !uuidRef.current) return Promise.reject(new Error('No cell outlines loaded'));
+    const requestId = ++requestCounterRef.current;
+    return new Promise<{ indices: Uint32Array; distances: Float32Array }>((resolve, reject) => {
+      pendingSelectsRef.current.set(requestId, { resolve, reject });
+      worker.postMessage({
+        type: 'SELECT_PATH',
+        uuid: uuidRef.current,
+        requestId,
+        path,
+        halfWidth,
+      });
     });
   }, []);
 
@@ -2154,7 +2173,10 @@ export const useCellsLayer = (
     // Cell outlines are indexed in the worker: lasso selection can run, over nCells cells.
     cellsReady: geomReady,
     nCells,
+    // Mean cell extent in world units, for widths given in cells.
+    cellSizeWorld,
     selectCellsInPolygon,
+    selectCellsAlongPath,
     // Which cells are drawn; a new value means a lasso should be re-run.
     drawnCellGroups: drawnGroups,
     polygonFetching,

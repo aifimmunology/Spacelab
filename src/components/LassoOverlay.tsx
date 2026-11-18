@@ -27,7 +27,10 @@ interface LassoOverlayProps {
 
 // Screen position -> world position through the detail view's own viewport, so
 // the lasso stays correct under any pan/zoom and any canvas size.
-const unprojectToWorld = (deckRef: RefObject<any>, points: ScreenPoint[]): number[] | null => {
+export const unprojectToWorld = (
+  deckRef: RefObject<any>,
+  points: ScreenPoint[],
+): number[] | null => {
   const deck = deckRef.current?.deck ?? deckRef.current;
   const viewport = deck?.getViewports?.().find((v: { id: string }) => v.id === 'detail');
   if (!viewport) return null;

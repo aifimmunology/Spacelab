@@ -25,6 +25,8 @@ import { useCellsLayer } from './components/CellsLayer';
 import { useImageLayer } from './components/ImageLayer';
 import { useLassoTool } from './components/LassoTool';
 import LassoOverlay from './components/LassoOverlay';
+import LineOverlay from './components/LineOverlay';
+import { useExpressionGradient } from './components/ExpressionGradientTool';
 import {
   ROOT_URL,
   HEADER_HEIGHT,
@@ -79,6 +81,7 @@ import { resolveShareBase } from './utils/shareBase';
 import { resolveBucketUrl } from './utils/bucketUrl';
 import { parseTissueManifest } from './utils/tissueManifest';
 import { removeDeckTooltip } from './utils/tooltips';
+import { usePerDatasetState } from './utils/usePerDatasetState';
 import { EASE_OUT, EASE_SPRING, enter, popIn, riseIn, zoomIn } from './ui/motion';
 
 const DARK_MODE_QUERY = '(prefers-color-scheme: dark)';
@@ -101,6 +104,7 @@ const SIDEBAR_SECTIONS: ActiveSelectionType[] = [
   'cells',
   'transcripts',
   'lasso',
+  'gradient',
   'presets',
   'umap',
 ];
@@ -112,29 +116,6 @@ const PRESSABLE = {
 
 const getSystemTheme = (): 'light' | 'dark' =>
   window.matchMedia?.(DARK_MODE_QUERY).matches ? 'dark' : 'light';
-
-// --- custom hook to persist state automatically by dataset UUID ---
-function usePerDatasetState<T>(uuid: string | null, initialValue: T) {
-  const [stateMap, setStateMap] = useState<Record<string, T>>({});
-  const initRef = useRef(initialValue); // cache initial value to prevent reference loops
-
-  // get current value from map, or fallback to the initial value
-  const value = uuid && stateMap[uuid] !== undefined ? stateMap[uuid] : initRef.current;
-
-  const setValue = useCallback(
-    (action: T | ((prev: T) => T)) => {
-      if (!uuid) return;
-      setStateMap((prevMap) => {
-        const prevVal = prevMap[uuid] !== undefined ? prevMap[uuid] : initRef.current;
-        const nextVal = typeof action === 'function' ? (action as (prev: T) => T)(prevVal) : action;
-        return { ...prevMap, [uuid]: nextVal };
-      });
-    },
-    [uuid],
-  );
-
-  return [value, setValue] as const;
-}
 
 // main app component — owns app state and composes the image, cells, and
 // transcripts layer hooks; the DeckGL canvas itself lives in <DeckLayers />.
@@ -842,6 +823,34 @@ const App: React.FC = () => {
     restoreSelection: restoredSession?.lasso ?? null,
   });
 
+  // Expression gradients: one gene's per-cell expression along a drawn path, charted on the
+  // tissue. The polygon worker finds the cells in the band around the path.
+  const gradient = useExpressionGradient({
+    open: activeSection === 'gradient' && !uiHidden,
+    uuid: selectedDatasetUUID,
+    expressionUuid: loadingUUID,
+    rootUrl,
+    isSpatialData,
+    elements: spatialDataElements,
+    cellsReady: cells.cellsReady,
+    nCells: cells.nCells,
+    cellSizeWorld: cells.cellSizeWorld,
+    selectCellsAlongPath: cells.selectCellsAlongPath,
+    drawnCellGroups: cells.drawnCellGroups,
+    umPerUnit: image.omeTiffConfig?.physical_size_x || 0.2125,
+    zoom: image.viewState?.detail?.zoom ?? 0,
+    transcriptSelection,
+    transcriptColors,
+    geneGroups,
+    onOpenTranscripts: () => setActiveSection('transcripts'),
+    tissueLabel:
+      tissueManifestEntry?.majorLabel || tissueManifestEntry?.tissueID || selectedDatasetUUID || '',
+  });
+  const overlayLayers = useMemo(
+    () => [...lasso.layers, ...gradient.layers],
+    [lasso.layers, gradient.layers],
+  );
+
   const umapPaneWithLasso = useMemo(
     () => ({
       ...umapPaneProps,
@@ -1416,6 +1425,10 @@ const App: React.FC = () => {
                 renderTranscriptSettings={() => renderTranscriptSettings(cellsLink)}
                 renderLassoSettings={lasso.renderSettings}
                 renderLassoControls={lasso.renderControls}
+                gradientUnavailableReason={gradient.unavailableReason}
+                gradientHasLine={gradient.hasLine}
+                renderGradientControls={gradient.renderControls}
+                renderGradientSettings={gradient.renderSettings}
                 renderPresetsControls={() => (
                   <PresetsMenu
                     presets={presets}
@@ -1444,7 +1457,7 @@ const App: React.FC = () => {
               cellsLayers={cells.layers}
               transcriptLayers={transcriptLayers}
               onInteractionEnd={flushTranscripts}
-              overlayLayers={lasso.layers}
+              overlayLayers={overlayLayers}
               showMinimap={!uiHidden}
               legend={dataVisibility.transcripts ? renderTranscriptLegend() : null}
               umapSide={umapSide}
@@ -1458,6 +1471,15 @@ const App: React.FC = () => {
               color={lasso.color}
               clearFill={lasso.clearFill}
               dashed={lasso.dashed}
+              umapSide={umapSide}
+            />
+            <LineOverlay
+              active={gradient.drawing}
+              deckRef={deckRef}
+              onComplete={gradient.complete}
+              maxPoints={gradient.maxPoints}
+              color={gradient.color}
+              bandWidthPx={gradient.bandWidthPx}
               umapSide={umapSide}
             />
           </Box>

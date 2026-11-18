@@ -529,6 +529,83 @@ export const useTranscriptsData = (
   return { transcriptsData, loading, error };
 };
 
+// How a per-cell expression matrix X is stored: 'dense' or 'csc' can hand out one
+// gene's column with a contiguous read; 'csr' (row-major) cannot, and null means
+// there is no X. Any other anndata encoding is reported as-is.
+export type ExpressionMatrixLayout = 'dense' | 'csc' | 'csr' | (string & {}) | null;
+
+export const expressionMatrixLayout = (
+  x: zarr.Array<zarr.DataType> | zarr.Group<zarr.Readable>,
+): ExpressionMatrixLayout => {
+  if (x instanceof zarr.Array) return 'dense';
+  const encoding = (x.attrs as Record<string, unknown>)['encoding-type'];
+  if (encoding === 'csc_matrix') return 'csc';
+  if (encoding === 'csr_matrix') return 'csr';
+  return typeof encoding === 'string' ? encoding : 'unknown';
+};
+
+const openAllenX = (ROOT_URL: string, uuid: string) =>
+  zarr.open(
+    zarr.root(new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells`)).resolve('X'),
+  );
+
+// The layout of an allen tissue's cells/X; null when it has none.
+export const probeCellExpressionMatrix = async (
+  ROOT_URL: string,
+  uuid: string,
+): Promise<ExpressionMatrixLayout> => {
+  try {
+    return expressionMatrixLayout(await openAllenX(ROOT_URL, uuid));
+  } catch {
+    return null;
+  }
+};
+
+// A CSC X's column pointers: one entry per gene, read once per tissue.
+let cscIndptrCache: { key: string; indptr: Promise<ArrayLike<number>> } | null = null;
+
+// One gene's per-cell column of cells/X, dense or CSC. CSR is refused: a column
+// would touch every row of the matrix.
+const readCellExpressionColumn = async (
+  ROOT_URL: string,
+  uuid: string,
+  colIdx: number,
+): Promise<Float32Array> => {
+  const x = await openAllenX(ROOT_URL, uuid);
+  if (x instanceof zarr.Array) {
+    const col = await zarr.get(x, [null, colIdx]);
+    return new Float32Array(col.data as ArrayLike<number>);
+  }
+  const layout = expressionMatrixLayout(x);
+  if (layout !== 'csc') throw new Error(`cells/X is ${layout}; expression needs a dense or CSC X`);
+  const [nRows] = (x.attrs as Record<string, unknown>).shape as [number, number];
+  const [indptrArr, indicesArr, dataArr] = await Promise.all(
+    ['indptr', 'indices', 'data'].map((n) => zarr.open(x.resolve(n), { kind: 'array' })),
+  );
+  const key = `${ROOT_URL}\0${uuid}`;
+  if (cscIndptrCache?.key !== key) {
+    const indptr = zarr
+      .get(indptrArr)
+      .then((c) => toNumberArray(c.data as ArrayLike<number | bigint>));
+    cscIndptrCache = { key, indptr };
+    indptr.catch(() => {
+      if (cscIndptrCache?.indptr === indptr) cscIndptrCache = null;
+    });
+  }
+  const indptr = await cscIndptrCache.indptr;
+  const out = new Float32Array(nRows);
+  const [start, stop] = [indptr[colIdx], indptr[colIdx + 1]];
+  if (stop === start) return out;
+  const range = async (arr: zarr.Array<zarr.DataType>) =>
+    toNumberArray(
+      (await zarr.get(arr, [zarr.slice(start, stop)])).data as ArrayLike<number | bigint>,
+    );
+  const [indices, data] = await Promise.all([range(indicesArr), range(dataArr)]);
+  // += sums duplicate entries, matching scipy.
+  for (let k = 0; k < indices.length; k++) out[indices[k]] += data[k];
+  return out;
+};
+
 // Gene names for the columns of cells/X (the dense per-cell expression matrix).
 // Prefers the `X_gene_names` attr written by the prep script; falls back to the
 // anndata var index array. Returns [] if neither is readable.
@@ -626,10 +703,7 @@ export const useCellExpressionData = (
         return;
       }
 
-      const xStore = new zarr.FetchStore(`${ROOT_URL}/${uuid}-spatial-viz.zarr/cells/X/`);
-      const xArr = await zarr.open(xStore, { kind: 'array' });
-      const col = await zarr.get(xArr, [null, colIdx]);
-      const values = new Float32Array(col.data as ArrayLike<number>);
+      const values = await readCellExpressionColumn(ROOT_URL, uuid, colIdx);
 
       let min = Infinity;
       let max = -Infinity;

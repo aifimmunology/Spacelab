@@ -152,6 +152,11 @@ interface SideBarMenuProps {
   renderTranscriptSettings: () => React.ReactNode;
   renderLassoSettings: () => React.ReactNode;
   renderLassoControls: () => React.ReactNode;
+  // Expression gradients: off without a readable per-cell expression matrix (the reason says why).
+  gradientUnavailableReason: string | null;
+  gradientHasLine: boolean;
+  renderGradientControls: () => React.ReactNode;
+  renderGradientSettings: () => React.ReactNode;
   renderPresetsControls: () => React.ReactNode;
   presetCount: number;
 
@@ -197,6 +202,10 @@ export default function SideBarMenu({
   renderTranscriptSettings,
   renderLassoSettings,
   renderLassoControls,
+  gradientUnavailableReason,
+  gradientHasLine,
+  renderGradientControls,
+  renderGradientSettings,
   renderPresetsControls,
   presetCount,
   umapAvailable,
@@ -217,8 +226,14 @@ export default function SideBarMenu({
   const isMobile = useIsMobile();
   // Drawing a lasso needs a precise pointer; close it if the window shrinks to phone width.
   React.useEffect(() => {
-    if (isMobile && activeSection === 'lasso') setActiveSection(null);
+    if (isMobile && (activeSection === 'lasso' || activeSection === 'gradient'))
+      setActiveSection(null);
   }, [isMobile, activeSection, setActiveSection]);
+  // Its genes come from the Transcripts layer, so it goes with it.
+  const gradientAvailable = cellsAvailable && transcriptsAvailable && !gradientUnavailableReason;
+  React.useEffect(() => {
+    if (!gradientAvailable && activeSection === 'gradient') setActiveSection(null);
+  }, [gradientAvailable, activeSection, setActiveSection]);
   React.useEffect(() => {
     if (!umapAvailable && activeSection === 'umap') setActiveSection(null);
   }, [umapAvailable, activeSection, setActiveSection]);
@@ -247,6 +262,7 @@ export default function SideBarMenu({
     (activeSection === 'cells' ||
       activeSection === 'transcripts' ||
       activeSection === 'lasso' ||
+      activeSection === 'gradient' ||
       activeSection === 'umap');
 
   const heatmapVisible = heatmapOpen && activeSection === 'cells';
@@ -565,6 +581,54 @@ export default function SideBarMenu({
           </span>
         </Tooltip>
 
+        <Tooltip
+          title={
+            isMobile
+              ? 'Expression gradients are disabled on mobile'
+              : !cellsAvailable
+                ? 'Cell segmentations are not available for this data set'
+                : !transcriptsAvailable
+                  ? 'Transcriptomic data are not available for this data set'
+                  : (gradientUnavailableReason ?? 'Expression gradient')
+          }
+          placement="right"
+          arrow
+        >
+          {/* span wrapper so the tooltip still shows when the button is disabled */}
+          <span>
+            <IconButton
+              disabled={!gradientAvailable || isMobile}
+              onClick={() => setActiveSection(activeSection === 'gradient' ? null : 'gradient')}
+              aria-label="Expression gradient"
+              aria-pressed={activeSection === 'gradient'}
+              data-section="gradient"
+              sx={{
+                width: HEADER_HEIGHT,
+                height: 48,
+                borderRadius: 0,
+                color: theme.palette.text.primary,
+                borderLeft: '3px solid transparent',
+                backgroundColor:
+                  activeSection === 'gradient' ? theme.palette.action.selected : 'transparent',
+                '&.Mui-disabled': {
+                  color: theme.palette.action.disabled,
+                },
+                '&:hover': {
+                  backgroundColor: theme.palette.action.hover,
+                },
+              }}
+            >
+              <Badge variant="dot" invisible={!gradientHasLine} color="primary">
+                <Icon
+                  icon="material-symbols-light:edit-line-outline-rounded"
+                  width={ICON_WIDTH}
+                  height={ICON_HEIGHT}
+                />
+              </Badge>
+            </IconButton>
+          </span>
+        </Tooltip>
+
         <Tooltip title="Presets" placement="right" arrow>
           <IconButton
             onClick={() => setActiveSection(activeSection === 'presets' ? null : 'presets')}
@@ -669,6 +733,7 @@ export default function SideBarMenu({
                     {displaySection === 'cells' && 'Cells Layer'}
                     {displaySection === 'transcripts' && 'Transcripts Layer'}
                     {displaySection === 'lasso' && 'Lasso Select'}
+                    {displaySection === 'gradient' && 'Expression Gradient'}
                     {displaySection === 'presets' && 'Presets'}
                     {displaySection === 'umap' && 'UMAP Plot'}
                     {layerHidden && (
@@ -689,6 +754,7 @@ export default function SideBarMenu({
                   {(displaySection === 'cells' ||
                     displaySection === 'transcripts' ||
                     displaySection === 'lasso' ||
+                    displaySection === 'gradient' ||
                     displaySection === 'umap') && (
                     <Tooltip title="Settings" placement="bottom" arrow>
                       <IconButton
@@ -714,6 +780,7 @@ export default function SideBarMenu({
                   {displaySection &&
                     displaySection !== 'dataset-info' &&
                     displaySection !== 'lasso' &&
+                    displaySection !== 'gradient' &&
                     displaySection !== 'presets' &&
                     displaySection !== 'umap' && (
                       <Tooltip
@@ -830,6 +897,21 @@ export default function SideBarMenu({
                       }}
                     >
                       {renderLassoControls()}
+                    </Box>
+                  )}
+
+                  {displaySection === 'gradient' && (
+                    // Like the lasso: controls stay in view over a scrolling gene list.
+                    <Box
+                      sx={{
+                        flex: 1,
+                        minHeight: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        m: -1,
+                      }}
+                    >
+                      {renderGradientControls()}
                     </Box>
                   )}
 
@@ -951,6 +1033,8 @@ export default function SideBarMenu({
                 {displaySection === 'transcripts' && renderTranscriptSettings()}
 
                 {displaySection === 'lasso' && renderLassoSettings()}
+
+                {displaySection === 'gradient' && renderGradientSettings()}
 
                 {displaySection === 'umap' && (
                   <Box sx={{ display: 'flex', alignItems: 'center', px: 1, pt: 4 }}>

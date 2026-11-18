@@ -202,6 +202,51 @@ the other layers. A line under the switch says what the chosen view shows:
   Genes view, a gene over the point cap is scaled up from the points loaded and
   shown with a `~`. The density map is drawn only while the Lasso panel is open on this view.
 
+## Expression gradient
+
+The line icon under the lasso opens the **Expression Gradient** panel, which charts one
+gene's per-cell expression against distance along a line you draw on the tissue. The
+panel lists the genes added in the **Transcripts** layer, grouped like the UMAP's list;
+click one to chart it (the first is chosen to start). With no genes added, the panel
+says to add some there first and offers a button that opens the Transcripts menu.
+
+Click **Draw line**, then click on the tissue to place points. A line has **at most 5
+points**: two make a straight line, more follow a curve. Placing the fifth point
+finishes the line; double-click or press `Enter` to finish with fewer. `Backspace` takes
+back the last point and `Esc` abandons the line. While drawing, a label by the cursor
+counts the points and the band of cells the line will take is previewed. A new line
+replaces the previous one; the bin icon removes it. The line itself is not kept in saved
+views, share links or presets (its width and chart settings stay with the tissue for the
+session), so draw it again after opening one.
+
+**Width** sets the band around the line: in **µm** (up to 100 µm) or in **cells** (up
+to 10), where a cell is the tissue's average cell size. Every drawn cell whose center
+lies inside the band is included; at a bend the band is rounded, so no cell is counted
+twice, and it is cut square at the line's two ends. The panel reports how many cells
+the band holds and the line's length, and can **download** the gradient as a `.csv`
+(each bin's start and end in µm, its cell count, and the gene's mean and standard
+error).
+
+The chart is drawn on the tissue beside the line, on a translucent backdrop, and
+follows the line through its bends; it scales with the tissue as you zoom. Its X axis
+is **distance along the line (µm)** from the first point (marked **A**) to the last
+(**B**), and its Y axis is the gene's **expression**: the mean over the cells in each
+distance bin, with a shaded band of ±1 standard error, and a gap where a bin has no
+cells. The curve takes the gene's Transcripts color. A tight bend shrinks the chart so
+it never folds over itself. In the panel's settings you can change the line's color,
+the color of the chart's axes and labels (white by default; the text keeps a contrasting
+outline), the chart background's color and opacity (black at 47% by default), put the
+chart on the other side of the line, and set the bin size (10 µm by default). The help
+drawer (the `?` in the header) also describes the tool.
+
+Expression is read from the cell table's per-cell matrix (`X`), one gene at a time,
+which needs a **dense or CSC** `X`. With a CSR `X`, or none at all, the line icon is
+disabled and its tooltip says why; rewrite `X` as CSC (in anndata,
+`adata.X = adata.X.tocsc()`) to use it. Like the lasso, the tool needs cell outlines, is
+disabled on phones, and only takes cells the Cells layer draws. It also needs the
+Transcripts layer, which lists its genes, so it is disabled for tissues without
+transcriptomic data.
+
 ## Presets
 
 A preset saves how you've set a tissue up so you can apply it to any other tissue: the

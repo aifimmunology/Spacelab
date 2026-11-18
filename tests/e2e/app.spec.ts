@@ -1,9 +1,11 @@
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import {
+  addGene,
   ALT_SEGMENTATION,
   CELL_TYPES,
   canvasShot,
   chooseAnnotation,
+  expectCanvasChange,
   chooseSegmentation,
   collectErrors,
   DEFAULT_SEGMENTATION,
@@ -400,6 +402,119 @@ test.describe('tissue viewer', () => {
       expect(errors).toEqual([]);
     });
   }
+});
+
+const gradientButton = (page: Page) =>
+  page.getByRole('button', { name: 'Expression gradient', exact: true });
+const lineArea = (page: Page) => page.getByLabel('Line drawing area');
+
+// Clicks points on the drawing overlay, as fractions of its size. The overlay spans the
+// whole canvas, under the sidebar too, so keep x past ~0.4 (where the tissue starts).
+async function clickLine(page: Page, points: [number, number][]): Promise<void> {
+  const box = await lineArea(page).boundingBox();
+  if (!box) throw new Error('no line drawing area');
+  for (const [fx, fy] of points) {
+    await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+  }
+}
+
+test.describe('expression gradient', () => {
+  test('asks for genes from the Transcripts menu first', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await expect(gradientButton(page)).toBeEnabled({ timeout: 30_000 });
+    await gradientButton(page).click();
+    await expect(page.getByText(/Add genes in the Transcripts menu first/)).toBeVisible();
+    await page.getByRole('button', { name: 'Open the Transcripts menu' }).click();
+    await expect(genesInput(page)).toBeVisible();
+  });
+
+  for (const tissue of [TONSIL, SPLEEN]) {
+    test(`${tissue}: a drawn line charts a gene along it`, async ({ page }) => {
+      const errors = collectErrors(page);
+      await openTissue(page, tissue);
+      await addGene(page, 'GENEA');
+      await gradientButton(page).click();
+      await expect(page.getByRole('button', { name: 'Plot GENEA along the line' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await expect(page.getByRole('button', { name: 'Draw line' })).toBeEnabled({
+        timeout: 30_000,
+      });
+      const before = await canvasShot(page);
+
+      await page.getByRole('button', { name: 'Draw line' }).click();
+      await clickLine(page, [
+        [0.42, 0.55],
+        [0.52, 0.4],
+        [0.64, 0.55],
+      ]);
+      await page.keyboard.press('Enter');
+      await expect(lineArea(page)).toHaveCount(0);
+      await expect(page.getByText(/cells? along/)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Download the gradient' })).toBeEnabled({
+        timeout: 30_000,
+      });
+      await expectCanvasChange(page, before, 'the line and its chart should be drawn');
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('a line finishes itself at the fifth point', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await addGene(page, 'GENEA');
+    await gradientButton(page).click();
+    await page.getByRole('button', { name: 'Draw line' }).click();
+    await expect(page.getByText(/up to 5 points/)).toBeVisible();
+    await expect(page.getByText(/not kept in saved views, share links or presets/)).toBeVisible();
+    await clickLine(page, [
+      [0.42, 0.5],
+      [0.47, 0.4],
+      [0.52, 0.5],
+      [0.57, 0.4],
+    ]);
+    await expect(lineArea(page)).toBeVisible();
+    await clickLine(page, [[0.62, 0.5]]);
+    await expect(lineArea(page)).toHaveCount(0);
+    await expect(page.getByText(/cells? along/)).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('settings change the chart colors, background opacity and bin size', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await addGene(page, 'GENEA');
+    await gradientButton(page).click();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByRole('slider', { name: 'Bin size' })).toHaveAttribute(
+      'aria-valuenow',
+      '10',
+    );
+    await expect(page.getByRole('slider', { name: 'Chart background opacity' })).toHaveAttribute(
+      'aria-valuenow',
+      '47',
+    );
+    await expect(page.getByRole('button', { name: 'Change axis and label color' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Change chart background color' })).toBeVisible();
+  });
+
+  test('the help drawer describes the lasso and expression gradient tools', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await page.getByRole('button', { name: 'Help' }).click();
+    await expect(page.getByText('Expression Gradient', { exact: true })).toBeVisible();
+    await expect(page.getByText(/chart how a gene's expression changes along it/)).toBeVisible();
+    await expect(page.getByText('Lasso Select', { exact: true })).toBeVisible();
+    await expect(page.getByText(/select the cells inside it/)).toBeVisible();
+  });
+
+  test('the band width is capped at 100 µm or 10 cells', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await addGene(page, 'GENEA');
+    await gradientButton(page).click();
+    const slider = page.getByRole('slider', { name: 'Line width' });
+    await expect(slider).toHaveAttribute('aria-valuemax', '100');
+    await page.getByRole('button', { name: 'Width in cells' }).click();
+    await expect(slider).toHaveAttribute('aria-valuemax', '10');
+    await expect(page.getByText(/Max 10 cells/)).toBeVisible();
+  });
 });
 
 // Share menu -> copy link, then open that URL in a new browser context.

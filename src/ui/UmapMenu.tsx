@@ -29,7 +29,7 @@ const GREY: [number, number, number] = [128, 128, 128];
 
 // One group of the gene list, with everything GeneGroupSection takes built once, so
 // the memoized section can bail out when nothing about the group changed.
-const section = (key: string, name: string, rows: UmapColorOption[]) => {
+const section = <O extends GeneOption>(key: string, name: string, rows: O[]) => {
   const genes = rows.map((o, k) => ({ label: o.label, value: k }));
   return {
     key,
@@ -39,6 +39,109 @@ const section = (key: string, name: string, rows: UmapColorOption[]) => {
     composition: rows.map((o) => ({ color: o.color ?? GREY, n: 1 })),
   };
 };
+
+// A row of a single-choice gene list (the UMAP's color-by, the expression gradient's gene).
+export interface GeneOption {
+  key: string;
+  label: string;
+  active: boolean;
+  onSelect: () => void;
+  color?: [number, number, number];
+  // A cell annotation, drawn with the cells icon instead of a gene swatch.
+  annotation?: boolean;
+}
+
+// The shown genes under each group they belong to (matched like the Transcripts
+// panel: by name, ignoring case), then the rest under "Other genes". Null when
+// there are no groups.
+export const useGeneSections = <O extends GeneOption>(geneGroups: GeneGroup[], shown: O[]) =>
+  React.useMemo(() => {
+    if (geneGroups.length === 0) return null;
+    const inAGroup = new Set<string>();
+    const out = geneGroups.flatMap((group) => {
+      const members = new Set(group.genes.map((g) => g.toLowerCase()));
+      for (const m of members) inAGroup.add(m);
+      const rows = shown.filter((o) => members.has(o.label.toLowerCase()));
+      return rows.length > 0 ? [section(groupKey(group), group.name, rows)] : [];
+    });
+    const other = shown.filter((o) => !inAGroup.has(o.label.toLowerCase()));
+    if (other.length > 0) out.push(section(OTHER_GENES, 'Other genes', other));
+    return out;
+  }, [geneGroups, shown]);
+
+// One choice in the list: a swatch (or the cells icon), the name, a check when chosen.
+export const GeneOptionRow = ({
+  option: o,
+  index: i,
+  ariaLabel,
+}: {
+  option: GeneOption;
+  index: number;
+  ariaLabel: string;
+}) => (
+  <ButtonBase
+    onClick={o.onSelect}
+    aria-pressed={o.active}
+    aria-label={ariaLabel}
+    sx={{
+      width: '100%',
+      justifyContent: 'flex-start',
+      gap: 0.75,
+      minHeight: 28,
+      pl: 0.5,
+      pr: 0.75,
+      borderRadius: '6px',
+      textAlign: 'left',
+      color: o.active ? 'text.primary' : 'text.secondary',
+      backgroundColor: (theme) =>
+        o.active ? alpha(theme.palette.primary.main, 0.12) : 'transparent',
+      boxShadow: (theme) =>
+        o.active ? `inset 0 0 0 1px ${alpha(theme.palette.primary.main, 0.5)}` : 'none',
+      transition: 'background-color 150ms, box-shadow 200ms, color 150ms',
+      ...enter(slideInLeft, { delay: stagger(i, 24, 6) }),
+      '&:hover': {
+        color: 'text.primary',
+        backgroundColor: (theme) =>
+          o.active ? alpha(theme.palette.primary.main, 0.12) : theme.palette.action.hover,
+      },
+      [TOUCH]: { minHeight: 40 },
+    }}
+  >
+    {o.annotation ? (
+      <Icon
+        icon="material-symbols-light:scatter-plot-outline"
+        width={14}
+        height={14}
+        style={{ flexShrink: 0 }}
+      />
+    ) : (
+      <Box
+        aria-hidden
+        sx={{
+          flexShrink: 0,
+          width: 12,
+          height: 12,
+          mx: '1px',
+          borderRadius: '50%',
+          border: '1px solid',
+          borderColor: 'rgba(128, 128, 128, 0.5)',
+          backgroundColor: `rgb(${(o.color ?? GREY).join(',')})`,
+        }}
+      />
+    )}
+    <Typography
+      noWrap
+      sx={{ fontSize: '0.8125rem', fontWeight: o.active ? 600 : 400, minWidth: 0 }}
+    >
+      {o.label}
+    </Typography>
+    {o.active && (
+      <Box sx={{ display: 'flex', ml: 'auto', color: 'primary.main' }}>
+        <Icon icon="material-symbols-light:check" width={16} height={16} />
+      </Box>
+    )}
+  </ButtonBase>
+);
 
 interface UmapMenuProps {
   side: UmapSide | null;
@@ -77,21 +180,7 @@ export function UmapMenu({
     [genes, query],
   );
 
-  // The shown genes under each group they belong to (matched like the panel: by name,
-  // ignoring case), then the rest under "Other genes". Null when there are no groups.
-  const sections = React.useMemo(() => {
-    if (geneGroups.length === 0) return null;
-    const inAGroup = new Set<string>();
-    const out = geneGroups.flatMap((group) => {
-      const members = new Set(group.genes.map((g) => g.toLowerCase()));
-      for (const m of members) inAGroup.add(m);
-      const rows = shown.filter((o) => members.has(o.label.toLowerCase()));
-      return rows.length > 0 ? [section(groupKey(group), group.name, rows)] : [];
-    });
-    const other = shown.filter((o) => !inAGroup.has(o.label.toLowerCase()));
-    if (other.length > 0) out.push(section(OTHER_GENES, 'Other genes', other));
-    return out;
-  }, [geneGroups, shown]);
+  const sections = useGeneSections(geneGroups, shown);
   // Stable, so a folded GeneGroupSection skips re-rendering.
   const toggleGroup = React.useCallback(
     (key: string, open: boolean) => setGroupOpen((prev) => ({ ...prev, [key]: !open })),
@@ -108,69 +197,12 @@ export function UmapMenu({
     }));
 
   const row = (o: UmapColorOption, i: number, key = o.key) => (
-    <ButtonBase
+    <GeneOptionRow
       key={key}
-      onClick={o.onSelect}
-      aria-pressed={o.active}
-      aria-label={`Color UMAP by ${o.label}`}
-      sx={{
-        width: '100%',
-        justifyContent: 'flex-start',
-        gap: 0.75,
-        minHeight: 28,
-        pl: 0.5,
-        pr: 0.75,
-        borderRadius: '6px',
-        textAlign: 'left',
-        color: o.active ? 'text.primary' : 'text.secondary',
-        backgroundColor: (theme) =>
-          o.active ? alpha(theme.palette.primary.main, 0.12) : 'transparent',
-        boxShadow: (theme) =>
-          o.active ? `inset 0 0 0 1px ${alpha(theme.palette.primary.main, 0.5)}` : 'none',
-        transition: 'background-color 150ms, box-shadow 200ms, color 150ms',
-        ...enter(slideInLeft, { delay: stagger(i, 24, 6) }),
-        '&:hover': {
-          color: 'text.primary',
-          backgroundColor: (theme) =>
-            o.active ? alpha(theme.palette.primary.main, 0.12) : theme.palette.action.hover,
-        },
-        [TOUCH]: { minHeight: 40 },
-      }}
-    >
-      {o.group === 'genes' ? (
-        <Box
-          aria-hidden
-          sx={{
-            flexShrink: 0,
-            width: 12,
-            height: 12,
-            mx: '1px',
-            borderRadius: '50%',
-            border: '1px solid',
-            borderColor: 'rgba(128, 128, 128, 0.5)',
-            backgroundColor: `rgb(${(o.color ?? GREY).join(',')})`,
-          }}
-        />
-      ) : (
-        <Icon
-          icon="material-symbols-light:scatter-plot-outline"
-          width={14}
-          height={14}
-          style={{ flexShrink: 0 }}
-        />
-      )}
-      <Typography
-        noWrap
-        sx={{ fontSize: '0.8125rem', fontWeight: o.active ? 600 : 400, minWidth: 0 }}
-      >
-        {o.label}
-      </Typography>
-      {o.active && (
-        <Box sx={{ display: 'flex', ml: 'auto', color: 'primary.main' }}>
-          <Icon icon="material-symbols-light:check" width={16} height={16} />
-        </Box>
-      )}
-    </ButtonBase>
+      option={{ ...o, annotation: o.group !== 'genes' }}
+      index={i}
+      ariaLabel={`Color UMAP by ${o.label}`}
+    />
   );
 
   const sideLabel = (s: UmapSide) =>

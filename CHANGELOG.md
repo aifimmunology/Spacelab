@@ -5,6 +5,10 @@ All notable changes to SpaceLab are documented in this file.
 The version numbers track the **SpaceLab** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
+### 0.30.2
+- Gallery: a single tissue card, or a row of fewer cards than fit, is centered instead of sitting at the left.
+- Gallery: a description too long for its card gets a "More" button that shows the full text in a pop-up.
+
 ### 0.30.1
 - Expression gradient: a new sidebar tool under the lasso. Draw a line of up to 5 points on the tissue to chart one gene's per-cell expression along it, drawn beside the line. Set the band of cells in µm (up to 100) or cells (up to 10), the bin size, and the chart's colors, and download the results as CSV. Needs a dense or CSC expression matrix.
 - Custom gene groups: make your own named gene groups in the Transcripts menu. They are kept in share links, saved views and presets.

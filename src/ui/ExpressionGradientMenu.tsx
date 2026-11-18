@@ -191,9 +191,10 @@ export function ExpressionGradientMenu({
             variant="caption"
             sx={{ display: 'block', color: 'text.secondary', mt: 0.75, px: 0.5 }}
           >
-            Click to place up to {MAX_PATH_POINTS} points: 2 for a straight line, more to follow a
-            curve. Double-click or press Enter to finish with fewer. Backspace takes back a point,
-            Esc cancels.
+            Display gene expression along a drawn line. Click to place up to {MAX_PATH_POINTS}{' '}
+            points to define the line or curve. Double-click or press Enter when finished. Backspace
+            to remove the last point. Esc or reclick the draw button to cancel drawing. Drawing a
+            new line replaces previous line.
           </Typography>
           <Typography
             variant="caption"

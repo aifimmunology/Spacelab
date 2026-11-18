@@ -1,5 +1,13 @@
 import type React from 'react';
-import { useState, useMemo, useRef, useEffect, useDeferredValue, memo } from 'react';
+import {
+  useState,
+  useMemo,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useDeferredValue,
+  memo,
+} from 'react';
 import {
   Alert,
   Box,
@@ -19,6 +27,7 @@ import {
   InputAdornment,
   Pagination,
   Paper,
+  Popover,
   TextField,
   Tooltip,
   Snackbar,
@@ -412,6 +421,92 @@ const SectionLabel = ({ children }: { children: React.ReactNode }) => (
   </Typography>
 );
 
+// A card's description, cut to two lines so the cards line up. When the text runs
+// past them, "More" opens the full text in a popover.
+function CardDescription({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [clipped, setClipped] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  // Measured, not guessed from the length: it depends on the font and the words.
+  // The observer catches the web font landing after the first layout.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <Box sx={{ mt: 1 }}>
+      <Typography
+        ref={ref}
+        variant="body2"
+        sx={{
+          fontSize: '0.8rem',
+          color: 'text.secondary',
+          display: '-webkit-box',
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: 'vertical',
+          overflow: 'hidden',
+        }}
+      >
+        {text}
+      </Typography>
+      {clipped && (
+        <Button
+          size="small"
+          onClick={(e) => setAnchor(e.currentTarget)}
+          aria-label="Show the full description"
+          aria-haspopup="dialog"
+          aria-expanded={!!anchor}
+          sx={{
+            minWidth: 0,
+            p: 0,
+            mt: 0.25,
+            fontSize: '0.75rem',
+            fontWeight: 600,
+            textTransform: 'none',
+            '&:hover': { backgroundColor: 'transparent', textDecoration: 'underline' },
+          }}
+        >
+          More
+        </Button>
+      )}
+      <Popover
+        open={!!anchor}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+        slotProps={{
+          paper: {
+            role: 'dialog',
+            'aria-label': 'Description',
+            sx: (theme) => ({
+              mt: 0.5,
+              p: 1.5,
+              maxWidth: CARD_WIDTH + 40,
+              maxHeight: 320,
+              overflowY: 'auto',
+              borderRadius: '10px',
+              boxShadow: `0 8px 24px ${alpha(theme.palette.common.black, 0.18)}`,
+            }),
+          },
+        }}
+      >
+        <Typography
+          variant="body2"
+          sx={{ fontSize: '0.8rem', whiteSpace: 'pre-line', wordBreak: 'break-word' }}
+        >
+          {text}
+        </Typography>
+      </Popover>
+    </Box>
+  );
+}
+
 // Memoized because a keystroke in the search box re-renders this page while a
 // page holds up to PAGE_SIZE of these. `tissue` is the manifest object by
 // reference, `rootUrl` a string and `onSelect` App's setSelectedDatasetUUID, so the
@@ -422,12 +517,6 @@ const TissueCard = memo<TissueCardProps>(({ index, uuid, tissue, rootUrl, onSele
         toMetadataValues(mVal).filter((v) => v && v !== 'Unknown'),
       )
     : [];
-  const clamp = (lines: number) => ({
-    display: '-webkit-box',
-    WebkitLineClamp: lines,
-    WebkitBoxOrient: 'vertical',
-    overflow: 'hidden',
-  });
   return (
     <Card
       sx={(theme) => ({
@@ -482,15 +571,7 @@ const TissueCard = memo<TissueCardProps>(({ index, uuid, tissue, rootUrl, onSele
             ))}
           </Box>
         )}
-        {tissue.description && (
-          <Typography
-            variant="body2"
-            title={tissue.description}
-            sx={{ mt: 1, fontSize: '0.8rem', color: 'text.secondary', ...clamp(2) }}
-          >
-            {tissue.description}
-          </Typography>
-        )}
+        {tissue.description && <CardDescription text={tissue.description} />}
       </CardContent>
 
       <CardActions
@@ -1560,10 +1641,12 @@ const MultiTissueLandingPage: React.FC<MultiTissueLandingPageProps> = ({
           ) : (
             // Fixed-width columns, centred as a block: a short last row still starts
             // at the left, and opening a panel drops a column instead of widening cards.
+            // auto-fit (not auto-fill) drops the empty columns, so fewer cards than fill
+            // a row, such as a single tissue, are centred instead of sitting at the left.
             <Box
               sx={{
                 display: 'grid',
-                gridTemplateColumns: { xs: '1fr', sm: `repeat(auto-fill, ${CARD_WIDTH}px)` },
+                gridTemplateColumns: { xs: '1fr', sm: `repeat(auto-fit, ${CARD_WIDTH}px)` },
                 justifyContent: 'center',
                 gap: { xs: 2, sm: 2.5 },
               }}

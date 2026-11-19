@@ -2,7 +2,7 @@
 
 ## Installation
 
-Spacelab needs Python 3.10 or later.
+Spacelab needs Python 3.10 or later. `spacelab prep` needs Python 3.11 or later.
 
 ```bash
 pip install spacelab

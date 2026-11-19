@@ -33,8 +33,7 @@ The format is defined in `py/src/spacelab/hlod/build.py`. The browser reader is 
 
 ## Command line
 
-`prep` builds the store for you. To build, check or inspect one yourself, you need the `hlod`
-extra (`pip install 'spacelab[hlod]'`, or let `uv` install it):
+`prep` builds the store for you. You can also build, check or inspect one yourself:
 
 ```bash
 spacelab hlod build --input points.parquet --output points.zarr \

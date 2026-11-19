@@ -95,6 +95,38 @@ test.describe('landing page', () => {
     await expect(page.getByText(TONSIL, { exact: true })).not.toBeVisible();
   });
 
+  test('a single tissue card is centered in the grid', async ({ page }) => {
+    await page.goto('/');
+    await searchBox(page).fill('Spleen');
+    await expect(page.getByRole('button', { name: 'Load Tissue' })).toHaveCount(1);
+    const card = page
+      .locator('.MuiCard-root')
+      .filter({ has: page.getByText(SPLEEN, { exact: true }) });
+    const cardBox = await card.boundingBox();
+    const gridBox = await card.locator('..').boundingBox();
+    if (!cardBox || !gridBox) throw new Error('card or grid not laid out');
+    const cardCenter = cardBox.x + cardBox.width / 2;
+    const gridCenter = gridBox.x + gridBox.width / 2;
+    expect(Math.abs(cardCenter - gridCenter)).toBeLessThan(2);
+  });
+
+  test('a description cut short opens in full from More', async ({ page }) => {
+    await page.goto('/');
+    const card = (name: string) =>
+      page.locator('.MuiCard-root').filter({ has: page.getByText(name, { exact: true }) });
+    // The fixture's spleen description runs past the card's two lines; the tonsil's fits.
+    await expect(
+      card(TONSIL).getByRole('button', { name: 'Show the full description' }),
+    ).toHaveCount(0);
+    await card(SPLEEN).getByRole('button', { name: 'Show the full description' }).click();
+    const popover = page.getByRole('dialog', { name: 'Description' });
+    await expect(popover).toHaveText(
+      'Deterministic synthetic spleen dataset for tests, as a scverse SpatialData store (250 cells).',
+    );
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
+  });
+
   test('clearing the search restores the full list', async ({ page }) => {
     await page.goto('/');
     await searchBox(page).fill('Spleen');

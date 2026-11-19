@@ -13,6 +13,10 @@ the icons next to the search box. The filter icon shows a badge with the number 
 filters, so you can tell a filter is on even when its panel is closed. On phones, the panels
 open as drawers over the cards.
 
+Each card shows the first two lines of the tissue's description. If it is longer, click
+**More** under it to read the full text in a pop-up. Click outside it or press `Esc` to close
+it.
+
 ```{image} images/landing-page-usage.webp
 :alt: The landing page with the Filters panel open on the left, tissue cards in the middle under the search box, and the Saved views panel open on the right
 :width: 700px

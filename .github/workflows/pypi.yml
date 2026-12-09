@@ -32,7 +32,7 @@ jobs:
     outputs:
       publish: ${{ steps.check.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - id: check
@@ -51,14 +51,14 @@ jobs:
     if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The commit Release ran on, not whatever main is now.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: '3.13' # pinned, as in ci.yml
       - name: Check versions match
@@ -80,7 +80,7 @@ jobs:
           curl -sf localhost:3100/tissue-set-manifest.json
           # SpatialData parquet reads need byte ranges, not the whole file.
           curl -sf -r 0-0 -o /dev/null -w '%{http_code}' localhost:3100/tissue-set-manifest.json | grep -q 206
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: python-dist
           path: py/dist/
@@ -92,7 +92,7 @@ jobs:
     permissions:
       id-token: write   # trusted publishing
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: python-dist
           path: dist/

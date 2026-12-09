@@ -1,6 +1,6 @@
 [project]
 name = "Spacelab"
-version = "0.30.2"
+version = "0.30.3"
 description = "Browser-based viewer for bioimaging data (spatial transcriptomics, multiplexed immunofluorescence)."
 readme = "README.md"
 license = "MIT"

@@ -409,7 +409,7 @@ export function parseImageSlice(value: unknown): ImageShareValue | null {
   return out;
 }
 
-export type CellsRenderAs = 'solid' | 'outline';
+export type CellsRenderAs = 'solid' | 'outline' | 'points';
 // 'auto' derives the level from the zoom; the pinned levels predate it and still
 // restore as pinned so older links keep looking the way they were shared.
 export type PolygonResolution = 'auto' | 'low' | 'medium' | 'high';
@@ -419,9 +419,10 @@ export interface CellsShareValue {
   secondary?: string; // the secondary-annotation column; absent = none selected
   hidden: string[]; // category NAMES whose layer is toggled off
   opacity?: number; // polygon opacity slider
-  renderAs?: CellsRenderAs; // "view cells as": solid fill vs. outline
+  renderAs?: CellsRenderAs; // "view cells as": solid fill, outline or center points
   resolution?: PolygonResolution; // polygon resolution level
   lineWidth?: number; // outline line width (pixels), used in outline mode
+  pointSize?: number; // point radius (pixels), used in points mode
   colors?: Record<string, [number, number, number]>; // per-celltype color overrides (by name)
   segmentation?: string; // manifest "segmentations" path; absent = the default outlines
 }
@@ -437,7 +438,8 @@ export function parseCellsSlice(value: unknown): CellsShareValue | null {
   };
   const opacity = asFiniteNumber(value.opacity);
   if (opacity !== undefined) out.opacity = opacity;
-  if (renderAs === 'solid' || renderAs === 'outline') out.renderAs = renderAs;
+  if (renderAs === 'solid' || renderAs === 'outline' || renderAs === 'points')
+    out.renderAs = renderAs;
   if (
     resolution === 'auto' ||
     resolution === 'low' ||
@@ -447,6 +449,8 @@ export function parseCellsSlice(value: unknown): CellsShareValue | null {
     out.resolution = resolution;
   const lineWidth = asFiniteNumber(value.lineWidth);
   if (lineWidth !== undefined) out.lineWidth = lineWidth;
+  const pointSize = asFiniteNumber(value.pointSize);
+  if (pointSize !== undefined && pointSize > 0) out.pointSize = pointSize;
   const colors = asColorMap(value.colors);
   if (colors) out.colors = colors;
   if (typeof value.secondary === 'string' && value.secondary.length > 0)

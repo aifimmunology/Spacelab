@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { SolidPolygonLayer, PathLayer } from '@deck.gl/layers';
+import { SolidPolygonLayer, PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 
 import type {
   CellAnnotationsColorMapType,
@@ -71,6 +71,8 @@ import { parseCellsSlice, type ShareSlice } from '../utils/shareState';
 // Color of a segmentation drawn without annotations: its polygon count doesn't
 // match the cell table. Same as the "All cells" category.
 const SINGLE_SEGMENTATION_COLOR = ANNOTATION_COLORS[0];
+// The fixed build parameters for "view as points" (see buildCull).
+const POINTS_CULL: PolygonCullStateType = { level: 'low', bounds: null };
 
 // deck.gl treats a new `data` object as new geometry and re-tessellates and
 // re-uploads all of it, so each built group maps to one data object for as long
@@ -78,7 +80,7 @@ const SINGLE_SEGMENTATION_COLOR = ANNOTATION_COLORS[0];
 type PolygonGroup = binaryPolygonDataType[string];
 type BinaryLayerData = {
   length: number;
-  startIndices: Uint32Array;
+  startIndices?: Uint32Array;
   attributes: Record<string, { value: Float32Array; size: number } | Uint32Array>;
 };
 const polygonDataCache = new WeakMap<Float32Array, BinaryLayerData>();
@@ -93,6 +95,15 @@ const polygonData = (g: PolygonGroup) => {
       attributes: g.indices ? { getPolygon, indices: g.indices } : { getPolygon },
     };
     polygonDataCache.set(g.positions, d);
+  }
+  return d;
+};
+const pointsDataCache = new WeakMap<Float32Array, BinaryLayerData>();
+const pointsData = (g: PolygonGroup) => {
+  let d = pointsDataCache.get(g.positions);
+  if (!d) {
+    d = { length: g.length, attributes: { getPosition: { value: g.positions, size: 2 } } };
+    pointsDataCache.set(g.positions, d);
   }
   return d;
 };
@@ -276,6 +287,8 @@ export const useCellsLayer = (
     selectedDatasetUUID,
     2,
   );
+  // Point radius (pixels), used when cells are shown as points.
+  const [cellPointSize, setCellPointSize] = usePerDatasetState<number>(selectedDatasetUUID, 2);
   const [layerVisibility, setLayerVisibility] = usePerDatasetState<Record<number, boolean>>(
     selectedDatasetUUID,
     {},
@@ -1221,6 +1234,7 @@ export const useCellsLayer = (
     cellsSettingsRestoredRef.current = true;
     if (parsedCellsShare.opacity !== undefined) setPolygonOpacity(parsedCellsShare.opacity);
     if (parsedCellsShare.lineWidth !== undefined) setPolygonLineWidth(parsedCellsShare.lineWidth);
+    if (parsedCellsShare.pointSize !== undefined) setCellPointSize(parsedCellsShare.pointSize);
     if (parsedCellsShare.renderAs !== undefined) setCellsMenuAlignment(parsedCellsShare.renderAs);
     if (parsedCellsShare.resolution !== undefined)
       setPolygonResolutionMode(parsedCellsShare.resolution);
@@ -1230,6 +1244,7 @@ export const useCellsLayer = (
     selectedDatasetUUID,
     setPolygonOpacity,
     setPolygonLineWidth,
+    setCellPointSize,
     setCellsMenuAlignment,
     setPolygonResolutionMode,
     setCellColorOverrides,
@@ -1266,6 +1281,7 @@ export const useCellsLayer = (
       hidden: cellsDataState.cellAnnotationsCats.filter((_, i) => layerVisibility[i] === false),
       opacity: polygonOpacity,
       lineWidth: polygonLineWidth,
+      pointSize: cellPointSize,
       renderAs: cellsMenuAlignment,
       resolution: polygonResolutionMode,
       ...(Object.keys(cellColorOverrides).length ? { colors: cellColorOverrides } : {}),
@@ -1282,6 +1298,7 @@ export const useCellsLayer = (
       layerVisibility,
       polygonOpacity,
       polygonLineWidth,
+      cellPointSize,
       cellsMenuAlignment,
       polygonResolutionMode,
       cellColorOverrides,
@@ -1551,7 +1568,14 @@ export const useCellsLayer = (
   // indistinguishable pair. Only in auto mode: a pinned level stays literal.
   // Filled builds come with triangles from the worker (see polygonsProcessing).
   const flattenOutlineToFill = polygonResolutionMode === 'auto' && cullState?.level === 'low';
-  const drawFilled = cellsMenuAlignment === 'solid' || flattenOutlineToFill;
+  const drawPoints = cellsMenuAlignment === 'points';
+  const drawFilled = !drawPoints && (cellsMenuAlignment === 'solid' || flattenOutlineToFill);
+  // Points are two floats per cell, so the whole tissue is built once with no
+  // view cull: pan/zoom then rebuilds nothing. Resolution doesn't apply to them.
+  const buildCull = useMemo(
+    () => (drawPoints ? (cullState ? POINTS_CULL : null) : cullState),
+    [drawPoints, cullState],
+  );
 
   // The grouping actually drawn. The expression overlay draws every cell from the
   // base geometry instead, so a kept annotation builds nothing until it ends: no
@@ -1585,7 +1609,7 @@ export const useCellsLayer = (
   // --- Build the annotation-grouped geometry ---
   useEffect(() => {
     const worker = polygonWorkerRef.current;
-    if (!worker || !geomKey || !geomReady || !cullState) return;
+    if (!worker || !geomKey || !geomReady || !buildCull) return;
 
     if (!drawnGroups) {
       // Drop a build still in flight too, so it can't land after this; its
@@ -1603,11 +1627,21 @@ export const useCellsLayer = (
       uuid: geomKey,
       slot: 'groups',
       requestId,
-      resolutionLevel: resolutionLevels[cullState.level],
-      viewBounds: cullState.bounds,
+      resolutionLevel: resolutionLevels[buildCull.level],
+      viewBounds: buildCull.bounds,
       triangulate: drawFilled,
+      points: drawPoints,
     });
-  }, [drawnGroups, expressionActive, cullState, geomKey, geomReady, resolutionLevels, drawFilled]);
+  }, [
+    drawnGroups,
+    expressionActive,
+    buildCull,
+    geomKey,
+    geomReady,
+    resolutionLevels,
+    drawFilled,
+    drawPoints,
+  ]);
 
   // --- Build the base (annotation-agnostic) geometry ---
   // Only while the counts/gene-score overlay is actually drawing from it. It is
@@ -1622,7 +1656,7 @@ export const useCellsLayer = (
       baseGroupsSentRef.current = false;
       return;
     }
-    if (!worker || !geomKey || !geomReady || !cullState) return;
+    if (!worker || !geomKey || !geomReady || !buildCull) return;
 
     if (!baseGroupsSentRef.current) {
       baseGroupsSentRef.current = true;
@@ -1641,11 +1675,12 @@ export const useCellsLayer = (
       uuid: geomKey,
       slot: 'base',
       requestId,
-      resolutionLevel: resolutionLevels[cullState.level],
-      viewBounds: cullState.bounds,
+      resolutionLevel: resolutionLevels[buildCull.level],
+      viewBounds: buildCull.bounds,
       triangulate: drawFilled,
+      points: drawPoints,
     });
-  }, [expressionActive, cullState, geomKey, geomReady, resolutionLevels, drawFilled]);
+  }, [expressionActive, buildCull, geomKey, geomReady, resolutionLevels, drawFilled, drawPoints]);
 
   // Continuous color gradient for the CURRENTLY selected continuous annotation:
   // the manifest's per-column gradient if one is provided and valid, else viridis.
@@ -1737,38 +1772,63 @@ export const useCellsLayer = (
         : null;
 
   const polygonLayers = useMemo(() => {
+    // Points are drawn by what the worker built, not by the toggle, so the
+    // previous geometry stays up until the next build lands instead of being
+    // misread (or blanked) in between.
+    const pointsLayer = (
+      id: string,
+      group: PolygonGroup,
+      getFillColor: [number, number, number] | ((_: unknown, info: { index: number }) => number[]),
+      extra: Record<string, unknown>,
+    ) =>
+      new ScatterplotLayer({
+        id: `${id}-points`,
+        data: pointsData(group),
+        visible: cellsLayerVisible,
+        //@ts-expect-error a constant or an (object, info) accessor, both valid
+        getFillColor,
+        radiusUnits: 'pixels',
+        getRadius: cellPointSize,
+        opacity: polygonOpacity,
+        filled: true,
+        stroked: false,
+        ...extra,
+      });
+
     // --- MISMATCHED SEGMENTATION: the polygons can't be matched to table rows,
     // so every annotation/expression coloring is off; one group, one color. ---
     if (flatPolygonsMismatch) {
       const all = binaryPolygonData?.['0'];
       if (!all) return [];
       return [
-        drawFilled
-          ? new SolidPolygonLayer({
-              id: 'cells-unmatched',
-              data: polygonData(all),
-              visible: cellsLayerVisible,
-              getFillColor: SINGLE_SEGMENTATION_COLOR,
-              opacity: polygonOpacity,
-              filled: true,
-              positionFormat: 'XY',
-              _normalize: false,
-              useDevicePixels: false,
-            })
-          : new PathLayer({
-              id: 'cells-unmatched-outline',
-              data: pathData(all),
-              _pathType: 'open',
-              visible: cellsLayerVisible,
-              getColor: SINGLE_SEGMENTATION_COLOR,
-              widthUnits: 'pixels',
-              widthMinPixels: 0.5,
-              widthMaxPixels: 20,
-              getWidth: polygonLineWidth,
-              opacity: polygonOpacity,
-              jointRounded: false,
-              miterLimit: 0,
-            }),
+        all.points
+          ? pointsLayer('cells-unmatched', all, SINGLE_SEGMENTATION_COLOR, {})
+          : drawFilled
+            ? new SolidPolygonLayer({
+                id: 'cells-unmatched',
+                data: polygonData(all),
+                visible: cellsLayerVisible,
+                getFillColor: SINGLE_SEGMENTATION_COLOR,
+                opacity: polygonOpacity,
+                filled: true,
+                positionFormat: 'XY',
+                _normalize: false,
+                useDevicePixels: false,
+              })
+            : new PathLayer({
+                id: 'cells-unmatched-outline',
+                data: pathData(all),
+                _pathType: 'open',
+                visible: cellsLayerVisible,
+                getColor: SINGLE_SEGMENTATION_COLOR,
+                widthUnits: 'pixels',
+                widthMinPixels: 0.5,
+                widthMaxPixels: 20,
+                getWidth: polygonLineWidth,
+                opacity: polygonOpacity,
+                jointRounded: false,
+                miterLimit: 0,
+              }),
       ];
     }
 
@@ -1799,6 +1859,18 @@ export const useCellsLayer = (
         return `${geneLabel}: ${formatContinuousValue(v)}`;
       };
 
+      if (baseBinaryPolygonData['0'].points) {
+        return [
+          pointsLayer('cells-expression', baseBinaryPolygonData['0'], getExpressionColor, {
+            ...revealProps({ signature: colors }),
+            pickable: true,
+            autoHighlight: true,
+            onHover: (info: PolygonPickingInfo) =>
+              getPolygonTooltip(info, getExpressionTooltipText(info)),
+            updateTriggers: { getFillColor: [colors, cellIndices] },
+          }),
+        ];
+      }
       if (drawFilled) {
         return [
           new SolidPolygonLayer({
@@ -1880,7 +1952,18 @@ export const useCellsLayer = (
         return `${continuousLabel}: ${formatContinuousValue(v)}`;
       };
 
-      if (drawFilled) {
+      if (binaryPolygonData['0'].points) {
+        layers.push(
+          pointsLayer('cells-continuous', binaryPolygonData['0'], getContinuousColor, {
+            ...revealProps({ signature: colors }),
+            pickable: true,
+            autoHighlight: true,
+            onHover: (info: PolygonPickingInfo) =>
+              getPolygonTooltip(info, getContinuousTooltipText(info)),
+            updateTriggers: { getFillColor: [colors, cellIndices] },
+          }),
+        );
+      } else if (drawFilled) {
         layers.push(
           new SolidPolygonLayer({
             id: 'cells-continuous',
@@ -1942,7 +2025,17 @@ export const useCellsLayer = (
         cellAnnotationsColorMap[annotationValue] || [128, 128, 128];
       const dataKey = key as keyof typeof binaryPolygonData;
 
-      if (drawFilled) {
+      if (binaryPolygonData[dataKey].points) {
+        layers.push(
+          pointsLayer(annotationValue, binaryPolygonData[dataKey], fillColor, {
+            ...revealProps({ signature: cellsDataState.cellAnnotationsSelection?.value }),
+            pickable: true,
+            autoHighlight: true,
+            onHover: (info: PolygonPickingInfo) => getPolygonTooltip(info),
+            updateTriggers: { getFillColor: [fillColor] },
+          }),
+        );
+      } else if (drawFilled) {
         layers.push(
           new SolidPolygonLayer({
             id: annotationValue,
@@ -1997,6 +2090,7 @@ export const useCellsLayer = (
     layerVisibility,
     polygonOpacity,
     polygonLineWidth,
+    cellPointSize,
     cellsMenuAlignment,
     drawFilled,
     cellsLayerVisible,
@@ -2154,6 +2248,8 @@ export const useCellsLayer = (
       cellsMenuAlignment={cellsMenuAlignment}
       polygonLineWidth={polygonLineWidth}
       setPolygonLineWidth={setPolygonLineWidth}
+      cellPointSize={cellPointSize}
+      setCellPointSize={setCellPointSize}
       polygonResolutionMode={polygonResolutionMode}
       handlePolygonResolutionChange={handlePolygonResolutionChange}
       nCells={nCells}

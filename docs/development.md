@@ -115,7 +115,7 @@ e2e tests stop and tell you to run `bun run fixture`.
 tissues:
 
 - image channels (hide, show alone, remove and add)
-- cells (segmentation × annotation, View as (Solid / Outline) × Resolution, layer and category
+- cells (segmentation × annotation, View as (Solid / Outline) × Resolution, Points, layer and category
   visibility, opacity)
 - transcripts (Points, Paired, Expression and Scores, with the last two on both segmentations)
 

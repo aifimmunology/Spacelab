@@ -68,6 +68,7 @@ export interface PolygonsGroupResult {
   cellIndices: Uint32Array;
   length: number;
   indices?: Uint32Array; // triangle vertex indices into positions, when triangulated
+  points?: boolean; // positions holds one center (x, y) per cell, not a ring
 }
 
 // Per-cell polygon bbox centers + the mean bbox extent (used by the caller to
@@ -508,10 +509,12 @@ export const buildBinary = (
   resolutionLevel: [number, number],
   viewBounds: [number, number, number, number] | null,
   triangulate = false,
+  points = false,
 ): {
   result: Record<string, PolygonsGroupResult>;
   transferList: ArrayBuffer[];
 } => {
+  if (points) return buildPoints(cache, groups, viewBounds);
   const nVerts = resolutionLevel[0];
   const step = resolutionLevel[1];
   const vertexCountPerPoly = nVerts / 2;
@@ -596,5 +599,65 @@ export const buildBinary = (
     if (indices) transferList.push(indices.buffer as ArrayBuffer);
   }
 
+  return { result, transferList };
+};
+
+// "View as points": each cell is its polygon's bbox center, already held for the
+// view grid, so a build is two floats per cell with no vertex reads. The buffer
+// shape matches buildBinary's (startIndices included) so callers keep one type.
+export const buildPoints = (
+  cache: GeomCache,
+  groups: GroupsCache,
+  viewBounds: [number, number, number, number] | null,
+): {
+  result: Record<string, PolygonsGroupResult>;
+  transferList: ArrayBuffer[];
+} => {
+  const candidates = viewBounds
+    ? queryGrid(cache.grid, cache.centerX, cache.centerY, viewBounds)
+    : null;
+  const nCandidates = candidates ? candidates.length : cache.nCells;
+  const { keys, cellGroup } = groups;
+  const nGroups = keys.length;
+
+  const counts = new Uint32Array(nGroups);
+  for (let t = 0; t < nCandidates; t++) {
+    const ord = cellGroup ? cellGroup[candidates ? candidates[t] : t] : 0;
+    if (ord >= 0) counts[ord]++;
+  }
+
+  const result: Record<string, PolygonsGroupResult> = {};
+  for (let ord = 0; ord < nGroups; ord++) {
+    const n = counts[ord];
+    if (n === 0) continue;
+    const startIndices = new Uint32Array(n + 1);
+    for (let i = 0; i <= n; i++) startIndices[i] = i;
+    result[keys[ord]] = {
+      positions: new Float32Array(n * 2),
+      startIndices,
+      cellIndices: new Uint32Array(n),
+      length: n,
+      points: true,
+    };
+  }
+
+  const filled = new Uint32Array(nGroups);
+  for (let t = 0; t < nCandidates; t++) {
+    const cell = candidates ? candidates[t] : t;
+    const ord = cellGroup ? cellGroup[cell] : 0;
+    if (ord < 0) continue;
+    const bucket = result[keys[ord]];
+    const i = filled[ord]++;
+    bucket.cellIndices[i] = cell;
+    bucket.positions[i * 2] = cache.centerX[cell];
+    bucket.positions[i * 2 + 1] = cache.centerY[cell];
+  }
+
+  const transferList: ArrayBuffer[] = [];
+  for (const key in result) {
+    transferList.push(result[key].positions.buffer as ArrayBuffer);
+    transferList.push(result[key].startIndices.buffer as ArrayBuffer);
+    transferList.push(result[key].cellIndices.buffer as ArrayBuffer);
+  }
   return { result, transferList };
 };

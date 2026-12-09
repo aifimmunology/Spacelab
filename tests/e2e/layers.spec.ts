@@ -225,6 +225,21 @@ for (const tissue of TISSUES) {
         }
       }
 
+      // Points are cell centers: no Resolution, a Point size slider instead.
+      test(`${DEFAULT_SEGMENTATION}: Points`, async ({ page }) => {
+        await openTissue(page, tissue.name);
+        await showCells(page, DEFAULT_SEGMENTATION);
+        await openSettings(page);
+        await toggle(page, 'Points').click();
+        await expect(toggle(page, 'Points')).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByLabel('Cell point size')).toHaveCount(1);
+        await expect(page.getByLabel('Outline line width')).toHaveCount(0);
+        await expect(toggle(page, 'Auto')).toHaveCount(0);
+        await closeSettings(page);
+        await expectCellsSettled(page);
+        expect(pixelStats(await canvasShot(page)).stddev).toBeGreaterThan(5);
+      });
+
       for (const segmentation of SEGMENTATIONS) {
         test(`${segmentation}: Solid and Outline draw differently`, async ({ page }) => {
           await openTissue(page, tissue.name);

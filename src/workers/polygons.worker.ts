@@ -12,10 +12,11 @@
 //                replies INIT_DONE { nCells, cellSizeWorld, polygonOffset }
 //   SET_GROUPS { uuid, slot, groups }   groups: Record<key, cellIndices[]> | 'all'
 //              → caches the cell→group mapping for that slot
-//   BUILD      { uuid, slot, requestId, resolutionLevel, viewBounds, triangulate }
+//   BUILD      { uuid, slot, requestId, resolutionLevel, viewBounds, triangulate, points }
 //              → replies SUCCESS { slot, requestId, payload }
 //                viewBounds null = no culling (render every cell)
 //                triangulate: each group also carries triangle `indices`
+//                points: each group is one center per cell (resolution ignored)
 //   SELECT     { uuid, requestId, ring }   ring: flat world-space [x, y, ...] lasso
 //              → replies SELECT_DONE { requestId, payload } with the ascending
 //                indices of drawn cells (in a 'groups' group) whose center is
@@ -144,6 +145,7 @@ ctx.onmessage = (e: MessageEvent) => {
         msg.resolutionLevel,
         msg.viewBounds ?? null,
         !!msg.triangulate,
+        !!msg.points,
       );
       ctx.postMessage(
         { type: 'SUCCESS', uuid, slot, requestId: msg.requestId, payload: result },

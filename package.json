@@ -1,6 +1,6 @@
 {
   "name": "spacelab",
-  "version": "0.30.2",
+  "version": "0.30.3",
   "description": "Browser-based viewer for spatial transcriptomics data (Xenium, Atera, CellDIVE) built on deck.gl and Viv",
   "private": true,
   "type": "module",

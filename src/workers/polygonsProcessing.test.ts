@@ -150,6 +150,27 @@ describe('buildBinary', () => {
     expect(Array.from(result[0].cellIndices).sort((a, b) => a - b)).toEqual([1, 2]);
   });
 
+  it('builds one bbox center per cell in points mode, grouped and culled', () => {
+    const stride = 8;
+    const coords = new Float32Array(
+      [squareAt(0, 0), squareAt(10, 2), squareAt(20, 4), squareAt(30, 6)].flat(),
+    );
+    const { geom, groups } = setup(coords, stride, { a: [0, 2], b: [1, 3] });
+    const { result, transferList } = buildBinary(geom, groups, [stride, 1], null, true, true);
+
+    expect(result.a.points).toBe(true);
+    expect(result.a.indices).toBeUndefined(); // triangulate is ignored for points
+    expect(Array.from(result.a.positions)).toEqual([0, 0, 20, 4]);
+    expect(Array.from(result.a.cellIndices)).toEqual([0, 2]);
+    expect(Array.from(result.b.positions)).toEqual([10, 2, 30, 6]);
+    expect(Array.from(result.b.startIndices)).toEqual([0, 1, 2]);
+    expect(transferList).toHaveLength(6);
+
+    const culled = buildBinary(geom, groups, [stride, 1], [5, -5, 25, 5], false, true).result;
+    expect(Array.from(culled.a.cellIndices)).toEqual([2]);
+    expect(Array.from(culled.b.cellIndices)).toEqual([1]);
+  });
+
   it('ignores cells outside every group (cellGroup = -1)', () => {
     const stride = 8;
     const coords = makeCoords(3, stride);

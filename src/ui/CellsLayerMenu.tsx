@@ -553,6 +553,10 @@ export function CellsLayerMenu({
                 />
                 Outline
               </ToggleButton>
+              <ToggleButton value="points" sx={{ gap: 0.5 }}>
+                <Icon icon="material-symbols-light:scatter-plot-outline" width={15} height={15} />
+                Points
+              </ToggleButton>
             </ToggleButtonGroup>
           </Box>
         )}
@@ -938,6 +942,8 @@ interface CellsLayerSettingsProps {
   cellsMenuAlignment: string;
   polygonLineWidth: number;
   setPolygonLineWidth: SetState<number>;
+  cellPointSize: number;
+  setCellPointSize: SetState<number>;
   polygonResolutionMode: PolygonResolutionModeType;
   handlePolygonResolutionChange: (
     event: React.MouseEvent<HTMLElement>,
@@ -946,17 +952,20 @@ interface CellsLayerSettingsProps {
   nCells: number;
 }
 
-// ---- Cells settings panel (opacity, outline width, resolution) ----
+// ---- Cells settings panel (opacity, outline width or point size, resolution) ----
 export function CellsLayerSettings({
   polygonOpacity,
   handleOpacityChange,
   cellsMenuAlignment,
   polygonLineWidth,
   setPolygonLineWidth,
+  cellPointSize,
+  setCellPointSize,
   polygonResolutionMode,
   handlePolygonResolutionChange,
   nCells,
 }: CellsLayerSettingsProps) {
+  const points = cellsMenuAlignment === 'points';
   return (
     <Box sx={{ p: 1 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
@@ -989,33 +998,52 @@ export function CellsLayerSettings({
         </Box>
       )}
 
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mr: 2 }}>
-          <Typography sx={{ whiteSpace: 'nowrap' }}>Resolution</Typography>
-          <Tooltip
-            arrow
-            title="Changes the resolution of cell segmentation polygons by subsampling verticies. Low, Medium, and High draw all polygons with corresponding resolutions. Auto adjusts resolution and rendered cells based on current view. Auto is recommended for most users."
-          >
-            <Box sx={{ display: 'flex', color: 'text.secondary' }}>
-              <Icon icon="material-symbols-light:info-outline" width={16} height={16} />
-            </Box>
-          </Tooltip>
+      {points && (
+        <Box sx={{ display: 'flex', alignItems: 'center', mt: 2 }}>
+          <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Point size</Typography>
+          <Slider
+            value={cellPointSize}
+            onChange={(_, value) => setCellPointSize(value as number)}
+            aria-label="Cell point size"
+            valueLabelDisplay="auto"
+            step={0.5}
+            min={0.5}
+            max={10}
+            sx={{ flexGrow: 1 }}
+          />
         </Box>
-        <ToggleButtonGroup
-          color="primary"
-          value={polygonResolutionMode as PolygonResolutionModeType}
-          exclusive
-          onChange={handlePolygonResolutionChange}
-          size="small"
-        >
-          <ToggleButton value="auto">Auto</ToggleButton>
-          <ToggleButton value="low">Low</ToggleButton>
-          <ToggleButton value="medium">Medium</ToggleButton>
-          <ToggleButton value="high">High</ToggleButton>
-        </ToggleButtonGroup>
-      </Box>
+      )}
 
-      {polygonResolutionMode === 'high' && nCells > 500_000 && (
+      {/* Points are cell centers: there are no outline vertices to resolve. */}
+      {!points && (
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mr: 2 }}>
+            <Typography sx={{ whiteSpace: 'nowrap' }}>Resolution</Typography>
+            <Tooltip
+              arrow
+              title="Changes the resolution of cell segmentation polygons by subsampling verticies. Low, Medium, and High draw all polygons with corresponding resolutions. Auto adjusts resolution and rendered cells based on current view. Auto is recommended for most users."
+            >
+              <Box sx={{ display: 'flex', color: 'text.secondary' }}>
+                <Icon icon="material-symbols-light:info-outline" width={16} height={16} />
+              </Box>
+            </Tooltip>
+          </Box>
+          <ToggleButtonGroup
+            color="primary"
+            value={polygonResolutionMode as PolygonResolutionModeType}
+            exclusive
+            onChange={handlePolygonResolutionChange}
+            size="small"
+          >
+            <ToggleButton value="auto">Auto</ToggleButton>
+            <ToggleButton value="low">Low</ToggleButton>
+            <ToggleButton value="medium">Medium</ToggleButton>
+            <ToggleButton value="high">High</ToggleButton>
+          </ToggleButtonGroup>
+        </Box>
+      )}
+
+      {!points && polygonResolutionMode === 'high' && nCells > 500_000 && (
         <Alert severity="warning" sx={{ mt: 2 }}>
           High resolution pinned over 500,000 cells renders every vertex at once and will incur
           significant performance costs. Auto keeps the same detail when zoomed in while drawing

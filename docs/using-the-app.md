@@ -107,8 +107,8 @@ share of that column's cells (those with a secondary label) that have the row's 
 color to max value** (on by default) stretches the color scale to the largest share. The camera
 icon downloads the heatmap as an image.
 
-**View as.** Once the cells are colored, **Solid** fills each cell and **Outline** draws only
-its edge.
+**View as.** Once the cells are colored, **Solid** fills each cell, **Outline** draws only
+its edge, and **Points** draws each cell as a dot at its center.
 
 The Transcripts layer can also color the cells, by one gene's expression or by a gene score (see
 **View as** in the Transcripts layer). When it does, the Cells panel shows a notice saying what
@@ -120,7 +120,8 @@ The settings icon opens a second panel with:
 
 - **Opacity** of the cells.
 - **Line width** of the outlines, when viewing as Outline.
-- **Resolution** of the outlines. **Auto** is the default and is recommended: it sets the detail
+- **Point size** of the dots, when viewing as Points.
+- **Resolution** of the outlines (not shown when viewing as Points). **Auto** is the default and is recommended: it sets the detail
   from the zoom level and only draws the cells in view. **Low**, **Medium** and **High** draw
   every cell at that level of detail. Choosing High for a tissue with more than 500,000 cells
   shows a warning, because it draws every outline in full and slows the viewer down.

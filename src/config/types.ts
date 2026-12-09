@@ -213,6 +213,8 @@ export type binaryPolygonDataType = {
     length: number;
     // Triangle vertex indices, present when built for a filled layer.
     indices?: Uint32Array;
+    // Built for "view as points": positions holds one center per cell.
+    points?: boolean;
   };
 };
 

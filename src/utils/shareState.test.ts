@@ -314,6 +314,16 @@ describe('cells slice guard', () => {
     });
   });
 
+  it('accepts points mode with its point size, and drops a non-positive size', () => {
+    expect(
+      parseCellsSlice({ annotation: 'a', hidden: [], renderAs: 'points', pointSize: 3 }),
+    ).toEqual({ annotation: 'a', hidden: [], renderAs: 'points', pointSize: 3 });
+    expect(parseCellsSlice({ annotation: 'a', hidden: [], pointSize: 0 })).toEqual({
+      annotation: 'a',
+      hidden: [],
+    });
+  });
+
   it("accepts the zoom-driven 'auto' resolution (the default written by new links)", () => {
     expect(parseCellsSlice({ annotation: null, hidden: [], resolution: 'auto' })).toEqual({
       annotation: null,

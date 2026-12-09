@@ -47,7 +47,8 @@ spacelab prep /path/to/many/zarrs
 
 This command does four things:
 
-- Adds `thumbnail.png` to `images/`. It is made from `images/morphology_focus` and is a small
+- Adds `thumbnail.png` to `images/`. It is made from the first image in `images/` (or pass `--image <name>`; the
+  manifest's `spatialDataElements` can also name one) and is a small
   image shown on the gallery page.
 - Adds `shapes.zarr` to `shapes/cell_boundaries`. This is another copy of `shapes.parquet`,
   stored in a format the app reads faster.
@@ -57,6 +58,6 @@ This command does four things:
   the app which tissues to show in the gallery, and lets you customize each tissue. See
   {doc}`manifest` for details.
 
-`images/morphology_focus` must be a multiscale (pyramidal) OME-Zarr. The image tile size can
+The image must be a multiscale (pyramidal) OME-Zarr. The image tile size can
 also have a large effect on performance. See {doc}`converting-data` for how to get your data
 into the best format for the app.

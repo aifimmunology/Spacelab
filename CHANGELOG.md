@@ -5,6 +5,10 @@ All notable changes to SpaceLab are documented in this file.
 The version numbers track the **SpaceLab** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
+### 0.30.3
+- Cells: a new **Points** option under View as draws each cell as a dot at its center, with a Point size setting. Kept in share links.
+- Docs: new gallery page screenshot, plus CI, PyPI and demo-link badges in the README.
+
 ### 0.30.2
 - Gallery: a single tissue card, or a row of fewer cards than fit, is centered instead of sitting at the left.
 - Gallery: a description too long for its card gets a "More" button that shows the full text in a pop-up.

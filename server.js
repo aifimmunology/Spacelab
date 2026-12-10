@@ -15,7 +15,7 @@ const app = express();
 // Environment configuration
 // Bun automatically loads .env files
 const PORT = Number(process.env.PORT ?? 3000);
-const HOST = '0.0.0.0';
+const HOST = process.env.SPATIAL_HOST ?? '0.0.0.0';
 const CHAT_API_URL = (process.env.CHAT_API_URL ?? '').replace(/\/+$/, '');
 const CHAT_TRUST_AUTH_HEADERS = process.env.CHAT_TRUST_AUTH_HEADERS === 'true';
 const CHAT_API_TOKEN = process.env.CHAT_API_TOKEN ?? '';

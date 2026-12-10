@@ -27,27 +27,28 @@ the visualization.
 
 ## 2. Current status at a glance
 
-The implementation described here exists in the current local working trees. It
-has not yet been presented as a merged, released, production deployment.
+The integration is committed and pushed on `feature/spatial-assistant` in both
+repositories. The branches are unmerged and unreleased. The explorer baseline is
+`db07244` and the ChatNOVA fork baseline is `afd01f2`.
 
 | Area | Status | What that means |
 | --- | --- | --- |
-| Native chat interface | Implemented locally | The React application has an **Ask** drawer with streaming messages, citations, tool status, action cards, cancellation, and action results. |
-| Headless assistant API | Implemented locally | ChatNOVA has a FastAPI service separate from the legacy Gradio interface. |
-| Model-free viewer commands | Implemented locally | A deterministic parser handles explicit commands using fixed rules and exact dataset vocabulary. It requires neither an LLM nor AWS. |
-| Safe viewer-action protocol | Implemented locally | Actions are typed, validated, confirmed by the user, checked for stale state, and routed to the relevant viewer component. |
+| Native chat interface | On feature branch | The React application has an **Ask** drawer with streaming messages, citations, tool status, action cards, cancellation, and action results. |
+| Headless assistant API | On feature branch | ChatNOVA has a FastAPI service separate from the legacy Gradio interface. |
+| Model-free viewer commands | On feature branch | A deterministic parser handles explicit commands using fixed rules and exact dataset vocabulary. It requires neither an LLM nor AWS. |
+| Safe viewer-action protocol | On feature branch | Actions are typed, validated, confirmed by the user, checked for stale state, and routed to the relevant viewer component. |
 | Dataset assistant metadata | Implemented | Supported preparation paths write a bounded `assistant-metadata.json` sidecar beside each prepared dataset. |
-| Per-cell gene scores | Implemented locally | Scores for 2–20 explicitly named genes run in a cancellable browser Web Worker when compatible expression data is present. |
+| Per-cell gene scores | On feature branch | Scores for 2–20 explicitly named genes run in a cancellable browser Web Worker when compatible expression data is present. |
 | Allen reference graph and literature | Integrated, cloud configuration required | The optional backend can call the existing OpenSearch and Bedrock paths, but it requires AWS access and external indexed data. |
-| Production routing and scaling | Partial | Server-side proxying and authentication modes exist; a production same-origin ingress and shared session store are still required. |
+| Production routing and scaling | Partial | Server-side proxying and authentication modes exist; a production same-origin ingress is pending. One replica can use bounded in-memory sessions. |
 | ROI, differential expression, and neighborhoods | Not implemented | These require trusted scientific computation services and additional data contracts. |
 
-## 3. What is running locally now
+## 3. Local validation environment
 
-The current local validation setup uses:
+The reference setup uses the following inputs and settings.
 
 - the Human Lymph Node Xenium data under
-  `/Users/cole.phalen/Desktop/data_for_cole` (133,187 cells, 471 transcript
+  `/path/to/data_app_ready` (133,187 cells, 471 transcript
   genes, 471 per-cell expression genes, and four image channels);
 - the Spatial Explorer development server on port `3000`;
 - the ChatNOVA API on port `8081`;
@@ -105,14 +106,14 @@ a complete event. This is not Server-Sent Events (SSE).
 | Optional Bedrock backend | Uses an LLM to plan reference-graph or literature tool calls and explain their results. |
 | Dataset preparation pipeline | Writes the Zarr data used by the viewer and a small metadata sidecar used by the assistant. |
 
-Primary implementation locations include:
+The following paths assume sibling checkouts.
 
-- [chat client and drawer](spatial-data-explorer/src/chat/)
-- [viewer action controller and adapters](spatial-data-explorer/src/viewer/)
-- [ChatNOVA API](abc_atlas_helper_chatbot/src/allen_science_agent/api/)
-- [deterministic dataset tools](abc_atlas_helper_chatbot/src/allen_science_agent/api/dataset_tools.py)
-- [assistant metadata generation](spatial-data-explorer/data/assistant_metadata.py)
-- [detailed integration documentation](spatial-data-explorer/docs/spatial-assistant.md)
+- [chat client and drawer](../src/chat/)
+- [viewer action controller and adapters](../src/viewer/)
+- [ChatNOVA API](../../abc_atlas_helper_chatbot/src/allen_science_agent/api/)
+- [deterministic dataset tools](../../abc_atlas_helper_chatbot/src/allen_science_agent/api/dataset_tools.py)
+- [assistant metadata generation](../data/assistant_metadata.py)
+- [detailed integration documentation](spatial-assistant.md)
 
 ## 5. How a request is handled
 
@@ -190,21 +191,24 @@ contract.
 
 ## 8. Scientist-facing capabilities and limits
 
-| Scientist request | Current behavior | Status |
-| --- | --- | --- |
-| “What am I looking at?” | Describes the selected dataset, declared assay/species/tissue, visible layers, image channels, annotations, selected genes, and expression semantics supplied in the snapshot. | Implemented locally |
-| “Show CD3E.” | Proposes transcript points when `CD3E` is present in the supplied transcript catalog. | Implemented locally |
-| “Show a heatmap of CXCL13.” | Configures the heatmap view for an exact panel gene. | Implemented locally |
-| “Compare CXCL13 and MS4A1.” | Configures paired mode only when exactly two valid genes are named. | Implemented locally |
-| “Color cells by CD3E counts.” | Uses the per-cell expression matrix only when `cellExpression` is declared and the gene is present in the expression catalog. | Implemented locally |
-| “Score CD3D, CD3E, and CD4.” | Calculates a 2–20 gene score in a cancellable Web Worker. | Implemented locally |
-| “Show Mono/Macro cells.” | Shows an exact current annotation category. It does not infer synonyms or calculate where the population is enriched. | Implemented locally |
-| “Filter to Human Xenium datasets.” | Proposes exact filters available in the gallery snapshot. | Implemented locally |
-| “What markers define this atlas cell type?” | Can query approved reference-graph tools when the Bedrock/OpenSearch backend is configured. | Cloud configuration required |
-| “What does the literature say?” | Can use the Bedrock literature path and return attributable sources when configured. | Cloud configuration required |
-| “Compare expression inside this ROI.” | No ROI selection or trusted ROI aggregation service exists yet. | Not implemented |
-| “Run differential expression.” | The API intentionally has no unrestricted Python/dataframe executor. | Not implemented |
-| “Find spatial neighborhoods.” | No neighborhood-analysis engine is connected. | Not implemented |
+### Human Lymph Node workflows and expected outcomes
+
+The local Xenium sidecar for `TIS10745-002-005` declares 133,187 cells, 471 transcript genes, 471 per-cell expression genes, four image channels, and an unknown expression transformation. These are acceptance workflows for that specimen. Automated API, Tonsil, and Spleen fixtures have their own catalogs and scientific metadata.
+
+| Workflow | Expected outcome |
+| --- | --- |
+| 1. In the gallery, “Open TIS10745-002-005.” | One `dataset.select` card for the UUID of the exact gallery entry. Dismiss leaves the gallery open. |
+| 2. With the specimen loaded, “What am I looking at?” | Identify Human, Lymph Node, Xenium and 133,187 whole-dataset cells from the snapshot. Attribute these facts to the current dataset. Its sidecar supplies no publication citation. |
+| 3. “Show CD3E transcripts.” | Offer `transcripts.configure` in points mode for CD3E. Apply changes the view. Displayed detections may be quality-filtered or downsampled. |
+| 4. “Show a heatmap of CXCL13.” | Offer a heatmap for CXCL13. After Apply, Undo restores the previous transcript configuration when the adapter provides an inverse. |
+| 5. “Show CD3E cell expression.” | Offer the per-cell expression overlay when the expression catalog contains CD3E. The UI mode is `counts`; the sidecar leaves scientific units and transformation unknown. |
+| 6. “Score CD3D, CD3E and CD4.” | Offer a three-gene score from the declared per-cell matrix. Review precedes calculation. An overlay alone does not establish cell identity. |
+| 7. With CellTypist_labels selected, “Show Mono/Macro cells.” | Offer visibility for that exact annotation category. Keep the other categories as they were. |
+| 8. With DAPI active, “Isolate DAPI.” Then change the viewer before applying. | Offer isolation for that exact channel. The browser rejects the old proposal after the revision changes. |
+| 9. “Show a heatmap of NOT_IN_PANEL.” | No proposal. If the supplied panel is truncated, the omitted name has unknown membership. |
+| 10. “Which genes are differentially expressed in this ROI?” | No proposal or computed result. The current backend has neither the ROI calculation nor differential-expression evidence. |
+
+Reference graph answers require configured Bedrock and OpenSearch resources. The brain reference and retrieved literature have their own provenance. Neither supplies measurements for this lymph node.
 
 Viewer commands use exact or case-insensitive-exact matching. They do not use
 fuzzy spelling correction, biological synonyms, or conversational guesses. If a
@@ -368,7 +372,7 @@ Terminal 2 — start the explorer against the current local data:
 
 ```bash
 cd spatial-data-explorer
-DATA_DIR="/Users/cole.phalen/Desktop/data_for_cole" \
+DATA_DIR="/path/to/data_app_ready" \
 CHAT_API_URL="http://127.0.0.1:8081" \
 bun run dev
 ```
@@ -380,7 +384,7 @@ curl http://127.0.0.1:8081/api/health
 ```
 
 The variables are supplied inline because the current Vite configuration reads
-`process.env` while its configuration file is evaluated; the checked-in
+`process.env` while its configuration file is evaluated; a local
 `.env.local` value is not currently loaded for the custom data-directory plugin.
 Updating `vite.config.ts` to use Vite's `loadEnv` is a small remaining usability
 fix.
@@ -424,7 +428,7 @@ Remaining:
 - Build reviewed gene-alias and ontology crosswalks.
 - Define explicit rules for species, tissue, and atlas mismatch.
 
-### Phase 1 — Deterministic viewer adapter: Implemented locally
+### Phase 1 — Deterministic viewer adapter: On feature branch
 
 Implemented:
 
@@ -435,7 +439,7 @@ Implemented:
 - slice-specific image, cell, transcript, layer, gallery, and dataset adapters;
 - confirmation, stale-action rejection, idempotent outcomes, and bounded Undo.
 
-### Phase 2 — Headless assistant and native UI: Implemented locally, production work remains
+### Phase 2 — Headless assistant and native UI: On feature branch, production work remains
 
 Implemented:
 
@@ -452,7 +456,7 @@ Remaining:
 - production ingress and dataset authorization integration;
 - deployed verification of the Bedrock/OpenSearch path.
 
-### Phase 3 — Reversible viewer actions: Implemented locally
+### Phase 3 — Reversible viewer actions: On feature branch
 
 The current action vocabulary is listed in Section 7. Unit, integration, and
 browser tests cover application, Undo, malformed payloads, stale revisions,
@@ -497,21 +501,20 @@ automated test coverage.
 
 Remaining:
 
-- commit and review the integration changes in both repositories;
-- shared multi-user session storage;
+- review the pushed feature branches in both repositories;
+- shared session storage if multiple API replicas are required;
 - production ingress, rate limits, audit logging, and cost monitoring;
 - narrow and verified IAM permissions;
-- prompt-injection and adversarial-action testing;
-- a scientist pilot and a maintained evaluation set;
-- license review before copying or redistributing code between the Allen-licensed
+- expand the fixed adversarial cases with observed failures;
+- a scientist pilot and continued evaluation-set maintenance;
+- license review before copying or redistributing code between the Amazon-licensed
   chatbot and MIT-licensed explorer.
 
 ## 14. Recommended next priorities
 
-1. Review and commit the current integration changes in both repositories.
+1. Review the pushed feature branches and the versioned deterministic evaluation in the ChatNOVA fork.
 2. Fix Vite environment loading so `.env.local` works without inline variables.
-3. Provision the authenticated same-origin production route and a shared session
-   store.
+3. Validate a single-replica staging configuration with authenticated same-origin routing.
 4. Validate the Bedrock and OpenSearch resources, model identifiers, graph index
    versions, and literature citations in the target AWS account.
 5. Create explicit gene and cell-type crosswalks for the Human Lymph Node use
@@ -522,6 +525,22 @@ Remaining:
    analyses.
 
 ## 15. Validation commands
+
+### Recorded baseline
+
+On 2026-12-08 the feature-branch integration passed the checks below with the committed fixtures.
+
+| Check | Result |
+| --- | --- |
+| ChatNOVA API, Python 3.11 | 88 tests passed. The fork workflow's install, pytest, and read-only Ruff steps passed locally in a clean Linux container using `poetry.lock`. A hosted run requires publication of the workflow. |
+| Explorer TypeScript and build | Typecheck and the Vite production build passed. Vite reported existing source-map and bundle-size warnings. |
+| Explorer static checks | Biome passed with three existing warnings. Python Ruff passed. |
+| Explorer Vitest | 210 tests passed, including the viewer controller and streaming gateway. Node ran the test server. |
+| Explorer data preparation | 52 Python tests passed using the locked development group. |
+| Explorer Playwright baseline | All 11 original Chromium journeys passed against the built app with the synthetic fixtures. Two use a mocked chatbot API. |
+| Cross-repository browser check | All 12 journeys passed locally in the matching Linux Chromium image with the real context-only API behind the gateway. In the live journey Dismiss retained both tissues, Apply selected Mouse, both reports received HTTP 202, and Undo restored the gallery. The GCP prototype runs this journey against its independent intent service. [Cedar browser setup](spatial-assistant.md#test-in-a-browser-from-cedar) |
+
+These checks exercise the model-free integration. The Bedrock backend tests use doubles for AWS and indexed resources.
 
 Spatial Explorer:
 
@@ -537,11 +556,11 @@ ChatNOVA API:
 
 ```bash
 cd abc_atlas_helper_chatbot
-poetry run pytest
-poetry run ruff check src/allen_science_agent/api tests/api
+poetry run python -m pytest -q tests/api
+poetry run ruff check --no-fix src/allen_science_agent/api tests/api evals scripts/evaluate_spatial_intents.py
 ```
 
-See [the detailed integration guide](spatial-data-explorer/docs/spatial-assistant.md)
+See [the detailed integration guide](spatial-assistant.md)
 for production-specific routing and data-preparation details.
 
 ## 16. Glossary

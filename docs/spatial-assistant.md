@@ -58,6 +58,19 @@ Open the **Ask** control in the header. The committed fixture supports questions
 
 `ASSISTANT_BACKEND=context-only` is the default and requires no model or AWS credentials. It gives deterministic current-view explanations and exact-match viewer proposals. `ASSISTANT_BACKEND=bedrock-atlas` enables the existing Allen knowledge-graph and literature tools. The API deliberately excludes the legacy Python/dataframe and plotting REPLs.
 
+### Test in a browser from Cedar
+
+The GCP Cedar prototype uses the independent `chatnova-local-intent` sibling project and this explorer. Stage those two projects only. Keep the Amazon-licensed chatbot checkout off the cluster.
+
+In the private session, the intent service listens on loopback port 8090. The explorer runs with `SPATIAL_HOST=127.0.0.1 PORT=3000 CHAT_API_URL=http://127.0.0.1:8090 DATA_DIR=tests/fixtures/synthetic-data bun server.js` after building. Forward the viewer from your computer to use your browser's WebGL rendering and the same-origin chat gateway.
+
+```sh
+cedar session attach "$CEDAR_SESSION" --workspace-name "$CEDAR_WORKSPACE" -- \
+  -N -o ExitOnForwardFailure=yes -L 127.0.0.1:3213:127.0.0.1:3000
+```
+
+Open the [forwarded viewer](http://127.0.0.1:3213/). In **Ask**, try “Filter to Mouse datasets.” Dismiss keeps both tissues visible, Apply leaves Synthetic Spleen, and Undo restores Synthetic Tonsil. The sibling README includes the model setup and the opt-in browser test. [Independent prototype runbook](../../chatnova-local-intent/README.md)
+
 ## Production configuration
 
 Build and run the two services separately. Configure the explorer with:
@@ -151,6 +164,8 @@ bun run test:e2e
 
 # ChatNOVA API
 cd ../abc_atlas_helper_chatbot
-poetry run pytest
-poetry run ruff check src/allen_science_agent/api tests/api
+poetry run python -m pytest -q tests/api
+poetry run ruff check --no-fix src/allen_science_agent/api tests/api evals scripts/evaluate_spatial_intents.py
 ```
+
+The integration plan records ten Human Lymph Node workflows and the results of the API, controller, data-preparation, and browser checks. The chatbot fork keeps the opt-in intent evaluation in `evals/`. [Human Lymph Node workflows](spatial-assistant-plan.md#human-lymph-node-workflows-and-expected-outcomes) · [Validation baseline](spatial-assistant-plan.md#recorded-baseline)

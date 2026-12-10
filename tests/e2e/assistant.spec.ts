@@ -2,6 +2,43 @@ import { expect, type Page, test } from '@playwright/test';
 
 const DATASET_NAME = 'Synthetic Tonsil';
 
+test('live ChatNOVA filters the gallery only after confirmation and supports undo', async ({
+  page,
+}) => {
+  test.skip(process.env.CHATNOVA_LIVE_E2E !== '1', 'Requires an explorer connected to ChatNOVA.');
+  await page.goto('/');
+  const tonsil = page.getByText(DATASET_NAME, { exact: true });
+  const spleen = page.getByText('Synthetic Spleen', { exact: true });
+  await expect(tonsil).toBeVisible();
+  await expect(spleen).toBeVisible();
+  await page.getByRole('button', { name: 'Ask the spatial assistant' }).click();
+
+  for (const [button, outcome] of [
+    ['Dismiss', 'rejected'],
+    ['Apply', 'applied'],
+  ]) {
+    await page.getByLabel('Ask about this spatial dataset').fill('Filter to Mouse datasets.');
+    await page.getByRole('button', { name: 'Send' }).click();
+    const confirm = page.getByRole('button', { name: button, exact: true });
+    await expect(confirm).toBeVisible();
+    await expect(tonsil).toBeVisible();
+    const [receipt] = await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith('/action-result')),
+      confirm.click(),
+    ]);
+    expect(receipt.request().postDataJSON()).toMatchObject({ status: outcome });
+    expect(receipt.status()).toBe(202);
+    expect(await receipt.json()).toMatchObject({ accepted: true });
+    if (outcome === 'rejected') await expect(tonsil).toBeVisible();
+  }
+
+  await expect(tonsil).toHaveCount(0);
+  await expect(spleen).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(tonsil).toBeVisible();
+  await expect(spleen).toBeVisible();
+});
+
 async function openTissue(page: Page): Promise<void> {
   await page.goto('/');
   const card = page

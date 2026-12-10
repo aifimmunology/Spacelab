@@ -25,7 +25,7 @@ DATA_DIR=tests/fixtures/synthetic-data bun run dev
 
 The development command above uses the small synthetic dataset committed in
 this repository. To build the production image and run it against the local
-app-ready dataset in `data_for_cole` instead:
+app-ready dataset in `/path/to/data_app_ready` instead:
 
 ```bash
 # Data App without Chat Bot:
@@ -33,14 +33,14 @@ open -a Docker
 docker info
 docker build -t spatial .
 docker run -e DATA_DIR=/spatial_data_dir -p 3000:3000 \
-  --mount type=bind,src=/Users/cole.phalen/Desktop/data_for_cole,dst=/spatial_data_dir,readonly \
+  --mount type=bind,src=/path/to/data_app_ready,dst=/spatial_data_dir,readonly \
   spatial
 ```
 
 ```bash
 # Final Chatbot Steps:
 # [1] Inside `abc_atlas_helper_chatbot` and Open Docker
-cd /Users/cole.phalen/Desktop/Exps Projects/ChatNOVA/abc_atlas_helper_chatbot
+cd /path/to/ChatNOVA/abc_atlas_helper_chatbot
 open -a Docker
 docker info
 # [2] Build and Start ChatBot
@@ -56,9 +56,9 @@ docker run --rm \
 curl http://127.0.0.1:8081/api/health
 
 # [3] Start Data App:
-cd "/Users/cole.phalen/Desktop/Exps Projects/ChatNOVA/spatial-data-explorer"
+cd /path/to/ChatNOVA/spatial-data-explorer
 
-DATA_DIR="/Users/cole.phalen/Desktop/data_for_cole" \
+DATA_DIR="/path/to/data_app_ready" \
 CHAT_API_URL="http://127.0.0.1:8081" \
 bun run dev
 

@@ -27,6 +27,7 @@ Try out Spacelab without downloading anything <a href="https://apps.allenimmunol
 
 getting-started
 converting-data
+data-conversion-tutorial
 manifest
 using-the-app
 ```

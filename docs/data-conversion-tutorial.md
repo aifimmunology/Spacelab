@@ -2,7 +2,7 @@
 
 This tutorial converts a public 10x Genomics Xenium dataset and views it in SpaceLab.
 
-The data are provided by 10x Genomics: Preview Data: FFPE Human Lung Cancer with Xenium Multimodal Cell Segmentation, Xenium In Situ Gene Expression dataset analyzed using Xenium Onboard Analysis 2.0.0.
+The data are the Xenium Human Breast Gene Expression dataset, provided by [10x Genomics](https://www.10xgenomics.com/support/software/xenium-onboard-analysis/latest/resources/xenium-example-data#test-data-v2-0).
 
 ## 1. Install
 
@@ -14,11 +14,11 @@ pixi add --pypi spacelab spatialdata-io
 
 ## 2. Download the data
 
-Download the Xenium output (8 GB) and unzip it:
+Download the Xenium output and unzip it:
 
 ```bash
-curl -O https://cf.10xgenomics.com/samples/xenium/2.0.0/Xenium_V1_humanLung_Cancer_FFPE/Xenium_V1_humanLung_Cancer_FFPE_outs.zip
-unzip Xenium_V1_humanLung_Cancer_FFPE_outs.zip -d Xenium_V1_humanLung_Cancer_FFPE_outs
+curl -O https://cf.10xgenomics.com/samples/xenium/2.0.0/Xenium_V1_human_Breast_2fov/Xenium_V1_human_Breast_2fov_outs.zip
+unzip Xenium_V1_human_Breast_2fov_outs.zip -d Xenium_V1_human_Breast_2fov_outs
 ```
 
 ## 3. Create a SpatialData Zarr
@@ -29,7 +29,7 @@ Save this as `convert.py` and run `pixi run python convert.py`:
 from spatialdata_io import xenium
 
 sdata = xenium(
-    "Xenium_V1_humanLung_Cancer_FFPE_outs",
+    "Xenium_V1_human_Breast_2fov_outs",
     cells_table=True,
     cells_boundaries=True,
     cells_as_circles=False,
@@ -47,16 +47,16 @@ sdata = xenium(
 table = sdata.tables["table"]
 table.X = table.X.tocsc()
 
-sdata.write("Xenium_V1_humanLung_Cancer_FFPE_outs.zarr")
+sdata.write("Xenium_V1_human_Breast_2fov_outs.zarr")
 ```
 
 ## 4. Prepare for the app
 
 ```bash
-pixi run spacelab prep Xenium_V1_humanLung_Cancer_FFPE_outs.zarr
+pixi run spacelab prep Xenium_V1_human_Breast_2fov_outs.zarr
 ```
 
-This creates `tissue-set-manifest.json` next to `Xenium_V1_humanLung_Cancer_FFPE_outs.zarr`.
+This creates `tissue-set-manifest.json` next to `Xenium_V1_human_Breast_2fov_outs.zarr`.
 
 ## 5. View
 

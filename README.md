@@ -36,6 +36,10 @@ Spacelab needs Python 3.10+.
 pip install spacelab
 ```
 
+`spacelab prep` needs Python 3.11+ and extra packages. Install them with
+`pip install 'spacelab[prep]'`, or install <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener noreferrer">uv</a>
+and `prep` fetches them itself.
+
 ## Quick start 
 
 ### Prepare a `SpatialData` Zarr
@@ -44,14 +48,10 @@ The app can read <a href="https://spatialdata.scverse.org" target="_blank" rel="
 Zarr stores without additional processing but this is not recommended as performance will 
 be sluggish for even modest tissues. 
 
-To optimize a `SpatialData` Zarr for the app, simply run
+To optimize `SpatialData` Zarr stores for the app, point `spacelab prep` to the directory that
+contains them (not to a store itself). Every store in it is prepared:
 ```bash
-spacelab prep SpatialData.zarr
-```
-
-Or for a batch run, point `spacelab` to a directory of multiple `SpatialData` Zarr stores:
-```bash
-spacelab prep /path/to/many/zarrs
+spacelab prep /path/to/zarrs
 ```
 
 See the <a href="https://aifimmunology.github.io/Spacelab/" target="_blank" rel="noopener noreferrer">docs</a> for more info on how to prep your data.

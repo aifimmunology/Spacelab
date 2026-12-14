@@ -17,7 +17,6 @@ format uses, and leaves every SpatialData file untouched:
   tables/<table>/X               checked: must be dense or CSC (reported, never rewritten)
   ../tissue-set-manifest.json    default entry for this store, added if its key is absent
 
-    uv run data/prep_spatialdata.py <name>.zarr     # one store
     uv run data/prep_spatialdata.py <directory>     # every SpatialData .zarr in it
 
 Sidecar coordinates stay in each element's own units (µm for Xenium), as the
@@ -31,11 +30,15 @@ uses sharding.
 """
 
 import argparse
+import contextlib
 import json
 import math
 import os
 import shutil
 import sys
+import threading
+import time
+import warnings
 
 import numpy as np
 import pyarrow as pa
@@ -48,6 +51,82 @@ from zarr.codecs import BloscCodec
 
 class PrepError(Exception):
     pass
+
+
+# Neither needs action and both would break up the progress line: rerunning prep finds
+# images/thumbnail.png inside the zarr hierarchy, and SpatialData writes consolidated metadata.
+warnings.filterwarnings("ignore", message=r"Object at .* is not recognized as a component")
+warnings.filterwarnings("ignore", message=r"Consolidated metadata is currently not part")
+
+
+def _elapsed(t0: float) -> str:
+    s = int(time.monotonic() - t0)
+    return f"{s}s" if s < 60 else f"{s // 60}m{s % 60:02d}s"
+
+
+class Progress:
+    """One line per prep step behind an overall bar. On a terminal the running step's line
+    ticks its elapsed time, since points.zarr can take minutes with nothing else to show."""
+
+    WIDTH = 20
+
+    def __init__(self, total: int, out=sys.stderr):
+        self.total, self.done, self.out = total, 0, out
+        self.live = out.isatty()
+
+    def _line(self, label: str, status: str) -> str:
+        filled = round(self.WIDTH * self.done / self.total)
+        return (f"  {'█' * filled}{'░' * (self.WIDTH - filled)} "
+                f"{self.done}/{self.total}  {label}  {status}")
+
+    def _finish(self, label: str, status: str) -> None:
+        self.out.write(("\r\033[K" if self.live else "") + self._line(label, status) + "\n")
+        self.out.flush()
+
+    @contextlib.contextmanager
+    def step(self, label: str):
+        t0, stop = time.monotonic(), threading.Event()
+        ticker = None
+        if self.live:
+            def tick():
+                while True:
+                    self.out.write("\r\033[K" + self._line(label, f"{_elapsed(t0)} …"))
+                    self.out.flush()
+                    if stop.wait(0.5):
+                        return
+            ticker = threading.Thread(target=tick, daemon=True)
+            ticker.start()
+        try:
+            yield
+        except BaseException:
+            stop.set()
+            if ticker:
+                ticker.join()
+            self._finish(label, f"✗ failed after {_elapsed(t0)}")
+            raise
+        stop.set()
+        if ticker:
+            ticker.join()
+        self.done += 1
+        self._finish(label, f"✓ {_elapsed(t0)}")
+
+    def skip(self, label: str, why: str) -> None:
+        self.done += 1
+        self._finish(label, f"– {why}")
+
+
+class _NoProgress:
+    """prep_spatialdata called from other scripts stays quiet."""
+
+    def __init__(self, total: int):
+        pass
+
+    @contextlib.contextmanager
+    def step(self, label: str):
+        yield
+
+    def skip(self, label: str, why: str) -> None:
+        pass
 
 
 # --- shared helpers ---
@@ -552,24 +631,48 @@ def ask_overwrite(key: str) -> bool:
     try:
         answer = input(f"'{key}' is already in {MANIFEST_NAME}. Overwrite it? [Y/n] ")
     except EOFError:
+        print(file=sys.stderr)  # end the prompt's line
         return False
     return answer.strip().lower() in ("", "y", "yes")
 
 
-def write_manifest(store_path: str, root, image, table: str | None, overwrite=ask_overwrite,
-                   n_shapes: int | None = None) -> dict:
-    """Add a default entry for this store to tissue-set-manifest.json in the
-    store's parent directory, keyed by the store name minus .zarr (the app opens
-    `<key>.zarr`). An existing entry may carry hand edits, so `overwrite(key)`
-    decides whether to replace it."""
+def ask_reuse(store: str, existing: list[str]) -> bool:
+    """Y/n prompt (Enter = reprocess); True keeps the existing sidecars. Rebuilding points.zarr
+    can take a long time, so with no answer available (piped stdin) keep what is there, as
+    ask_overwrite keeps a manifest entry."""
+    print(f"{store} already has: {', '.join(existing)}", file=sys.stderr)
+    try:
+        answer = input("Do you want to reprocess and overwrite data? "
+                       "(n only updates the manifest) [Y/n] ")
+    except EOFError:
+        print(file=sys.stderr)  # end the prompt's line
+        return True
+    return answer.strip().lower() in ("n", "no")
+
+
+def manifest_location(store_path: str) -> tuple[str, str]:
+    """tissue-set-manifest.json in the store's parent directory, and the store's key in it:
+    its name minus .zarr (the app opens `<key>.zarr`)."""
     store_path = os.path.abspath(store_path)
     key = os.path.basename(store_path)
     key = key[: -len(".zarr")] if key.endswith(".zarr") else key
-    path = os.path.join(os.path.dirname(store_path), MANIFEST_NAME)
-    manifest = {}
-    if os.path.exists(path):
-        with open(path) as f:
-            manifest = json.load(f)
+    return os.path.join(os.path.dirname(store_path), MANIFEST_NAME), key
+
+
+def _read_manifest(path: str) -> dict:
+    if not os.path.exists(path):
+        return {}
+    with open(path) as f:
+        return json.load(f)
+
+
+def write_manifest(store_path: str, root, image, table: str | None, overwrite=ask_overwrite,
+                   n_shapes: int | None = None) -> dict:
+    """Add a default entry for this store to the manifest next to it (see
+    manifest_location). An existing entry may carry hand edits, so `overwrite(key)`
+    decides whether to replace it."""
+    path, key = manifest_location(store_path)
+    manifest = _read_manifest(path)
     if key in manifest and not overwrite(key):
         return {"path": path, "key": key, "written": False}
     # The card counts obs rows (cells QC kept), else the outlines.
@@ -605,37 +708,76 @@ def _pick(root, kind: str, requested: str | None) -> str | None:
     return names[0] if names else None
 
 
-def prep_spatialdata(store_path: str, image: str | None = "morphology_focus",
+def prep_spatialdata(store_path: str, image: str | None = None,
                      shapes: str | None = None, points: str | None = None,
-                     table: str | None = None, overwrite=ask_overwrite) -> dict:
+                     table: str | None = None, overwrite=ask_overwrite,
+                     reuse=lambda *_: False, progress=_NoProgress) -> dict:
     """Check the image, write the thumbnail and the shapes/points sidecars, and
     report whether X is in a layout the app reads. Element names default as the app picks them, so pass the same names as the
-    manifest's `spatialDataElements` when it sets any. Raises PrepError (and
-    writes nothing) if the image won't tile in viv."""
+    manifest's `spatialDataElements` when it sets any. When some sidecars already exist,
+    `reuse(store, relative_paths)` decides whether to keep them (default: rebuild); missing
+    ones are always written. `progress(n_steps)` reports each step (default: silent).
+    Raises PrepError (and writes nothing) if the image won't tile in viv."""
     root = zarr.open_group(store_path, mode="r")
     image = _pick(root, "images", image)
     if not image:
         raise PrepError("store has no images")
     img = root["images"][image]
+    table = _pick(root, "tables", table)
+    shapes = _pick(root, "shapes", shapes)
+    points = _pick(root, "points", points)
+    bar = progress(4 + bool(shapes) + bool(points))
+
     try:
-        report = {"image": {"name": image, **check_viv_image(img)}}
+        with bar.step(f"images/{image}: checking tiles"):
+            report = {"image": {"name": image, **check_viv_image(img)}}
     except PrepError as e:
         raise PrepError(f"images/{image}: {e}") from None
 
-    thumb = os.path.join(store_path, "images", "thumbnail.png")
-    render_thumbnail(img).save(thumb)
-    report["thumbnail"] = thumb
-
-    table = _pick(root, "tables", table)
-    shapes = _pick(root, "shapes", shapes)
+    # Ask everything up front, between finished bar lines: a ticking line would overwrite a prompt.
+    sidecars = {"thumbnail": "images/thumbnail.png"}
     if shapes:
-        report["shapes"] = write_shapes_zarr(root, store_path, shapes, table)
-    points = _pick(root, "points", points)
+        sidecars["shapes"] = f"shapes/{shapes}/shapes.zarr"
     if points:
-        report["points"] = write_points_zarr(root, store_path, points)
-    report["expression"] = check_expression_matrix(root, table)
+        sidecars["points"] = f"points/{points}/points.zarr"
+    existing = {k: rel for k, rel in sidecars.items()
+                if os.path.exists(os.path.join(store_path, rel))}
+    keep = bool(existing) and reuse(os.path.basename(os.path.abspath(store_path)),
+                                    list(existing.values()))
+    report["reused"] = list(existing.values()) if keep else []
+    manifest_path, key = manifest_location(store_path)
+    if key in _read_manifest(manifest_path):
+        replace = overwrite(key)
+        overwrite = lambda _key: replace  # noqa: E731
+
+    def kept(what: str) -> bool:
+        if keep and what in existing:
+            bar.skip(sidecars[what], "kept existing")
+            return True
+        return False
+
+    thumb = os.path.join(store_path, sidecars["thumbnail"])
+    if not kept("thumbnail"):
+        with bar.step(sidecars["thumbnail"]):
+            render_thumbnail(img).save(thumb)
+    report["thumbnail"] = thumb
+    if shapes:
+        if kept("shapes"):
+            # The manifest's fallback cell count when the table has none.
+            path = os.path.join(store_path, sidecars["shapes"])
+            report["shapes"] = {"path": path,
+                                "n_shapes": zarr.open_group(path, mode="r").attrs.get("n_shapes")}
+        else:
+            with bar.step(sidecars["shapes"]):
+                report["shapes"] = write_shapes_zarr(root, store_path, shapes, table)
+    if points and not kept("points"):
+        with bar.step(f"{sidecars['points']} (slowest step)"):
+            report["points"] = write_points_zarr(root, store_path, points)
+    with bar.step(f"tables/{table}: checking expression matrix" if table else "no table"):
+        report["expression"] = check_expression_matrix(root, table)
     n_shapes = report["shapes"]["n_shapes"] if "shapes" in report else None
-    report["manifest"] = write_manifest(store_path, root, img, table, overwrite, n_shapes)
+    with bar.step(MANIFEST_NAME):
+        report["manifest"] = write_manifest(store_path, root, img, table, overwrite, n_shapes)
     return report
 
 
@@ -652,9 +794,13 @@ def find_stores(directory: str) -> list[str]:
     ]
 
 
+REUSE = {"ask": ask_reuse, "skip": lambda *_: True, "overwrite": lambda *_: False}
+
+
 def prep_one(store: str, args) -> bool:
     try:
-        report = prep_spatialdata(store, args.image, args.shapes, args.points, args.table)
+        report = prep_spatialdata(store, args.image, args.shapes, args.points, args.table,
+                                  reuse=REUSE[args.existing], progress=Progress)
     except PrepError as e:
         print(f"error: {store}: {e}", file=sys.stderr)
         return False
@@ -662,6 +808,8 @@ def prep_one(store: str, args) -> bool:
         print(f"warning: images/{report['image']['name']}: {w}", file=sys.stderr)
     if not report["expression"]["ok"]:
         print(f"notice: {report['expression']['message']}", file=sys.stderr)
+    if report["reused"]:
+        print(f"kept existing: {', '.join(report['reused'])}", file=sys.stderr)
     entry = "added to" if report["manifest"]["written"] else "left unchanged in"
     print(f"✓ {os.path.basename(store)} prepped successfully; manifest entry {entry} {MANIFEST_NAME}")
     return True
@@ -669,26 +817,33 @@ def prep_one(store: str, args) -> bool:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("store", help="a <name>.zarr SpatialData store, or a directory of them "
-                    "(each is prepped in turn and added to the directory's tissue-set-manifest.json)")
-    ap.add_argument("--image", default="morphology_focus", help="images/<name> (default: %(default)s)")
+    ap.add_argument("directory", help="the directory that contains your <name>.zarr SpatialData "
+                    "stores (each is prepped in turn and added to its tissue-set-manifest.json); "
+                    "not a store itself")
+    ap.add_argument("--image", help="images/<name> (default: first in sorted order)")
     ap.add_argument("--shapes", help="shapes/<name> for cells (default: first in sorted order)")
     ap.add_argument("--points", help="points/<name> for transcripts (default: first in sorted order)")
     ap.add_argument("--table", help="tables/<name> annotating the cells (default: first)")
+    ap.add_argument("--existing", choices=REUSE, default="ask",
+                    help="when thumbnail.png, shapes.zarr or points.zarr already exist: ask "
+                    "(default), skip them and only update the manifest, or overwrite them")
     args = ap.parse_args(argv)
 
-    if is_spatialdata_store(args.store):
-        return 0 if prep_one(args.store, args) else 1
-    if not os.path.isdir(args.store):
-        print(f"error: {args.store} is not a directory", file=sys.stderr)
+    if not os.path.isdir(args.directory):
+        print(f"error: {args.directory} is not a directory", file=sys.stderr)
         return 1
-    stores = find_stores(args.store)
+    stores = find_stores(args.directory)
     if not stores:
-        print(f"error: no SpatialData .zarr stores found in {args.store}", file=sys.stderr)
+        # The manifest lives beside the stores it lists, so prep always runs on their directory.
+        msg = (f"error: no SpatialData .zarr stores found in {args.directory}. Point spacelab prep "
+               "at the directory that contains your SpatialData .zarr stores, not at a store itself.")
+        if is_spatialdata_store(args.directory):
+            msg += f"\n  try: spacelab prep {os.path.dirname(os.path.abspath(args.directory))}"
+        print(msg, file=sys.stderr)
         return 1
     failed = []
     for n, store in enumerate(stores, 1):
-        print(f"[{n}/{len(stores)}] {os.path.basename(store)}", file=sys.stderr)
+        print(f"[{n}/{len(stores)}] {os.path.basename(store)}", file=sys.stderr, flush=True)
         if not prep_one(store, args):
             failed.append(os.path.basename(store))
     if failed:

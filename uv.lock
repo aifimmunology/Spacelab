@@ -1594,7 +1594,7 @@ wheels = [
 
 [[package]]
 name = "spacelab-pipeline"
-version = "0.30.3"
+version = "0.30.4"
 source = { virtual = "." }
 
 [package.dev-dependencies]

@@ -53,10 +53,12 @@ sdata.write("Xenium_V1_human_Breast_2fov_outs.zarr")
 ## 4. Prepare for the app
 
 ```bash
-pixi run spacelab prep Xenium_V1_human_Breast_2fov_outs.zarr
+pixi run spacelab prep .
 ```
 
-This creates `tissue-set-manifest.json` next to `Xenium_V1_human_Breast_2fov_outs.zarr`.
+`prep` takes the folder that contains your SpatialData stores, here the current one, and prepares
+every store in it. It creates `tissue-set-manifest.json` next to
+`Xenium_V1_human_Breast_2fov_outs.zarr`.
 
 ## 5. View
 

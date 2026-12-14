@@ -5,6 +5,12 @@ All notable changes to SpaceLab are documented in this file.
 The version numbers track the **SpaceLab** app version (`package.json`).
 Entries are added by the `bump-version` skill.
 
+### 0.30.4
+- `spacelab prep` now works after a plain `pip install` without uv: install its packages with `pip install 'spacelab[prep]'`. Without them it now says what to install instead of failing with "module not found".
+- `spacelab prep` takes only the directory that contains your SpatialData stores. Pointed at a store itself, it stops and suggests the directory to use instead.
+- `spacelab prep` shows a progress bar for each store, with a running timer for the current step.
+- `spacelab prep` asks before rebuilding an existing `thumbnail.png`, `shapes.zarr` or `points.zarr`: answer `n` to keep them and only update the manifest. `--existing skip|overwrite` answers for every store.
+
 ### 0.30.3
 - Cells: a new **Points** option under View as draws each cell as a dot at its center, with a Point size setting. Kept in share links.
 - Docs: new gallery page screenshot, plus CI, PyPI and demo-link badges in the README.

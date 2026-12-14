@@ -36,6 +36,10 @@ Spacelab needs Python 3.10+.
 pip install spacelab
 ```
 
+`spacelab prep` needs Python 3.11+ and extra packages. Install them with
+`pip install 'spacelab[prep]'`, or install <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener noreferrer">uv</a>
+and `prep` fetches them itself.
+
 ## Quick start 
 
 ### Prepare a `SpatialData` Zarr

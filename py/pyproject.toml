@@ -13,6 +13,9 @@ keywords = ["spatial-transcriptomics", "xenium", "visualization", "zarr"]
 # `spacelab hlod`: build/read/verify the Hilbert LOD transcript store (points.zarr).
 # zarr 3 needs Python 3.11+; the viewer itself stays 3.10-compatible.
 hlod = ["numpy>=1.26", "pyarrow>=14", "zarr>=3.1; python_version >= '3.11'"]
+# `spacelab prep` without uv: the prep script's inline deps (data/prep_spatialdata.py).
+prep = ["numpy>=1.26", "pyarrow>=14", "zarr>=3.1; python_version >= '3.11'", "numcodecs",
+        "pillow", "shapely>=2"]
 
 [dependency-groups]
 dev = ["pytest>=8"]

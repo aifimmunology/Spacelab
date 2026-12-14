@@ -20,7 +20,16 @@ def prep(args: list[str]) -> None:
         sys.exit(f"error: prep script not bundled at {PREP_SCRIPT} (broken install?)")
     # uv resolves the script's inline dependencies (zarr 3, shapely, ...) on the fly.
     uv = shutil.which("uv")
-    cmd = [uv, "run", "--script", str(PREP_SCRIPT), *args] if uv else [sys.executable, str(PREP_SCRIPT), *args]
+    if uv:
+        cmd = [uv, "run", "--script", str(PREP_SCRIPT), *args]
+    else:
+        # A plain pip install has none of the script's deps; say so instead of a bare ImportError.
+        try:
+            import numcodecs, numpy, PIL, pyarrow, shapely, zarr  # noqa: F401, E401
+        except ImportError as e:
+            sys.exit(f"error: `spacelab prep` needs the prep extra ({e.name} is missing): "
+                     "pip install 'spacelab[prep]' (Python 3.11+), or install uv")
+        cmd = [sys.executable, str(PREP_SCRIPT), *args]
     try:
         sys.exit(subprocess.call(cmd))
     except KeyboardInterrupt:

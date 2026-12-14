@@ -8,6 +8,16 @@ Spacelab needs Python 3.10 or later. `spacelab prep` needs Python 3.11 or later.
 pip install spacelab
 ```
 
+`spacelab prep` needs extra packages (NumPy, PyArrow, Zarr 3, Shapely, Pillow). Install them
+with the `prep` extra:
+
+```bash
+pip install 'spacelab[prep]'
+```
+
+If <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener noreferrer">uv</a> is
+installed, you can skip this: `spacelab prep` runs through uv, which fetches the packages itself.
+
 ## Run the app
 
 Point `spacelab` to a folder with data and a `tissue-set-manifest.json`, or run it from inside

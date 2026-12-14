@@ -605,7 +605,7 @@ def _pick(root, kind: str, requested: str | None) -> str | None:
     return names[0] if names else None
 
 
-def prep_spatialdata(store_path: str, image: str | None = "morphology_focus",
+def prep_spatialdata(store_path: str, image: str | None = None,
                      shapes: str | None = None, points: str | None = None,
                      table: str | None = None, overwrite=ask_overwrite) -> dict:
     """Check the image, write the thumbnail and the shapes/points sidecars, and
@@ -671,7 +671,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("store", help="a <name>.zarr SpatialData store, or a directory of them "
                     "(each is prepped in turn and added to the directory's tissue-set-manifest.json)")
-    ap.add_argument("--image", default="morphology_focus", help="images/<name> (default: %(default)s)")
+    ap.add_argument("--image", help="images/<name> (default: first in sorted order)")
     ap.add_argument("--shapes", help="shapes/<name> for cells (default: first in sorted order)")
     ap.add_argument("--points", help="points/<name> for transcripts (default: first in sorted order)")
     ap.add_argument("--table", help="tables/<name> annotating the cells (default: first)")

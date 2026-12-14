@@ -4,7 +4,7 @@
         <store>.zarr [--seed 0]
 
 Replaces points/transcripts/points.parquet (x, y, feature_name, qv, cell_id,
-transcript_id). Run `spacelab prep <store>` (or `spacelab hlod build`) afterwards to
+transcript_id). Run `spacelab prep <its directory>` (or `spacelab hlod build`) afterwards to
 rebuild points.zarr.
 
 Gene names say how big a gene is:

@@ -68,7 +68,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="spacelab",
         description="Serve a converted spatial dataset in the browser. "
-        "Run `spacelab prep --help` to add fast-loading sidecars to a SpatialData store, "
+        "Run `spacelab prep --help` to add fast-loading sidecars to a directory of "
+        "SpatialData stores, "
         "or `spacelab hlod --help` for the transcript LOD store.",
     )
     parser.add_argument(

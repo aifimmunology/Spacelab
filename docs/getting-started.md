@@ -43,19 +43,18 @@ deployment, set [`allowCloudConnect`](manifest.md#deployment-options) to `false`
 The app can read <a href="https://spatialdata.scverse.org" target="_blank" rel="noopener noreferrer">SpatialData</a>
 Zarr stores as they are, but we don't recommend it: the app will be slow even for small tissues.
 
-To prepare a `SpatialData` Zarr for the app, run:
+To prepare `SpatialData` Zarr stores for the app, point `spacelab prep` to the folder that
+contains them, not to a store itself:
 
 ```bash
-spacelab prep SpatialData.zarr
+spacelab prep /path/to/folder
 ```
 
-To prepare several at once, point `spacelab` to a folder of `SpatialData` Zarr stores:
+It prepares every `SpatialData` Zarr store in the folder and shows a progress bar for each one.
+`tissue-set-manifest.json` is written to the same folder, so serve that folder afterwards:
+`spacelab /path/to/folder`.
 
-```bash
-spacelab prep /path/to/many/zarrs
-```
-
-This command does four things:
+For each store, this command does four things:
 
 - Adds `thumbnail.png` to `images/`. It is made from the first image in `images/` (or pass `--image <name>`; the
   manifest's `spatialDataElements` can also name one) and is a small
@@ -67,6 +66,12 @@ This command does four things:
 - Creates `tissue-set-manifest.json` in the same folder as `SpatialData.zarr`. This file tells
   the app which tissues to show in the gallery, and lets you customize each tissue. See
   {doc}`manifest` for details.
+
+If you run `prep` again on a store that already has `thumbnail.png`, `shapes.zarr` or
+`points.zarr`, it asks whether you want to reprocess and overwrite them. Press Enter or `y` to
+build them again, or `n` to keep them and only update the manifest. Building `points.zarr` can take a long time
+for large tissues. To answer once for every store, as in a batch run, pass `--existing skip` or
+`--existing overwrite`.
 
 The image must be a multiscale (pyramidal) OME-Zarr. The image tile size can
 also have a large effect on performance. See {doc}`converting-data` for how to get your data

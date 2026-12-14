@@ -50,10 +50,10 @@ sdata.write('/path/to/output.zarr')
 
 ```
 
-Then run:
+Then run `prep` on the folder that contains `output.zarr` (not on `output.zarr` itself):
 
 ```
-spacelab prep /path/to/output.zarr
+spacelab prep /path/to
 ```
 
 The data is then ready to view in the app. See {doc}`manifest` to customize

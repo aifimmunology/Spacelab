@@ -1064,7 +1064,7 @@ wheels = [
 
 [[package]]
 name = "spacelab"
-version = "0.30.3"
+version = "0.30.4"
 source = { editable = "." }
 
 [package.optional-dependencies]

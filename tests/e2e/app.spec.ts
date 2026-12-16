@@ -604,14 +604,21 @@ test.describe('gradient tool', () => {
     await page.getByRole('button', { name: 'Stacked proportions' }).click();
     await expectCanvasChange(page, lines, 'the stacked style should redraw the chart');
 
-    // Clicking a type in the list shows it alone; Show all brings the others back.
-    const firstType = page.getByRole('button', { name: /^Show only .+ along the line$/ }).first();
+    // Each type has a checkbox, as in the Cells layer: unchecking one leaves it out of the
+    // chart; Uncheck all and Check all set every one.
+    const boxes = page.getByRole('checkbox', { name: /^Show .+ along the line$/ });
+    const firstType = boxes.first();
+    await expect(firstType).toBeChecked();
     const all = await canvasShot(page);
-    await firstType.click();
-    await expect(firstType).toHaveAttribute('aria-pressed', 'true');
-    await expectCanvasChange(page, all, 'picking a type should hide the others');
-    await page.getByRole('button', { name: 'Show all' }).click();
-    await expect(firstType).toHaveAttribute('aria-pressed', 'false');
+    await firstType.uncheck();
+    await expectCanvasChange(page, all, 'unchecking a type should leave it out of the chart');
+    await expect(boxes.nth(1)).toBeChecked();
+    await page.getByRole('button', { name: 'Check all' }).click();
+    await expect(firstType).toBeChecked();
+    await page.getByRole('button', { name: 'Uncheck all' }).click();
+    for (const box of await boxes.all()) await expect(box).not.toBeChecked();
+    await page.getByRole('button', { name: 'Check all' }).click();
+    for (const box of await boxes.all()) await expect(box).toBeChecked();
     expect(errors).toEqual([]);
   });
 

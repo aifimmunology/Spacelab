@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   ButtonBase,
+  Checkbox,
   CircularProgress,
   Collapse,
   IconButton,
@@ -16,6 +17,7 @@ import {
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 
+import ProportionBarRow from '../components/ProportionBarRow';
 import { ICON_HEIGHT, ICON_WIDTH } from '../config/constants';
 import type { GeneGroup } from '../utils/geneGroups';
 import { MAX_PATH_POINTS } from '../utils/expressionGradient';
@@ -24,6 +26,7 @@ import { GeneGroupSection } from './GeneGroups';
 import { type GeneOption, GeneOptionRow, useGeneSections } from './UmapMenu';
 import { segmentedToggleSx } from './segmented';
 import { statCardSx } from './statCard';
+import { TOUCH } from './touch';
 
 // Past this many genes the list gets a filter field.
 const FILTER_AT = 8;
@@ -72,9 +75,10 @@ interface ExpressionGradientMenuProps {
   annotationLabel: string | null;
   annotationContinuous: boolean;
   legend: LegendEntry[] | null;
-  // The type shown alone in the chart, picked by clicking its row; null shows them all.
-  pickedType: string | null;
-  onPickType: (label: string) => void;
+  // The types unchecked in the list, left out of the chart; and ways to check them.
+  hiddenTypes: ReadonlySet<string>;
+  onToggleType: (label: string, show: boolean) => void;
+  onShowAllTypes: (show: boolean) => void;
   onOpenCells: () => void;
   // The band width and bin size as set ("50 µm", 25), and a way to change them.
   widthText: string;
@@ -90,9 +94,28 @@ interface ExpressionGradientMenuProps {
 }
 
 // The list's heading, with an optional note (or action) at the end of the row.
-function ListHeader({ label, note }: { label: string; note?: React.ReactNode }) {
+function ListHeader({
+  label,
+  note,
+  start,
+}: {
+  label: string;
+  note?: React.ReactNode;
+  // A control before the label, such as the cell types' check all.
+  start?: React.ReactNode;
+}) {
   return (
-    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, px: 0.5, mb: 0.5, minHeight: 20 }}>
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: start ? 'center' : 'baseline',
+        gap: start ? 0.5 : 1,
+        px: start ? 0 : 0.5,
+        mb: 0.5,
+        minHeight: 20,
+      }}
+    >
+      {start}
       <Typography variant="caption" noWrap sx={{ ...LIST_HEADER_SX, flex: 1, minWidth: 0 }}>
         {label}
       </Typography>
@@ -155,8 +178,9 @@ export function ExpressionGradientMenu({
   annotationLabel,
   annotationContinuous,
   legend,
-  pickedType,
-  onPickType,
+  hiddenTypes,
+  onToggleType,
+  onShowAllTypes,
   onOpenCells,
   widthText,
   binUm,
@@ -448,28 +472,21 @@ export function ExpressionGradientMenu({
           <>
             <ListHeader
               label={annotationLabel}
-              note={
-                annotationContinuous ? (
-                  'mean ± SE'
-                ) : pickedType ? (
-                  <ButtonBase
-                    onClick={() => onPickType(pickedType)}
-                    sx={{
-                      typography: 'caption',
-                      color: 'primary.main',
-                      fontWeight: 600,
-                      borderRadius: 1,
-                      px: 0.5,
-                    }}
-                  >
-                    Show all
-                  </ButtonBase>
-                ) : legend ? (
-                  'share of cells'
+              start={
+                !annotationContinuous && legend && legend.length > 0 ? (
+                  <CheckAllButton
+                    allChecked={!legend.some((e) => hiddenTypes.has(e.label))}
+                    onShowAll={onShowAllTypes}
+                  />
                 ) : undefined
               }
+              note={annotationContinuous ? 'mean ± SE' : legend ? 'share of cells' : undefined}
             />
-            <CellTypesLegend legend={legend} pickedType={pickedType} onPickType={onPickType} />
+            <CellTypesLegend
+              legend={legend}
+              hiddenTypes={hiddenTypes}
+              onToggleType={onToggleType}
+            />
           </>
         )}
 
@@ -526,13 +543,45 @@ export function ExpressionGradientMenu({
   );
 }
 
-// Cell-types mode's list: the types in the band, in chart order. Clicking one shows it
-// alone in the chart; clicking it again shows them all.
+// Checks or unchecks every type at once: the Cells layer legend's control.
+function CheckAllButton({
+  allChecked,
+  onShowAll,
+}: {
+  allChecked: boolean;
+  onShowAll: (show: boolean) => void;
+}) {
+  const label = allChecked ? 'Uncheck all' : 'Check all';
+  return (
+    <Tooltip title={label}>
+      <IconButton
+        size="small"
+        // Same padding as the row checkboxes, so the icon lines up above them.
+        sx={{ p: 0.25, [TOUCH]: { p: 0.75 } }}
+        aria-label={label}
+        onClick={() => onShowAll(!allChecked)}
+      >
+        <Icon
+          icon={
+            allChecked
+              ? 'material-symbols-light:indeterminate-check-box-outline'
+              : 'material-symbols-light:check-box-outline-rounded'
+          }
+          width={20}
+          height={20}
+        />
+      </IconButton>
+    </Tooltip>
+  );
+}
+
+// Cell-types mode's list: the types in the band, in chart order, drawn like the Cells
+// layer legend. Unchecking a type leaves it out of the chart; the rest stay put.
 function CellTypesLegend({
   legend,
-  pickedType,
-  onPickType,
-}: Pick<ExpressionGradientMenuProps, 'legend' | 'pickedType' | 'onPickType'>) {
+  hiddenTypes,
+  onToggleType,
+}: Pick<ExpressionGradientMenuProps, 'legend' | 'hiddenTypes' | 'onToggleType'>) {
   if (!legend || legend.length === 0) return null;
   return (
     <Box
@@ -541,52 +590,36 @@ function CellTypesLegend({
       sx={{ m: 0, p: 0, listStyle: 'none' }}
     >
       {legend.map((e) => {
-        const picked = pickedType === e.label;
-        const dimmed = pickedType !== null && !picked;
+        const shown = !hiddenTypes.has(e.label);
+        const pct = (e.share ?? 0) * 100;
+        const share = formatShare(e.share ?? 0);
         return (
-          <Box component="li" key={e.slot}>
-            <ButtonBase
-              onClick={() => onPickType(e.label)}
-              aria-pressed={picked}
-              aria-label={`Show only ${e.label} along the line`}
-              sx={{
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 1,
-                px: 0.5,
-                py: 0.375,
-                borderRadius: '6px',
-                textAlign: 'left',
-                opacity: dimmed ? 0.45 : 1,
-                bgcolor: picked ? 'action.selected' : 'transparent',
-                transition: 'opacity 150ms, background-color 150ms',
-                '&:hover': { bgcolor: picked ? 'action.selected' : 'action.hover', opacity: 1 },
-              }}
-            >
-              <Box
-                sx={{
-                  width: 10,
-                  height: 10,
-                  borderRadius: '50%',
-                  flexShrink: 0,
-                  bgcolor: `rgb(${e.color.join(',')})`,
-                }}
-              />
-              <Typography
-                variant="body2"
-                noWrap
-                sx={{ flex: 1, minWidth: 0, fontWeight: picked ? 600 : 400 }}
-              >
-                {e.label}
-              </Typography>
-              <Typography
-                variant="body2"
-                sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
-              >
-                {formatShare(e.share ?? 0)}
-              </Typography>
-            </ButtonBase>
+          <Box
+            component="li"
+            key={e.slot}
+            sx={{
+              height: 22,
+              display: 'flex',
+              alignItems: 'center',
+              mb: 0.25,
+              [TOUCH]: { height: 34 },
+            }}
+          >
+            <Checkbox
+              checked={shown}
+              onChange={(ev) => onToggleType(e.label, ev.target.checked)}
+              size="small"
+              slotProps={{ input: { 'aria-label': `Show ${e.label} along the line` } }}
+              sx={{ p: 0.25, mr: 0.25, flexShrink: 0, [TOUCH]: { px: 0.375, py: 0.75 } }}
+            />
+            <ProportionBarRow
+              label={e.label}
+              detail={`(${e.count.toLocaleString()}) (${share})`}
+              widthPct={pct}
+              color={e.color}
+              dimmed={!shown}
+              tooltip={`${e.label} (${e.count.toLocaleString()} | ${share})`}
+            />
           </Box>
         );
       })}

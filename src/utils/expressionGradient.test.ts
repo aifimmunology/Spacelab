@@ -320,7 +320,7 @@ describe('buildCategoryChart', () => {
     expect(half.yRange).toEqual([0, 0.5]);
   });
 
-  it('draws only the picked type, in place and at the same scale', () => {
+  it('draws only the shown types, in place and at the same scale', () => {
     const all = chart('stacked');
     const one = buildCategoryChart({
       path: [0, 100, 30, 100],
@@ -331,7 +331,7 @@ describe('buildCategoryChart', () => {
       umPerUnit: 1,
       side: 'right',
       title: 'Cell type',
-      only: 1,
+      shown: new Set([1]),
     })!;
     expect(one.areas.map((a) => a.slot)).toEqual([1]);
     // Still stacked on top of type 0, where it sits with every type drawn.
@@ -345,11 +345,25 @@ describe('buildCategoryChart', () => {
       umPerUnit: 1,
       side: 'right',
       title: 'Cell type',
-      only: 0,
+      shown: new Set([0]),
     })!;
     expect(lines.lines.map((l) => l.slot)).toEqual([0]);
     expect(lines.dots.every((d) => d.slot === 0)).toBe(true);
     expect(lines.yRange).toEqual(chart('lines').yRange);
+    // None shown: the frame stays, with nothing on it.
+    const none = buildCategoryChart({
+      path: [0, 100, 30, 100],
+      halfWidth: 1,
+      bins,
+      order: [0, 1],
+      style: 'stacked',
+      umPerUnit: 1,
+      side: 'right',
+      title: 'Cell type',
+      shown: new Set(),
+    })!;
+    expect(none.areas).toEqual([]);
+    expect(none.frame).toEqual(all.frame);
   });
 
   it('leaves out types missing from a stretch, and still fills a single bin', () => {

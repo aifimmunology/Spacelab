@@ -356,11 +356,12 @@ switches between two views:
 
 Cells with no label are counted as **Unlabeled** (gray), so the shares in a bin always add up to
 all of its cells. Cells hidden in the Cells layer are not counted. The panel lists the categories
-in the band, largest share first, with their share of the whole band. Unlabeled cells are always
-listed last. Click a category in the list to show only that line, or that part of the stack, in
-the chart. It stays where it was and on the same scale. Click it again, or **Show all**, to bring
-the others back. The download has each bin's start and end, its cell count, and one count column per
-category, plus `unlabeled_count`.
+in the band, largest share first, with their cell count and share of the whole band, drawn like
+the Cells layer legend. Unlabeled cells are always listed last. Uncheck a category to leave its
+line, or its part of the stack, out of the chart. The categories still shown stay where they were
+and on the same scale. The icon above the checkboxes checks or unchecks every category at once.
+The download always has every category: each bin's start and end, its cell count, and one count
+column per category, plus `unlabeled_count`.
 
 A continuous annotation, such as a score, is charted like a gene: the mean in each bin with
 ±1 standard error. Its download has the same columns as a gene's.

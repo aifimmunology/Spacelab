@@ -55,6 +55,7 @@ const FALLBACK_GENE_COLOR: RGB = [255, 214, 10];
 const FALLBACK_TYPE_COLOR: RGB = [128, 128, 128];
 const UNLABELED_COLOR: RGB = [160, 160, 160];
 const UNLABELED = 'Unlabeled';
+const NO_TYPES: ReadonlySet<string> = new Set();
 const BAND_ALPHA = 45;
 // The band's edges: dashed, so they read as a boundary rather than another line.
 const DEFAULT_BAND_EDGE: RGB = [255, 255, 255];
@@ -178,8 +179,8 @@ export const useExpressionGradient = ({
   const [hits, setHits] = useState<Hits | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [geneChoice, setGeneChoice] = useState<string | null>(null);
-  // The cell type picked out in the legend (by label, so it survives re-binning).
-  const [pickedType, setPickedType] = useState<string | null>(null);
+  // The cell types unchecked in the legend (by label, so they survive re-binning).
+  const [hiddenTypes, setHiddenTypes] = useState<ReadonlySet<string>>(NO_TYPES);
   const [modeChoice, setMode] = usePerDatasetState<ChartMode>(uuid, 'gene');
   const [categoryStyle, setCategoryStyle] = usePerDatasetState<CategoryStyle>(uuid, 'lines');
   const [widthUm, setWidthUm] = usePerDatasetState<number>(uuid, 50);
@@ -418,12 +419,26 @@ export const useExpressionGradient = ({
         : null,
     [bins, linePoints, yTitle, gene, halfWidth, umPerUnit, side, showGrid, bandLabel],
   );
-  // A type no longer in the band, or of another annotation, picks nothing out.
-  const pickedSlot = legend?.find((e) => e.label === pickedType)?.slot ?? null;
-  const pickedLabel = pickedSlot === null ? null : pickedType;
+  // The slots left checked; null while every type in the band is, so the chart draws all.
+  const shownSlots = useMemo(() => {
+    if (!legend?.some((e) => hiddenTypes.has(e.label))) return null;
+    return new Set(legend.filter((e) => !hiddenTypes.has(e.label)).map((e) => e.slot));
+  }, [legend, hiddenTypes]);
   useEffect(() => {
-    setPickedType(null);
+    setHiddenTypes(NO_TYPES);
   }, [annotation?.value, uuid]);
+  const toggleType = useCallback((label: string, show: boolean) => {
+    setHiddenTypes((prev) => {
+      const next = new Set(prev);
+      if (show) next.delete(label);
+      else next.add(label);
+      return next;
+    });
+  }, []);
+  const showAllTypes = useCallback(
+    (show: boolean) => setHiddenTypes(show ? NO_TYPES : new Set(legend?.map((e) => e.label))),
+    [legend],
+  );
   const typeChart = useMemo(
     () =>
       typeBins && legend && linePoints && annotation
@@ -436,7 +451,7 @@ export const useExpressionGradient = ({
             umPerUnit,
             side,
             title: annotation.label,
-            only: pickedSlot,
+            shown: shownSlots,
             grid: showGrid,
             bandLabel,
           })
@@ -450,7 +465,7 @@ export const useExpressionGradient = ({
       categoryStyle,
       umPerUnit,
       side,
-      pickedSlot,
+      shownSlots,
       showGrid,
       bandLabel,
     ],
@@ -775,8 +790,9 @@ export const useExpressionGradient = ({
       annotationLabel={annotation?.label ?? null}
       annotationContinuous={continuous}
       legend={legend}
-      pickedType={pickedLabel}
-      onPickType={(label) => setPickedType((prev) => (prev === label ? null : label))}
+      hiddenTypes={hiddenTypes}
+      onToggleType={toggleType}
+      onShowAllTypes={showAllTypes}
       onOpenCells={onOpenCells}
       onOpenSettings={onOpenSettings}
       widthText={widthText}

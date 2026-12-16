@@ -596,8 +596,8 @@ const formatPercent = (v: number): string => `${formatTick(v * 100)}%`;
 // left out. Stacked areas fill each bin to 100% of its cells (so every slot
 // should be in `order`), reaching out to the bin edges at each end of a stretch
 // so even a single bin shows. Lines plot each share on a scale up to the
-// largest one. `only` draws just that slot, where and at the scale it would be
-// drawn among the others, so picking one out doesn't move it.
+// largest one. `shown` draws just those slots (null: all of them), where and at the
+// scale they would be drawn among the others, so hiding some doesn't move the rest.
 export const buildCategoryChart = ({
   path,
   halfWidth,
@@ -607,7 +607,7 @@ export const buildCategoryChart = ({
   umPerUnit,
   side,
   title,
-  only = null,
+  shown = null,
   grid = false,
   bandLabel,
 }: {
@@ -619,11 +619,11 @@ export const buildCategoryChart = ({
   umPerUnit: number;
   side: ChartSide;
   title: string;
-  only?: number | null;
+  shown?: ReadonlySet<number> | null;
   grid?: boolean;
   bandLabel?: string;
 }): CategoryChart | null => {
-  const drawn = (slot: number) => only === null || slot === only;
+  const drawn = (slot: number) => shown === null || shown.has(slot);
   const { n, counts, slots, width } = bins;
   const nBins = n.length;
   const share = (b: number, slot: number) => counts[b * slots + slot] / n[b];

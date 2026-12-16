@@ -31,6 +31,19 @@ import { EASE_SPRING, enter, popIn, spinIn } from './motion';
 // still sit at ~10:1 against it, so nothing on the header needs to change colour.
 const HEADER_BACKGROUND = { dark: '#171717', light: '#404040' } as const;
 
+const GITHUB_URL = 'https://github.com/aifimmunology/Spacelab';
+const DOCS_URL = 'https://aifimmunology.github.io/Spacelab/';
+const APPS_URL = 'https://apps.allenimmunology.org/aifi/tools/spacelab/';
+
+// mdi:github, inlined: the bundled icons.json holds only material-symbols-light,
+// and naming an mdi icon by string would fetch it from api.iconify.design at
+// runtime (breaks offline installs).
+const MDI_GITHUB = {
+  width: 24,
+  height: 24,
+  body: '<path fill="currentColor" d="M12 2A10 10 0 0 0 2 12c0 4.42 2.87 8.17 6.84 9.5c.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34c-.46-1.16-1.11-1.47-1.11-1.47c-.91-.62.07-.6.07-.6c1 .07 1.53 1.03 1.53 1.03c.87 1.52 2.34 1.07 2.91.83c.09-.65.35-1.09.63-1.34c-2.22-.25-4.55-1.11-4.55-4.92c0-1.11.38-2 1.03-2.71c-.1-.25-.45-1.29.1-2.64c0 0 .84-.27 2.75 1.02c.79-.22 1.65-.33 2.5-.33s1.71.11 2.5.33c1.91-1.29 2.75-1.02 2.75-1.02c.55 1.35.2 2.39.1 2.64c.65.71 1.03 1.6 1.03 2.71c0 3.82-2.34 4.66-4.57 4.91c.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0 0 12 2"/>',
+};
+
 // The dropdown caret on the header's menu buttons flips up while its menu is open.
 // The caret is dropped on a phone, where the header has no room for it.
 const caretSx = (open: boolean) => ({
@@ -219,14 +232,27 @@ export default function HeaderBar({
       <Toolbar disableGutters sx={{ justifyContent: 'space-between', pl: '13px', gap: 1 }}>
         {/* Logo and Title */}
         <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', mr: { xs: 1, sm: 2 }, flexShrink: 0 }}>
-            <img
-              src="ai-new-logo.png"
-              alt="Allen Institute logo"
-              height={42}
-              style={{ marginRight: 0 }}
-            />
-          </Box>
+          <Tooltip title="Spacelab at Allen Institute" arrow>
+            <Box
+              component="a"
+              href={APPS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Spacelab at Allen Institute"
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                mr: { xs: 1, sm: 2 },
+                flexShrink: 0,
+                borderRadius: 1,
+                transition: 'opacity 150ms',
+                '&:hover': { opacity: 0.8 },
+                '&:focus-visible': { outline: '2px solid white', outlineOffset: 2 },
+              }}
+            >
+              <img src="ai-new-logo.png" alt="Allen Institute logo" height={42} />
+            </Box>
+          </Tooltip>
           <Typography
             variant="h6"
             noWrap
@@ -519,6 +545,35 @@ export default function HeaderBar({
               </IconButton>
             </Tooltip>
           )}
+
+          {/* Docs and GitHub links. No room beside the viewer's buttons on a phone. */}
+          {(
+            [
+              {
+                label: 'Documentation',
+                href: DOCS_URL,
+                icon: 'material-symbols-light:docs-outline',
+              },
+              { label: 'GitHub repository', href: GITHUB_URL, icon: MDI_GITHUB },
+            ] as const
+          ).map(({ label, href, icon }) => (
+            <Tooltip key={label} title={label} arrow>
+              <IconButton
+                component="a"
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={label}
+                sx={{
+                  color: 'white',
+                  p: { xs: 0.75, sm: 1 },
+                  ...(isTissueSelected && { display: { xs: 'none', sm: 'inline-flex' } }),
+                }}
+              >
+                <Icon icon={icon} height={ICON_HEIGHT} />
+              </IconButton>
+            </Tooltip>
+          ))}
 
           {/* Dark Mode Toggle */}
           <IconButton

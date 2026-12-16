@@ -215,6 +215,19 @@ export default function InfoDrawer({
             spacelab/help
           </Typography>
 
+          <Link
+            href={`${DOCS_URL}using-the-app.html`}
+            target="_blank"
+            rel="noopener noreferrer"
+            underline="none"
+            color="inherit"
+            variant="body2"
+            sx={{ display: 'inline-flex', alignItems: 'center', alignSelf: 'flex-start', mt: 1 }}
+          >
+            Using the app guide
+            <Icon icon="material-symbols-light:open-in-new" height={14} style={{ marginLeft: 4 }} />
+          </Link>
+
           <Divider sx={{ my: 2 }} />
 
           {/* Content depends on whether a tissue has been selected */}

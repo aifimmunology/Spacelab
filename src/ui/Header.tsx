@@ -21,7 +21,13 @@ import { Icon } from '@iconify/react';
 
 import { keyframes } from '@mui/system';
 
-import { HEADER_HEIGHT, ICON_WIDTH, ICON_HEIGHT, ALLEN_COLORS } from '../config/constants';
+import {
+  HEADER_HEIGHT,
+  ICON_WIDTH,
+  ICON_HEIGHT,
+  ALLEN_COLORS,
+  DOCS_URL,
+} from '../config/constants';
 import InfoDrawer from './Drawer';
 import ShareLinkDialog from './ShareLinkDialog';
 import { EASE_SPRING, enter, popIn, spinIn } from './motion';
@@ -32,7 +38,6 @@ import { EASE_SPRING, enter, popIn, spinIn } from './motion';
 const HEADER_BACKGROUND = { dark: '#171717', light: '#404040' } as const;
 
 const GITHUB_URL = 'https://github.com/aifimmunology/Spacelab';
-const DOCS_URL = 'https://aifimmunology.github.io/Spacelab/';
 const APPS_URL = 'https://apps.allenimmunology.org/aifi/tools/spacelab/';
 
 // mdi:github, inlined: the bundled icons.json holds only material-symbols-light,

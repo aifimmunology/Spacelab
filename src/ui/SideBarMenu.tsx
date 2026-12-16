@@ -152,8 +152,6 @@ interface SideBarMenuProps {
   renderTranscriptSettings: () => React.ReactNode;
   renderLassoSettings: () => React.ReactNode;
   renderLassoControls: () => React.ReactNode;
-  // Expression gradients: off without a readable per-cell expression matrix (the reason says why).
-  gradientUnavailableReason: string | null;
   gradientHasLine: boolean;
   renderGradientControls: () => React.ReactNode;
   renderGradientSettings: () => React.ReactNode;
@@ -202,7 +200,6 @@ export default function SideBarMenu({
   renderTranscriptSettings,
   renderLassoSettings,
   renderLassoControls,
-  gradientUnavailableReason,
   gradientHasLine,
   renderGradientControls,
   renderGradientSettings,
@@ -229,8 +226,8 @@ export default function SideBarMenu({
     if (isMobile && (activeSection === 'lasso' || activeSection === 'gradient'))
       setActiveSection(null);
   }, [isMobile, activeSection, setActiveSection]);
-  // Its genes come from the Transcripts layer, so it goes with it.
-  const gradientAvailable = cellsAvailable && transcriptsAvailable && !gradientUnavailableReason;
+  // It charts the cells in a band; genes are optional (the panel says when they can't be charted).
+  const gradientAvailable = cellsAvailable;
   React.useEffect(() => {
     if (!gradientAvailable && activeSection === 'gradient') setActiveSection(null);
   }, [gradientAvailable, activeSection, setActiveSection]);
@@ -584,12 +581,10 @@ export default function SideBarMenu({
         <Tooltip
           title={
             isMobile
-              ? 'Expression gradients are disabled on mobile'
+              ? 'The gradient tool is disabled on mobile'
               : !cellsAvailable
                 ? 'Cell segmentations are not available for this data set'
-                : !transcriptsAvailable
-                  ? 'Transcriptomic data are not available for this data set'
-                  : (gradientUnavailableReason ?? 'Expression gradient')
+                : 'Gradient tool'
           }
           placement="right"
           arrow
@@ -599,7 +594,7 @@ export default function SideBarMenu({
             <IconButton
               disabled={!gradientAvailable || isMobile}
               onClick={() => setActiveSection(activeSection === 'gradient' ? null : 'gradient')}
-              aria-label="Expression gradient"
+              aria-label="Gradient tool"
               aria-pressed={activeSection === 'gradient'}
               data-section="gradient"
               sx={{
@@ -620,7 +615,7 @@ export default function SideBarMenu({
             >
               <Badge variant="dot" invisible={!gradientHasLine} color="primary">
                 <Icon
-                  icon="material-symbols-light:edit-line-outline-rounded"
+                  icon="material-symbols-light:elevation-outline-rounded"
                   width={ICON_WIDTH}
                   height={ICON_HEIGHT}
                 />
@@ -733,7 +728,7 @@ export default function SideBarMenu({
                     {displaySection === 'cells' && 'Cells Layer'}
                     {displaySection === 'transcripts' && 'Transcripts Layer'}
                     {displaySection === 'lasso' && 'Lasso Select'}
-                    {displaySection === 'gradient' && 'Expression Gradient'}
+                    {displaySection === 'gradient' && 'Gradient tool'}
                     {displaySection === 'presets' && 'Presets'}
                     {displaySection === 'umap' && 'UMAP Plot'}
                     {layerHidden && (

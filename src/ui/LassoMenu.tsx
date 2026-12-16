@@ -13,7 +13,6 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { alpha } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 import { saveAs } from 'file-saver';
 
@@ -25,6 +24,7 @@ import AnimatedNumber from './AnimatedNumber';
 import { annotationFieldSx } from './dropdownStyle';
 import { bump, enter } from './motion';
 import { segmentedToggleSx } from './segmented';
+import { statCardSx } from './statCard';
 
 export interface LassoBar {
   key: string;
@@ -401,10 +401,7 @@ const LassoMenu = ({
               display: 'flex',
               alignItems: 'flex-start',
               gap: 1,
-              p: 1.5,
-              borderRadius: '12px',
-              backgroundColor: alpha(theme.palette.text.primary, 0.04),
-              boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.08)}`,
+              ...statCardSx(theme),
             })}
           >
             {selectedCount !== null && <SelectionStat count={selectedCount} total={totalCells} />}

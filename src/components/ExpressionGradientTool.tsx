@@ -1,23 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PathStyleExtension } from '@deck.gl/extensions';
 import { PathLayer, ScatterplotLayer, SolidPolygonLayer, TextLayer } from '@deck.gl/layers';
+import { saveAs } from 'file-saver';
 
-import type { SpatialDataElementNames, TranscriptsDropdownSelectionType } from '../config/types';
+import type {
+  CellsDataStateType,
+  SpatialDataElementNames,
+  TranscriptsDropdownSelectionType,
+} from '../config/types';
 import type { GeneGroup } from '../utils/geneGroups';
 import {
+  type CategoryBins,
+  type CategoryStyle,
+  type ChartFrame,
   type ChartLabel,
   type ChartSide,
   DEFAULT_BIN_UM,
+  type GradientBins,
   MAX_PATH_POINTS,
   type Point,
-  type WidthMode,
+  bandOutline,
+  type SlotShape,
+  buildCategoryChart,
   buildGradientChart,
+  categoryBins,
   cumulativeLengths,
   halfWidthWorld,
+  geneUnavailableReason,
   gradientBins,
 } from '../utils/expressionGradient';
+import { cellCodesFor } from '../utils/lassoStats';
 import { usePerDatasetState } from '../utils/usePerDatasetState';
 import ExpressionGradientSettings from '../ui/ExpressionGradientSettings';
-import { ExpressionGradientMenu } from '../ui/ExpressionGradientMenu';
+import {
+  type ChartMode,
+  ExpressionGradientMenu,
+  type LegendEntry,
+} from '../ui/ExpressionGradientMenu';
 import type { GeneOption } from '../ui/UmapMenu';
 import {
   type ExpressionMatrixLayout,
@@ -32,12 +51,21 @@ import {
 type RGB = [number, number, number];
 const DEFAULT_LINE_COLOR: RGB = [255, 255, 255];
 const FALLBACK_GENE_COLOR: RGB = [255, 214, 10];
+// Cell types with no color of their own, and cells with no label.
+const FALLBACK_TYPE_COLOR: RGB = [128, 128, 128];
+const UNLABELED_COLOR: RGB = [160, 160, 160];
+const UNLABELED = 'Unlabeled';
 const BAND_ALPHA = 45;
+// The band's edges: dashed, so they read as a boundary rather than another line.
+const DEFAULT_BAND_EDGE: RGB = [255, 255, 255];
+// In line widths: dash, gap.
+const BAND_DASH: [number, number] = [5, 4];
+const DASH_EXTENSIONS = [new PathStyleExtension({ dash: true })];
 // The chart's axes and text, and its backdrop: dark and translucent by default, so
 // it reads over bright and dark tissue.
 const DEFAULT_INK: RGB = [255, 255, 255];
 const DEFAULT_BACKDROP: RGB = [0, 0, 0];
-const DEFAULT_BACKDROP_OPACITY = 0.47;
+const DEFAULT_BACKDROP_OPACITY = 0.75;
 const OUTLINE: [number, number, number, number] = [0, 0, 0, 220];
 // Text keeps a halo of the opposite lightness, so a dark ink still reads on dark tissue.
 const haloFor = ([r, g, b]: RGB): [number, number, number, number] =>
@@ -75,14 +103,8 @@ const useSettled = <T,>(value: T, ms: number): T => {
   return settled;
 };
 
-// Why a tissue's expression matrix can't feed an expression gradient, or null if it can.
-const unavailableReason = (layout: ExpressionMatrixLayout | undefined): string | null => {
-  if (layout === undefined) return 'Checking the expression matrix…';
-  if (layout === 'dense' || layout === 'csc') return null;
-  if (layout === null)
-    return 'Expression gradients need per-cell gene expression, which this data set does not have';
-  return `Expression gradients need a dense or CSC expression matrix; this data set's is ${layout === 'csr' ? 'CSR' : layout}`;
-};
+const safeFileName = (stem: string) => stem.replace(/[^\w.-]+/g, '_');
+const csvCell = (text: string) => (/[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
 
 interface UseExpressionGradientArgs {
   // The panel is open (and the UI visible): drawing can be armed.
@@ -95,13 +117,20 @@ interface UseExpressionGradientArgs {
   elements?: SpatialDataElementNames;
   cellsReady: boolean;
   nCells: number;
-  cellSizeWorld: number;
   selectCellsAlongPath: (
     path: number[],
     halfWidth: number,
   ) => Promise<{ indices: Uint32Array; distances: Float32Array }>;
   // Which cells the Cells layer draws; a new value re-runs the band query.
   drawnCellGroups: unknown;
+  // The tissue has a Transcripts layer, where the genes to chart are picked.
+  transcriptsAvailable: boolean;
+  // The Cells layer's annotation and its colors, for the cell-types chart.
+  cellsDataState: CellsDataStateType;
+  cellAnnotationsColorMap: Record<string, RGB>;
+  cellColorOverrides: Record<string, RGB>;
+  onOpenCells: () => void;
+  onOpenSettings: () => void;
   // µm per world unit (the image's pixel size).
   umPerUnit: number;
   // World-to-screen scale exponent of the detail view, for the drawing preview.
@@ -126,9 +155,14 @@ export const useExpressionGradient = ({
   elements,
   cellsReady,
   nCells,
-  cellSizeWorld,
   selectCellsAlongPath,
   drawnCellGroups,
+  transcriptsAvailable,
+  cellsDataState,
+  cellAnnotationsColorMap,
+  cellColorOverrides,
+  onOpenCells,
+  onOpenSettings,
   umPerUnit,
   zoom,
   transcriptSelection,
@@ -138,16 +172,22 @@ export const useExpressionGradient = ({
   tissueLabel,
 }: UseExpressionGradientArgs) => {
   const [drawing, setDrawing] = useState(false);
+  // Collapsed to start. Lives here, not in the panel, so it stays as left when the panel reopens.
+  const [helpOpen, setHelpOpen] = useState(false);
   const [path, setPath] = useState<LinePath | null>(null);
   const [hits, setHits] = useState<Hits | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [geneChoice, setGeneChoice] = useState<string | null>(null);
-  const [widthMode, setWidthMode] = usePerDatasetState<WidthMode>(uuid, 'um');
-  const [widthUm, setWidthUm] = usePerDatasetState<number>(uuid, 20);
-  const [widthCells, setWidthCells] = usePerDatasetState<number>(uuid, 3);
+  // The cell type picked out in the legend (by label, so it survives re-binning).
+  const [pickedType, setPickedType] = useState<string | null>(null);
+  const [modeChoice, setMode] = usePerDatasetState<ChartMode>(uuid, 'gene');
+  const [categoryStyle, setCategoryStyle] = usePerDatasetState<CategoryStyle>(uuid, 'lines');
+  const [widthUm, setWidthUm] = usePerDatasetState<number>(uuid, 50);
   const [binUm, setBinUm] = usePerDatasetState<number>(uuid, DEFAULT_BIN_UM);
   const [side, setSide] = usePerDatasetState<ChartSide>(uuid, 'left');
   const [color, setColor] = usePerDatasetState<RGB>(uuid, DEFAULT_LINE_COLOR);
+  const [bandEdge, setBandEdge] = usePerDatasetState<RGB>(uuid, DEFAULT_BAND_EDGE);
+  const [showGrid, setShowGrid] = usePerDatasetState<boolean>(uuid, true);
   const [ink, setInk] = usePerDatasetState<RGB>(uuid, DEFAULT_INK);
   const [backdrop, setBackdrop] = usePerDatasetState<RGB>(uuid, DEFAULT_BACKDROP);
   const [backdropOpacity, setBackdropOpacity] = usePerDatasetState<number>(
@@ -187,13 +227,14 @@ export const useExpressionGradient = ({
       cancelled = true;
     };
   }, [rootUrl, expressionUuid, layoutKey, isSpatialData, elements]);
-  const reason = unavailableReason(layout?.key === layoutKey ? layout.layout : undefined);
-  const available = reason === null;
+  const probed = layout?.key === layoutKey ? layout.layout : undefined;
+  const geneReason = geneUnavailableReason(transcriptsAvailable, probed);
+  const geneReady = !geneReason && probed !== undefined;
+  // Without a gene chart to draw, the panel charts the cells.
+  const mode: ChartMode = geneReason ? 'celltypes' : modeChoice;
 
   // --- The band ---
-  const width = widthMode === 'um' ? widthUm : widthCells;
-  const setWidth = widthMode === 'um' ? setWidthUm : setWidthCells;
-  const halfWidth = halfWidthWorld(widthMode, width, umPerUnit, cellSizeWorld);
+  const halfWidth = halfWidthWorld(widthUm, umPerUnit);
   const queryHalfWidth = useSettled(halfWidth, WIDTH_DEBOUNCE_MS);
   const linePoints = path && path.uuid === uuid ? path.points : null;
 
@@ -236,8 +277,8 @@ export const useExpressionGradient = ({
   // --- The gene ---
   const geneLabels = useMemo(() => transcriptSelection.map((g) => g.label), [transcriptSelection]);
   const gene = geneChoice && geneLabels.includes(geneChoice) ? geneChoice : (geneLabels[0] ?? null);
-  // Read only once there is a line to chart it along.
-  const loadGene = available && linePoints ? gene : null;
+  // Read only once there is a line to chart it along, in gene mode.
+  const loadGene = mode === 'gene' && geneReady && linePoints ? gene : null;
   const allenExpression = useCellExpressionData(
     rootUrl,
     isSpatialData ? null : expressionUuid,
@@ -267,33 +308,159 @@ export const useExpressionGradient = ({
     [geneLabels, gene, transcriptColors],
   );
 
+  // --- The cell annotation (cell-types mode) ---
+  const annotation = cellsDataState.cellAnnotationsSelection;
+  const continuous = cellsDataState.annotationType === 'continuous';
+  const cats = cellsDataState.cellAnnotationsCats;
+  const annotationValues = continuous ? (cellsDataState.continuousValues ?? null) : null;
+  const wantTypes = mode === 'celltypes' && !!linePoints && !!annotation;
+  // Each cell's category, built once per annotation (one pass over every cell).
+  const cellCodes = useMemo(
+    () =>
+      wantTypes && !continuous && cats.length > 0
+        ? cellCodesFor(cellsDataState.cellAnnotationsCodes, cats.length, nCells)
+        : null,
+    [wantTypes, continuous, cats.length, cellsDataState.cellAnnotationsCodes, nCells],
+  );
+  const annotationMismatch =
+    wantTypes &&
+    (continuous
+      ? !!annotationValues && annotationValues.length !== nCells
+      : !!cellCodes?.outOfRange);
+  const annotationLoading =
+    wantTypes && (continuous ? !annotationValues : cats.length === 0) && !annotationMismatch;
+
   // --- The chart ---
   const length = useMemo(() => {
     if (!linePoints) return 0;
     const cum = cumulativeLengths(linePoints);
     return cum[cum.length - 1] ?? 0;
   }, [linePoints]);
+  const binWorld = binUm / umPerUnit;
+  // Mean ± SE bins: the gene in gene mode, a continuous annotation in cell-types mode.
+  const meanValues =
+    mode === 'gene'
+      ? values && !mismatch
+        ? values
+        : null
+      : wantTypes && continuous && !annotationMismatch
+        ? annotationValues
+        : null;
   const bins = useMemo(() => {
-    if (!currentHits || !values || mismatch || !(length > 0)) return null;
-    return gradientBins(
+    if (!currentHits || !meanValues || !(length > 0)) return null;
+    return gradientBins(currentHits.indices, currentHits.distances, meanValues, length, binWorld);
+  }, [currentHits, meanValues, length, binWorld]);
+  const typeBins = useMemo(() => {
+    if (!currentHits || !cellCodes || cellCodes.outOfRange || !(length > 0)) return null;
+    return categoryBins(
       currentHits.indices,
       currentHits.distances,
-      values,
+      cellCodes.cellCodes,
+      cats.length,
       length,
-      binUm / umPerUnit,
+      binWorld,
     );
-  }, [currentHits, values, mismatch, length, binUm, umPerUnit]);
-  const chart = useMemo(
-    () =>
-      bins && linePoints && gene && bins.cells > 0
-        ? buildGradientChart({ path: linePoints, halfWidth, bins, umPerUnit, side, gene })
-        : null,
-    [bins, linePoints, gene, halfWidth, umPerUnit, side],
+  }, [currentHits, cellCodes, cats.length, length, binWorld]);
+
+  // Each slot's color: the Cells layer's, then gray for cells with no label.
+  const slotColors = useMemo<RGB[]>(
+    () => [
+      ...cats.map(
+        (cat) => cellColorOverrides[cat] || cellAnnotationsColorMap[cat] || FALLBACK_TYPE_COLOR,
+      ),
+      UNLABELED_COLOR,
+    ],
+    [cats, cellColorOverrides, cellAnnotationsColorMap],
   );
+  // The types in the band, largest share first (the bottom of the stack); cells
+  // with no label always last.
+  const legend = useMemo<LegendEntry[] | null>(() => {
+    if (!typeBins || typeBins.cells === 0) return null;
+    const { counts, slots, n } = typeBins;
+    const totals = new Float64Array(slots);
+    for (let b = 0; b < n.length; b++)
+      for (let c = 0; c < slots; c++) totals[c] += counts[b * slots + c];
+    const entries: LegendEntry[] = [];
+    for (let c = 0; c < slots - 1; c++) {
+      if (totals[c] > 0)
+        entries.push({ slot: c, label: cats[c], color: slotColors[c], count: totals[c] });
+    }
+    entries.sort((x, y) => y.count - x.count);
+    if (totals[slots - 1] > 0)
+      entries.push({
+        slot: slots - 1,
+        label: UNLABELED,
+        color: slotColors[slots - 1],
+        count: totals[slots - 1],
+      });
+    return entries.map((e) => ({ ...e, share: e.count / typeBins.cells }));
+  }, [typeBins, cats, slotColors]);
+
+  const yTitle =
+    mode === 'gene' ? (gene ? `${gene} expression` : null) : (annotation?.label ?? null);
+  // The band's width as set, for its axis label on the tissue and the panel's note.
+  const widthText = `${widthUm} µm`;
+  const bandLabel = `Band width ${widthText}`;
+  const meanChart = useMemo(
+    () =>
+      bins && linePoints && yTitle && bins.cells > 0
+        ? buildGradientChart({
+            path: linePoints,
+            halfWidth,
+            bins,
+            umPerUnit,
+            side,
+            gene: gene ?? '',
+            yTitle,
+            grid: showGrid,
+            bandLabel,
+          })
+        : null,
+    [bins, linePoints, yTitle, gene, halfWidth, umPerUnit, side, showGrid, bandLabel],
+  );
+  // A type no longer in the band, or of another annotation, picks nothing out.
+  const pickedSlot = legend?.find((e) => e.label === pickedType)?.slot ?? null;
+  const pickedLabel = pickedSlot === null ? null : pickedType;
+  useEffect(() => {
+    setPickedType(null);
+  }, [annotation?.value, uuid]);
+  const typeChart = useMemo(
+    () =>
+      typeBins && legend && linePoints && annotation
+        ? buildCategoryChart({
+            path: linePoints,
+            halfWidth,
+            bins: typeBins,
+            order: legend.map((e) => e.slot),
+            style: categoryStyle,
+            umPerUnit,
+            side,
+            title: annotation.label,
+            only: pickedSlot,
+            grid: showGrid,
+            bandLabel,
+          })
+        : null,
+    [
+      typeBins,
+      legend,
+      linePoints,
+      annotation,
+      halfWidth,
+      categoryStyle,
+      umPerUnit,
+      side,
+      pickedSlot,
+      showGrid,
+      bandLabel,
+    ],
+  );
+  const chart: ChartFrame | null = mode === 'gene' || continuous ? meanChart : typeChart;
   const geneColor: RGB = useMemo(() => {
     const c = gene ? transcriptColors[gene] : undefined;
     return c && c.length >= 3 ? [c[0], c[1], c[2]] : FALLBACK_GENE_COLOR;
   }, [gene, transcriptColors]);
+  const curveColor = mode === 'gene' ? geneColor : FALLBACK_GENE_COLOR;
 
   const lineLayers = useMemo(() => {
     if (!linePoints) return [];
@@ -312,6 +479,18 @@ export const useExpressionGradient = ({
         widthUnits: 'common',
         jointRounded: true,
         capRounded: false,
+        pickable: false,
+      }),
+      new PathLayer({
+        id: 'gradient-band-edge',
+        data: [bandOutline(linePoints, halfWidth)],
+        getPath: (d: Point[]) => d,
+        getColor: [...bandEdge, 230],
+        getWidth: 1.5,
+        widthUnits: 'pixels',
+        getDashArray: BAND_DASH,
+        dashJustified: true,
+        extensions: DASH_EXTENSIONS,
         pickable: false,
       }),
       new PathLayer({
@@ -353,7 +532,7 @@ export const useExpressionGradient = ({
         pickable: false,
       }),
     ];
-  }, [linePoints, halfWidth, color, ink]);
+  }, [linePoints, halfWidth, color, bandEdge, ink]);
 
   const chartLayers = useMemo(() => {
     if (!chart) return [];
@@ -381,6 +560,88 @@ export const useExpressionGradient = ({
         outlineColor: haloFor(ink),
         pickable: false,
       });
+    // The mean ± SE series, or the cell types, between the backdrop and the axes.
+    const series =
+      meanChart && chart === meanChart
+        ? [
+            new SolidPolygonLayer({
+              id: 'gradient-chart-se',
+              data: meanChart.band,
+              getPolygon: (d: Point[]) => d,
+              getFillColor: [...curveColor, 80],
+              pickable: false,
+            }),
+          ]
+        : typeChart && chart === typeChart
+          ? [
+              new SolidPolygonLayer({
+                id: 'gradient-chart-areas',
+                data: typeChart.areas,
+                getPolygon: (d: SlotShape) => d.points,
+                getFillColor: (d: SlotShape) => [...slotColors[d.slot], 220],
+                updateTriggers: { getFillColor: slotColors },
+                pickable: false,
+              }),
+            ]
+          : [];
+    const marks =
+      meanChart && chart === meanChart
+        ? [
+            new PathLayer({
+              id: 'gradient-chart-curve',
+              data: meanChart.curve,
+              getPath: (d: Point[]) => d,
+              getColor: [...curveColor, 255],
+              getWidth: 2.5,
+              widthUnits: 'pixels',
+              jointRounded: true,
+              capRounded: true,
+              pickable: false,
+            }),
+            new ScatterplotLayer({
+              id: 'gradient-chart-dots',
+              data: meanChart.dots,
+              getPosition: (d: Point) => d,
+              getRadius: 2.5,
+              radiusUnits: 'pixels',
+              getFillColor: [...curveColor, 255],
+              stroked: true,
+              getLineColor: OUTLINE,
+              lineWidthUnits: 'pixels',
+              getLineWidth: 0.5,
+              pickable: false,
+            }),
+          ]
+        : typeChart && chart === typeChart
+          ? [
+              new PathLayer({
+                id: 'gradient-chart-type-lines',
+                data: typeChart.lines,
+                getPath: (d: SlotShape) => d.points,
+                getColor: (d: SlotShape) => [...slotColors[d.slot], 255],
+                updateTriggers: { getColor: slotColors },
+                getWidth: 2,
+                widthUnits: 'pixels',
+                jointRounded: true,
+                capRounded: true,
+                pickable: false,
+              }),
+              new ScatterplotLayer({
+                id: 'gradient-chart-type-dots',
+                data: typeChart.dots,
+                getPosition: (d: { position: Point }) => d.position,
+                getRadius: 2,
+                radiusUnits: 'pixels',
+                getFillColor: (d: { slot: number }) => [...slotColors[d.slot], 255],
+                updateTriggers: { getFillColor: slotColors },
+                stroked: true,
+                getLineColor: OUTLINE,
+                lineWidthUnits: 'pixels',
+                getLineWidth: 0.5,
+                pickable: false,
+              }),
+            ]
+          : [];
     return [
       new SolidPolygonLayer({
         id: 'gradient-chart-frame',
@@ -389,13 +650,16 @@ export const useExpressionGradient = ({
         getFillColor: [...backdrop, Math.round(backdropOpacity * 255)],
         pickable: false,
       }),
-      new SolidPolygonLayer({
-        id: 'gradient-chart-se',
-        data: chart.band,
-        getPolygon: (d: Point[]) => d,
-        getFillColor: [...geneColor, 80],
+      new PathLayer({
+        id: 'gradient-chart-grid',
+        data: chart.grid,
+        getPath: (d: Point[]) => d,
+        getColor: [...ink, 110],
+        getWidth: 0.75,
+        widthUnits: 'pixels',
         pickable: false,
       }),
+      ...series,
       new PathLayer({
         id: 'gradient-chart-axes',
         data: [...chart.axes, ...chart.ticks],
@@ -405,30 +669,7 @@ export const useExpressionGradient = ({
         widthUnits: 'pixels',
         pickable: false,
       }),
-      new PathLayer({
-        id: 'gradient-chart-curve',
-        data: chart.curve,
-        getPath: (d: Point[]) => d,
-        getColor: [...geneColor, 255],
-        getWidth: 2.5,
-        widthUnits: 'pixels',
-        jointRounded: true,
-        capRounded: true,
-        pickable: false,
-      }),
-      new ScatterplotLayer({
-        id: 'gradient-chart-dots',
-        data: chart.dots,
-        getPosition: (d: Point) => d,
-        getRadius: 2.5,
-        radiusUnits: 'pixels',
-        getFillColor: [...geneColor, 255],
-        stroked: true,
-        getLineColor: OUTLINE,
-        lineWidthUnits: 'pixels',
-        getLineWidth: 0.5,
-        pickable: false,
-      }),
+      ...marks,
       textLayer(
         'gradient-chart-ticks',
         chart.labels.filter((l) => !l.title),
@@ -440,11 +681,11 @@ export const useExpressionGradient = ({
         600,
       ),
     ];
-  }, [chart, geneColor, ink, backdrop, backdropOpacity]);
+  }, [chart, meanChart, typeChart, curveColor, slotColors, ink, backdrop, backdropOpacity]);
 
-  // Band beneath, chart over it, the line on top.
+  // Band and its edges beneath, chart over them, the line on top.
   const layers = useMemo(
-    () => [lineLayers[0], ...chartLayers, ...lineLayers.slice(1)].filter(Boolean),
+    () => [...lineLayers.slice(0, 2), ...chartLayers, ...lineLayers.slice(2)].filter(Boolean),
     [lineLayers, chartLayers],
   );
 
@@ -452,41 +693,99 @@ export const useExpressionGradient = ({
     ? null
     : !currentHits
       ? 'Finding cells along the line…'
-      : gene && !expression.settled && loadGene
-        ? `Loading ${gene} expression…`
-        : null;
+      : mode === 'gene'
+        ? gene && !geneReady
+          ? 'Checking the count matrix…'
+          : gene && !expression.settled && loadGene
+            ? `Loading ${gene} expression…`
+            : null
+        : annotationLoading
+          ? 'Loading cell annotations…'
+          : null;
   const lineError =
     error ??
-    (mismatch
-      ? 'The expression matrix does not match the current segmentation.'
-      : linePoints && gene && expression.settled && !values
-        ? `No per-cell expression found for ${gene}.`
+    (mode === 'gene'
+      ? mismatch
+        ? 'The expression matrix does not match the current segmentation.'
+        : linePoints && gene && expression.settled && !values
+          ? `No per-cell expression found for ${gene}.`
+          : null
+      : annotationMismatch
+        ? 'These annotations do not match the current segmentation.'
         : null);
+
+  // The binned chart as CSV, one row per bin.
+  const download = useMemo(() => {
+    const binUmActual = (b: { width: number }) => b.width * umPerUnit;
+    const edges = (w: number, b: number) => [(b * w).toFixed(2), ((b + 1) * w).toFixed(2)];
+    const meanCsv = (mb: GradientBins, name: string) => {
+      const w = binUmActual(mb);
+      const rows = Array.from(mb.n, (n, b) =>
+        [...edges(w, b), n, n > 0 ? mb.mean[b] : '', n > 0 ? mb.se[b] : ''].join(','),
+      );
+      return `start_um,end_um,n_cells,${csvCell(`mean_${name}`)},${csvCell(`se_${name}`)}\n${rows.join('\n')}\n`;
+    };
+    const typeCsv = (tb: CategoryBins) => {
+      const w = binUmActual(tb);
+      const header = [
+        'start_um',
+        'end_um',
+        'n_cells',
+        ...cats.map((c) => `${c}_count`),
+        'unlabeled_count',
+      ];
+      const rows = Array.from(tb.n, (n, b) =>
+        [...edges(w, b), n, ...tb.counts.subarray(b * tb.slots, (b + 1) * tb.slots)].join(','),
+      );
+      return `${header.map(csvCell).join(',')}\n${rows.join('\n')}\n`;
+    };
+    let text: string | null = null;
+    let name: string | null = null;
+    if (mode === 'gene' && bins && gene) {
+      text = meanCsv(bins, gene);
+      name = gene;
+    } else if (mode === 'celltypes' && annotation) {
+      name = annotation.label;
+      if (continuous && bins) text = meanCsv(bins, annotation.label);
+      else if (!continuous && typeBins) text = typeCsv(typeBins);
+    }
+    if (text === null || name === null) return null;
+    const csv = text;
+    const file = `${safeFileName(`${tissueLabel}_${name}`)}_gradient.csv`;
+    return () => saveAs(new Blob([csv], { type: 'text/csv;charset=utf-8' }), file);
+  }, [mode, bins, typeBins, gene, annotation, continuous, cats, umPerUnit, tissueLabel]);
 
   const renderControls = () => (
     <ExpressionGradientMenu
       cellsReady={cellsReady}
       drawing={drawing}
       onToggleDrawing={() => setDrawing((d) => !d)}
+      helpOpen={helpOpen}
+      onHelpOpenChange={setHelpOpen}
       hasLine={!!linePoints}
       onClear={clear}
-      widthMode={widthMode}
-      onWidthModeChange={setWidthMode}
-      width={width}
-      onWidthChange={setWidth}
+      mode={mode}
+      onModeChange={setMode}
+      geneDisabledReason={geneReason}
       options={options}
       geneGroups={geneGroups}
       groupOpen={groupOpen}
       setGroupOpen={setGroupOpen}
       onOpenTranscripts={onOpenTranscripts}
+      annotationLabel={annotation?.label ?? null}
+      annotationContinuous={continuous}
+      legend={legend}
+      pickedType={pickedLabel}
+      onPickType={(label) => setPickedType((prev) => (prev === label ? null : label))}
+      onOpenCells={onOpenCells}
+      onOpenSettings={onOpenSettings}
+      widthText={widthText}
+      binUm={binUm}
       status={status}
       error={lineError}
       cellCount={currentHits ? currentHits.indices.length : null}
       lengthUm={linePoints ? length * umPerUnit : null}
-      bins={bins}
-      umPerUnit={umPerUnit}
-      gene={gene}
-      fileStem={tissueLabel}
+      onDownload={download}
     />
   );
 
@@ -494,6 +793,8 @@ export const useExpressionGradient = ({
     <ExpressionGradientSettings
       color={color}
       onColorChange={setColor}
+      bandEdge={bandEdge}
+      onBandEdgeChange={setBandEdge}
       ink={ink}
       onInkChange={setInk}
       backdrop={backdrop}
@@ -504,6 +805,12 @@ export const useExpressionGradient = ({
       onSideChange={setSide}
       binUm={binUm}
       onBinUmChange={setBinUm}
+      showGrid={showGrid}
+      onShowGridChange={setShowGrid}
+      widthUm={widthUm}
+      onWidthUmChange={setWidthUm}
+      categoryStyle={categoryStyle}
+      onCategoryStyleChange={setCategoryStyle}
     />
   );
 
@@ -511,15 +818,13 @@ export const useExpressionGradient = ({
     layers,
     renderControls,
     renderSettings,
-    // Drawing needs a gene to chart and cells to take.
-    drawing: drawing && cellsReady && available,
+    // Drawing needs cells to take; what is charted can be picked after.
+    drawing: drawing && cellsReady,
     complete,
     maxPoints: MAX_PATH_POINTS,
     color,
     // The band's full width on screen, for the drawing preview.
     bandWidthPx: halfWidth * 2 * 2 ** zoom,
     hasLine: !!linePoints,
-    available,
-    unavailableReason: reason,
   };
 };

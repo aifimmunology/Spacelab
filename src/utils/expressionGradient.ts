@@ -5,29 +5,37 @@
 // World space here is the tissue's (image pixels, y down). A path is a flat
 // [x0, y0, x1, y1, ...] array of 2 to MAX_PATH_POINTS points.
 
+import type { ExpressionMatrixLayout } from '../components/dataLoaders';
 import { niceScaleBarDistance } from './functions';
 
 export const MAX_PATH_POINTS = 5;
 export const MAX_WIDTH_UM = 100;
-export const MAX_WIDTH_CELLS = 10;
-// Bins are this many µm by default, about a cell across.
-export const DEFAULT_BIN_UM = 10;
+// Bins are this many µm by default, a few cells across.
+export const DEFAULT_BIN_UM = 25;
 // A very long path at a small bin size would draw a dense, unreadable curve.
 const MAX_BINS = 400;
 
-export type WidthMode = 'um' | 'cells';
 export type ChartSide = 'left' | 'right';
+export type CategoryStyle = 'stacked' | 'lines';
 
-// The band's half width in world units. A width in cells is the tissue's mean
-// cell extent times the count: an approximation, but one that reads as "n cells".
-export const halfWidthWorld = (
-  mode: WidthMode,
-  value: number,
-  umPerUnit: number,
-  cellSizeWorld: number,
-): number => {
-  const capped = mode === 'um' ? Math.min(value, MAX_WIDTH_UM) : Math.min(value, MAX_WIDTH_CELLS);
-  const width = mode === 'um' ? capped / umPerUnit : capped * cellSizeWorld;
+// Why the gene chart can't be drawn for this tissue, or null if it can (or the
+// matrix is still being checked). Genes come from the Transcripts layer and their
+// values from the per-cell count matrix, read one gene at a time.
+export const geneUnavailableReason = (
+  transcriptsAvailable: boolean,
+  layout: ExpressionMatrixLayout | undefined,
+): string | null => {
+  if (!transcriptsAvailable)
+    return 'Gene charts need genes from the Transcripts layer, which this data set does not have.';
+  if (layout === undefined || layout === 'dense' || layout === 'csc') return null;
+  if (layout === null)
+    return 'Gene charts need a per-cell count matrix, which this data set does not have.';
+  return `Gene charts need a dense or CSC count matrix; this data set's is ${layout === 'csr' ? 'CSR' : layout}.`;
+};
+
+// The band's half width in world units, from its full width in µm.
+export const halfWidthWorld = (widthUm: number, umPerUnit: number): number => {
+  const width = Math.min(widthUm, MAX_WIDTH_UM) / umPerUnit;
   return Number.isFinite(width) && width > 0 ? width / 2 : 0;
 };
 
@@ -42,6 +50,62 @@ export const cumulativeLengths = (path: ArrayLike<number>): Float64Array => {
   return cum;
 };
 
+// The band's outline as a closed ring of [x, y] points, matching the cells the
+// band takes (selectCellsAlongPath): square across the two ends, rounded on the
+// outside of each bend, and mitred on the inside. Empty for a path with no length.
+export const bandOutline = (path: ArrayLike<number>, halfWidth: number): [number, number][] => {
+  const pts: [number, number][] = [];
+  for (let i = 0; i + 1 < path.length; i += 2) {
+    const last = pts[pts.length - 1];
+    // Repeated points have no direction; drop them.
+    if (!last || last[0] !== path[i] || last[1] !== path[i + 1]) pts.push([path[i], path[i + 1]]);
+  }
+  if (pts.length < 2 || !(halfWidth > 0)) return [];
+  const dirs = pts.slice(1).map(([x, y], k) => {
+    const l = Math.hypot(x - pts[k][0], y - pts[k][1]);
+    return [(x - pts[k][0]) / l, (y - pts[k][1]) / l] as const;
+  });
+  // One side of the band, start to end: `s` = 1 or -1 picks the side.
+  const side = (s: number): [number, number][] => {
+    const normal = (k: number) => [-dirs[k][1] * s, dirs[k][0] * s] as const;
+    const off = (p: [number, number], n: readonly [number, number]): [number, number] => [
+      p[0] + n[0] * halfWidth,
+      p[1] + n[1] * halfWidth,
+    ];
+    const out: [number, number][] = [off(pts[0], normal(0))];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = normal(i - 1);
+      const b = normal(i);
+      const cross = dirs[i - 1][0] * dirs[i][1] - dirs[i - 1][1] * dirs[i][0];
+      const dot = a[0] * b[0] + a[1] * b[1];
+      if (s * cross < 0) {
+        // Outside of the bend: an arc around the vertex, in steps of at most 15°.
+        const from = Math.atan2(a[1], a[0]);
+        let sweep = Math.atan2(b[1], b[0]) - from;
+        if (sweep > Math.PI) sweep -= 2 * Math.PI;
+        else if (sweep < -Math.PI) sweep += 2 * Math.PI;
+        const steps = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 12)));
+        for (let j = 0; j <= steps; j++) {
+          const t = from + (sweep * j) / steps;
+          out.push(off(pts[i], [Math.cos(t), Math.sin(t)]));
+        }
+      } else if (dot > -0.9) {
+        // Inside: where the two offset edges meet.
+        const m = 1 / (1 + dot);
+        out.push(off(pts[i], [(a[0] + b[0]) * m, (a[1] + b[1]) * m]));
+      } else {
+        // Nearly a U-turn: the meeting point would fly off; keep both edges' ends.
+        out.push(off(pts[i], a), off(pts[i], b));
+      }
+    }
+    out.push(off(pts[pts.length - 1], normal(dirs.length - 1)));
+    return out;
+  };
+  const ring = [...side(1), ...side(-1).reverse()];
+  ring.push(ring[0]);
+  return ring;
+};
+
 export interface GradientBins {
   // Bin width in world units; bin b covers [b * width, (b + 1) * width).
   width: number;
@@ -51,6 +115,17 @@ export interface GradientBins {
   se: Float32Array;
   cells: number;
 }
+
+// How many bins a path of `length` gets at `binWorld` per bin, and their width.
+const binLayout = (length: number, binWorld: number): { nBins: number; width: number } => {
+  const nBins = Math.max(1, Math.min(MAX_BINS, Math.ceil(length / binWorld) || 1));
+  return { nBins, width: length > 0 ? length / nBins : 1 };
+};
+
+const binOf = (distance: number, width: number, nBins: number): number => {
+  const b = Math.floor(distance / width);
+  return b < 0 ? 0 : b >= nBins ? nBins - 1 : b;
+};
 
 // Mean expression of the band's cells, per distance bin. `indices` and
 // `distances` are the worker's hits; `values` is the gene's column over every
@@ -62,8 +137,7 @@ export const gradientBins = (
   length: number,
   binWorld: number,
 ): GradientBins => {
-  const nBins = Math.max(1, Math.min(MAX_BINS, Math.ceil(length / binWorld) || 1));
-  const width = length > 0 ? length / nBins : 1;
+  const { nBins, width } = binLayout(length, binWorld);
   const n = new Uint32Array(nBins);
   const sum = new Float64Array(nBins);
   const sumSq = new Float64Array(nBins);
@@ -71,9 +145,7 @@ export const gradientBins = (
   for (let k = 0; k < indices.length; k++) {
     const v = values[indices[k]];
     if (!Number.isFinite(v)) continue;
-    let b = Math.floor(distances[k] / width);
-    if (b < 0) b = 0;
-    else if (b >= nBins) b = nBins - 1;
+    const b = binOf(distances[k], width, nBins);
     n[b]++;
     sum[b] += v;
     sumSq[b] += v * v;
@@ -92,6 +164,43 @@ export const gradientBins = (
   return { width, n, mean, se, cells };
 };
 
+export interface CategoryBins {
+  // Bin width in world units, as in GradientBins.
+  width: number;
+  // Cells per bin, every one of them, labeled or not.
+  n: Uint32Array;
+  // Cells per (bin, slot), row-major: counts[b * slots + c]. Slots are the
+  // categories by code, then one last slot for cells with no label.
+  counts: Uint32Array;
+  slots: number;
+  cells: number;
+}
+
+// Cells of each category per distance bin. `cellCodes` gives every cell's
+// category code, or -1 for none; unlabeled cells are counted in the last slot,
+// so a bin's slots always add up to its cells.
+export const categoryBins = (
+  indices: Uint32Array,
+  distances: Float32Array,
+  cellCodes: Int32Array,
+  nCats: number,
+  length: number,
+  binWorld: number,
+): CategoryBins => {
+  const { nBins, width } = binLayout(length, binWorld);
+  const slots = nCats + 1;
+  const n = new Uint32Array(nBins);
+  const counts = new Uint32Array(nBins * slots);
+  for (let k = 0; k < indices.length; k++) {
+    const code = cellCodes[indices[k]];
+    const slot = code >= 0 && code < nCats ? code : nCats;
+    const b = binOf(distances[k], width, nBins);
+    n[b]++;
+    counts[b * slots + slot]++;
+  }
+  return { width, n, counts, slots, cells: indices.length };
+};
+
 export type Point = [number, number];
 
 export interface ChartLabel {
@@ -103,20 +212,42 @@ export interface ChartLabel {
   title?: boolean;
 }
 
-export interface GradientChart {
+// The parts of a chart every series shares: backdrop, axes, ticks and labels.
+export interface ChartFrame {
   // The chart's translucent backdrop.
   frame: Point[];
   // X axis (follows the path) and Y axis (at the path's start), with their ticks.
   axes: Point[][];
   ticks: Point[][];
-  // The mean curve, split where bins are empty, and its ±1 SE band.
-  curve: Point[][];
-  band: Point[][];
-  dots: Point[];
+  // Thin lines across the band and the chart at each bin edge.
+  grid: Point[][];
   labels: ChartLabel[];
   yRange: [number, number];
   // World-unit font size the label layer is drawn at.
   fontSize: number;
+  // World position of `value` (clamped to the Y range) at distance `s` along the path.
+  place: (s: number, value: number) => Point;
+}
+
+export interface GradientChart extends ChartFrame {
+  // The mean curve, split where bins are empty, and its ±1 SE band.
+  curve: Point[][];
+  band: Point[][];
+  dots: Point[];
+}
+
+// A shape drawn in one category's color; `slot` indexes CategoryBins' slots.
+export interface SlotShape {
+  slot: number;
+  points: Point[];
+}
+
+export interface CategoryChart extends ChartFrame {
+  // Stacked style: one polygon per category per stretch of non-empty bins.
+  areas: SlotShape[];
+  // Lines style: one path per category per stretch, and a dot per bin.
+  lines: SlotShape[];
+  dots: { slot: number; position: Point }[];
 }
 
 // Screen angle of a world direction (y down), flipped half a turn if it would
@@ -142,26 +273,36 @@ export const formatTick = (v: number): string => {
   return Number(v.toPrecision(2)).toString();
 };
 
-// Places the chart for `bins` beside `path`: the X axis runs alongside the path
-// just outside the band, values rise away from it, and the Y axis stands at the
+// Places a chart beside `path`: the X axis runs alongside the path just
+// outside the band, values rise away from it, and the Y axis stands at the
 // path's start. Bends offset the chart along mitred normals (limited, so a sharp
-// bend can't throw them far), interpolated along each segment, so the curve stays
+// bend can't throw them far), interpolated along each segment, so a curve stays
 // continuous through a bend. Null for a path with no length.
-export const buildGradientChart = ({
+export const buildChartFrame = ({
   path,
   halfWidth,
-  bins,
   umPerUnit,
   side,
-  gene,
+  yRange,
+  yTicks,
+  yTitle,
+  formatY = formatTick,
+  gridStep = 0,
+  bandLabel,
 }: {
   path: ArrayLike<number>;
   halfWidth: number;
-  bins: GradientBins;
   umPerUnit: number;
   side: ChartSide;
-  gene: string;
-}): GradientChart | null => {
+  yRange: [number, number];
+  yTicks?: number[];
+  yTitle: string;
+  formatY?: (v: number) => string;
+  // Distance between grid lines (the bin width); 0 for none.
+  gridStep?: number;
+  // The band's own Y axis label (its width), across the band at the path's start.
+  bandLabel?: string;
+}): ChartFrame | null => {
   const nPts = path.length / 2;
   if (nPts < 2) return null;
   const cum = cumulativeLengths(path);
@@ -252,22 +393,7 @@ export const buildGradientChart = ({
   const base = halfWidth + fontSize * 2.6;
   const top = base + height;
 
-  // Y range: the means with their error bars, from zero for non-negative data.
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (let b = 0; b < bins.mean.length; b++) {
-    const m = bins.mean[b];
-    if (Number.isNaN(m)) continue;
-    const e = bins.se[b] || 0;
-    lo = Math.min(lo, m - e);
-    hi = Math.max(hi, m + e);
-  }
-  if (lo === Infinity) {
-    lo = 0;
-    hi = 1;
-  }
-  lo = Math.min(lo, 0);
-  if (!(hi > lo)) hi = lo + 1;
+  const [lo, hi] = yRange;
   const yOffset = (v: number) => base + Math.min(Math.max((v - lo) / (hi - lo), 0), 1) * height;
 
   const labels: ChartLabel[] = [];
@@ -304,12 +430,11 @@ export const buildGradientChart = ({
   const [u0x, u0y] = dirs[0];
   const back = (p: Point, d: number): Point => [p[0] - u0x * d, p[1] - u0y * d];
   const along = readableAngle(u0x, u0y);
-  const yTicks = [lo, (lo + hi) / 2, hi];
   let widest = 0;
-  for (const v of yTicks) {
+  for (const v of yTicks ?? [lo, (lo + hi) / 2, hi]) {
     const p = at(0, yOffset(v));
     ticks.push([p, back(p, tickLen)]);
-    const text = formatTick(v);
+    const text = formatY(v);
     widest = Math.max(widest, text.length);
     labels.push({
       text,
@@ -322,7 +447,7 @@ export const buildGradientChart = ({
   {
     const n0 = vertexNormals[0];
     labels.push({
-      text: `${gene} expression`,
+      text: yTitle,
       position: back(at(0, base + height / 2), fontSize * (1.1 + widest * 0.65 + 1.1)),
       angle: readableAngle(n0[0], n0[1]).angle,
       anchor: 'middle',
@@ -330,40 +455,236 @@ export const buildGradientChart = ({
     });
   }
 
-  // The curve and its error band, one run per stretch of non-empty bins.
-  const curve: Point[][] = [];
-  const band: Point[][] = [];
-  const dots: Point[] = [];
-  let run: number[] = [];
-  const flush = () => {
-    if (run.length === 0) return;
-    const sAt = (b: number) => (b + 0.5) * bins.width;
-    curve.push(run.map((b) => at(sAt(b), yOffset(bins.mean[b]))));
-    const upper = run.map((b) => at(sAt(b), yOffset(bins.mean[b] + (bins.se[b] || 0))));
-    const lower = run.map((b) => at(sAt(b), yOffset(bins.mean[b] - (bins.se[b] || 0))));
-    if (run.length > 1) band.push([...upper, ...lower.reverse()]);
-    run = [];
-  };
-  for (let b = 0; b < bins.mean.length; b++) {
-    if (Number.isNaN(bins.mean[b])) flush();
-    else {
-      run.push(b);
-      dots.push(at((b + 0.5) * bins.width, yOffset(bins.mean[b])));
+  // The band as a plot of its own: an axis across it at the start, labelled with its width.
+  const axes: Point[][] = [offsetPath(base), [at(0, base), at(0, top)]];
+  if (bandLabel && halfWidth > 0) {
+    const lo = at(0, -halfWidth);
+    const hi = at(0, halfWidth);
+    axes.push([lo, hi]);
+    ticks.push([lo, back(lo, tickLen)], [hi, back(hi, tickLen)]);
+    const n0 = vertexNormals[0];
+    labels.push({
+      text: bandLabel,
+      position: back(at(0, 0), fontSize * 1.1),
+      angle: readableAngle(n0[0], n0[1]).angle,
+      anchor: 'middle',
+      title: true,
+    });
+  }
+
+  // Bin edges, across the band and across the chart (not the tick labels between them).
+  // In the band an edge runs straight across its segment, as the cells are binned; in
+  // the chart it follows the chart's own bends, to line up with the curve.
+  const grid: Point[][] = [];
+  if (gridStep > 0 && length / gridStep <= 1000) {
+    for (let k = 1; k * gridStep < length * (1 - 1e-9); k++) {
+      const sk = k * gridStep;
+      const [px, py] = at(sk, 0);
+      const [ux, uy] = dirAt(sk);
+      grid.push(
+        [
+          [px + uy * halfWidth, py - ux * halfWidth],
+          [px - uy * halfWidth, py + ux * halfWidth],
+        ],
+        [at(sk, base), at(sk, top)],
+      );
     }
   }
-  flush();
 
   const inner = offsetPath(halfWidth + fontSize * 0.3);
   const outer = offsetPath(top + fontSize * 0.6);
   return {
     frame: [...inner, ...outer.reverse()],
-    axes: [offsetPath(base), [at(0, base), at(0, top)]],
+    axes,
     ticks,
-    curve,
-    band,
-    dots,
+    grid,
     labels,
     yRange: [lo, hi],
     fontSize,
+    place: (s, value) => at(s, yOffset(value)),
   };
+};
+
+// Stretches of consecutive bins that `has` holds for.
+const binRuns = (nBins: number, has: (b: number) => boolean): number[][] => {
+  const runs: number[][] = [];
+  let run: number[] = [];
+  for (let b = 0; b < nBins; b++) {
+    if (has(b)) run.push(b);
+    else if (run.length > 0) {
+      runs.push(run);
+      run = [];
+    }
+  }
+  if (run.length > 0) runs.push(run);
+  return runs;
+};
+
+// Y range of mean ± SE, from zero for non-negative data.
+const meanRange = (bins: GradientBins): [number, number] => {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let b = 0; b < bins.mean.length; b++) {
+    const m = bins.mean[b];
+    if (Number.isNaN(m)) continue;
+    const e = bins.se[b] || 0;
+    lo = Math.min(lo, m - e);
+    hi = Math.max(hi, m + e);
+  }
+  if (lo === Infinity) {
+    lo = 0;
+    hi = 1;
+  }
+  lo = Math.min(lo, 0);
+  if (!(hi > lo)) hi = lo + 1;
+  return [lo, hi];
+};
+
+// The mean of a per-cell value (a gene's expression, or a continuous
+// annotation) charted beside `path`, with its ±1 SE band.
+export const buildGradientChart = ({
+  path,
+  halfWidth,
+  bins,
+  umPerUnit,
+  side,
+  gene,
+  yTitle = `${gene} expression`,
+  grid = false,
+  bandLabel,
+}: {
+  path: ArrayLike<number>;
+  halfWidth: number;
+  bins: GradientBins;
+  umPerUnit: number;
+  side: ChartSide;
+  gene: string;
+  yTitle?: string;
+  grid?: boolean;
+  bandLabel?: string;
+}): GradientChart | null => {
+  const frame = buildChartFrame({
+    path,
+    halfWidth,
+    umPerUnit,
+    side,
+    yRange: meanRange(bins),
+    yTitle,
+    gridStep: grid ? bins.width : 0,
+    bandLabel,
+  });
+  if (!frame) return null;
+  const { place } = frame;
+  const sAt = (b: number) => (b + 0.5) * bins.width;
+  const curve: Point[][] = [];
+  const band: Point[][] = [];
+  const dots: Point[] = [];
+  for (const run of binRuns(bins.mean.length, (b) => !Number.isNaN(bins.mean[b]))) {
+    curve.push(run.map((b) => place(sAt(b), bins.mean[b])));
+    const upper = run.map((b) => place(sAt(b), bins.mean[b] + (bins.se[b] || 0)));
+    const lower = run.map((b) => place(sAt(b), bins.mean[b] - (bins.se[b] || 0)));
+    if (run.length > 1) band.push([...upper, ...lower.reverse()]);
+    for (const b of run) dots.push(place(sAt(b), bins.mean[b]));
+  }
+  return { ...frame, curve, band, dots };
+};
+
+const formatPercent = (v: number): string => `${formatTick(v * 100)}%`;
+
+// Each category's share of the band's cells per bin, charted beside `path`.
+// `order` lists the slots to draw, bottom of the stack first; the others are
+// left out. Stacked areas fill each bin to 100% of its cells (so every slot
+// should be in `order`), reaching out to the bin edges at each end of a stretch
+// so even a single bin shows. Lines plot each share on a scale up to the
+// largest one. `only` draws just that slot, where and at the scale it would be
+// drawn among the others, so picking one out doesn't move it.
+export const buildCategoryChart = ({
+  path,
+  halfWidth,
+  bins,
+  order,
+  style,
+  umPerUnit,
+  side,
+  title,
+  only = null,
+  grid = false,
+  bandLabel,
+}: {
+  path: ArrayLike<number>;
+  halfWidth: number;
+  bins: CategoryBins;
+  order: number[];
+  style: CategoryStyle;
+  umPerUnit: number;
+  side: ChartSide;
+  title: string;
+  only?: number | null;
+  grid?: boolean;
+  bandLabel?: string;
+}): CategoryChart | null => {
+  const drawn = (slot: number) => only === null || slot === only;
+  const { n, counts, slots, width } = bins;
+  const nBins = n.length;
+  const share = (b: number, slot: number) => counts[b * slots + slot] / n[b];
+  let top = 1;
+  if (style === 'lines') {
+    top = 0;
+    for (let b = 0; b < nBins; b++) {
+      if (n[b] === 0) continue;
+      for (const slot of order) top = Math.max(top, share(b, slot));
+    }
+    if (!(top > 0)) top = 1;
+  }
+  const frame = buildChartFrame({
+    path,
+    halfWidth,
+    umPerUnit,
+    side,
+    yRange: [0, top],
+    yTitle: `${title} (% of cells)`,
+    formatY: formatPercent,
+    gridStep: grid ? width : 0,
+    bandLabel,
+  });
+  if (!frame) return null;
+  const { place } = frame;
+  const runs = binRuns(nBins, (b) => n[b] > 0);
+  const areas: SlotShape[] = [];
+  const lines: SlotShape[] = [];
+  const dots: { slot: number; position: Point }[] = [];
+
+  if (style === 'stacked') {
+    for (const run of runs) {
+      // Distances along the stretch: its first edge, each bin's center, its last
+      // edge; the edges take the shares of the bins beside them.
+      const first = run[0];
+      const last = run[run.length - 1];
+      const stops: [number, number][] = [
+        [first * width, first],
+        ...run.map((b): [number, number] => [(b + 0.5) * width, b]),
+        [(last + 1) * width, last],
+      ];
+      const below = new Float64Array(stops.length);
+      for (const slot of order) {
+        let any = false;
+        for (const b of run) if (counts[b * slots + slot] > 0) any = true;
+        const lower = stops.map(([s], i) => place(s, below[i]));
+        for (let i = 0; i < stops.length; i++) below[i] += share(stops[i][1], slot);
+        if (!any || !drawn(slot)) continue;
+        const upper = stops.map(([s], i) => place(s, below[i]));
+        areas.push({ slot, points: [...upper, ...lower.reverse()] });
+      }
+    }
+  } else {
+    for (const run of runs) {
+      for (const slot of order) {
+        if (!drawn(slot)) continue;
+        const points = run.map((b) => place((b + 0.5) * width, share(b, slot)));
+        if (points.length > 1) lines.push({ slot, points });
+        for (let i = 0; i < run.length; i++) dots.push({ slot, position: points[i] });
+      }
+    }
+  }
+  return { ...frame, areas, lines, dots };
 };

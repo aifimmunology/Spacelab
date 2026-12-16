@@ -834,9 +834,14 @@ const App: React.FC = () => {
     elements: spatialDataElements,
     cellsReady: cells.cellsReady,
     nCells: cells.nCells,
-    cellSizeWorld: cells.cellSizeWorld,
     selectCellsAlongPath: cells.selectCellsAlongPath,
     drawnCellGroups: cells.drawnCellGroups,
+    transcriptsAvailable,
+    cellsDataState: cells.cellsDataState,
+    cellAnnotationsColorMap: cells.cellAnnotationsColorMap,
+    cellColorOverrides: cells.cellColorOverrides,
+    onOpenCells: () => setActiveSection('cells'),
+    onOpenSettings: () => setSettingsOpen(true),
     umPerUnit: image.omeTiffConfig?.physical_size_x || 0.2125,
     zoom: image.viewState?.detail?.zoom ?? 0,
     transcriptSelection,
@@ -1425,7 +1430,6 @@ const App: React.FC = () => {
                 renderTranscriptSettings={() => renderTranscriptSettings(cellsLink)}
                 renderLassoSettings={lasso.renderSettings}
                 renderLassoControls={lasso.renderControls}
-                gradientUnavailableReason={gradient.unavailableReason}
                 gradientHasLine={gradient.hasLine}
                 renderGradientControls={gradient.renderControls}
                 renderGradientSettings={gradient.renderSettings}

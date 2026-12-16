@@ -92,13 +92,14 @@ function TissueViewerHelp({
           </LayerSection>
         )}
 
-        {cellsAvailable && transcriptsAvailable && (
+        {cellsAvailable && (
           <LayerSection
-            icon="material-symbols-light:edit-line-outline-rounded"
-            title="Expression Gradient"
+            icon="material-symbols-light:elevation-outline-rounded"
+            title="Gradient tool"
           >
-            Draw a line on the tissue to chart how a gene's expression changes along it. The chart
-            is drawn beside the line, from the cells within a width you choose.
+            Draw a line on the tissue to chart how a gene's expression changes along it, or how the
+            cell types do. The chart is drawn beside the line, from the cells within a width you
+            choose.
           </LayerSection>
         )}
 

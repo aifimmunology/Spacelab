@@ -475,10 +475,9 @@ test.describe('gradient tool', () => {
       await openTissue(page, tissue);
       await addGene(page, 'GENEA');
       await gradientButton(page).click();
-      await expect(page.getByRole('button', { name: 'Plot GENEA along the line' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
+      // The genes are listed only once there is a line.
+      const geneRow = page.getByRole('button', { name: 'Plot GENEA along the line' });
+      await expect(geneRow).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Draw line' })).toBeEnabled({
         timeout: 30_000,
       });
@@ -497,6 +496,7 @@ test.describe('gradient tool', () => {
         timeout: 30_000,
       });
       await expectCanvasChange(page, before, 'the line and its chart should be drawn');
+      await expect(geneRow).toHaveAttribute('aria-pressed', 'true');
       expect(errors).toEqual([]);
     });
   }

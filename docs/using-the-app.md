@@ -298,14 +298,14 @@ other layers. A line under the switch describes the current view.
 
 The **Gradient tool** icon (an elevation profile, below the lasso) opens the **Gradient tool**
 panel. It charts one gene's expression, or the cell types (see below), against distance along a
-line you draw on the tissue. The panel is available for any tissue with cells. The panel lists the genes you added in
+line you draw on the tissue. The panel is available for any tissue with cells. Once a line is drawn, the panel lists the genes you added in
 the **Transcripts** layer, grouped the same way as in the UMAP menu. Click a gene to chart it.
 The first gene is chosen to start. If you haven't added any genes, the panel asks you to add some
 and has a button that opens the Transcripts menu. You can still draw a line before adding genes.
 
 Gene charts read each cell's value from the tissue's count matrix. They need a Transcripts layer
-and a dense or CSC count matrix. If either is missing, **Genes** is turned off and the
-panel says why. You can still chart cell types.
+and a dense or CSC count matrix. If either is missing, **Genes** is turned off. You can
+still chart cell types.
 
 ```{image} images/expression-gradient-usage.webp
 :alt: The Gradient tool panel charting MYH11 along a three-point line: the band of included cells around the line and the chart beside it, with the settings open

@@ -205,7 +205,8 @@ export function ExpressionGradientMenu({
   );
   const isOpen = (key: string) => !!query || (groupOpen[key] ?? true);
 
-  const showGenes = mode === 'gene' && options.length > 0;
+  // Like the cell types, the genes are listed once there is a line to chart them along.
+  const showGenes = mode === 'gene' && options.length > 0 && hasLine;
   const showTypes = mode === 'celltypes' && !!annotationLabel;
 
   return (
@@ -274,7 +275,9 @@ export function ExpressionGradientMenu({
               icon="material-symbols-light:info-outline-rounded"
               width={16}
               height={16}
-              style={{ marginLeft: 2 }}
+              // Centered on the line box it sits low: the label has no descenders, so its
+              // letters ride above the box's middle.
+              style={{ marginLeft: 2, position: 'relative', top: -1.5 }}
               aria-hidden
             />
           </ButtonBase>

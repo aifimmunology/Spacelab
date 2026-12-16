@@ -348,6 +348,7 @@ export function ExpressionGradientMenu({
                   {cellCount.toLocaleString()}
                 </Box>{' '}
                 {cellCount === 1 ? 'cell' : 'cells'} · {Math.round(lengthUm).toLocaleString()} µm
+                distance
               </Typography>
               <Tooltip title="Download the gradient (CSV)" arrow>
                 <span>

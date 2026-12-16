@@ -19,7 +19,7 @@ describe('halfWidthWorld', () => {
   });
 
   it('caps the width at the maximum', () => {
-    expect(halfWidthWorld(500, 1)).toBe(MAX_WIDTH_UM / 2);
+    expect(halfWidthWorld(5000, 1)).toBe(MAX_WIDTH_UM / 2);
   });
 
   it('is 0 for a width that cannot be measured', () => {

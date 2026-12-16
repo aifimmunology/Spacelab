@@ -491,7 +491,7 @@ test.describe('gradient tool', () => {
       ]);
       await page.keyboard.press('Enter');
       await expect(lineArea(page)).toHaveCount(0);
-      await expect(page.getByText(/cells? · [0-9,]+ µm/)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/cells? · [0-9,]+ µm distance/)).toBeVisible({ timeout: 30_000 });
       await expect(page.getByRole('button', { name: 'Download the gradient' })).toBeEnabled({
         timeout: 30_000,
       });
@@ -524,7 +524,7 @@ test.describe('gradient tool', () => {
     await expect(lineArea(page)).toBeVisible();
     await clickLine(page, [[0.62, 0.5]]);
     await expect(lineArea(page)).toHaveCount(0);
-    await expect(page.getByText(/cells? · [0-9,]+ µm/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/cells? · [0-9,]+ µm distance/)).toBeVisible({ timeout: 30_000 });
   });
 
   test('settings hold the band, bins, grid lines and chart colors', async ({ page }) => {
@@ -588,7 +588,7 @@ test.describe('gradient tool', () => {
       [0.64, 0.55],
     ]);
     await page.keyboard.press('Enter');
-    await expect(page.getByText(/cells? · [0-9,]+ µm/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/cells? · [0-9,]+ µm distance/)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('list', { name: 'Cell types along the line' })).toBeVisible({
       timeout: 30_000,
     });
@@ -643,14 +643,21 @@ test.describe('gradient tool', () => {
     });
   });
 
-  test('the band width, in the settings, is capped at 100 µm', async ({ page }) => {
+  test('the band width, in the settings, is capped at 500 µm, the bin size at 250 µm', async ({
+    page,
+  }) => {
     await openTissue(page, TONSIL);
     await addGene(page, 'GENEA');
     await gradientButton(page).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const slider = page.getByRole('slider', { name: 'Line width' });
-    await expect(slider).toHaveAttribute('aria-valuemax', '100');
-    await expect(page.getByText(/Max 100 µm/)).toBeVisible();
+    await expect(slider).toHaveAttribute('aria-valuemax', '500');
+    await expect(page.getByText(/Max 500 µm/)).toBeVisible();
+    await expect(page.getByRole('slider', { name: 'Bin size' })).toHaveAttribute(
+      'aria-valuemax',
+      '250',
+    );
+    await expect(page.getByText(/Max 250 µm/)).toBeVisible();
     await expect(page.getByRole('slider', { name: 'Bin size' })).toHaveAttribute(
       'aria-valuenow',
       '25',

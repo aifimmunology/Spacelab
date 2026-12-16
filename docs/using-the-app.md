@@ -323,11 +323,11 @@ draw it again after opening one. Its width and chart settings stay with the tiss
 reload the page.
 
 **Band width**, in the panel's settings (the gear), sets the width of the band around the line, in
-µm (up to 100 µm). Every drawn cell whose center is inside the band is included. A dashed outline
+µm (up to 500 µm). Every drawn cell whose center is inside the band is included. A dashed outline
 marks the band's edges, and an axis across its start is labeled with its width. **How to use this
 tool** states the band width and bin size, with a link to the settings where they are changed. At bends the band is rounded, so no cell
 is counted twice. At the two ends of the line the band is cut straight across. The panel shows how
-many cells are in the band and the length of the line. You can **download** the results as a `.csv`
+many cells are in the band and the line's length, as its **distance** in µm. You can **download** the results as a `.csv`
 file with each bin's start and end in µm, its cell count, and the gene's mean and standard error.
 
 The chart is drawn on the tissue next to the line, on a semi-transparent background. It follows the
@@ -368,8 +368,8 @@ A continuous annotation, such as a score, is charted like a gene: the mean in ea
 
 In the panel's settings, the first group changes what is plotted:
 
-- the band width, in µm (50 µm by default, up to 100 µm)
-- the bin size (25 µm by default)
+- the band width, in µm (50 µm by default, up to 500 µm)
+- the bin size (25 µm by default, from 2 to 250 µm)
 - the cell type chart style (lines or stacked)
 
 Below a thin line, the second group changes only how the chart looks:

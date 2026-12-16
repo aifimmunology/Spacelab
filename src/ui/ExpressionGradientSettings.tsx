@@ -9,7 +9,13 @@ import {
 } from '@mui/material';
 
 import { ColorSwatchPicker } from '../components/ColorSwatchPicker';
-import { type CategoryStyle, type ChartSide, MAX_WIDTH_UM } from '../utils/expressionGradient';
+import {
+  type CategoryStyle,
+  type ChartSide,
+  MAX_BIN_UM,
+  MAX_WIDTH_UM,
+  MIN_BIN_UM,
+} from '../utils/expressionGradient';
 
 interface ExpressionGradientSettingsProps {
   color: [number, number, number];
@@ -100,8 +106,8 @@ const ExpressionGradientSettings = ({
         <Slider
           value={binUm}
           onChange={(_, v) => onBinUmChange(v as number)}
-          min={2}
-          max={50}
+          min={MIN_BIN_UM}
+          max={MAX_BIN_UM}
           step={1}
           aria-label="Bin size"
           valueLabelDisplay="auto"
@@ -113,7 +119,7 @@ const ExpressionGradientSettings = ({
         </Typography>
       </Box>
       <Typography variant="caption" sx={CAPTION_SX}>
-        Cells are averaged in steps of {binUm} µm along the line.
+        Cells are averaged in steps of {binUm} µm along the line. Max {MAX_BIN_UM} µm.
       </Typography>
       <Box sx={ROW_SX}>
         <Typography sx={{ mr: 2, whiteSpace: 'nowrap' }}>Cell type chart</Typography>

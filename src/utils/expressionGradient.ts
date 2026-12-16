@@ -9,7 +9,9 @@ import type { ExpressionMatrixLayout } from '../components/dataLoaders';
 import { niceScaleBarDistance } from './functions';
 
 export const MAX_PATH_POINTS = 5;
-export const MAX_WIDTH_UM = 100;
+export const MAX_WIDTH_UM = 500;
+export const MIN_BIN_UM = 2;
+export const MAX_BIN_UM = 250;
 // Bins are this many µm by default, a few cells across.
 export const DEFAULT_BIN_UM = 25;
 // A very long path at a small bin size would draw a dense, unreadable curve.

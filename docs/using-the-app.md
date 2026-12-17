@@ -394,3 +394,10 @@ presets button next to saved views in the search bar, where you can review and d
 ## App version
 
 The app version is shown in the bottom left of the viewer.
+
+## Documentation and source links
+
+The header has links to this documentation and to the GitHub repository, on both the landing
+page and the viewer. Clicking the Allen Institute logo opens SpaceLab's page on the Allen
+Immunology apps site. All three open in a new tab. On phones, the viewer hides them to make room for
+its buttons.

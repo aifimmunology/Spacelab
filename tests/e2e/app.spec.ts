@@ -1,6 +1,7 @@
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import {
   addGene,
+  annotationInput,
   ALT_SEGMENTATION,
   CELL_TYPES,
   canvasShot,
@@ -437,7 +438,7 @@ test.describe('tissue viewer', () => {
 });
 
 const gradientButton = (page: Page) =>
-  page.getByRole('button', { name: 'Expression gradient', exact: true });
+  page.getByRole('button', { name: 'Gradient tool', exact: true });
 const lineArea = (page: Page) => page.getByLabel('Line drawing area');
 
 // Clicks points on the drawing overlay, as fractions of its size. The overlay spans the
@@ -450,12 +451,20 @@ async function clickLine(page: Page, points: [number, number][]): Promise<void> 
   }
 }
 
-test.describe('expression gradient', () => {
+test.describe('gradient tool', () => {
   test('asks for genes from the Transcripts menu first', async ({ page }) => {
     await openTissue(page, TONSIL);
     await expect(gradientButton(page)).toBeEnabled({ timeout: 30_000 });
     await gradientButton(page).click();
     await expect(page.getByText(/Add genes in the Transcripts menu first/)).toBeVisible();
+    // Genes are not needed to draw the line.
+    await expect(page.getByRole('button', { name: 'Draw line' })).toBeEnabled({ timeout: 30_000 });
+    // How to use this tool says where the band and bins are set, and links there.
+    await expect(page.getByText(/Band width 50 µm, bins of 25 µm/)).toBeHidden();
+    await page.getByRole('button', { name: 'How to use this tool' }).click();
+    await expect(page.getByText(/Band width 50 µm, bins of 25 µm/)).toBeVisible();
+    await page.getByRole('button', { name: 'settings', exact: true }).click();
+    await expect(page.getByRole('slider', { name: 'Bin size' })).toBeVisible();
     await page.getByRole('button', { name: 'Open the Transcripts menu' }).click();
     await expect(genesInput(page)).toBeVisible();
   });
@@ -466,10 +475,9 @@ test.describe('expression gradient', () => {
       await openTissue(page, tissue);
       await addGene(page, 'GENEA');
       await gradientButton(page).click();
-      await expect(page.getByRole('button', { name: 'Plot GENEA along the line' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
+      // The genes are listed only once there is a line.
+      const geneRow = page.getByRole('button', { name: 'Plot GENEA along the line' });
+      await expect(geneRow).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Draw line' })).toBeEnabled({
         timeout: 30_000,
       });
@@ -483,11 +491,12 @@ test.describe('expression gradient', () => {
       ]);
       await page.keyboard.press('Enter');
       await expect(lineArea(page)).toHaveCount(0);
-      await expect(page.getByText(/cells? along/)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/cells? · [0-9,]+ µm distance/)).toBeVisible({ timeout: 30_000 });
       await expect(page.getByRole('button', { name: 'Download the gradient' })).toBeEnabled({
         timeout: 30_000,
       });
       await expectCanvasChange(page, before, 'the line and its chart should be drawn');
+      await expect(geneRow).toHaveAttribute('aria-pressed', 'true');
       expect(errors).toEqual([]);
     });
   }
@@ -496,9 +505,16 @@ test.describe('expression gradient', () => {
     await openTissue(page, TONSIL);
     await addGene(page, 'GENEA');
     await gradientButton(page).click();
-    await page.getByRole('button', { name: 'Draw line' }).click();
+    // The drawing help under the draw button starts collapsed, and expands.
+    const help = page.getByRole('button', { name: 'How to use this tool' });
+    await expect(help).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByText(/up to 5 points/)).toBeHidden();
+    await help.click();
     await expect(page.getByText(/up to 5 points/)).toBeVisible();
     await expect(page.getByText(/not kept in saved views, share links or presets/)).toBeVisible();
+    await help.click();
+    await expect(page.getByText(/up to 5 points/)).toBeHidden();
+    await page.getByRole('button', { name: 'Draw line' }).click();
     await clickLine(page, [
       [0.42, 0.5],
       [0.47, 0.4],
@@ -508,44 +524,144 @@ test.describe('expression gradient', () => {
     await expect(lineArea(page)).toBeVisible();
     await clickLine(page, [[0.62, 0.5]]);
     await expect(lineArea(page)).toHaveCount(0);
-    await expect(page.getByText(/cells? along/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/cells? · [0-9,]+ µm distance/)).toBeVisible({ timeout: 30_000 });
   });
 
-  test('settings change the chart colors, background opacity and bin size', async ({ page }) => {
+  test('settings hold the band, bins, grid lines and chart colors', async ({ page }) => {
     await openTissue(page, TONSIL);
     await addGene(page, 'GENEA');
     await gradientButton(page).click();
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('slider', { name: 'Bin size' })).toHaveAttribute(
       'aria-valuenow',
-      '10',
+      '25',
     );
+    await expect(page.getByRole('slider', { name: 'Line width' })).toHaveAttribute(
+      'aria-valuenow',
+      '50',
+    );
+    const grid = page.getByRole('switch', { name: 'Grid lines at the bin edges' });
+    await expect(grid).toBeChecked();
     await expect(page.getByRole('slider', { name: 'Chart background opacity' })).toHaveAttribute(
       'aria-valuenow',
-      '47',
+      '75',
     );
     await expect(page.getByRole('button', { name: 'Change axis and label color' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Change chart background color' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Change band outline color' })).toBeVisible();
   });
 
-  test('the help drawer describes the lasso and expression gradient tools', async ({ page }) => {
+  test('the help drawer describes the lasso and gradient tools', async ({ page }) => {
     await openTissue(page, TONSIL);
     await page.getByRole('button', { name: 'Help' }).click();
-    await expect(page.getByText('Expression Gradient', { exact: true })).toBeVisible();
+    await expect(page.getByText('Gradient tool', { exact: true })).toBeVisible();
     await expect(page.getByText(/chart how a gene's expression changes along it/)).toBeVisible();
     await expect(page.getByText('Lasso Select', { exact: true })).toBeVisible();
     await expect(page.getByText(/select the cells inside it/)).toBeVisible();
   });
 
-  test('the band width is capped at 100 µm or 10 cells', async ({ page }) => {
+  test('cell types: asks for a Cells layer annotation', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await expect(gradientButton(page)).toBeEnabled({ timeout: 30_000 });
+    await gradientButton(page).click();
+    // No genes needed in this mode.
+    await page.getByRole('button', { name: 'Chart cell types' }).click();
+    await expect(page.getByText(/Select a cell annotation in the Cells layer/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Draw line' })).toBeVisible();
+    await page.getByRole('button', { name: 'Open the Cells menu' }).click();
+    await expect(annotationInput(page)).toBeVisible();
+  });
+
+  test('cell types: a drawn line charts the categories, stacked or as lines', async ({ page }) => {
+    const errors = collectErrors(page);
+    await openTissue(page, TONSIL);
+    await chooseAnnotation(page, 'cell_type');
+    await gradientButton(page).click();
+    await page.getByRole('button', { name: 'Chart cell types' }).click();
+    await expect(page.getByRole('button', { name: 'Draw line' })).toBeEnabled({
+      timeout: 30_000,
+    });
+    await page.getByRole('button', { name: 'Draw line' }).click();
+    await clickLine(page, [
+      [0.42, 0.55],
+      [0.52, 0.4],
+      [0.64, 0.55],
+    ]);
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(/cells? · [0-9,]+ µm distance/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('list', { name: 'Cell types along the line' })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByRole('button', { name: 'Download the gradient' })).toBeEnabled();
+
+    // Lines by default; the style is set in the settings.
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'One line per cell type' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const lines = await canvasShot(page);
+    await page.getByRole('button', { name: 'Stacked proportions' }).click();
+    await expectCanvasChange(page, lines, 'the stacked style should redraw the chart');
+
+    // Each type has a checkbox, as in the Cells layer: unchecking one leaves it out of the
+    // chart; Uncheck all and Check all set every one.
+    const boxes = page.getByRole('checkbox', { name: /^Show .+ along the line$/ });
+    const firstType = boxes.first();
+    await expect(firstType).toBeChecked();
+    const all = await canvasShot(page);
+    await firstType.uncheck();
+    await expectCanvasChange(page, all, 'unchecking a type should leave it out of the chart');
+    await expect(boxes.nth(1)).toBeChecked();
+    await page.getByRole('button', { name: 'Check all' }).click();
+    await expect(firstType).toBeChecked();
+    await page.getByRole('button', { name: 'Uncheck all' }).click();
+    for (const box of await boxes.all()) await expect(box).not.toBeChecked();
+    await page.getByRole('button', { name: 'Check all' }).click();
+    for (const box of await boxes.all()) await expect(box).toBeChecked();
+    expect(errors).toEqual([]);
+  });
+
+  test('cell types: a continuous annotation is charted as its mean', async ({ page }) => {
+    await openTissue(page, TONSIL);
+    await chooseAnnotation(page, 'score');
+    await gradientButton(page).click();
+    await page.getByRole('button', { name: 'Chart cell types' }).click();
+    // The list's header says how it is charted.
+    await expect(page.getByText('mean ± SE')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Draw line' })).toBeEnabled({
+      timeout: 30_000,
+    });
+    await page.getByRole('button', { name: 'Draw line' }).click();
+    await clickLine(page, [
+      [0.42, 0.5],
+      [0.6, 0.5],
+    ]);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Download the gradient' })).toBeEnabled({
+      timeout: 30_000,
+    });
+  });
+
+  test('the band width, in the settings, is capped at 500 µm, the bin size at 250 µm', async ({
+    page,
+  }) => {
     await openTissue(page, TONSIL);
     await addGene(page, 'GENEA');
     await gradientButton(page).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const slider = page.getByRole('slider', { name: 'Line width' });
-    await expect(slider).toHaveAttribute('aria-valuemax', '100');
-    await page.getByRole('button', { name: 'Width in cells' }).click();
-    await expect(slider).toHaveAttribute('aria-valuemax', '10');
-    await expect(page.getByText(/Max 10 cells/)).toBeVisible();
+    await expect(slider).toHaveAttribute('aria-valuemax', '500');
+    await expect(page.getByText(/Max 500 µm/)).toBeVisible();
+    await expect(page.getByRole('slider', { name: 'Bin size' })).toHaveAttribute(
+      'aria-valuemax',
+      '250',
+    );
+    await expect(page.getByText(/Max 250 µm/)).toBeVisible();
+    await expect(page.getByRole('slider', { name: 'Bin size' })).toHaveAttribute(
+      'aria-valuenow',
+      '25',
+    );
   });
 });
 

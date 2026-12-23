@@ -294,21 +294,27 @@ other layers. A line under the switch describes the current view.
   point cap is estimated from the points loaded and marked with `~`. The density map is only
   drawn while the Lasso panel is open on this view.
 
-## Expression gradient
+## Gradient tool
 
-The line icon below the lasso opens the **Expression Gradient** panel. It charts one gene's
-expression against distance along a line you draw on the tissue. The panel lists the genes you
-added in the **Transcripts** layer, grouped the same way as in the UMAP menu. Click a gene to
-chart it. The first gene is chosen to start. If you haven't added any genes, the panel asks you
-to add some and has a button that opens the Transcripts menu.
+The **Gradient tool** icon (an elevation profile, below the lasso) opens the **Gradient tool**
+panel. It charts one gene's expression, or the cell types (see below), against distance along a
+line you draw on the tissue. The panel is available for any tissue with cells. Once a line is drawn, the panel lists the genes you added in
+the **Transcripts** layer, grouped the same way as in the UMAP menu. Click a gene to chart it.
+The first gene is chosen to start. If you haven't added any genes, the panel asks you to add some
+and has a button that opens the Transcripts menu. You can still draw a line before adding genes.
+
+Gene charts read each cell's value from the tissue's count matrix. They need a Transcripts layer
+and a dense or CSC count matrix. If either is missing, **Genes** is turned off. You can
+still chart cell types.
 
 ```{image} images/expression-gradient-usage.webp
-:alt: The Expression Gradient panel charting MYH11 along a three-point line: the band of included cells around the line and the chart beside it, with the settings open
+:alt: The Gradient tool panel charting MYH11 along a three-point line: the band of included cells around the line and the chart beside it, with the settings open
 :width: 700px
 ```
 
-Click **Draw line**, then click on the tissue to place points. A line can have **up to 5
-points**: two make a straight line, and more let it follow a curve. The line finishes when you
+Click **Draw line**, at the top of the panel, then click on the tissue to place points. Click
+**How to use this tool**, under the button, to show or hide these steps, along with the current
+band width and bin size (they start hidden). A line can have **up to 5 points**: two make a straight line, and more let it follow a curve. The line finishes when you
 place the fifth point. To finish with fewer, double-click or press `Enter`. `Backspace` removes
 the last point and `Esc` cancels the line. While you draw, a label next to the cursor counts the
 points, and the band of cells the line will include is shown. A new line replaces the old one,
@@ -316,38 +322,73 @@ and the trash icon removes it. The line is not saved in saved views, share links
 draw it again after opening one. Its width and chart settings stay with the tissue until you
 reload the page.
 
-**Width** sets the size of the band around the line, in **µm** (up to 100 µm) or in **cells**
-(up to 10, based on the tissue's average cell size). Every drawn cell whose center is inside the
-band is included. At bends the band is rounded, so no cell is counted twice. At the two ends of
-the line the band is cut straight across. The panel shows how many cells are in the band and the
-length of the line. You can **download** the results as a `.csv` file with each bin's start and
-end in µm, its cell count, and the gene's mean and standard error.
+**Band width**, in the panel's settings (the gear), sets the width of the band around the line, in
+µm (up to 500 µm). Every drawn cell whose center is inside the band is included. A dashed outline
+marks the band's edges, and an axis across its start is labeled with its width. **How to use this
+tool** states the band width and bin size, with a link to the settings where they are changed. At bends the band is rounded, so no cell
+is counted twice. At the two ends of the line the band is cut straight across. The panel shows how
+many cells are in the band and the line's length, as its **distance** in µm. You can **download** the results as a `.csv`
+file with each bin's start and end in µm, its cell count, and the gene's mean and standard error.
 
-The chart is drawn on the tissue next to the line, on a semi-transparent background. It follows
-the line around its bends and scales with the tissue as you zoom. The X axis is **distance
-along the line (µm)**, from the first point (marked **A**) to the last (**B**). The Y axis is the
-gene's **expression**: the average across the cells in each distance bin. A shaded band shows
-±1 standard error, and there is a gap where a bin has no cells. The curve uses the gene's color
-from the Transcripts layer. If the line has a tight bend, the chart is drawn smaller so it
+The chart is drawn on the tissue next to the line, on a semi-transparent background. It follows the
+line around its bends and scales with the tissue as you zoom. The X axis is **distance along the
+line (µm)**, from the first point (marked **A**) to the last (**B**). The Y axis is the gene's
+**expression**: the average across the cells in each distance bin. A shaded band shows ±1 standard
+error, and there is a gap where a bin has no cells. The curve uses the gene's color from the
+Transcripts layer. Thin grid lines mark each bin's edges across the band and the chart, so you can
+see which cells fall in which bin. If the line has a tight bend, the chart is drawn smaller so it
 doesn't overlap itself.
 
-In the panel's settings you can change:
+### Cell types along the line
 
+Switch the toggle below **Draw line** from **Genes** to **Cell types** to chart the annotation
+selected in the **Cells** layer instead of a gene. You don't need to add any genes for this mode.
+If no annotation is selected, the panel asks you to pick one and has a button that opens the
+Cells menu. The chart uses the same line, band, bins and settings as the gene chart. Switching
+back and forth keeps the line.
+
+For a categorical annotation, such as cell type, each bin shows the share of its cells in each
+category. The categories use the Cells layer colors. **Cell type chart** in the panel's settings
+switches between two views:
+
+- **Lines** (the default): one line per category, on a scale up to the largest share.
+- **Stacked**: stacked areas that fill each bin to 100%.
+
+Cells with no label are counted as **Unlabeled** (gray), so the shares in a bin always add up to
+all of its cells. Cells hidden in the Cells layer are not counted. The panel lists the categories
+in the band, largest share first, with their cell count and share of the whole band, drawn like
+the Cells layer legend. Unlabeled cells are always listed last. Uncheck a category to leave its
+line, or its part of the stack, out of the chart. The categories still shown stay where they were
+and on the same scale. The icon above the checkboxes checks or unchecks every category at once.
+The download always has every category: each bin's start and end, its cell count, and one count
+column per category, plus `unlabeled_count`.
+
+A continuous annotation, such as a score, is charted like a gene: the mean in each bin with
+±1 standard error. Its download has the same columns as a gene's.
+
+In the panel's settings, the first group changes what is plotted:
+
+- the band width, in µm (50 µm by default, up to 500 µm)
+- the bin size (25 µm by default, from 2 to 250 µm)
+- the cell type chart style (lines or stacked)
+
+Below a thin line, the second group changes only how the chart looks:
+
+- grid lines at each bin edge, across the band and the chart (on by default)
+- which side of the line the chart is on
 - the line color
+- the color of the band's dashed outline (white by default)
 - the color of the chart's axes and labels (white by default, and the text keeps a contrasting
   outline)
-- the chart background color and opacity (black at 47% by default)
-- which side of the line the chart is on
-- the bin size (10 µm by default)
+- the chart background color and opacity (black at 75% by default)
 
 The help menu (the `?` in the header) also describes this tool.
 
 Expression values are read one gene at a time from the cell table's expression matrix (`X`),
-which must be **dense or CSC**. If `X` is CSR, or there is no `X`, the line icon is disabled and
-its tooltip explains why. To use the tool, convert `X` to CSC (in anndata,
-`adata.X = adata.X.tocsc()`). Like the lasso, the tool needs cell outlines, is disabled on
-phones, and only includes cells the Cells layer draws. It also needs the Transcripts layer for
-its gene list, so it is disabled for tissues without transcript data.
+which must be **dense or CSC**. If `X` is CSR, or there is no `X`, **Genes** is turned off. Cell types can still be charted. To chart genes, convert `X` to CSC (in
+anndata, `adata.X = adata.X.tocsc()`). Gene charts also need the Transcripts layer for their gene
+list. Like the lasso, the tool needs cell outlines, is disabled on phones, and only includes cells
+the Cells layer draws.
 
 ## Presets
 
@@ -363,7 +404,7 @@ It saves:
 It doesn't save the zoom and position or the segmentation, since those are specific to one
 tissue.
 
-Open **Presets** in the sidebar (the last icon, below the expression gradient), type a name and
+Open **Presets** in the sidebar (the last icon, below the gradient tool), type a name and
 click **Save current settings**. Saving with an existing name replaces that preset. Uncheck
 **Include contrast limits** to leave them out. Contrast limits are absolute intensity values, so
 they only suit tissues imaged the same way. A preset without them leaves each tissue's own

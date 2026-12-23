@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { histogramBinIndex } from './functions';
 import {
   binPointsInRing,
+  cellCodesFor,
   countHistogramSetup,
   countPointsInRing,
   countSelectedByCategory,
@@ -233,5 +234,18 @@ describe('histogramBinIndex', () => {
     expect(histogramBinIndex(10, 0, 10, 5)).toBe(4);
     expect(histogramBinIndex(2, 0, 10, 5)).toBe(1); // exactly on an edge goes up
     expect(histogramBinIndex(2, 0, 60, 30)).toBe(1); // 2/60*30 is just under 1 in floating point
+  });
+});
+
+describe('cellCodesFor', () => {
+  it("gives each cell its category's code and -1 to the rest", () => {
+    const { cellCodes, outOfRange } = cellCodesFor({ 0: [0, 2], 1: [3] }, 2, 5);
+    expect(Array.from(cellCodes)).toEqual([0, -1, 0, 1, -1]);
+    expect(outOfRange).toBe(false);
+  });
+
+  it('flags labels that do not index these cells', () => {
+    expect(cellCodesFor({ 0: [0, 9] }, 1, 5).outOfRange).toBe(true);
+    expect(cellCodesFor({ 0: [0, 1], 1: [1, 2] }, 2, 3).outOfRange).toBe(true);
   });
 });

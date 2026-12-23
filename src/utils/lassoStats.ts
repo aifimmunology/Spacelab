@@ -34,6 +34,31 @@ export const countSelectedByCategory = (
   return { counts, labeled };
 };
 
+// Each cell's category code (-1 for none): the inverse of the cells layer's
+// cellAnnotationsCodes, in one pass. `outOfRange` says some category lists a cell
+// past nCells, or more cells than there are: the labels belong to another
+// segmentation and do not index these cells.
+export const cellCodesFor = (
+  codes: Record<number, ArrayLike<number>>,
+  nCategories: number,
+  nCells: number,
+): { cellCodes: Int32Array; outOfRange: boolean } => {
+  const cellCodes = new Int32Array(nCells).fill(-1);
+  let outOfRange = false;
+  let annotated = 0;
+  for (let c = 0; c < nCategories; c++) {
+    const cells = codes[c];
+    if (!cells) continue;
+    annotated += cells.length;
+    for (let i = 0; i < cells.length; i++) {
+      const cell = cells[i];
+      if (cell >= 0 && cell < nCells) cellCodes[cell] = c;
+      else outOfRange = true;
+    }
+  }
+  return { cellCodes, outOfRange: outOfRange || annotated > nCells };
+};
+
 // Points of a flat [x0, y0, x1, y1, ...] array inside a flat world-space ring.
 // The ring's bounding box rejects most points before the exact test.
 export const countPointsInRing = (
